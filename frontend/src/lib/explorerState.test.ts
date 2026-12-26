@@ -6,7 +6,7 @@ import type { ModelInfo } from './types';
 
 function explore(...models: ModelInfo[]): ExplorerState {
 	const libraries = [{ id: 'lib', name: 'Lib', path: '/lib' }];
-	return new ExplorerState({ config: { libraries }, models, libraryErrors: {} });
+	return new ExplorerState({ config: { libraries }, models, emptyFolders: [], libraryErrors: {} });
 }
 
 describe('ExplorerState', () => {
@@ -101,6 +101,18 @@ describe('ExplorerState', () => {
 		explorer.reveal('lib/knob');
 		expect(explorer.revealRequest).toEqual({ modelId: 'lib/knob' });
 		expect(explorer.hasActiveTagFilter).toBe(false);
+		expect(explorer.isFolderCollapsed('lib:lib')).toBe(false);
+	});
+
+	it('reveals a folder: without the filters, with it and those it is in opened', () => {
+		const explorer = explore(makeModel('lib/bin'));
+		explorer.collapseAll();
+		explorer.searchQuery = 'bin';
+
+		explorer.revealFolder('lib', 'parts/clips');
+
+		expect(explorer.revealRequest).toEqual({ folderKey: 'folder:lib:parts/clips' });
+		expect(explorer.isFiltering).toBe(false);
 		expect(explorer.isFolderCollapsed('lib:lib')).toBe(false);
 	});
 

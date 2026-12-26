@@ -23,6 +23,8 @@ type modelsResponse struct {
 	Libraries     []config.Library   `json:"libraries"`
 	Models        []worker.ModelInfo `json:"models"`
 	LibraryErrors map[string]string  `json:"library_errors"`
+	// EmptyFolders are the folders holding nothing, which no model's path shows.
+	EmptyFolders []worker.EmptyFolder `json:"empty_folders"`
 	// LibrariesWithReadme has the IDs of the libraries with a README.md at their root. It is
 	// absent when no library is configured.
 	LibrariesWithReadme *[]string `json:"libraries_with_readme,omitempty"`
@@ -139,6 +141,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			Libraries:     []config.Library{},
 			Models:        []worker.ModelInfo{},
 			LibraryErrors: map[string]string{},
+			EmptyFolders:  []worker.EmptyFolder{},
 		})
 		return
 	}
@@ -156,6 +159,10 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	if libErrors == nil {
 		libErrors = map[string]string{}
 	}
+	emptyFolders := resp.EmptyFolders
+	if emptyFolders == nil {
+		emptyFolders = []worker.EmptyFolder{}
+	}
 	s.reconcileUserPresets(models)
 	for i := range models {
 		attachModelSummary(&models[i])
@@ -166,6 +173,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		Libraries:           cfg.Libraries,
 		Models:              models,
 		LibraryErrors:       libErrors,
+		EmptyFolders:        emptyFolders,
 		LibrariesWithReadme: &withReadme,
 	})
 }

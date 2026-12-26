@@ -263,6 +263,15 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             if path == "/presets/prepare-save":
                 self._send_json(presets.prepare_save(body))
                 return
+            if path == "/folders/describe":
+                self._send_json(
+                    state.describe_folder(
+                        str(body.get("library_id", "")),
+                        str(body.get("path", "")),
+                        imports=bool(body.get("imports", True)),
+                    )
+                )
+                return
             if path == "/libraries/qualify-imports":
                 self._send_json(
                     state.qualify_imports(

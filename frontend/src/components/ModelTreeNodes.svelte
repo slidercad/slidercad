@@ -71,6 +71,7 @@
 						? 'nav-pane__band focus-visible:-outline-offset-2'
 						: 'rounded-field'}"
 					aria-expanded={!collapsed}
+					data-folder-key={node.key}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}
 					onclick={() => studio.explorer.toggleFolder(node.key)}
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'folder', node })}
@@ -150,7 +151,9 @@
 								</button>
 							</div>
 						{:else if node.children.length === 0}
-							<div class="nav-tree__message text-2xs italic opacity-50">No models found</div>
+							<div class="nav-tree__message text-2xs italic opacity-50">
+								{isLibrary ? 'No models found' : 'Empty folder'}
+							</div>
 						{:else}
 							<ModelTreeNodes nodes={node.children} {onContextMenu} />
 						{/if}

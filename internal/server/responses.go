@@ -39,8 +39,8 @@ type pathRequest struct {
 	Path string `json:"path"`
 }
 
-// pathEvent is the file-changed, presets-changed and readme-changed event. The path is empty when
-// several files changed at once.
+// pathEvent is the file-changed, folders-changed, presets-changed and readme-changed event. The
+// path is empty when several files changed at once.
 //
 //ts:export
 type pathEvent struct {

@@ -147,4 +147,5 @@ func AttachWindow(app *application.App, srv *server.Server) {
 	forwardMouseNavigation(win)
 	srv.SetWindow(&wailsWindow{win: win})
 	srv.SetBrowser(app.Browser)
+	srv.SetTrash(newTrash(win))
 }

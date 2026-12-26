@@ -50,6 +50,18 @@ workstation:
       removes the originals, the one time SliderCAD changes a read-only
       library's files itself: the user asked to move them out, and a failure at
       any step restores both libraries.
+    - Folders (`/api/libraries/{id}/folders`) are created and deleted only by
+      library ID and a relative path that the Explorer would list, never in a
+      read-only library and never through a directory link. A library's own
+      folder, and one holding another configured library, is refused. An empty
+      folder is removed one listed entry at a time, so anything that has turned
+      up since stops it. Any other folder is deleted only if its contents still
+      match what the user was shown, and only by moving it to the system's Trash
+      or Recycle Bin, never followed into a link inside it; a failed move is
+      reported and nothing is deleted. On Windows, network and removable drives
+      are refused, and where Windows would still delete for good what it cannot
+      recycle, it first asks the user in its own dialog. `-tags server` builds
+      have no trash and delete empty folders only.
     - Scaffolding writes (demo library, new model,
       `/api/libraries/init-context`, workspace `AGENTS.md`) refuse to write
       through a directory link, rejecting POSIX symlinks and Windows junctions

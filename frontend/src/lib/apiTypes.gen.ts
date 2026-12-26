@@ -177,6 +177,19 @@ export interface ConfigUpdate {
 	check_for_updates?: boolean;
 }
 
+/** CreateFolderRequest is the body of POST /api/libraries/{id}/folders. */
+export interface CreateFolderRequest {
+	/** parent is the folder to make it in, from the library's root with forward slashes; "" for the root. */
+	parent: string;
+	name: string;
+}
+
+export interface CreateFolderResponse {
+	ok: boolean;
+	/** path is the new folder, from the library's root with forward slashes. */
+	path: string;
+}
+
 /** CreatePresetRequest is the body that adds a preset. */
 export interface CreatePresetRequest {
 	params: Record<string, unknown>;
@@ -194,6 +207,13 @@ export interface DefaultChange {
 	new_value: unknown;
 	old_literal: string;
 	new_literal: string;
+}
+
+/** DeleteFolderRequest is the body of POST /api/libraries/{id}/folders/delete. */
+export interface DeleteFolderRequest {
+	path: string;
+	/** fingerprint is the one the folder's contents had when the user was shown them. */
+	fingerprint: string;
 }
 
 /** DetectedProject represents an existing build123d project folder discovered on disk. */
@@ -256,6 +276,15 @@ export interface DynamicRequest {
 	spec_presets: Record<string, unknown>;
 }
 
+/** EmptyFolder is a folder of a library with nothing in it but generated or OS files. */
+export interface EmptyFolder {
+	library_id: string;
+	/** path is from the library's root, with forward slashes. */
+	path: string;
+	/** labels are the names the Explorer shows for each segment of Path. */
+	labels: string[];
+}
+
 /** ErrorResponse is the answer to every failed request. */
 export interface ErrorResponse {
 	ok: boolean;
@@ -290,6 +319,45 @@ export interface ExportResponse {
 	cancelled: boolean;
 	path?: string;
 	size?: number;
+}
+
+/** FolderContents is what deleting a folder would take with it. */
+export interface FolderContents {
+	ok: boolean;
+	path: string;
+	/** empty is true when nothing but generated or OS files is in it. */
+	empty: boolean;
+	models: FolderModel[];
+	other_files: FolderFiles;
+	/** repository is true when it holds a .git, so it is or holds a repository of its own. */
+	repository: boolean;
+	/** imported_by lists the Python files elsewhere that import from it. */
+	imported_by: FolderImporter[];
+	/** imports_checked is false when not every file could be read, so ImportedBy may be short. */
+	imports_checked: boolean;
+	/** fingerprint changes when the contents do. */
+	fingerprint: string;
+	/** user_presets is true when the user has presets of their own for a model in the folder. */
+	user_presets: boolean;
+	/** trash_available is false in server builds, which delete empty folders only. */
+	trash_available: boolean;
+}
+
+/** FolderFiles counts a folder's files that are not models, and names the first few. */
+export interface FolderFiles {
+	count: number;
+	names: string[];
+}
+
+export interface FolderImporter {
+	library_id: string;
+	library_name: string;
+	path: string;
+}
+
+export interface FolderModel {
+	id: string;
+	name: string;
 }
 
 /** InitContextRequest names the libraries to add AGENTS.md to. */
@@ -536,6 +604,8 @@ export interface ModelsResponse {
 	libraries: Library[];
 	models: ModelInfo[];
 	library_errors: Record<string, string>;
+	/** empty_folders are the folders holding nothing, which no model's path shows. */
+	empty_folders: EmptyFolder[];
 	/**
 	 * libraries_with_readme has the IDs of the libraries with a README.md at their root. It is
 	 * absent when no library is configured.
@@ -614,8 +684,8 @@ export interface ParamField {
 export type ParamFieldType = 'bool' | 'int' | 'float' | 'str' | 'enum' | 'group' | 'list';
 
 /**
- * PathEvent is the file-changed, presets-changed and readme-changed event. The path is empty when
- * several files changed at once.
+ * PathEvent is the file-changed, folders-changed, presets-changed and readme-changed event. The
+ * path is empty when several files changed at once.
  */
 export interface PathEvent {
 	path: string;

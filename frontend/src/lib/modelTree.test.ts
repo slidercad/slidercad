@@ -443,3 +443,56 @@ describe('buildModelTree tag filtering', () => {
 		expect(shape(buildModelTree([CAD], [renamedBase], {}, { query: 'tag:prusa' }))).toEqual([['CAD', ['Clip']]]);
 	});
 });
+
+describe('empty folders', () => {
+	const empty = (path: string, library = 'cad') => ({
+		library_id: library,
+		path,
+		labels: path.split('/').map((segment) => segment.toUpperCase()),
+	});
+	const lid = makeModel({ id: 'cad/models/can_lid', name: 'Can Lid', folders: ['models'] });
+	lid.rel_path = 'models/can_lid.py';
+
+	it('lists them beside the models, and in a library without any', () => {
+		const tree = buildModelTree([CAD], [lid], {}, {}, [empty('models/spare'), empty('new/deeper')]);
+		expect(shape(tree)).toEqual([
+			[
+				'CAD',
+				[
+					['Models', [['SPARE', []], 'Can Lid']],
+					['NEW', [['DEEPER', []]]],
+				],
+			],
+		]);
+		expect(tree[0].modelCount).toBe(1);
+		expect(asFolder(asFolder(tree[0]).children[1]).relPath).toBe('new');
+
+		expect(shape(buildModelTree([CAD], [], {}, {}, [empty('new'), empty('other', 'lib2')]))).toEqual([
+			['CAD', [['NEW', []]]],
+		]);
+	});
+
+	it('leaves them out while searching or filtering', () => {
+		const folders = [empty('models/spare'), empty('new')];
+		for (const filter of [{ query: 'lid' }, { roles: ['model' as const] }, { untagged: true }]) {
+			expect(shape(buildModelTree([CAD], [lid], {}, filter, folders))).toEqual([
+				['CAD', [['Models', ['Can Lid']]]],
+			]);
+		}
+		expect(buildModelTree([CAD], [lid], {}, { tags: ['none'] }, folders)).toEqual([]);
+	});
+
+	it("leaves out those in a model's own folder, unless it is listed for other models", () => {
+		const bin = makeModel({ id: 'cad/bin', name: 'Bin' });
+		bin.rel_path = 'bin/bin.py';
+		const folders = [empty('bin/images')];
+
+		expect(shape(buildModelTree([CAD], [bin], {}, {}, folders))).toEqual([['CAD', ['Bin']]]);
+
+		const lip = makeModel({ id: 'cad/bin/lip', name: 'Lip', folders: ['bin'] });
+		lip.rel_path = 'bin/lip.py';
+		expect(shape(buildModelTree([CAD], [bin, lip], {}, {}, folders))).toEqual([
+			['CAD', [['Bin', [['IMAGES', []], 'Lip']], 'Bin']],
+		]);
+	});
+});

@@ -26,6 +26,7 @@
 	import LucideFileJson from '~icons/lucide/file-json';
 	import LucideFolderInput from '~icons/lucide/folder-input';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
+	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideHistory from '~icons/lucide/history';
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
@@ -45,11 +46,12 @@
 		target: ExplorerContextTarget | null;
 		onClose: () => void;
 		onNewModel?: (libraryId: string, folder: string) => void;
+		onNewFolder?: (libraryId: string, parent: string) => void;
 		onRenameModel?: (model: ModelInfo) => void;
 		onEditTags?: (model: ModelInfo) => void;
 	}
 
-	let { open, x, y, target, onClose, onNewModel, onRenameModel, onEditTags }: Props = $props();
+	let { open, x, y, target, onClose, onNewModel, onNewFolder, onRenameModel, onEditTags }: Props = $props();
 
 	const READ_ONLY_TITLE = 'This library is read-only. Turn that off in Manage Libraries to change it.';
 	const LOCKED_PRESET_TITLE = `This preset is part of the library. ${READ_ONLY_TITLE}`;
@@ -132,6 +134,16 @@
 	function handleNewModel(node: TreeFolderNode) {
 		onClose();
 		onNewModel?.(node.libraryId, node.relPath);
+	}
+
+	function handleNewFolder(node: TreeFolderNode) {
+		onClose();
+		onNewFolder?.(node.libraryId, node.relPath);
+	}
+
+	function handleDeleteFolder(node: TreeFolderNode) {
+		onClose();
+		void studio.askToDeleteFolder(node.libraryId, node.relPath);
 	}
 
 	function handleRefreshLibraries() {
@@ -328,6 +340,14 @@
 				onclick={() => handleNewModel(node)}
 			/>
 
+			<MenuItem
+				icon={LucideFolderPlus}
+				label="New Folder…"
+				disabled={studio.readOnlyLibraryIds.has(node.libraryId)}
+				title={studio.readOnlyLibraryIds.has(node.libraryId) ? READ_ONLY_TITLE : undefined}
+				onclick={() => handleNewFolder(node)}
+			/>
+
 			{#if studio.hasDesktop && node.path}
 				<!-- Without an editor command the system would open a folder in its file manager. -->
 				{#if studio.config.editor_command}
@@ -365,6 +385,18 @@
 
 			{#if isLibrary}
 				<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
+			{:else}
+				{@const readOnly = studio.readOnlyLibraryIds.has(node.libraryId)}
+				<!-- Server mode has no trash to move a folder with models in it to. -->
+				{@const noTrash = !studio.hasDesktop && node.modelCount > 0}
+				<div class="my-1 border-t border-base-300" role="separator"></div>
+				<MenuItem
+					icon={TrashIcon}
+					label="Delete…"
+					disabled={readOnly || noTrash}
+					title={readOnly ? READ_ONLY_TITLE : noTrash ? 'Desktop only' : undefined}
+					onclick={() => handleDeleteFolder(node)}
+				/>
 			{/if}
 		{/if}
 	</ContextMenu>

@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ModelDetailResponse, ModelInfo, Preset, ReadOnlyLibraryChange, RenderResponse } from './types';
+import type {
+	FolderContents,
+	ModelDetailResponse,
+	ModelInfo,
+	Preset,
+	ReadOnlyLibraryChange,
+	RenderResponse,
+} from './types';
 
 vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
 
@@ -2397,5 +2404,122 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 			await flush();
 			expect(state.dynamicState).toEqual({});
 		});
+	});
+});
+
+describe('StudioState folders', () => {
+	let state: StudioState;
+	const clip = makeModel('lib/parts/clip', { rel_path: 'parts/clip.py', folders: ['parts'] });
+
+	function contents(overrides: Partial<FolderContents> = {}): FolderContents {
+		return {
+			ok: true,
+			path: 'parts',
+			empty: false,
+			models: [{ id: clip.id, name: 'Clip' }],
+			other_files: { count: 0, names: [] },
+			repository: false,
+			imported_by: [],
+			imports_checked: true,
+			user_presets: false,
+			trash_available: true,
+			fingerprint: 'abc',
+			...overrides,
+		};
+	}
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		state = new StudioState();
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '',
+			theme: 'dark',
+		};
+		state.models = [clip];
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [] });
+		mockApi.getModel.mockResolvedValue(makeDetail(clip, 50));
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/clip' } });
+		await state.selectModel(clip.id);
+	});
+
+	afterEach(() => {
+		state.destroy();
+	});
+
+	it('deletes an empty folder without asking', async () => {
+		mockApi.getFolderContents.mockResolvedValueOnce(contents({ path: 'spare', empty: true, models: [] }));
+		mockApi.deleteFolder.mockResolvedValueOnce({ ok: true });
+
+		await state.askToDeleteFolder('lib', 'spare');
+
+		expect(mockApi.deleteFolder).toHaveBeenCalledWith('lib', 'spare', 'abc');
+		expect(state.folderDeletion).toBeNull();
+	});
+
+	it('asks first about a folder with something in it', async () => {
+		mockApi.getFolderContents.mockResolvedValueOnce(contents());
+
+		await state.askToDeleteFolder('lib', 'parts');
+
+		expect(mockApi.deleteFolder).not.toHaveBeenCalled();
+		expect(state.folderDeletion?.contents.fingerprint).toBe('abc');
+		expect(state.activeModelId).toBe(clip.id);
+	});
+
+	it('closes the open model before its folder is deleted', async () => {
+		let openWhileDeleting: string | null | undefined;
+		mockApi.deleteFolder.mockImplementationOnce(async () => {
+			openWhileDeleting = state.activeModelId;
+			return { ok: true };
+		});
+
+		await state.deleteFolder('lib', 'parts', 'abc');
+
+		expect(openWhileDeleting).toBeNull();
+		expect(state.activeModelId).toBeNull();
+		expect(state.status).toEqual({ kind: 'idle' });
+		expect(state.models).toEqual([]);
+	});
+
+	it('opens the model again when its folder could not be deleted', async () => {
+		mockApi.deleteFolder.mockRejectedValueOnce(new ApiRequestError('No trash', 500, 'trash_failed'));
+
+		await expect(state.deleteFolder('lib', 'parts', 'abc')).rejects.toThrow('No trash');
+
+		await vi.waitFor(() => expect(state.activeModel?.id).toBe(clip.id));
+	});
+
+	it('leaves a model outside the folder open', async () => {
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [clip] });
+		mockApi.deleteFolder.mockResolvedValueOnce({ ok: true });
+
+		await state.deleteFolder('lib', 'part', 'abc');
+
+		expect(state.activeModelId).toBe(clip.id);
+	});
+});
+
+describe('StudioState new folder', () => {
+	it('lists the folder once it is made, and reveals it', async () => {
+		vi.clearAllMocks();
+		const state = new StudioState();
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '',
+			theme: 'dark',
+		};
+		mockApi.createFolder.mockResolvedValueOnce({ ok: true, path: 'parts/clips' });
+		const empty = { library_id: 'lib', path: 'parts/clips', labels: ['Parts', 'Clips'] };
+		mockApi.listModels.mockResolvedValueOnce({ ok: true, models: [], empty_folders: [empty] });
+
+		await state.createFolder('lib', 'parts', 'clips');
+
+		expect(mockApi.createFolder).toHaveBeenCalledWith('lib', 'parts', 'clips');
+		expect(state.emptyFolders).toEqual([empty]);
+		expect(state.explorer.revealRequest).toEqual({ folderKey: 'folder:lib:parts/clips' });
+		state.destroy();
 	});
 });

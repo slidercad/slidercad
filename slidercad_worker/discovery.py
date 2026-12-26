@@ -547,6 +547,11 @@ def build_model_info(
     return info
 
 
+def is_skipped_dir(name: str, *, at_root: bool) -> bool:
+    """Whether discovery leaves a folder of this name alone, anywhere or (`at_root`) directly in a library root."""
+    return name.startswith(".") or name in ALWAYS_SKIP_DIRS or (at_root and name in ROOT_ONLY_SKIP_DIRS)
+
+
 def iter_model_files(root: Path, *, library_root: Path | None = None) -> Iterator[Path]:
     """Every file under `root` that could be a model, in a stable order.
 
@@ -557,8 +562,7 @@ def iter_model_files(root: Path, *, library_root: Path | None = None) -> Iterato
     lib_root = library_root if library_root is not None else root
     for dirpath, dirnames, filenames in os.walk(root):
         is_root = Path(dirpath) == lib_root
-        skip = (ALWAYS_SKIP_DIRS | ROOT_ONLY_SKIP_DIRS) if is_root else ALWAYS_SKIP_DIRS
-        dirnames[:] = sorted(d for d in dirnames if d not in skip and not d.startswith("."))
+        dirnames[:] = sorted(d for d in dirnames if not is_skipped_dir(d, at_root=is_root))
         for fname in sorted(filenames):
             if not fname.endswith(".py"):
                 continue

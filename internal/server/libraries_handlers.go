@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -494,11 +493,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		},
 		AfterSwap: func() {
 			defer s.libraryOpMu.Unlock()
-			if roots := s.cfgStore.Get().LibraryRoots(); len(roots) > 0 {
-				if err := s.watcher.Watch(roots); err != nil {
-					log.Printf("Watcher restart after library update: %v", err)
-				}
-			}
+			s.rewatchLibraries()
 		},
 		Persist: func(origin config.LibraryOrigin) error { return s.setLibraryOrigin(lib.ID, root, origin) },
 	}, progress)

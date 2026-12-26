@@ -81,34 +81,46 @@ func copyEmbeddedFS(src fs.FS, targetDir string) error {
 	})
 }
 
-func validateScaffoldModelName(raw string) (string, error) {
-	name := strings.TrimSpace(raw)
-	if strings.HasSuffix(strings.ToLower(name), ".py") {
-		name = strings.TrimSpace(name[:len(name)-3])
-	}
+// validateEntryName applies the rules every name SliderCAD creates in a library must pass. what
+// is what is being named, "Model" or "Folder".
+func validateEntryName(what, name string) error {
 	if name == "" || len(name) > 64 {
-		return "", fmt.Errorf("Model name must be 1–64 characters.")
+		return fmt.Errorf("%s name must be 1–64 characters.", what)
 	}
 	if name == "." || name == ".." || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") {
-		return "", fmt.Errorf("Model name cannot start or end with a dot.")
+		return fmt.Errorf("%s name cannot start or end with a dot.", what)
 	}
 	if strings.Contains(name, "..") {
-		return "", fmt.Errorf("Model name cannot contain '..'.")
+		return fmt.Errorf("%s name cannot contain '..'.", what)
 	}
 	hasAlphaNum := false
 	for _, r := range name {
 		if r < 32 || r == 127 {
-			return "", fmt.Errorf("Model name contains control characters.")
+			return fmt.Errorf("%s name contains control characters.", what)
 		}
 		if strings.ContainsRune(`/\\:*?"<>|`, r) {
-			return "", fmt.Errorf("Model name cannot contain path separators or OS-reserved characters (/ \\ : * ? \" < > |).")
+			return fmt.Errorf("%s name cannot contain path separators or OS-reserved characters (/ \\ : * ? \" < > |).", what)
 		}
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
 			hasAlphaNum = true
 		}
 	}
 	if !hasAlphaNum {
-		return "", fmt.Errorf("Model name must include at least one letter or number.")
+		return fmt.Errorf("%s name must include at least one letter or number.", what)
+	}
+	if isWindowsReservedDeviceName(name) {
+		return fmt.Errorf("%s name %q is a reserved Windows filename.", what, name)
+	}
+	return nil
+}
+
+func validateScaffoldModelName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if strings.HasSuffix(strings.ToLower(name), ".py") {
+		name = strings.TrimSpace(name[:len(name)-3])
+	}
+	if err := validateEntryName("Model", name); err != nil {
+		return "", err
 	}
 	if strings.HasPrefix(name, "_") {
 		return "", fmt.Errorf("Model name cannot start with '_' (ignored by model discovery).")
@@ -120,9 +132,6 @@ func validateScaffoldModelName(raw string) (string, error) {
 	// would create a model nobody can see.
 	if setup.SkippedByDiscovery(name, true) {
 		return "", fmt.Errorf("Model name %q is reserved (SliderCAD does not list folders with that name at a library root).", name)
-	}
-	if isWindowsReservedDeviceName(name) {
-		return "", fmt.Errorf("Model name %q is a reserved Windows filename.", name)
 	}
 	return name, nil
 }

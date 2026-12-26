@@ -24,7 +24,7 @@ func wantBody(t *testing.T, got string, want string) {
 func TestModelListWithNoLibraries(t *testing.T) {
 	srv := newTestServer(t, nil)
 	rec := mustServe(t, srv, http.MethodGet, "/api/models", nil)
-	wantBody(t, rec.Body.String(), `{"ok":true,"libraries":[],"models":[],"library_errors":{}}`)
+	wantBody(t, rec.Body.String(), `{"ok":true,"libraries":[],"models":[],"library_errors":{},"empty_folders":[]}`)
 }
 
 func TestErrorWithoutTraceback(t *testing.T) {

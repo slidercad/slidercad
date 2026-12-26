@@ -19,17 +19,18 @@ shared reference library).
   can download the official **SliderCAD Models** library (`slidercad-models/`)
   to use and learn from.
 - **Read-only libraries:** SliderCAD does not change files in a read-only
-  library: no new models, renames, saving defaults to source, or library
-  presets. Presets you save to your own settings still work, so you can keep
-  your own sizes for any model. Setup marks the libraries it downloads
-  read-only, because an update would replace your changes. A folder you add
-  yourself starts read-only when its `library.json` declares a `"source"`, the
-  address it is published at, since it was most likely downloaded too. Click the
-  padlock in Manage Libraries to change either, for example if you maintain that
-  library yourself. Read-only stops SliderCAD, not your AI assistant, so when a
-  file appears or changes in a read-only library SliderCAD says so, once per
-  library each session, and offers to move new models to your own library
-  (**Move**), to leave them (**Leave it**), or to unlock the library.
+  library: no new models or folders, renames, deleted folders, saving defaults
+  to source, or library presets. Presets you save to your own settings still
+  work, so you can keep your own sizes for any model. Setup marks the libraries
+  it downloads read-only, because an update would replace your changes. A folder
+  you add yourself starts read-only when its `library.json` declares a
+  `"source"`, the address it is published at, since it was most likely
+  downloaded too. Click the padlock in Manage Libraries to change either, for
+  example if you maintain that library yourself. Read-only stops SliderCAD, not
+  your AI assistant, so when a file appears or changes in a read-only library
+  SliderCAD says so, once per library each session, and offers to move new
+  models to your own library (**Move**), to leave them (**Leave it**), or to
+  unlock the library.
 
 - **No magic folder names:** A file's role never depends on what folder it sits
   in — organize by project, domain (`gridfinity/`), or type (`models/`,
