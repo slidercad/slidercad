@@ -3,6 +3,7 @@
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { BASE_DEFAULT_LABEL, BASE_PRESET_KEY, isCustomBaseLabel } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
+	import { submitOnCtrlEnter } from '../lib/submitShortcut';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import FormField from './FormField.svelte';
@@ -94,6 +95,7 @@
 				bind:value={description}
 				disabled={saving}
 				rows="2"
+				onkeydown={submitOnCtrlEnter}
 				class="textarea-bordered textarea w-full resize-none text-xs leading-snug"></textarea>
 		</FormField>
 

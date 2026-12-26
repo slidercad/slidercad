@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Ctrl+Enter (Cmd+Enter on macOS) saves or sends from a dialog's multi-line text box**: a preset's description, its verification notes and a request to your AI agent.
+
 ## [0.14.3] - 2026-12-25
 
 ### Changed
