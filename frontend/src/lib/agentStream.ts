@@ -1,48 +1,10 @@
 import { WAILS_RUNTIME_URL } from './desktopWindow';
+import type { AgentState } from './types';
 
 /**
  * The connection to the AI agent SliderCAD runs, over a Wails stream. Only the desktop window has one:
  * it does not go through the HTTP API. internal/agent/manager.go is the other end.
  */
-
-interface AgentInfo {
-	id: string;
-	label: string;
-	/** Whether it can reopen its last conversation. */
-	can_continue: boolean;
-	/** Whether a running session notices a changed skill. The others need a new one. */
-	reloads_skills: boolean;
-}
-
-interface AgentSessionInfo {
-	/** Tells sessions apart. */
-	id: number;
-	agent_id: string;
-	agent_label: string;
-	can_continue: boolean;
-	library_id: string;
-	library_name: string;
-	/** Where the agent started: the library's folder. */
-	folder: string;
-	/** In Unix milliseconds. */
-	started_at: number;
-	running: boolean;
-	/** How it ended: stopped by SliderCAD, or by itself with an exit code. */
-	stopped: boolean;
-	exit_code: number;
-}
-
-export interface AgentState {
-	/** Set until the agents on this computer are known. */
-	looking: boolean;
-	agents: AgentInfo[];
-	/** The IDs of the agents the user has run, the latest first. */
-	recent: string[];
-	/** The one that runs, or the last one until another starts. */
-	session: AgentSessionInfo | null;
-	/** Why the last start failed. */
-	error?: string;
-}
 
 /** A terminal's size, in characters. */
 export interface TerminalSize {

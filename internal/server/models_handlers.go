@@ -15,6 +15,66 @@ import (
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
+// modelsResponse lists the libraries and the models found in them.
+//
+//ts:export
+type modelsResponse struct {
+	OK            bool               `json:"ok"`
+	Libraries     []config.Library   `json:"libraries"`
+	Models        []worker.ModelInfo `json:"models"`
+	LibraryErrors map[string]string  `json:"library_errors"`
+	// EmptyFolders are the folders holding nothing, which no model's path shows.
+	EmptyFolders []worker.EmptyFolder `json:"empty_folders"`
+	// LibrariesWithReadme has the IDs of the libraries with a README.md at their root. It is
+	// absent when no library is configured.
+	LibrariesWithReadme *[]string `json:"libraries_with_readme,omitempty"`
+}
+
+// modelDetailResponse is one model with its parameters and presets.
+//
+//ts:export
+type modelDetailResponse struct {
+	presetsResponse
+	Model    worker.ModelInfo    `json:"model"`
+	Fields   []worker.ParamField `json:"fields"`
+	Defaults map[string]any      `json:"defaults"`
+}
+
+// modelTagsRequest replaces a model's tags of one scope.
+//
+//ts:export
+type modelTagsRequest struct {
+	// Scope is "library" or "user"; left out, the library unless it is read-only.
+	Scope string   `json:"scope,omitempty"`
+	Tags  []string `json:"tags"`
+}
+
+//ts:export
+type modelTagsResponse struct {
+	OK          bool     `json:"ok"`
+	Tags        []string `json:"tags"`
+	LibraryTags []string `json:"library_tags"`
+	UserTags    []string `json:"user_tags"`
+}
+
+// updateDefaultsRequest asks to preview, or write, the current values as the model's defaults.
+//
+//ts:export
+type updateDefaultsRequest struct {
+	presetValuesRequest
+	DryRun bool `json:"dry_run"`
+	// ExpectedSHA256 is the file's hash from the preview; writing requires it.
+	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
+}
+
+// renameModelRequest changes a model's display name, its file name, or both.
+//
+//ts:export
+type renameModelRequest struct {
+	Name     *string `json:"name,omitempty"`
+	FileStem *string `json:"file_stem,omitempty"`
+}
+
 // validModelID reports whether id has the shape of a model ID, "<library_id>/<rel_local_id>".
 func validModelID(id string) bool {
 	isControl := func(r rune) bool { return r < 32 || r == 127 }
@@ -41,10 +101,13 @@ func extractModelID(w http.ResponseWriter, r *http.Request) (string, bool) {
 // attachModelSummary adds what the worker does not know about a model: its tags, its presets and
 // whether it has a README.
 func attachModelSummary(m *worker.ModelInfo) {
+	// The page takes both for lists, so neither may be null.
+	m.Folders = nonNilStrings(m.Folders)
+	m.FolderLabels = nonNilStrings(m.FolderLabels)
 	if m.Dir == "" {
 		return
 	}
-	summary := presets.LoadModelSummary(m.ID, m.Dir, m.Role == "spec")
+	summary := presets.LoadModelSummary(m.ID, m.Dir, m.Role == worker.RoleSpec)
 	m.Tags = summary.Tags
 	m.LibraryTags = summary.LibraryTags
 	m.UserTags = summary.UserTags
@@ -73,12 +136,12 @@ func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.Mod
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
 	if len(cfg.Libraries) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":             true,
-			"libraries":      []config.Library{},
-			"models":         []worker.ModelInfo{},
-			"library_errors": map[string]string{},
-			"empty_folders":  []worker.EmptyFolder{},
+		writeJSON(w, http.StatusOK, modelsResponse{
+			OK:            true,
+			Libraries:     []config.Library{},
+			Models:        []worker.ModelInfo{},
+			LibraryErrors: map[string]string{},
+			EmptyFolders:  []worker.EmptyFolder{},
 		})
 		return
 	}
@@ -104,13 +167,14 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	for i := range models {
 		attachModelSummary(&models[i])
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                    true,
-		"libraries":             cfg.Libraries,
-		"models":                models,
-		"library_errors":        libErrors,
-		"empty_folders":         emptyFolders,
-		"libraries_with_readme": librariesWithReadme(cfg.Libraries),
+	withReadme := librariesWithReadme(cfg.Libraries)
+	writeJSON(w, http.StatusOK, modelsResponse{
+		OK:                  true,
+		Libraries:           cfg.Libraries,
+		Models:              models,
+		LibraryErrors:       libErrors,
+		EmptyFolders:        emptyFolders,
+		LibrariesWithReadme: &withReadme,
 	})
 }
 
@@ -156,16 +220,14 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attachModelSummary(&schema.Model)
-	answer["model"] = schema.Model
-	answer["fields"] = schema.Fields
-	answer["defaults"] = schema.Defaults
-	if schema.Fields == nil {
-		answer["fields"] = []worker.ParamField{}
+	detail := modelDetailResponse{presetsResponse: *answer, Model: schema.Model, Fields: schema.Fields, Defaults: schema.Defaults}
+	if detail.Fields == nil {
+		detail.Fields = []worker.ParamField{}
 	}
-	if schema.Defaults == nil {
-		answer["defaults"] = map[string]any{}
+	if detail.Defaults == nil {
+		detail.Defaults = map[string]any{}
 	}
-	writeJSON(w, http.StatusOK, answer)
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
@@ -173,10 +235,7 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Scope string   `json:"scope"`
-		Tags  []string `json:"tags"`
-	}
+	var req modelTagsRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -214,11 +273,11 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"tags":         nonNilStrings(summary.Tags),
-		"library_tags": nonNilStrings(summary.LibraryTags),
-		"user_tags":    nonNilStrings(summary.UserTags),
+	writeJSON(w, http.StatusOK, modelTagsResponse{
+		OK:          true,
+		Tags:        nonNilStrings(summary.Tags),
+		LibraryTags: nonNilStrings(summary.LibraryTags),
+		UserTags:    nonNilStrings(summary.UserTags),
 	})
 }
 
@@ -227,12 +286,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	var req struct {
-		Params           map[string]any    `json:"params"`
-		ComponentPresets map[string]string `json:"component_presets,omitempty"`
-		DryRun           bool              `json:"dry_run"`
-		ExpectedSHA256   string            `json:"expected_sha256"`
-	}
+	var req updateDefaultsRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -283,10 +337,7 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Name     *string `json:"name"`
-		FileStem *string `json:"file_stem"`
-	}
+	var req renameModelRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}

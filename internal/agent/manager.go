@@ -37,6 +37,8 @@ type Conn interface {
 }
 
 // State is what the pane shows besides the terminal's text.
+//
+//ts:export AgentState
 type State struct {
 	// Looking is set until the agents on this computer are known.
 	Looking bool `json:"looking"`
@@ -59,6 +61,9 @@ type outbox struct {
 	closed bool
 }
 
+// AgentInfo is one agent found on this computer.
+//
+//ts:export
 type AgentInfo struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
@@ -68,6 +73,9 @@ type AgentInfo struct {
 	ReloadsSkills bool `json:"reloads_skills"`
 }
 
+// SessionInfo is the agent that runs, or ran last.
+//
+//ts:export AgentSessionInfo
 type SessionInfo struct {
 	// ID tells sessions apart. Output belongs to the session of the last State before it.
 	ID          int    `json:"id"`
@@ -81,7 +89,7 @@ type SessionInfo struct {
 	// StartedAt is in Unix milliseconds.
 	StartedAt int64 `json:"started_at"`
 	Running   bool  `json:"running"`
-	// Stopped and ExitCode say how it ended: by SliderCAD, or by itself with a code.
+	// How it ended: stopped by SliderCAD, or by itself with an exit code.
 	Stopped  bool `json:"stopped"`
 	ExitCode int  `json:"exit_code"`
 }

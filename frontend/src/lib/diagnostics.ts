@@ -1,4 +1,5 @@
 import { reportPageError } from './api';
+import type { PageError } from './types';
 
 export const BUG_REPORT_URL = 'https://github.com/slidercad/slidercad/issues/new?template=bug_report.yml';
 
@@ -6,11 +7,6 @@ export const BUG_REPORT_URL = 'https://github.com/slidercad/slidercad/issues/new
 const MAX_PAGE_ERRORS = 50;
 const MAX_MESSAGE_CHARS = 1024;
 const MAX_STACK_CHARS = 8192;
-
-export interface PageError {
-	message: string;
-	stack: string;
-}
 
 /**
  * What to log for something that was thrown and not caught, or null when it is not a fault: a

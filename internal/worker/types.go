@@ -13,24 +13,64 @@ type LibrarySpec struct {
 	Path string `json:"path"`
 }
 
+// ModelRole is the part a model plays in composition, declared with __role__.
+type ModelRole string
+
+const (
+	RoleModel     ModelRole = "model"
+	RoleComponent ModelRole = "component"
+	RoleSpec      ModelRole = "spec"
+)
+
+// FieldType is the kind of value a parameter field holds, which decides its control.
+//
+//ts:export ParamFieldType
+type FieldType string
+
+const (
+	FieldBool  FieldType = "bool"
+	FieldInt   FieldType = "int"
+	FieldFloat FieldType = "float"
+	FieldStr   FieldType = "str"
+	FieldEnum  FieldType = "enum"
+	FieldGroup FieldType = "group"
+	FieldList  FieldType = "list"
+)
+
+// DynamicKey is a keyword of a field or group that a model may compute with a function.
+type DynamicKey string
+
+const (
+	DynamicMin        DynamicKey = "min"
+	DynamicMax        DynamicKey = "max"
+	DynamicWhen       DynamicKey = "when"
+	DynamicCompatible DynamicKey = "compatible"
+	DynamicPreset     DynamicKey = "preset"
+)
+
+// ModelInfo is what discovery knows about one model file, without running it.
+//
+//ts:export
 type ModelInfo struct {
-	ID           string   `json:"id"`
-	LocalID      string   `json:"local_id"`
-	LibraryID    string   `json:"library_id"`
-	LibraryName  string   `json:"library_name"`
-	Role         string   `json:"role,omitempty"`
-	Folders      []string `json:"folders"`
-	FolderLabels []string `json:"folder_labels"`
-	Name         string   `json:"name"`
-	Path         string   `json:"path"`
-	RelPath      string   `json:"rel_path"`
-	PresetsPath  string   `json:"presets_path,omitempty"`
-	Description  string   `json:"description"`
-	ParamsClass  string   `json:"params_class"`
-	Entrypoint   string   `json:"entrypoint"`
-	HasPreview   bool     `json:"has_preview,omitempty"`
-	// Pointer so a plain script (false) survives the round trip, and a file
-	// that has never parsed (absent) stays distinguishable from one that has.
+	ID          string `json:"id"`
+	LocalID     string `json:"local_id"`
+	LibraryID   string `json:"library_id"`
+	LibraryName string `json:"library_name"`
+	// Role is the part this model plays in composition; declared via __role__.
+	Role         ModelRole `json:"role,omitempty"`
+	Folders      []string  `json:"folders"`
+	FolderLabels []string  `json:"folder_labels"`
+	Name         string    `json:"name"`
+	Path         string    `json:"path"`
+	RelPath      string    `json:"rel_path"`
+	PresetsPath  string    `json:"presets_path,omitempty"`
+	Description  string    `json:"description"`
+	ParamsClass  string    `json:"params_class"`
+	Entrypoint   string    `json:"entrypoint"`
+	HasPreview   bool      `json:"has_preview,omitempty"`
+	// Parametric says whether the model exposes a parameter schema. It is absent for a file that
+	// has never parsed, of which nothing is known yet: test for false to find a plain script.
+	// A pointer, so false survives the round trip and absent stays distinct from it.
 	Parametric *bool  `json:"parametric,omitempty"`
 	ParseError string `json:"parse_error,omitempty"`
 	// Diagnostics are naming near misses discovery noticed, such as a `build`
@@ -50,9 +90,14 @@ type ModelInfo struct {
 
 // Diagnostic is one structured hint about a model file, stable enough for a
 // UI banner or a future command-line check to share.
+//
+//ts:export ModelDiagnostic
 type Diagnostic struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
+	// Code is entrypoint-misnamed, entrypoint-missing or params-misnamed.
+	Code string `json:"code"`
+	// Message says what to do, in a sentence naming the fix.
+	Message string `json:"message"`
+	// Symbol is the name in the file the hint is about.
 	Symbol    string `json:"symbol"`
 	Suggested string `json:"suggested"`
 }
@@ -135,16 +180,21 @@ type MissingRequirement struct {
 	Source string `json:"source"`
 }
 
+// ParamField is one parameter in a model's schema, or a group of them.
+//
+//ts:export
 type ParamField struct {
-	Name            string          `json:"name"`
-	Path            string          `json:"path"`
-	Label           string          `json:"label"`
-	Type            string          `json:"type"`              // bool, int, float, str, enum, group, list
-	Default         json.RawMessage `json:"default,omitempty"` // absent for a required spec field; RawMessage keeps explicit null
+	Name  string    `json:"name"`
+	Path  string    `json:"path"`
+	Label string    `json:"label"`
+	Type  FieldType `json:"type"`
+	// Default is absent on a spec's fields, which have none: its values live in its presets.
+	// RawMessage keeps an explicit null.
+	Default         json.RawMessage `json:"default,omitempty"`
 	GroupDefaults   map[string]any  `json:"group_defaults,omitempty"`
 	ComponentID     string          `json:"component_id,omitempty"`
 	ComponentName   string          `json:"component_name,omitempty"`
-	ComponentRole   string          `json:"component_role,omitempty"`
+	ComponentRole   ModelRole       `json:"component_role,omitempty"`
 	ComponentPreset string          `json:"component_preset,omitempty"`
 	PinnedParams    map[string]any  `json:"pinned_params,omitempty"`
 	// Bind maps a child field to the path of the value it copies, from group(bind=...).
@@ -160,8 +210,9 @@ type ParamField struct {
 	Step        *float64          `json:"step,omitempty"`
 	Children    []ParamField      `json:"children,omitempty"`
 	Item        *ParamField       `json:"item,omitempty"`
-	// Dynamic lists the keywords (min, max, when, compatible) the model computes with a function.
-	Dynamic []string `json:"dynamic,omitempty"`
+	// Dynamic lists the keywords the model computes from the other values with a function; the
+	// fixed key is then absent.
+	Dynamic []DynamicKey `json:"dynamic,omitempty"`
 }
 
 // ErrorDetail is what the worker adds to a failure beyond its message: the Python
@@ -203,6 +254,7 @@ type ExportOptions struct {
 	AngularDeflection *float64 `json:"angular_deflection,omitempty"`
 }
 
+//ts:export
 type DefaultChange struct {
 	Path       string `json:"path"`
 	Line       int    `json:"line"`
@@ -212,6 +264,7 @@ type DefaultChange struct {
 	NewLiteral string `json:"new_literal"`
 }
 
+//ts:export
 type UnsupportedDefaultChange struct {
 	Path          string `json:"path"`
 	Reason        string `json:"reason"`
@@ -222,6 +275,7 @@ type UnsupportedDefaultChange struct {
 	InLibrary     bool   `json:"in_library,omitempty"`
 }
 
+//ts:export
 type UpdateDefaultsResponse struct {
 	OK          bool                       `json:"ok"`
 	File        string                     `json:"file,omitempty"`
@@ -234,6 +288,7 @@ type UpdateDefaultsResponse struct {
 	ErrorDetail
 }
 
+//ts:export
 type RenameModelResponse struct {
 	OK         bool   `json:"ok"`
 	OldModelID string `json:"old_model_id,omitempty"`

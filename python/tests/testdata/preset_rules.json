@@ -1,0 +1,1008 @@
+{
+	"about": "The preset rules the page repeats (frontend/src/lib/params.ts) from the preset engine (python/slidercad/presets.py). Vitest and pytest both run these cases, so that the app shows what a script and slidercad-cli get. bind: what bind= makes of values. picks: the component preset each linked group is on. group_values: what a group takes when a component preset is picked for it; resolved_params is what the server sends with each preset.",
+	"bind": [
+		{
+			"name": "a target takes its source from the level that declares the group",
+			"fields": [
+				{ "name": "width", "path": "width", "type": "float" },
+				{
+					"name": "lid",
+					"path": "lid",
+					"type": "group",
+					"children": [
+						{ "name": "width", "path": "lid.width", "type": "float" },
+						{ "name": "height", "path": "lid.height", "type": "float" }
+					],
+					"bind": { "width": "width" }
+				}
+			],
+			"values": { "width": 40, "lid": { "width": 1, "height": 2 } },
+			"want": { "width": 40, "lid": { "width": 40, "height": 2 } }
+		},
+		{
+			"name": "outer groups bind first, so an inner one copies what the outer just set",
+			"fields": [
+				{ "name": "width", "path": "width", "type": "float" },
+				{
+					"name": "body",
+					"path": "body",
+					"type": "group",
+					"children": [
+						{ "name": "span", "path": "body.span", "type": "float" },
+						{
+							"name": "rib",
+							"path": "body.rib",
+							"type": "group",
+							"children": [{ "name": "length", "path": "body.rib.length", "type": "float" }],
+							"bind": { "length": "span" }
+						}
+					],
+					"bind": { "span": "width" }
+				}
+			],
+			"values": { "width": 40, "body": { "span": 1, "rib": { "length": 2 } } },
+			"want": { "width": 40, "body": { "span": 40, "rib": { "length": 40 } } }
+		},
+		{
+			"name": "a source can be inside another group, and can be a whole group",
+			"fields": [
+				{
+					"name": "grid",
+					"path": "grid",
+					"type": "group",
+					"children": [
+						{ "name": "pitch", "path": "grid.pitch", "type": "float" },
+						{
+							"name": "cell",
+							"path": "grid.cell",
+							"type": "group",
+							"children": [{ "name": "x", "path": "grid.cell.x", "type": "float" }]
+						}
+					]
+				},
+				{
+					"name": "tray",
+					"path": "tray",
+					"type": "group",
+					"children": [
+						{ "name": "pitch", "path": "tray.pitch", "type": "float" },
+						{
+							"name": "cell",
+							"path": "tray.cell",
+							"type": "group",
+							"children": [{ "name": "x", "path": "tray.cell.x", "type": "float" }]
+						}
+					],
+					"bind": { "pitch": "grid.pitch", "cell": "grid.cell" }
+				}
+			],
+			"values": { "grid": { "pitch": 42, "cell": { "x": 3 } }, "tray": { "pitch": 0, "cell": { "x": 0 } } },
+			"want": { "grid": { "pitch": 42, "cell": { "x": 3 } }, "tray": { "pitch": 42, "cell": { "x": 3 } } }
+		},
+		{
+			"name": "a disabled group stays disabled",
+			"fields": [
+				{ "name": "width", "path": "width", "type": "float" },
+				{
+					"name": "lid",
+					"path": "lid",
+					"type": "group",
+					"children": [{ "name": "width", "path": "lid.width", "type": "float" }],
+					"bind": { "width": "width" },
+					"nullable": true
+				}
+			],
+			"values": { "width": 40, "lid": null },
+			"want": { "width": 40, "lid": null }
+		},
+		{
+			"name": "a null source is copied as null",
+			"fields": [
+				{ "name": "chamfer", "path": "chamfer", "type": "float" },
+				{
+					"name": "lid",
+					"path": "lid",
+					"type": "group",
+					"children": [{ "name": "chamfer", "path": "lid.chamfer", "type": "float" }],
+					"bind": { "chamfer": "chamfer" }
+				}
+			],
+			"values": { "chamfer": null, "lid": { "chamfer": 1 } },
+			"want": { "chamfer": null, "lid": { "chamfer": null } }
+		},
+		{
+			"name": "a source inside a disabled group gives null",
+			"fields": [
+				{
+					"name": "grid",
+					"path": "grid",
+					"type": "group",
+					"children": [{ "name": "pitch", "path": "grid.pitch", "type": "float" }],
+					"nullable": true
+				},
+				{
+					"name": "lid",
+					"path": "lid",
+					"type": "group",
+					"children": [{ "name": "pitch", "path": "lid.pitch", "type": "float" }],
+					"bind": { "pitch": "grid.pitch" }
+				}
+			],
+			"values": { "grid": null, "lid": { "pitch": 7 } },
+			"want": { "grid": null, "lid": { "pitch": null } }
+		}
+	],
+	"picks": [
+		{
+			"name": "a group nobody picked for is on the preset it declares, else Base",
+			"fields": [
+				{
+					"name": "a",
+					"path": "a",
+					"type": "group",
+					"children": [{ "name": "d", "path": "a.d", "type": "float" }],
+					"component_id": "lib/screw",
+					"component_preset": "m4"
+				},
+				{
+					"name": "b",
+					"path": "b",
+					"type": "group",
+					"children": [{ "name": "d", "path": "b.d", "type": "float" }],
+					"component_id": "lib/screw"
+				}
+			],
+			"components": {
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": null,
+			"want": { "a": "m4", "b": "base" }
+		},
+		{
+			"name": "the preset names a group's pick",
+			"fields": [
+				{
+					"name": "a",
+					"path": "a",
+					"type": "group",
+					"children": [{ "name": "d", "path": "a.d", "type": "float" }],
+					"component_id": "lib/screw",
+					"component_preset": "m4"
+				},
+				{
+					"name": "b",
+					"path": "b",
+					"type": "group",
+					"children": [{ "name": "d", "path": "b.d", "type": "float" }],
+					"component_id": "lib/screw"
+				}
+			],
+			"components": {
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": { "component_presets": { "b": " m5 ", "a": "  " } },
+			"want": { "a": "m4", "b": "m5" }
+		},
+		{
+			"name": "the user's changes to a preset go on top of its picks",
+			"fields": [
+				{
+					"name": "a",
+					"path": "a",
+					"type": "group",
+					"children": [{ "name": "d", "path": "a.d", "type": "float" }],
+					"component_id": "lib/screw"
+				},
+				{
+					"name": "b",
+					"path": "b",
+					"type": "group",
+					"children": [{ "name": "d", "path": "b.d", "type": "float" }],
+					"component_id": "lib/screw"
+				}
+			],
+			"components": {
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": {
+				"component_presets": { "a": "m3", "b": "m3" },
+				"user_layer": { "component_presets": { "b": "m5" } }
+			},
+			"want": { "a": "m3", "b": "m5" }
+		},
+		{
+			"name": "a component's preset picks for the groups inside it",
+			"fields": [
+				{
+					"name": "latch",
+					"path": "latch",
+					"type": "group",
+					"children": [
+						{ "name": "gap", "path": "latch.gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "latch.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"component_id": "lib/latch"
+				}
+			],
+			"components": {
+				"lib/latch": {
+					"defaults": { "gap": 1, "screw": { "d": 3 } },
+					"fields": [
+						{ "name": "gap", "path": "gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"presets": [{ "key": "heavy", "params": { "gap": 2 }, "component_presets": { "screw": "m5" } }]
+				},
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": { "component_presets": { "latch": "heavy" } },
+			"want": { "latch": "heavy", "latch.screw": "m5" }
+		},
+		{
+			"name": "the model's preset overrides a pick the component's preset made inside it",
+			"fields": [
+				{
+					"name": "latch",
+					"path": "latch",
+					"type": "group",
+					"children": [
+						{ "name": "gap", "path": "latch.gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "latch.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"component_id": "lib/latch"
+				}
+			],
+			"components": {
+				"lib/latch": {
+					"defaults": { "gap": 1, "screw": { "d": 3 } },
+					"fields": [
+						{ "name": "gap", "path": "gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"presets": [{ "key": "heavy", "params": { "gap": 2 }, "component_presets": { "screw": "m5" } }]
+				},
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": { "component_presets": { "latch.screw": "m4", "latch": "heavy" } },
+			"want": { "latch": "heavy", "latch.screw": "m4" }
+		},
+		{
+			"name": "inside a component on Base, its groups are on the presets it declares",
+			"fields": [
+				{
+					"name": "latch",
+					"path": "latch",
+					"type": "group",
+					"children": [
+						{ "name": "gap", "path": "latch.gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "latch.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"component_id": "lib/latch"
+				}
+			],
+			"components": {
+				"lib/latch": {
+					"defaults": { "gap": 1, "screw": { "d": 3 } },
+					"fields": [
+						{ "name": "gap", "path": "gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"presets": [{ "key": "heavy", "params": { "gap": 2 }, "component_presets": { "screw": "m5" } }]
+				},
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": null,
+			"want": { "latch": "base", "latch.screw": "m3" }
+		},
+		{
+			"name": "a linked group inside a plain group is found, a hidden one is not",
+			"fields": [
+				{
+					"name": "box",
+					"path": "box",
+					"type": "group",
+					"children": [
+						{
+							"name": "screw",
+							"path": "box.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "box.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m4"
+						}
+					]
+				},
+				{
+					"name": "spare",
+					"path": "spare",
+					"type": "group",
+					"children": [{ "name": "d", "path": "spare.d", "type": "float" }],
+					"component_id": "lib/screw",
+					"hidden": true
+				}
+			],
+			"components": {
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": { "component_presets": { "spare": "m5", "nowhere": "m5" } },
+			"want": { "box.screw": "m4" }
+		},
+		{
+			"name": "a group the model hides inside a component is left out",
+			"fields": [
+				{
+					"name": "latch",
+					"path": "latch",
+					"type": "group",
+					"children": [
+						{ "name": "gap", "path": "latch.gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "latch.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3",
+							"hidden": true
+						}
+					],
+					"component_id": "lib/latch"
+				}
+			],
+			"components": {
+				"lib/latch": {
+					"defaults": { "gap": 1, "screw": { "d": 3 } },
+					"fields": [
+						{ "name": "gap", "path": "gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"presets": [{ "key": "heavy", "params": { "gap": 2 }, "component_presets": { "screw": "m5" } }]
+				},
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": { "component_presets": { "latch": "heavy" } },
+			"want": { "latch": "heavy" }
+		},
+		{
+			"name": "a component that cannot be loaded keeps its pick",
+			"fields": [
+				{
+					"name": "latch",
+					"path": "latch",
+					"type": "group",
+					"children": [
+						{ "name": "gap", "path": "latch.gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "latch.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"component_id": "lib/latch"
+				}
+			],
+			"components": {},
+			"preset": { "component_presets": { "latch": "heavy" } },
+			"want": { "latch": "heavy", "latch.screw": "m3" }
+		},
+		{
+			"name": "a component that uses itself is followed once",
+			"fields": [
+				{
+					"name": "node",
+					"path": "node",
+					"type": "group",
+					"children": [
+						{
+							"name": "node",
+							"path": "node.node",
+							"type": "group",
+							"children": [],
+							"component_id": "lib/node"
+						}
+					],
+					"component_id": "lib/node"
+				}
+			],
+			"components": {
+				"lib/node": {
+					"defaults": {},
+					"fields": [
+						{
+							"name": "node",
+							"path": "node",
+							"type": "group",
+							"children": [],
+							"component_id": "lib/node"
+						}
+					],
+					"presets": []
+				}
+			},
+			"preset": null,
+			"want": { "node": "base", "node.node": "base" }
+		}
+	],
+	"group_values": [
+		{
+			"name": "a component preset gives its values",
+			"field": {
+				"name": "plate",
+				"path": "plate",
+				"type": "group",
+				"children": [
+					{ "name": "width", "path": "plate.width", "type": "float" },
+					{
+						"name": "hole",
+						"path": "plate.hole",
+						"type": "group",
+						"children": [
+							{ "name": "d", "path": "plate.hole.d", "type": "float" },
+							{ "name": "depth", "path": "plate.hole.depth", "type": "float" }
+						]
+					},
+					{
+						"name": "lip",
+						"path": "plate.lip",
+						"type": "group",
+						"children": [{ "name": "width", "path": "plate.lip.width", "type": "float" }],
+						"bind": { "width": "width" }
+					}
+				],
+				"component_id": "lib/plate",
+				"group_defaults": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } }
+			},
+			"key": "big",
+			"components": {
+				"lib/plate": {
+					"defaults": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } },
+					"fields": [
+						{ "name": "width", "path": "width", "type": "float" },
+						{
+							"name": "hole",
+							"path": "hole",
+							"type": "group",
+							"children": [
+								{ "name": "d", "path": "hole.d", "type": "float" },
+								{ "name": "depth", "path": "hole.depth", "type": "float" }
+							]
+						},
+						{
+							"name": "lip",
+							"path": "lip",
+							"type": "group",
+							"children": [{ "name": "width", "path": "lip.width", "type": "float" }],
+							"bind": { "width": "width" }
+						}
+					],
+					"presets": [
+						{
+							"key": "base",
+							"params": {},
+							"resolved_params": {
+								"width": 10,
+								"hole": { "d": 3, "depth": 5 },
+								"lip": { "width": 10 }
+							}
+						},
+						{
+							"key": "big",
+							"params": { "width": 30, "hole": { "d": 6 } },
+							"resolved_params": {
+								"width": 30,
+								"hole": { "d": 6, "depth": 5 },
+								"lip": { "width": 30 }
+							}
+						}
+					]
+				}
+			},
+			"want": { "width": 30, "hole": { "d": 6, "depth": 5 }, "lip": { "width": 30 } }
+		},
+		{
+			"name": "Base gives the component's defaults",
+			"field": {
+				"name": "plate",
+				"path": "plate",
+				"type": "group",
+				"children": [
+					{ "name": "width", "path": "plate.width", "type": "float" },
+					{
+						"name": "hole",
+						"path": "plate.hole",
+						"type": "group",
+						"children": [
+							{ "name": "d", "path": "plate.hole.d", "type": "float" },
+							{ "name": "depth", "path": "plate.hole.depth", "type": "float" }
+						]
+					},
+					{
+						"name": "lip",
+						"path": "plate.lip",
+						"type": "group",
+						"children": [{ "name": "width", "path": "plate.lip.width", "type": "float" }],
+						"bind": { "width": "width" }
+					}
+				],
+				"component_id": "lib/plate",
+				"group_defaults": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } }
+			},
+			"key": "base",
+			"components": {
+				"lib/plate": {
+					"defaults": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } },
+					"fields": [
+						{ "name": "width", "path": "width", "type": "float" },
+						{
+							"name": "hole",
+							"path": "hole",
+							"type": "group",
+							"children": [
+								{ "name": "d", "path": "hole.d", "type": "float" },
+								{ "name": "depth", "path": "hole.depth", "type": "float" }
+							]
+						},
+						{
+							"name": "lip",
+							"path": "lip",
+							"type": "group",
+							"children": [{ "name": "width", "path": "lip.width", "type": "float" }],
+							"bind": { "width": "width" }
+						}
+					],
+					"presets": [
+						{
+							"key": "base",
+							"params": {},
+							"resolved_params": {
+								"width": 10,
+								"hole": { "d": 3, "depth": 5 },
+								"lip": { "width": 10 }
+							}
+						},
+						{
+							"key": "big",
+							"params": { "width": 30, "hole": { "d": 6 } },
+							"resolved_params": {
+								"width": 30,
+								"hole": { "d": 6, "depth": 5 },
+								"lip": { "width": 30 }
+							}
+						}
+					]
+				}
+			},
+			"want": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } }
+		},
+		{
+			"name": "a preset the component no longer has gives its defaults",
+			"field": {
+				"name": "plate",
+				"path": "plate",
+				"type": "group",
+				"children": [
+					{ "name": "width", "path": "plate.width", "type": "float" },
+					{
+						"name": "hole",
+						"path": "plate.hole",
+						"type": "group",
+						"children": [
+							{ "name": "d", "path": "plate.hole.d", "type": "float" },
+							{ "name": "depth", "path": "plate.hole.depth", "type": "float" }
+						]
+					},
+					{
+						"name": "lip",
+						"path": "plate.lip",
+						"type": "group",
+						"children": [{ "name": "width", "path": "plate.lip.width", "type": "float" }],
+						"bind": { "width": "width" }
+					}
+				],
+				"component_id": "lib/plate",
+				"group_defaults": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } }
+			},
+			"key": "gone",
+			"components": {
+				"lib/plate": {
+					"defaults": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } },
+					"fields": [
+						{ "name": "width", "path": "width", "type": "float" },
+						{
+							"name": "hole",
+							"path": "hole",
+							"type": "group",
+							"children": [
+								{ "name": "d", "path": "hole.d", "type": "float" },
+								{ "name": "depth", "path": "hole.depth", "type": "float" }
+							]
+						},
+						{
+							"name": "lip",
+							"path": "lip",
+							"type": "group",
+							"children": [{ "name": "width", "path": "lip.width", "type": "float" }],
+							"bind": { "width": "width" }
+						}
+					],
+					"presets": [
+						{
+							"key": "base",
+							"params": {},
+							"resolved_params": {
+								"width": 10,
+								"hole": { "d": 3, "depth": 5 },
+								"lip": { "width": 10 }
+							}
+						},
+						{
+							"key": "big",
+							"params": { "width": 30, "hole": { "d": 6 } },
+							"resolved_params": {
+								"width": 30,
+								"hole": { "d": 6, "depth": 5 },
+								"lip": { "width": 30 }
+							}
+						}
+					]
+				}
+			},
+			"want": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } }
+		},
+		{
+			"name": "a component that cannot be loaded leaves the group its own defaults",
+			"field": {
+				"name": "plate",
+				"path": "plate",
+				"type": "group",
+				"children": [
+					{ "name": "width", "path": "plate.width", "type": "float" },
+					{
+						"name": "hole",
+						"path": "plate.hole",
+						"type": "group",
+						"children": [
+							{ "name": "d", "path": "plate.hole.d", "type": "float" },
+							{ "name": "depth", "path": "plate.hole.depth", "type": "float" }
+						]
+					},
+					{
+						"name": "lip",
+						"path": "plate.lip",
+						"type": "group",
+						"children": [{ "name": "width", "path": "plate.lip.width", "type": "float" }],
+						"bind": { "width": "width" }
+					}
+				],
+				"component_id": "lib/plate",
+				"group_defaults": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } }
+			},
+			"key": "big",
+			"components": {},
+			"want": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } }
+		},
+		{
+			"name": "pinned values win over the preset's, group by group",
+			"field": {
+				"name": "plate",
+				"path": "plate",
+				"type": "group",
+				"children": [
+					{ "name": "width", "path": "plate.width", "type": "float" },
+					{
+						"name": "hole",
+						"path": "plate.hole",
+						"type": "group",
+						"children": [
+							{ "name": "d", "path": "plate.hole.d", "type": "float" },
+							{ "name": "depth", "path": "plate.hole.depth", "type": "float" }
+						]
+					},
+					{
+						"name": "lip",
+						"path": "plate.lip",
+						"type": "group",
+						"children": [{ "name": "width", "path": "plate.lip.width", "type": "float" }],
+						"bind": { "width": "width" }
+					}
+				],
+				"component_id": "lib/plate",
+				"group_defaults": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } },
+				"pinned_params": { "hole": { "depth": 9 } }
+			},
+			"key": "big",
+			"components": {
+				"lib/plate": {
+					"defaults": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } },
+					"fields": [
+						{ "name": "width", "path": "width", "type": "float" },
+						{
+							"name": "hole",
+							"path": "hole",
+							"type": "group",
+							"children": [
+								{ "name": "d", "path": "hole.d", "type": "float" },
+								{ "name": "depth", "path": "hole.depth", "type": "float" }
+							]
+						},
+						{
+							"name": "lip",
+							"path": "lip",
+							"type": "group",
+							"children": [{ "name": "width", "path": "lip.width", "type": "float" }],
+							"bind": { "width": "width" }
+						}
+					],
+					"presets": [
+						{
+							"key": "base",
+							"params": {},
+							"resolved_params": {
+								"width": 10,
+								"hole": { "d": 3, "depth": 5 },
+								"lip": { "width": 10 }
+							}
+						},
+						{
+							"key": "big",
+							"params": { "width": 30, "hole": { "d": 6 } },
+							"resolved_params": {
+								"width": 30,
+								"hole": { "d": 6, "depth": 5 },
+								"lip": { "width": 30 }
+							}
+						}
+					]
+				}
+			},
+			"want": { "width": 30, "hole": { "d": 6, "depth": 9 }, "lip": { "width": 30 } }
+		},
+		{
+			"name": "a binding inside the component follows a pinned value",
+			"field": {
+				"name": "plate",
+				"path": "plate",
+				"type": "group",
+				"children": [
+					{ "name": "width", "path": "plate.width", "type": "float" },
+					{
+						"name": "hole",
+						"path": "plate.hole",
+						"type": "group",
+						"children": [
+							{ "name": "d", "path": "plate.hole.d", "type": "float" },
+							{ "name": "depth", "path": "plate.hole.depth", "type": "float" }
+						]
+					},
+					{
+						"name": "lip",
+						"path": "plate.lip",
+						"type": "group",
+						"children": [{ "name": "width", "path": "plate.lip.width", "type": "float" }],
+						"bind": { "width": "width" }
+					}
+				],
+				"component_id": "lib/plate",
+				"group_defaults": { "width": 12, "hole": { "d": 2, "depth": 2 }, "lip": { "width": 12 } },
+				"pinned_params": { "width": 50 }
+			},
+			"key": "big",
+			"components": {
+				"lib/plate": {
+					"defaults": { "width": 10, "hole": { "d": 3, "depth": 5 }, "lip": { "width": 10 } },
+					"fields": [
+						{ "name": "width", "path": "width", "type": "float" },
+						{
+							"name": "hole",
+							"path": "hole",
+							"type": "group",
+							"children": [
+								{ "name": "d", "path": "hole.d", "type": "float" },
+								{ "name": "depth", "path": "hole.depth", "type": "float" }
+							]
+						},
+						{
+							"name": "lip",
+							"path": "lip",
+							"type": "group",
+							"children": [{ "name": "width", "path": "lip.width", "type": "float" }],
+							"bind": { "width": "width" }
+						}
+					],
+					"presets": [
+						{
+							"key": "base",
+							"params": {},
+							"resolved_params": {
+								"width": 10,
+								"hole": { "d": 3, "depth": 5 },
+								"lip": { "width": 10 }
+							}
+						},
+						{
+							"key": "big",
+							"params": { "width": 30, "hole": { "d": 6 } },
+							"resolved_params": {
+								"width": 30,
+								"hole": { "d": 6, "depth": 5 },
+								"lip": { "width": 30 }
+							}
+						}
+					]
+				}
+			},
+			"want": { "width": 50, "hole": { "d": 6, "depth": 5 }, "lip": { "width": 50 } }
+		},
+		{
+			"name": "a component preset's pick inside it is part of its values",
+			"field": {
+				"name": "latch",
+				"path": "latch",
+				"type": "group",
+				"children": [
+					{ "name": "gap", "path": "latch.gap", "type": "float" },
+					{
+						"name": "screw",
+						"path": "latch.screw",
+						"type": "group",
+						"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+						"component_id": "lib/screw",
+						"component_preset": "m3"
+					}
+				],
+				"component_id": "lib/latch",
+				"pinned_params": { "gap": 4 }
+			},
+			"key": "heavy",
+			"components": {
+				"lib/latch": {
+					"defaults": { "gap": 1, "screw": { "d": 3 } },
+					"fields": [
+						{ "name": "gap", "path": "gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"presets": [
+						{
+							"key": "heavy",
+							"params": { "gap": 2 },
+							"component_presets": { "screw": "m5" },
+							"resolved_params": { "gap": 2, "screw": { "d": 5 } }
+						}
+					]
+				},
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m4", "params": { "d": 4 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"want": { "gap": 4, "screw": { "d": 5 } }
+		}
+	]
+}

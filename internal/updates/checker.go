@@ -42,6 +42,8 @@ type Source interface {
 }
 
 // ReleaseStatus compares the running build with the latest published release.
+//
+//ts:export AppUpdateStatus
 type ReleaseStatus struct {
 	CurrentVersion string `json:"current_version"`
 	// LatestVersion has no leading "v", and is empty when nothing is known yet.

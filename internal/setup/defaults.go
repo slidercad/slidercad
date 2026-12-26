@@ -25,15 +25,20 @@ const (
 )
 
 // DetectedProject represents an existing build123d project folder discovered on disk.
+//
+//ts:export
 type DetectedProject struct {
 	Path        string `json:"path"`
 	Name        string `json:"name"`
 	ModelCount  int    `json:"model_count"`
 	HasAgentsMD bool   `json:"has_agents_md"`
-	Source      string `json:"source,omitempty"`
+	// Source is where its library.json says the library is published; such folders start read-only.
+	Source string `json:"source,omitempty"`
 }
 
 // ProjectDirInfo summarizes the current state of a candidate project directory.
+//
+//ts:export
 type ProjectDirInfo struct {
 	Path        string `json:"path"`
 	Exists      bool   `json:"exists"`
@@ -48,6 +53,8 @@ type ProjectDirInfo struct {
 }
 
 // DefaultsResult holds OS-aware onboarding defaults and any auto-detected projects.
+//
+//ts:export SetupDefaultsResponse
 type DefaultsResult struct {
 	DefaultDownloadDir string            `json:"default_download_dir"`
 	DefaultMyModelsDir string            `json:"default_my_models_dir"`

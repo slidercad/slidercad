@@ -21,18 +21,25 @@ import (
 // The Explorer's New Folder and Delete. The page names a library and a folder in it, never a path
 // of its own, and whatever cannot be shown to be safe is refused.
 
+// createFolderRequest is the body of POST /api/libraries/{id}/folders.
+//
+//ts:export
 type createFolderRequest struct {
 	// Parent is the folder to make it in, from the library's root with forward slashes; "" for the root.
 	Parent string `json:"parent"`
 	Name   string `json:"name"`
 }
 
+//ts:export
 type createFolderResponse struct {
 	OK bool `json:"ok"`
 	// Path is the new folder, from the library's root with forward slashes.
 	Path string `json:"path"`
 }
 
+// folderContentsResponse is what deleting a folder would take with it.
+//
+//ts:export FolderContents
 type folderContentsResponse struct {
 	OK   bool   `json:"ok"`
 	Path string `json:"path"`
@@ -43,14 +50,13 @@ type folderContentsResponse struct {
 	TrashAvailable bool `json:"trash_available"`
 }
 
+// deleteFolderRequest is the body of POST /api/libraries/{id}/folders/delete.
+//
+//ts:export
 type deleteFolderRequest struct {
 	Path string `json:"path"`
 	// Fingerprint is the one the folder's contents had when the user was shown them.
 	Fingerprint string `json:"fingerprint"`
-}
-
-type deleteFolderResponse struct {
-	OK bool `json:"ok"`
 }
 
 // trashName is what the operating system calls its trash.
@@ -290,7 +296,7 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err, "folder_delete_failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, deleteFolderResponse{OK: true})
+	writeJSON(w, http.StatusOK, okResponse{OK: true})
 }
 
 type folderRemoval struct {

@@ -38,6 +38,28 @@ func nearestExistingDir(p string) string {
 	return ""
 }
 
+// dialogRequest opens a native picker at the current value of the field it fills.
+//
+//ts:export
+type dialogRequest struct {
+	Current string `json:"current"`
+}
+
+// dialogResponse is what was chosen in a native picker.
+//
+//ts:export
+type dialogResponse struct {
+	Path      string `json:"path"`
+	Cancelled bool   `json:"cancelled"`
+}
+
+// windowState is the desktop window's.
+//
+//ts:export
+type windowState struct {
+	Maximized bool `json:"maximized"`
+}
+
 // handleDialog shows a native picker and answers with the path chosen in it. It opens at the
 // folder the request names, or at fallback when it names none.
 func (s *Server) handleDialog(
@@ -49,9 +71,7 @@ func (s *Server) handleDialog(
 	if !s.requireDesktop(w, msgDialogsUnavailable) {
 		return
 	}
-	var req struct {
-		Current string `json:"current"`
-	}
+	var req dialogRequest
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
@@ -64,7 +84,7 @@ func (s *Server) handleDialog(
 		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": chosen, "cancelled": chosen == ""})
+	writeJSON(w, http.StatusOK, dialogResponse{Path: chosen, Cancelled: chosen == ""})
 }
 
 func (s *Server) handleDialogProject(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +133,7 @@ func (s *Server) handleWindowToggleMaximize(w http.ResponseWriter, r *http.Reque
 	if win := s.getWindow(); win != nil {
 		maximized = win.ToggleMaximise()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"maximized": maximized})
+	writeJSON(w, http.StatusOK, windowState{Maximized: maximized})
 }
 
 func (s *Server) handleWindowState(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +141,7 @@ func (s *Server) handleWindowState(w http.ResponseWriter, r *http.Request) {
 	if win := s.getWindow(); win != nil {
 		maximized = win.IsMaximised()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"maximized": maximized})
+	writeJSON(w, http.StatusOK, windowState{Maximized: maximized})
 }
 
 func (s *Server) handleWindowClose(w http.ResponseWriter, r *http.Request) {
@@ -226,9 +246,7 @@ func (s *Server) desktopTarget(w http.ResponseWriter, r *http.Request, includeEx
 	if !s.requireDesktop(w, msgDesktopActionsUnavailable) {
 		return "", false
 	}
-	var req struct {
-		Path string `json:"path"`
-	}
+	var req pathRequest
 	if !decodeJSON(w, r, &req, false) {
 		return "", false
 	}

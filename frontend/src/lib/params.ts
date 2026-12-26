@@ -136,6 +136,10 @@ export function componentPresetValues(
 	return field.pinned_params ? mergeWithDefaults(values, field.pinned_params) : deepClone(values);
 }
 
+// What bind= and component presets mean is defined by the slidercad package (python/slidercad/
+// presets.py). The functions below repeat part of it for the page; a change to either side needs a
+// case in python/tests/testdata/preset_rules.json, which both run.
+
 /**
  * `params` with every `bind=` field set from its source, outer groups first, as the model will
  * see them. A source path is read from the level that declares the group; a source inside a

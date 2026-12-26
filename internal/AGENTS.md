@@ -36,15 +36,20 @@
   `frontend/dist` and `build/appicon.png` are embedded at the root and handed to
   `internal/desktop` through `Options`; the icon stays in `build/` because the
   packaging tasks generate the platform icons from it.
-- The only other `main` package is the `slidercad-cli` launcher in
-  `cmd/slidercad-cli/`: a console program with no Wails import and no build
-  tags, shipped beside the app. It only resolves the interpreter through
-  `internal/config`, finds the running app's open model, and runs
-  `python -m slidercad_cli` from `config.CLIDir()`, which the app fills on
-  startup; every check lives in Python.
+- `tools/apitypes` is a development tool and is not shipped. The only other
+  `main` package is the `slidercad-cli` launcher in `cmd/slidercad-cli/`: a
+  console program with no Wails import and no build tags, shipped beside the
+  app. It only resolves the interpreter through `internal/config`, finds the
+  running app's open model, and runs `python -m slidercad_cli` from
+  `config.CLIDir()`, which the app fills on startup; every check lives in
+  Python.
 
 ## Conventions & Safety
 
+- Every JSON answer, event payload and request body the page uses is a named
+  struct marked `//ts:export` (`//ts:export Name` to rename it);
+  `go run ./tools/apitypes` writes the page's types from them. Send a list as
+  `[]`, never `null`, unless its field is `omitempty`.
 - Format with `gofmt`; keep `go vet ./...`, `go vet -tags server ./...`, and
   `go test -race -count=1 ./...` clean.
 - Wrap errors with `fmt.Errorf("...: %w", err)` and prefer the Go standard

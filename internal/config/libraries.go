@@ -12,6 +12,8 @@ import (
 )
 
 // Library represents a configured build123d project / model library folder.
+//
+//ts:export
 type Library struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

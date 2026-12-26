@@ -34,11 +34,13 @@ func (s *Server) githubClient() githubAPI {
 // libraryInput is a library as a client submits it. It has no origin: where a
 // library came from is recorded by the server when it downloads one, so a
 // request can neither erase nor forge it.
+//
+//ts:export
 type libraryInput struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Path     string `json:"path"`
-	ReadOnly bool   `json:"read_only"`
+	ReadOnly bool   `json:"read_only,omitempty"`
 }
 
 // librariesFromInput turns submitted libraries into config entries, carrying

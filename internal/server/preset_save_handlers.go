@@ -12,9 +12,39 @@ import (
 
 // presetValuesRequest carries the values a preset save stores: the UI's current values and
 // component preset picks.
+//
+//ts:export PresetValuesPayload
 type presetValuesRequest struct {
 	Params           map[string]any    `json:"params"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+}
+
+// createPresetRequest is the body that adds a preset.
+//
+//ts:export
+type createPresetRequest struct {
+	presetValuesRequest
+	Label       string   `json:"label"`
+	Description string   `json:"description"`
+	Scope       string   `json:"scope"`
+	Tags        []string `json:"tags,omitempty"`
+}
+
+// updatePresetRequest is the body that saves the current values into a preset.
+//
+//ts:export
+type updatePresetRequest struct {
+	presetValuesRequest
+	Scope string `json:"scope"`
+}
+
+// savePresetResponse is presetsResponse after a save, naming the preset to select.
+//
+//ts:export
+type savePresetResponse struct {
+	presetsResponse
+	SelectedKey     string `json:"selected_key"`
+	PresetSaveScope string `json:"preset_save_scope"`
 }
 
 // presetValues asks the worker's preset engine what a save of req keeps and what it is measured
@@ -81,9 +111,9 @@ func (s *Server) writePresetSaved(w http.ResponseWriter, r *http.Request, modelI
 	if !ok {
 		return
 	}
-	answer["selected_key"] = key
-	answer["preset_save_scope"] = s.cfgStore.Get().PresetSaveScope
-	writeJSON(w, http.StatusOK, answer)
+	writeJSON(w, http.StatusOK, savePresetResponse{
+		presetsResponse: *answer, SelectedKey: key, PresetSaveScope: s.cfgStore.Get().PresetSaveScope,
+	})
 }
 
 func presetScope(raw string) string {
@@ -100,13 +130,7 @@ func (s *Server) handleCreatePreset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		presetValuesRequest
-		Label       string   `json:"label"`
-		Description string   `json:"description"`
-		Scope       string   `json:"scope"`
-		Tags        []string `json:"tags,omitempty"`
-	}
+	var req createPresetRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -161,10 +185,7 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.TrimSpace(r.PathValue("key"))
-	var req struct {
-		presetValuesRequest
-		Scope string `json:"scope"`
-	}
+	var req updatePresetRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}

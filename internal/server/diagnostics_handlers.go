@@ -46,6 +46,9 @@ type diagnosticsState struct {
 	crashDismissed atomic.Bool
 }
 
+// diagnosticsReportResponse is the text a user shares with a bug report.
+//
+//ts:export DiagnosticsReport
 type diagnosticsReportResponse struct {
 	OK       bool   `json:"ok"`
 	ID       string `json:"id"`
@@ -53,13 +56,31 @@ type diagnosticsReportResponse struct {
 	Text     string `json:"text"`
 }
 
+// diagnosticsSaveRequest names the report the user is looking at.
+//
+//ts:export
+type diagnosticsSaveRequest struct {
+	ID string `json:"id"`
+}
+
+//ts:export
 type diagnosticsSaveResponse struct {
 	OK        bool   `json:"ok"`
 	Cancelled bool   `json:"cancelled"`
 	Path      string `json:"path"`
 }
 
+// pageErrorRequest describes an error nothing in the page caught.
+//
+//ts:export PageError
+type pageErrorRequest struct {
+	Message string `json:"message"`
+	Stack   string `json:"stack"`
+}
+
 // previousCrash says that the launch before this one ended unexpectedly.
+//
+//ts:export
 type previousCrash struct {
 	Time time.Time `json:"time"`
 }
@@ -172,9 +193,7 @@ func (s *Server) handleDiagnosticsSave(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDesktop(w, msgDialogsUnavailable) {
 		return
 	}
-	var req struct {
-		ID string `json:"id"`
-	}
+	var req diagnosticsSaveRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -221,10 +240,7 @@ func (s *Server) handleDiagnosticsOpenFolder(w http.ResponseWriter, r *http.Requ
 
 // handlePageError logs an error nothing in the page caught.
 func (s *Server) handlePageError(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Message string `json:"message"`
-		Stack   string `json:"stack"`
-	}
+	var req pageErrorRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}

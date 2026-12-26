@@ -22,6 +22,8 @@ import (
 var minPython = minorVersion{3, 11}
 
 // PythonCandidate describes a discovered Python interpreter and its CAD readiness.
+//
+//ts:export
 type PythonCandidate struct {
 	Path               string `json:"path"`
 	Source             string `json:"source"` // configured, studio_venv, library_venv, path, conda, pyenv, system
@@ -41,6 +43,8 @@ type PythonCandidate struct {
 }
 
 // ProbeResult summarizes Python, uv, and shared SliderCAD venv readiness across libraries.
+//
+//ts:export SetupProbeResponse
 type ProbeResult struct {
 	Candidates           []PythonCandidate `json:"candidates"`
 	Recommended          *PythonCandidate  `json:"recommended,omitempty"`

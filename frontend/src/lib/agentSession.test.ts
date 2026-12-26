@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentCommand, AgentListener, AgentState } from './agentStream';
+import type { AgentCommand, AgentListener } from './agentStream';
+import type { AgentState } from './types';
 import { collapsePanes } from './layout';
 import type { Drop } from './paneDrop';
 import type { Library } from './types';

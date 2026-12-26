@@ -20,11 +20,65 @@ const (
 	skillBackupDirName = "skill-backups"
 )
 
+//ts:export
 type skillsStatusResponse struct {
 	Targets       []skills.TargetStatus `json:"targets"`
 	HasUpdates    bool                  `json:"has_updates"`
 	EmbeddedHash  string                `json:"embedded_hash"`
 	DismissedHash string                `json:"dismissed_hash,omitempty"`
+}
+
+// skillAddAction is what adding a skill folder did with it.
+type skillAddAction string
+
+const (
+	skillInstalled skillAddAction = "installed"
+	skillTracked   skillAddAction = "tracked"
+	// skillModified marks a folder with local changes, which is tracked and left alone.
+	skillModified skillAddAction = "modified"
+)
+
+// skillInstallRequest names the targets to install into. ReplaceIDs are those the user saw with
+// local changes and chose to replace, so a copy that changed after they last looked is never
+// replaced unasked; BackupIDs are those to copy aside first.
+//
+//ts:export
+type skillInstallRequest struct {
+	TargetIDs  []string `json:"target_ids"`
+	ReplaceIDs []string `json:"replace_ids"`
+	BackupIDs  []string `json:"backup_ids"`
+}
+
+//ts:export
+type skillInstallResponse struct {
+	OK      bool                   `json:"ok"`
+	Results []skills.InstallResult `json:"results"`
+	Status  skillsStatusResponse   `json:"status"`
+}
+
+// skillInstallCustomResponse reports adding a folder chosen in a native dialog. Nothing but
+// cancelled is set when the user chose none.
+//
+//ts:export
+type skillInstallCustomResponse struct {
+	OK        bool                  `json:"ok"`
+	Cancelled bool                  `json:"cancelled"`
+	Action    skillAddAction        `json:"action,omitempty"`
+	Result    *skills.InstallResult `json:"result,omitempty"`
+	Status    *skillsStatusResponse `json:"status,omitempty"`
+}
+
+//ts:export
+type skillRemoveRequest struct {
+	TargetID string `json:"target_id"`
+}
+
+// skillChangeResponse answers stopping to track a folder, or dismissing the update notice.
+//
+//ts:export
+type skillChangeResponse struct {
+	OK     bool                 `json:"ok"`
+	Status skillsStatusResponse `json:"status"`
 }
 
 // msgSkillInstallUnavailable is the desktop_unavailable message for skill installs.
@@ -159,14 +213,7 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// replace_ids names the targets the user saw with local changes and chose
-	// to replace, so a copy that changed after they last looked is never
-	// replaced unasked; backup_ids are those to copy aside first.
-	var req struct {
-		TargetIDs  []string `json:"target_ids"`
-		ReplaceIDs []string `json:"replace_ids"`
-		BackupIDs  []string `json:"backup_ids"`
-	}
+	var req skillInstallRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -188,11 +235,7 @@ func (s *Server) handleSkillsInstall(w http.ResponseWriter, r *http.Request) {
 		writeSkillInstallError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"results": results,
-		"status":  s.statusAfterInstall(home, hash),
-	})
+	writeJSON(w, http.StatusOK, skillInstallResponse{OK: true, Results: results, Status: s.statusAfterInstall(home, hash)})
 }
 
 func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +258,7 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if strings.TrimSpace(dir) == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelled": true})
+		writeJSON(w, http.StatusOK, skillInstallCustomResponse{OK: true, Cancelled: true})
 		return
 	}
 	absDir, err := filepath.Abs(dir)
@@ -239,13 +282,13 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 	if !isBuiltIn {
 		targetID = skills.CustomTargetID(dest)
 	}
-	action, result := "tracked", skills.InstallResult{TargetID: targetID, Path: dest}
+	action, result := skillTracked, skills.InstallResult{TargetID: targetID, Path: dest}
 	switch inspectStatus {
 	case skills.StatusUpToDate:
 	case skills.StatusModified:
 		// A folder with local changes is tracked, never overwritten on adding: the
 		// user replaces it from the list, where they choose whether to back it up.
-		action = "modified"
+		action = skillModified
 	default:
 		opts, ok := s.skillInstallOptions(w, nil, nil)
 		if !ok {
@@ -257,20 +300,15 @@ func (s *Server) handleSkillsInstallCustom(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		installed.TargetID = targetID
-		action, result = "installed", installed
+		action, result = skillInstalled, installed
 	}
 	if !isBuiltIn {
 		if _, ok := s.updateConfig(w, func(c *config.Config) { c.CustomSkillDirs = append(c.CustomSkillDirs, dest) }); !ok {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"cancelled": false,
-		"action":    action,
-		"result":    result,
-		"status":    s.statusAfterInstall(home, hash),
-	})
+	status := s.statusAfterInstall(home, hash)
+	writeJSON(w, http.StatusOK, skillInstallCustomResponse{OK: true, Action: action, Result: &result, Status: &status})
 }
 
 func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request) {
@@ -281,9 +319,7 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	var req struct {
-		TargetID string `json:"target_id"`
-	}
+	var req skillRemoveRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -311,10 +347,7 @@ func (s *Server) handleSkillsRemoveCustom(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid_target", "Unknown custom skill folder")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":     true,
-		"status": s.statusAfterInstall(home, hash),
-	})
+	writeJSON(w, http.StatusOK, skillChangeResponse{OK: true, Status: s.statusAfterInstall(home, hash)})
 }
 
 func (s *Server) handleSkillsDownload(w http.ResponseWriter, r *http.Request) {
@@ -350,8 +383,5 @@ func (s *Server) handleSkillsDismissUpdate(w http.ResponseWriter, r *http.Reques
 	if _, ok := s.updateConfig(w, func(c *config.Config) { c.DismissedSkillHash = hash }); !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":     true,
-		"status": s.desktopSkillsStatus(home, hash),
-	})
+	writeJSON(w, http.StatusOK, skillChangeResponse{OK: true, Status: s.desktopSkillsStatus(home, hash)})
 }

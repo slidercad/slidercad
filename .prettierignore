@@ -10,5 +10,8 @@ build/
 examples/demo_library/**
 !examples/demo_library/AGENTS.md
 
+# Written by tools/apitypes, which compares it byte for byte
+frontend/src/lib/apiTypes.gen.ts
+
 # Legal text stays exactly as written
 LICENSE*

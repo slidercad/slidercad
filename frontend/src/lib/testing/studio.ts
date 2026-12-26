@@ -67,6 +67,8 @@ export function makeModel(id: string, parts: Partial<ModelInfo> = {}): ModelInfo
 		rel_path: `${localId}/${localId}.py`,
 		parametric: true,
 		description: '',
+		params_class: 'Params',
+		entrypoint: `create_${localId}`,
 		dir: `/${libraryId}/${localId}`,
 		...parts,
 	};
@@ -84,6 +86,7 @@ export function makeDetail(model: ModelInfo, width: number, preferredKey = ''): 
 		fields: [{ name: 'width', path: 'width', label: 'Width', type: 'float', default: width, description: '' }],
 		defaults: { width },
 		presets: [basePreset({ width })],
+		components: {},
 		preferred_key: preferredKey,
 	};
 }
@@ -97,6 +100,8 @@ function makeConfigResponse(config: Partial<ConfigResponse['config']> = {}): Con
 		updates_check_enabled: true,
 		os: 'linux',
 		version: 'v1.0.0',
+		resolved_python: '/venv/bin/python',
+		worker_running: true,
 		worker_error: '',
 	};
 }

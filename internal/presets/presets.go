@@ -19,6 +19,8 @@ const (
 )
 
 // Verification tracks physical print-testing status and free-text notes for a preset.
+//
+//ts:export PresetVerification
 type Verification struct {
 	Status VerificationStatus `json:"status"`
 	Note   string             `json:"note,omitempty"`
@@ -62,6 +64,8 @@ func (b *BaseSection) clearLayer() {
 // Layer is a user's changes to a library preset or to the base preset, kept in the user-scope
 // file under that preset's key (or in its base section). Its values are a sparse diff against
 // the preset below, so the library's later changes to anything else still reach the user.
+//
+//ts:export PresetLayer
 type Layer struct {
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
@@ -101,6 +105,8 @@ func (f PresetFile) isEmpty() bool {
 }
 
 // Preset is the resolved preset returned to the UI.
+//
+//ts:export
 type Preset struct {
 	Key              string            `json:"key"`
 	Label            string            `json:"label"`
@@ -114,10 +120,12 @@ type Preset struct {
 	// as saved, so the rest of the model still opens.
 	Error string `json:"error,omitempty"`
 	// UserLayer holds the user's changes to this library or base preset, when they have saved
-	// some; the preset engine lays them over Params.
+	// some; the preset engine lays them over Params. The preset keeps its source, and
+	// ResolvedParams already includes the changes.
 	UserLayer *Layer `json:"user_layer,omitempty"`
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
+	// Absent only when it would be empty.
 	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
 }
 
@@ -128,7 +136,8 @@ type PresetSummary struct {
 	Description string   `json:"description,omitempty"`
 	Source      string   `json:"source"`
 	Tags        []string `json:"tags,omitempty"`
-	UserLayer   bool     `json:"user_layer,omitempty"`
+	// UserLayer is set when the user has saved changes to this library or base preset.
+	UserLayer bool `json:"user_layer,omitempty"`
 }
 
 // ModelSummary holds the lightweight model-level tags and preset summaries read

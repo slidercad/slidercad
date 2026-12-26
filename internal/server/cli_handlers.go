@@ -19,6 +19,8 @@ const cliCommand = "slidercad-cli"
 var errCLIInstallCanceled = errors.New("installation canceled")
 
 // cliStatus tells Settings how a terminal reaches slidercad-cli.
+//
+//ts:export
 type cliStatus struct {
 	Command string `json:"command"`
 	// Path is the launcher beside this app; empty when this build has none (a dev build).

@@ -11,6 +11,8 @@ import (
 )
 
 // configResponse answers every request that reads or changes the config.
+//
+//ts:export
 type configResponse struct {
 	Config          config.Config `json:"config"`
 	ResolvedPython  string        `json:"resolved_python"`
@@ -20,10 +22,12 @@ type configResponse struct {
 	UpdatesCheckEnabled bool   `json:"updates_check_enabled"`
 	OS                  string `json:"os"`
 	Version             string `json:"version"`
-	ConfigError         string `json:"config_error,omitempty"`
-	CorruptBackupPath   string `json:"corrupt_backup_path,omitempty"`
-	WorkerRunning       bool   `json:"worker_running"`
-	WorkerError         string `json:"worker_error"`
+	// ConfigError is why config.json could not be read at startup; gone once settings are saved again.
+	ConfigError string `json:"config_error,omitempty"`
+	// CorruptBackupPath is the copy kept of an unreadable config.json; absent if it could not be made.
+	CorruptBackupPath string `json:"corrupt_backup_path,omitempty"`
+	WorkerRunning     bool   `json:"worker_running"`
+	WorkerError       string `json:"worker_error"`
 	// PreviousCrash is set when the launch before this one ended unexpectedly, until dismissed.
 	PreviousCrash *previousCrash `json:"previous_crash,omitempty"`
 }
@@ -68,15 +72,34 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 // configUpdate is the body of POST /api/config. A field left out keeps its value.
+//
+//ts:export
 type configUpdate struct {
-	Libraries         *[]libraryInput `json:"libraries"`
-	PythonPath        *string         `json:"python_path"`
-	ExportDir         *string         `json:"export_dir"`
-	OnboardingSkipped *bool           `json:"onboarding_skipped"`
-	EditorCommand     *string         `json:"editor_command"`
-	SlicerCommand     *string         `json:"slicer_command"`
-	ExportQuality     *string         `json:"export_quality"`
-	CheckForUpdates   *bool           `json:"check_for_updates"`
+	Libraries         *[]libraryInput       `json:"libraries,omitempty"`
+	PythonPath        *string               `json:"python_path,omitempty"`
+	ExportDir         *string               `json:"export_dir,omitempty"`
+	OnboardingSkipped *bool                 `json:"onboarding_skipped,omitempty"`
+	EditorCommand     *string               `json:"editor_command,omitempty"`
+	SlicerCommand     *string               `json:"slicer_command,omitempty"`
+	ExportQuality     *config.ExportQuality `json:"export_quality,omitempty"`
+	CheckForUpdates   *bool                 `json:"check_for_updates,omitempty"`
+}
+
+// appearanceUpdate is the body of POST /api/config/appearance. A field left out keeps its value.
+//
+//ts:export
+type appearanceUpdate struct {
+	Theme *string `json:"theme,omitempty"`
+	// ThemeColors are the user's own accent colours, by theme id.
+	ThemeColors  map[string]config.ThemeColors `json:"theme_colors,omitempty"`
+	SectionStyle *config.SectionStyle          `json:"section_style,omitempty"`
+}
+
+// layoutsUpdate is the body of POST /api/config/layouts: all the user's layouts.
+//
+//ts:export
+type layoutsUpdate struct {
+	Layouts []config.Layout `json:"layouts"`
 }
 
 func (s *Server) applyConfigUpdate(c *config.Config, req configUpdate) {
@@ -163,18 +186,14 @@ func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configRe
 		s.watcher.Stop()
 	}
 	if workerErr != nil {
-		s.broadcastSSE("worker-error", map[string]string{"error": workerErr.Error()})
+		s.broadcastSSE("worker-error", workerErrorEvent{Error: workerErr.Error()})
 	}
 	return s.buildConfigResponse(cfg, workerErr)
 }
 
 // handleSaveAppearance saves how the app looks. A field left out keeps its value.
 func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Theme        *string                       `json:"theme"`
-		ThemeColors  map[string]config.ThemeColors `json:"theme_colors"`
-		SectionStyle *string                       `json:"section_style"`
-	}
+	var req appearanceUpdate
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
@@ -209,9 +228,7 @@ func (s *Server) handleSaveAppearance(w http.ResponseWriter, r *http.Request) {
 
 // handleSaveLayouts saves the user's own pane layouts, all of them at once.
 func (s *Server) handleSaveLayouts(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Layouts []config.Layout `json:"layouts"`
-	}
+	var req layoutsUpdate
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}

@@ -529,6 +529,8 @@ describe('params helpers', () => {
 		];
 		const components: Record<string, ComponentPresetBundle> = {
 			'lib/components/fastener': {
+				id: 'lib/components/fastener',
+				name: 'Fastener',
 				defaults: { head_style: 'counterbore', elongation: 0 },
 				fields: fields[0].children,
 				presets: [
@@ -672,6 +674,8 @@ describe('user-layer component presets and warnings', () => {
 
 	const components: Record<string, ComponentPresetBundle> = {
 		'lib/components/tab': {
+			id: 'lib/components/tab',
+			name: 'Tab',
 			defaults: {},
 			presets: [
 				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
@@ -680,6 +684,8 @@ describe('user-layer component presets and warnings', () => {
 			],
 		},
 		'lib/specs/magnet': {
+			id: 'lib/specs/magnet',
+			name: 'Magnet',
 			defaults: {},
 			presets: [
 				{ key: 'm6x2', label: '6x2', description: '', source: 'library', params: {} },
