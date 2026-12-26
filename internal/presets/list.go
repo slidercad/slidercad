@@ -174,6 +174,15 @@ func loadModelSummaryLocked(modelID, modelDir string, noBase bool) ModelSummary 
 	return summarizeFiles(libFile, userFile, noBase)
 }
 
+// HasUserPresets reports whether the user has saved presets of their own for a model.
+func HasUserPresets(modelID string) bool {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	file, err := readUserFile(modelID)
+	// A file that cannot be read may well hold some.
+	return err != nil || file.Presets.Len() > 0
+}
+
 // ListStrict returns the synthesized base preset followed by library and user presets,
 // or an error if either preset file is malformed. noBase leaves out the base preset, which a
 // spec does not have: all its values live in its presets.

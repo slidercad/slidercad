@@ -56,6 +56,12 @@ type DesktopBrowser interface {
 	OpenURL(url string) error
 }
 
+// DesktopTrash moves a file or folder to the operating system's Trash or Recycle Bin, and never
+// deletes it for good instead. Server builds have none.
+type DesktopTrash interface {
+	MoveToTrash(path string) error
+}
+
 type sseMessage struct {
 	event string
 	data  string
@@ -123,6 +129,7 @@ type Server struct {
 	windowMu sync.RWMutex
 	window   DesktopWindow
 	browser  DesktopBrowser
+	trash    DesktopTrash
 
 	demoFS  fs.FS
 	sdkFS   fs.FS
@@ -215,6 +222,19 @@ func (s *Server) SetBrowser(b DesktopBrowser) {
 	s.windowMu.Unlock()
 }
 
+// SetTrash attaches the operating system's trash (nil in standalone web mode).
+func (s *Server) SetTrash(t DesktopTrash) {
+	s.windowMu.Lock()
+	s.trash = t
+	s.windowMu.Unlock()
+}
+
+func (s *Server) getTrash() DesktopTrash {
+	s.windowMu.RLock()
+	defer s.windowMu.RUnlock()
+	return s.trash
+}
+
 func (s *Server) getBrowser() DesktopBrowser {
 	s.windowMu.RLock()
 	defer s.windowMu.RUnlock()
@@ -280,6 +300,8 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		func(ev readOnlyChangeEvent) { s.broadcastSSE("readonly-library-changed", ev) },
 	)
 	s.watcher.OnFileChange(s.readOnly.record)
+	// A folder with nothing to reload in it only changes what the Explorer lists.
+	s.watcher.OnFolderChange(s.broadcastFoldersChanged)
 	s.watchUserPresets()
 	// The page re-renders an open README, and refreshes which models have one.
 	s.watcher.OnReadmeChange(func(path string) {
@@ -432,6 +454,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/{id}/readme", s.handleLibraryReadme)
 	s.mux.HandleFunc("GET /api/libraries/{id}/image", s.handleLibraryImage)
 	s.mux.HandleFunc("POST /api/libraries/install-source", s.handleInstallSource)
+
+	// Explorer folders
+	s.mux.HandleFunc("POST /api/libraries/{id}/folders", s.handleCreateFolder)
+	s.mux.HandleFunc("GET /api/libraries/{id}/folders/contents", s.handleFolderContents)
+	s.mux.HandleFunc("POST /api/libraries/{id}/folders/delete", s.handleDeleteFolder)
 
 	// Native OS Dialogs
 	s.mux.HandleFunc("POST /api/dialogs/project", s.handleDialogProject)
@@ -627,6 +654,20 @@ func (s *Server) startWorkerReporting(ctx context.Context) bool {
 		return false
 	}
 	return true
+}
+
+func (s *Server) broadcastFoldersChanged(path string) {
+	s.broadcastSSE("folders-changed", map[string]string{"path": path})
+}
+
+// rewatchLibraries puts the watcher back after it was stopped to move a library's folders. The
+// caller holds libraryOpMu.
+func (s *Server) rewatchLibraries() {
+	if roots := s.cfgStore.Get().LibraryRoots(); len(roots) > 0 {
+		if err := s.watcher.Watch(roots); err != nil {
+			log.Printf("Watcher restart: %v", err)
+		}
+	}
 }
 
 func (s *Server) handlePresetFileChanged(path string) {
