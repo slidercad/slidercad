@@ -8,6 +8,7 @@ import (
 	"io/fs"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/diagnostics"
 	"github.com/slidercad/slidercad/internal/server"
 )
 
@@ -27,4 +28,6 @@ type Options struct {
 	Assets fs.FS
 	// Icon is the embedded build/appicon.png. Unused in server builds.
 	Icon []byte
+	// Diagnostics is this run's log, which also takes what Wails reports.
+	Diagnostics *diagnostics.Diagnostics
 }

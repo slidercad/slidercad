@@ -8,6 +8,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import type { PythonCandidate, SetupProbeResponse } from '../lib/types';
 	import Alert from './Alert.svelte';
+	import DiagnosticsButton from './DiagnosticsButton.svelte';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import Badge from './Badge.svelte';
 	import PathInput from './PathInput.svelte';
@@ -623,6 +624,7 @@
 				{/if}
 				{#if updateError}
 					<p class="hint hint--error">{updateError}</p>
+					<DiagnosticsButton class="btn-ghost btn-xs" />
 				{/if}
 				{#if updateDone || updateError}
 					{@render installLogs()}
@@ -733,6 +735,11 @@
 	{/if}
 
 	{#if installError}
-		<Alert variant="error">{installError}</Alert>
+		<Alert variant="error">
+			{#snippet action()}
+				<DiagnosticsButton class="btn-ghost btn-xs" />
+			{/snippet}
+			{installError}
+		</Alert>
 	{/if}
 </div>

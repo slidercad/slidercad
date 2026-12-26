@@ -164,6 +164,8 @@ type Server struct {
 
 	version string
 
+	diag diagnosticsState
+
 	updatesOnce sync.Once
 	updates     *updates.Checker
 
@@ -267,6 +269,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		sseDone:             make(chan struct{}),
 		sseKeepaliveTimeout: defaultSSEKeepalive,
 		version:             "dev",
+		diag:                diagnosticsState{probePython: probeReportPython},
 	}
 
 	s.worker.SetOnUnexpectedExit(func(msg string) {
@@ -313,6 +316,7 @@ func (s *Server) StartServices() {
 	}
 	s.sweepLibraryLeftovers(cfg)
 	pyPath := cfg.ResolvePython()
+	log.Printf("Using Python interpreter %s", pyPath)
 	if s.sdkFS != nil {
 		go func(py string, sdk fs.FS) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -484,6 +488,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/cli", s.handleCLIStatus)
 	s.mux.HandleFunc("POST /api/cli/install", s.handleCLIInstall)
 
+	// Diagnostics
+	s.mux.HandleFunc("GET /api/diagnostics/report", s.handleDiagnosticsReport)
+	s.mux.HandleFunc("POST /api/diagnostics/save", s.handleDiagnosticsSave)
+	s.mux.HandleFunc("POST /api/diagnostics/open-folder", s.handleDiagnosticsOpenFolder)
+	s.mux.HandleFunc("POST /api/diagnostics/page-error", s.handlePageError)
+	s.mux.HandleFunc("POST /api/diagnostics/dismiss-crash", s.handleDismissCrash)
+
 	// Release update notice
 	s.mux.HandleFunc("GET /api/updates/status", s.handleUpdatesStatus)
 	s.mux.HandleFunc("POST /api/updates/dismiss", s.handleUpdatesDismiss)
@@ -498,6 +509,11 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		log.Printf("json encode error: %v", err)
 	}
+}
+
+// okResponse answers a request that has nothing to report beyond its success.
+type okResponse struct {
+	OK bool `json:"ok"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {

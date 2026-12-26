@@ -2,6 +2,10 @@ import { mount } from 'svelte';
 import './styles.css';
 import App from './App.svelte';
 import { inDesktopWindow, WAILS_RUNTIME_URL } from './lib/desktopWindow';
+import { reportPageErrors } from './lib/diagnostics';
+
+// First, so that a failure while the app starts is logged too.
+reportPageErrors();
 
 // Load Wails desktop runtime when running inside a native WebView so
 // --wails-draggable titlebar dragging and frameless edge resizing work on Linux & macOS.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextTabIndex, pickInitialTab } from './settingsTabs';
+import { nextTabIndex, pickInitialTab, SETTINGS_TABS } from './settingsTabs';
 
 describe('pickInitialTab', () => {
 	it('opens on Python when the environment is not ready', () => {
@@ -36,6 +36,12 @@ describe('pickInitialTab', () => {
 		expect(pickInitialTab({ envReady: true, hasPendingAppUpdate: false, hasPendingSkillUpdate: false })).toBe(
 			'general',
 		);
+	});
+});
+
+describe('SETTINGS_TABS', () => {
+	it('ends with Help', () => {
+		expect(SETTINGS_TABS[SETTINGS_TABS.length - 1]).toBe('help');
 	});
 });
 

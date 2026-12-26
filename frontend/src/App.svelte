@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import AgentPane from './components/AgentPane.svelte';
 	import Alert from './components/Alert.svelte';
+	import AppBanner from './components/AppBanner.svelte';
 	import CadViewport from './components/CadViewport.svelte';
 	import ExportModal from './components/ExportModal.svelte';
 	import Header from './components/Header.svelte';
@@ -17,6 +18,8 @@
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
 	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
 	import CreatePresetModal from './components/CreatePresetModal.svelte';
+	import DiagnosticsButton from './components/DiagnosticsButton.svelte';
+	import DiagnosticsModal from './components/DiagnosticsModal.svelte';
 	import UpdatePresetModal from './components/UpdatePresetModal.svelte';
 	import SaveLayoutModal from './components/SaveLayoutModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
@@ -223,10 +226,22 @@
 
 <Header />
 
+{#if studio.previousCrash}
+	<AppBanner>
+		<Alert variant="warning" compact onDismiss={() => studio.dismissPreviousCrash()}>
+			{#snippet action()}
+				<DiagnosticsButton class="h-6 min-h-0 btn-ghost px-2 btn-xs" />
+			{/snippet}
+			SliderCAD closed unexpectedly last time.
+		</Alert>
+	</AppBanner>
+{/if}
+
 {#if studio.workerError}
-	<div class="shrink-0 border-b border-base-300 bg-base-200/70 px-3 py-1.5">
+	<AppBanner>
 		<Alert variant="error" compact onDismiss={() => (studio.workerError = '')}>
 			{#snippet action()}
+				<DiagnosticsButton class="h-6 min-h-0 btn-ghost px-2 btn-xs" />
 				<button
 					type="button"
 					class="btn h-6 min-h-0 btn-ghost px-2 btn-xs"
@@ -237,13 +252,13 @@
 			{/snippet}
 			<span class="font-mono break-words">{studio.workerError}</span>
 		</Alert>
-	</div>
+	</AppBanner>
 {/if}
 
 {#if studio.configProblem}
-	<div class="shrink-0 border-b border-base-300 bg-base-200/70 px-3 py-1.5">
+	<AppBanner>
 		<ConfigProblemNotice />
-	</div>
+	</AppBanner>
 {/if}
 
 <div class="flex min-h-0 flex-1">
@@ -313,4 +328,5 @@
 <UpdateSourceModal />
 <ManagePresetsModal />
 <ExportModal />
+<DiagnosticsModal />
 <WindowResizeHandles />

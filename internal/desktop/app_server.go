@@ -42,7 +42,7 @@ func New(opts Options) *application.App {
 	log.Printf("Starting SliderCAD server mode on http://%s:%d", host, port)
 
 	closeStreamsOnQuit(opts.Server)
-	return application.New(application.Options{
+	appOpts := application.Options{
 		Name:        "SliderCAD",
 		Description: "Model-agnostic parametric GUI for build123d",
 		Assets: application.AssetOptions{
@@ -54,7 +54,9 @@ func New(opts Options) *application.App {
 			Port:         port,
 			WriteTimeout: 5 * time.Minute,
 		},
-	})
+	}
+	logWails(&appOpts, opts.Diagnostics)
+	return application.New(appOpts)
 }
 
 // closeStreamsOnQuit ends the event streams as soon as the process is told to quit. Wails gets the

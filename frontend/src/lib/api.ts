@@ -7,6 +7,8 @@ import type {
 	CliStatus,
 	ConfigResponse,
 	DeletePresetResponse,
+	DiagnosticsReport,
+	DiagnosticsSaveResponse,
 	DialogResponse,
 	ExportFormat,
 	ExportOptions,
@@ -53,6 +55,8 @@ import type {
 	UpdateDefaultsResponse,
 	VerificationStatus,
 } from './types';
+import type { PageError } from './diagnostics';
+import { downloadBlob } from './download';
 
 export class ApiRequestError extends Error {
 	status: number;
@@ -328,14 +332,7 @@ export async function exportModel(
 	const blob = await res.blob();
 	const safeStem = (options.filename?.trim() || modelId).replace(/[/:\\]+/g, '_');
 	const filename = parseContentDispositionFilename(res.headers.get('Content-Disposition'), `${safeStem}.${format}`);
-	const blobUrl = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = blobUrl;
-	a.download = filename;
-	document.body.appendChild(a);
-	a.click();
-	a.remove();
-	setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+	downloadBlob(blob, filename);
 	return { ok: true, cancelled: false, path: filename, size: blob.size };
 }
 
@@ -610,6 +607,30 @@ export function dismissAppUpdate(version: string): Promise<AppUpdateStatus> {
 /** Opens a release or compare page in the default browser. Desktop mode only. */
 export function openExternalUrl(url: string): Promise<Result> {
 	return post('/api/desktop/open-url', { url });
+}
+
+/** Builds the diagnostics report. The server keeps the latest one for saveDiagnostics. */
+export function getDiagnosticsReport(): Promise<DiagnosticsReport> {
+	return get('/api/diagnostics/report');
+}
+
+/** Saves that report where the user chooses. Desktop mode only; a browser downloads the text it has. */
+export function saveDiagnostics(id: string): Promise<DiagnosticsSaveResponse> {
+	return post('/api/diagnostics/save', { id });
+}
+
+/** Desktop mode only. */
+export function openLogFolder(): Promise<Result> {
+	return post('/api/diagnostics/open-folder');
+}
+
+export function reportPageError(error: PageError): Promise<Result> {
+	return post('/api/diagnostics/page-error', error);
+}
+
+/** Stops saying that the launch before this one crashed. */
+export function dismissCrash(): Promise<Result> {
+	return post('/api/diagnostics/dismiss-crash');
 }
 
 /** Browser-download URL for the skill zip. Used in server mode only. */
