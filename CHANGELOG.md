@@ -8,6 +8,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Make and delete folders in the Explorer.** Right-click a library or folder for **New Folder…**, and a folder for **Delete…**. A folder with something in it goes to the Trash or Recycle Bin, after showing you its models, its other files and what imports from it; in server mode only empty folders can be deleted.
+- **The Explorer shows empty folders**, so you can make them first and sort your models into them.
+
 ## [0.14.3] - 2026-12-25
 
 ### Changed

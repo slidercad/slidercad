@@ -12,6 +12,8 @@
 	import AgentPromptModal from './AgentPromptModal.svelte';
 	import LibraryReadmeModal from './LibraryReadmeModal.svelte';
 	import NewModelModal from './NewModelModal.svelte';
+	import NewFolderModal from './NewFolderModal.svelte';
+	import DeleteFolderModal from './DeleteFolderModal.svelte';
 	import ReadOnlyChangeNotice from './ReadOnlyChangeNotice.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
 	import DeletePresetModal from './DeletePresetModal.svelte';
@@ -55,6 +57,8 @@
 	let newModelOpen = $state(false);
 	let newModelLibraryId = $state<string | undefined>(undefined);
 	let newModelFolder = $state('');
+	/** Where the New Folder dialog makes its folder; closed while there is nowhere. */
+	let newFolderTarget = $state<{ libraryId: string; parent: string } | null>(null);
 	let renameModelTarget = $state<ModelInfo | null>(null);
 	let editTagsTarget = $state<ModelInfo | null>(null);
 	let editTagsReadOnly = $derived(
@@ -93,9 +97,12 @@
 		if (!req) return;
 		void tick().then(() => {
 			if (!treeScrollEl) return;
-			for (const btn of treeScrollEl.querySelectorAll<HTMLElement>('button[data-model-id]')) {
-				if (btn.dataset.modelId === req.modelId) {
-					btn.scrollIntoView({ block: 'nearest' });
+			const rows = treeScrollEl.querySelectorAll<HTMLElement>('button[data-model-id], button[data-folder-key]');
+			for (const row of rows) {
+				const sought =
+					'modelId' in req ? row.dataset.modelId === req.modelId : row.dataset.folderKey === req.folderKey;
+				if (sought) {
+					row.scrollIntoView({ block: 'nearest' });
 					break;
 				}
 			}
@@ -400,7 +407,7 @@
 			<div class="nav-pane__notice">
 				<Alert variant="error" compact>{studio.modelsError}</Alert>
 			</div>
-		{:else if studio.modelsLoading && studio.models.length === 0}
+		{:else if studio.modelsLoading && studio.models.length === 0 && studio.emptyFolders.length === 0}
 			<div class="nav-pane__notice nav-pane__notice--text">Loading models...</div>
 		{:else if studio.explorer.tree.length === 0}
 			<div class="nav-pane__notice nav-pane__notice--text space-y-2">
@@ -432,6 +439,7 @@
 	target={contextMenu.target}
 	onClose={closeContextMenu}
 	onNewModel={openNewModel}
+	onNewFolder={(libraryId, parent) => (newFolderTarget = { libraryId, parent })}
 	onRenameModel={(model) => (renameModelTarget = model)}
 	onEditTags={(model) => (editTagsTarget = model)}
 />
@@ -442,6 +450,9 @@
 	initialFolder={newModelFolder}
 	onClose={closeNewModel}
 />
+
+<NewFolderModal target={newFolderTarget} onClose={() => (newFolderTarget = null)} />
+<DeleteFolderModal />
 
 <AgentPromptModal />
 <LibraryReadmeModal />

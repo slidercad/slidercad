@@ -49,6 +49,8 @@ import {
 	withComponentPick,
 } from './params';
 import type {
+	EmptyFolder,
+	FolderContents,
 	AppearanceConfig,
 	SectionStyle,
 	AppUpdateStatus,
@@ -162,6 +164,14 @@ function presetSummary({ key, label, description, source, tags, user_layer }: Pr
 export type PresetAction = 'rename' | 'tags' | 'verify' | 'delete' | 'revert' | 'move';
 
 /** Where an update to a preset can go: its library's presets file (or code), or this device. */
+/** A folder waiting for the user to confirm its deletion. */
+export interface FolderDeletion {
+	libraryId: string;
+	/** Inside the library, with forward slashes. */
+	path: string;
+	contents: FolderContents;
+}
+
 export type PresetScope = 'library' | 'user';
 
 export class StudioState {
@@ -265,6 +275,10 @@ export class StudioState {
 	canGoBack = $derived(this.navigation.back.some((place) => this.canVisit(place)));
 	canGoForward = $derived(this.navigation.forward.some((place) => this.canVisit(place)));
 	libraryErrors = $state<Record<string, string>>({});
+	/** The folders with nothing in them, which the Explorer lists beside those of the models. */
+	emptyFolders = $state<EmptyFolder[]>([]);
+	/** The folder the delete dialog asks about, with what was in it when it was last read. */
+	folderDeletion = $state.raw<FolderDeletion | null>(null);
 	modelsLoading = $state(false);
 	modelsError = $state('');
 	async openComponent(componentId: string): Promise<void> {
@@ -573,6 +587,9 @@ export class StudioState {
 			},
 			onReadOnlyLibraryChanged: (event) => this.noteReadOnlyChange(event),
 			onReadmeChanged: () => this.handleReadmeChanged(),
+			onFoldersChanged: () => {
+				void this.refreshModels();
+			},
 			onWorkerError: (err) => {
 				this.workerError = err;
 				if (this.activeModelId) {
@@ -1189,6 +1206,7 @@ export class StudioState {
 	async refreshModels(): Promise<void> {
 		if (!this.hasLibraries) {
 			this.models = [];
+			this.emptyFolders = [];
 			this.libraryErrors = {};
 			this.modelsError = '';
 			return;
@@ -1201,6 +1219,7 @@ export class StudioState {
 				this.config = { ...this.config, libraries: resp.libraries };
 			}
 			this.libraryErrors = resp.library_errors ?? {};
+			this.emptyFolders = resp.empty_folders ?? [];
 			this.librariesWithReadme = new Set(resp.libraries_with_readme ?? []);
 			if (!resp.ok) {
 				this.models = [];
@@ -1224,6 +1243,7 @@ export class StudioState {
 			}
 		} catch (err) {
 			this.models = [];
+			this.emptyFolders = [];
 			this.libraryErrors = {};
 			this.modelsError = errorMessage(err);
 		} finally {
@@ -2017,6 +2037,54 @@ export class StudioState {
 	async scaffoldNewModel(payload: Omit<ScaffoldRequest, 'mode'>): Promise<void> {
 		const resp = await this.scaffold({ mode: 'new', ...payload }, 'Failed to create new model');
 		if (resp.model_id) await this.selectModel(resp.model_id);
+	}
+
+	async createFolder(libraryId: string, parent: string, name: string): Promise<void> {
+		const resp = await api.createFolder(libraryId, parent, name);
+		throwIfRefused(resp, 'Failed to create the folder');
+		await this.refreshModels();
+		this.explorer.revealFolder(libraryId, resp.path);
+	}
+
+	/** Deletes an empty folder at once. For any other, asks first, showing what is in it. */
+	async askToDeleteFolder(libraryId: string, path: string): Promise<void> {
+		try {
+			const contents = await api.getFolderContents(libraryId, path);
+			throwIfRefused(contents, 'Failed to read the folder');
+			if (contents.empty) await this.deleteFolder(libraryId, path, contents.fingerprint);
+			else this.folderDeletion = { libraryId, path, contents };
+		} catch (err) {
+			this.status = { kind: 'error', action: "Couldn't delete the folder", error: errorMessage(err) };
+			// It may have gone, or filled up, since it was listed.
+			await this.refreshModels();
+		}
+	}
+
+	/** Reads the folder the delete dialog asks about again, after it changed. */
+	async rereadFolderDeletion(): Promise<void> {
+		const asked = this.folderDeletion;
+		if (!asked) return;
+		const contents = await api.getFolderContents(asked.libraryId, asked.path);
+		throwIfRefused(contents, 'Failed to read the folder');
+		if (this.folderDeletion === asked) this.folderDeletion = { ...asked, contents };
+	}
+
+	async deleteFolder(libraryId: string, path: string, fingerprint: string): Promise<void> {
+		const inside = this.models.filter((m) => m.library_id === libraryId && m.rel_path.startsWith(`${path}/`));
+		const open = inside.find((m) => m.id === this.activeModelId)?.id;
+		// Closed first, so that nothing reloads or saves a model whose file is going.
+		if (open) {
+			this.rememberUnsavedValues();
+			this.clearActiveModel();
+		}
+		try {
+			throwIfRefused(await api.deleteFolder(libraryId, path, fingerprint), 'Failed to delete the folder');
+		} catch (err) {
+			if (open && !this.activeModelId) void this.selectModel(open);
+			throw err;
+		}
+		for (const { id } of inside) this.paramMemory.delete(id);
+		await this.refreshModels();
 	}
 
 	async renameModel(modelId: string, payload: RenameModelRequest): Promise<void> {
