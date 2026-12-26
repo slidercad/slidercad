@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { submitOnCtrlEnter } from '../lib/submitShortcut';
 	import type { Preset, VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
 	import PresetSourceBadges from './PresetSourceBadges.svelte';
@@ -54,6 +55,7 @@
 	<textarea
 		bind:value={note}
 		rows="2"
+		onkeydown={submitOnCtrlEnter}
 		placeholder="Optional verification notes (material, measurements, tolerances, fit feedback...)"
 		class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"></textarea>
 	<div class="flex justify-end gap-1.5">

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { BASE_PRESET_KEY, isCustomBaseLabel } from '../lib/presetSelection';
+	import { submitOnCtrlEnter } from '../lib/submitShortcut';
 	import type { Preset } from '../lib/types';
 
 	/** A preset's name and description, edited in place of its row in Manage Presets. */
@@ -42,6 +43,7 @@
 		<textarea
 			bind:value={description}
 			rows="2"
+			onkeydown={submitOnCtrlEnter}
 			placeholder="Optional short note shown on hover"
 			class="textarea-bordered textarea w-full resize-none bg-base-100 text-xs leading-snug textarea-xs"
 		></textarea>

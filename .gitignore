@@ -1,7 +1,7 @@
 .task
 bin
 frontend/dist
-frontend/node_modules
+node_modules
 frontend/ui-tests/results
 frontend/ui-tests/scratch
 build/linux/*.desktop
