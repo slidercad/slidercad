@@ -312,6 +312,12 @@ def test_component_picks_follow_the_component_around_them() -> None:
     assert picks({**below, "user_layer": {"component_presets": {"latch": "plain"}}})["latch.screw"] == "m3"
 
 
+def test_component_picks_leave_out_what_the_model_hides_inside_a_component() -> None:
+    screw = _group("latch.screw", [_field("latch.screw.d")], **SCREW, hidden=True)
+    fields = [_group("latch", [_field("latch.width"), screw], component_id="lib/latch")]
+    assert component_picks(fields, LATCH_COMPONENTS, {"component_presets": {"latch": "wide"}}) == {"latch": "wide"}
+
+
 @pytest.mark.parametrize("below", [None, {"latch": "wide"}, {"latch": "plain", "latch.screw": "m4"}, {"latch": "bare"}])
 @pytest.mark.parametrize("latch", ["base", "plain", "wide", "bare"])
 @pytest.mark.parametrize("screw", ["m3", "m4", "m5", None])
