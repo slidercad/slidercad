@@ -434,10 +434,17 @@ def _format_build_error(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+def own_model_file(folder: Path) -> Path:
+    """The file that a model's own folder stands for."""
+    return folder / f"{folder.name}.py"
+
+
 def resolve_single_model(state: WorkerState, target: Path) -> tuple[dict[str, Any], Path]:
-    """Resolve a single model file target into `(meta, lib_root)`, raising SetupError otherwise."""
+    """Resolve a model's file or folder into `(meta, lib_root)`, raising SetupError otherwise."""
     if target.is_dir():
-        raise SetupError(f"Expected a model file, got a directory: {target}")
+        if not own_model_file(target).is_file():
+            raise SetupError(f"Expected a model, got a folder of them: {target}")
+        target = own_model_file(target)
     entries = resolve_targets(state, [target])
     if not entries:
         raise SetupError(f"Model file not found: {target}")

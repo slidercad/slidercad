@@ -23,7 +23,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import geometry, presets, readme, workspace
+from . import geometry, items, presets, readme, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -614,7 +614,7 @@ def run_check(
     config_path: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Run checks on `targets` and return `(exit_code, report_dict)`."""
-    state, resolved_targets = workspace.build_workspace(targets, extra_libraries, config_path=config_path)
+    state, resolved_targets = items.open_targets(targets, extra_libraries, config_path=config_path)
     entries = workspace.resolve_targets(state, resolved_targets)
     if not entries:
         raise workspace.SetupError("No SliderCAD models found in the given path(s)")
@@ -697,7 +697,7 @@ def format_human_report(report: Mapping[str, Any]) -> str:
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli check`."""
     code, report = run_check(
-        args.paths,
+        args.targets,
         extra_libraries=args.library or (),
         preset=args.preset,
         no_build=bool(args.no_build),

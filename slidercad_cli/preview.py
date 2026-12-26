@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from slidercad_worker import cad_warmup
 from slidercad_worker import export as worker_export
 
-from . import presets, workspace
+from . import items, presets, workspace
 
 if TYPE_CHECKING:
     import numpy as np
@@ -465,7 +465,7 @@ def run(args: argparse.Namespace) -> int:
         raise workspace.SetupError("--size must be between 64 and 4096 pixels")
     _require_numpy()
 
-    state, resolved_targets = workspace.build_workspace([args.file], args.library)
+    state, resolved_targets = items.open_targets([args.target], args.library)
     meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem

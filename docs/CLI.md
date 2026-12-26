@@ -10,12 +10,12 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--no-build] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
-slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli export <id or file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli preview <id or file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -75,9 +75,15 @@ paths.
 
 ## Commands
 
-### `check <path>...`
+Wherever a command takes an item, it takes the ID that `list` prints
+(`my-library/can_lid`) or a path to the file. A path that exists wins over an ID
+that reads the same. `export` and `preview` also take a model's own folder for
+the model.
 
-Validates each model, component, spec, and helper under the given path(s). A
+### `check <id or path>...`
+
+Validates each model, component, spec, and helper named, or under a folder
+named. A
 file stops at its first failing step, except that every preset is built, so one
 that fails does not hide the next:
 
@@ -150,8 +156,8 @@ Presets that fail with the same message at the same place share one line,
 - `0`: all checks passed (`errors == 0`; warnings allowed unless `--strict`).
 - `1`: one or more check errors (or, with `--strict`, warnings that are not
   about user presets).
-- `2`: invalid arguments, missing path/`--library`, no models found, or missing
-  `build123d` when building.
+- `2`: invalid arguments, a target that is neither a path nor an ID, a missing
+  `--library` folder, no models found, or missing `build123d` when building.
 
 #### `check --json` Schema
 
@@ -348,7 +354,7 @@ or parameter, or the parameter does not take that value.
 
 ---
 
-### `export <file>`
+### `export <id or file>`
 
 Exports a parametric model, component, or plain script to STL, STEP, or 3MF
 using the worker's export pipeline and `export_filename(params)` naming when
@@ -371,7 +377,7 @@ followed on `stderr` by where it was raised, as in `check`.
 
 ---
 
-### `preview <file>`
+### `preview <id or file>`
 
 Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
 one shared scale with flat Lambert shading and B-Rep edges:

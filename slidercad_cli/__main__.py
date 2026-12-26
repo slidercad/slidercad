@@ -37,6 +37,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser.add_argument("--version", action="store_true", help="Print the SliderCAD CLI version and exit")
 
     subparsers = parser.add_subparsers(dest="command")
+    model_target = "An ID from `list`, a model's file or its folder"
 
     check_parser = subparsers.add_parser(
         "check",
@@ -46,7 +47,9 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
             "--preset names the preset."
         ),
     )
-    check_parser.add_argument("paths", nargs="+", help="Model file(s) or library folder(s) to check")
+    check_parser.add_argument(
+        "targets", nargs="+", metavar="ID_OR_PATH", help="IDs from `list`, model files or folders to check"
+    )
     check_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     check_parser.add_argument("--preset", default=None, help="Check only Base or the named preset key")
     check_parser.add_argument(
@@ -120,7 +123,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "export",
         help="Export a model to STL, STEP, or 3MF",
     )
-    export_parser.add_argument("file", help="Model file to export")
+    export_parser.add_argument("target", metavar="ID_OR_FILE", help=model_target)
     export_preset = export_parser.add_mutually_exclusive_group()
     export_preset.add_argument("--preset", default=None, help="Preset key to export (default: base)")
     export_preset.add_argument("--all-presets", action="store_true", help="Export Base and every other preset")
@@ -156,7 +159,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "preview",
         help="Render a 2x2 orthographic PNG contact sheet of a model",
     )
-    preview_parser.add_argument("file", help="Model file to preview")
+    preview_parser.add_argument("target", metavar="ID_OR_FILE", help=model_target)
     preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")
     preview_parser.add_argument(
         "--out",

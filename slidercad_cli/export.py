@@ -9,7 +9,7 @@ from pathlib import Path
 from slidercad_worker import cad_warmup
 from slidercad_worker import export as worker_export
 
-from . import workspace
+from . import items, workspace
 
 
 def _normalize_formats(raw_formats: list[str] | None) -> list[str]:
@@ -47,7 +47,7 @@ def _unique_stem(base_stem: str, case_key: str, used_stems: set[str]) -> str:
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli export` and return an exit code."""
     formats = _normalize_formats(getattr(args, "formats", None))
-    state, resolved_targets = workspace.build_workspace([args.file], args.library)
+    state, resolved_targets = items.open_targets([args.target], args.library)
     meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
 
     out_dir = Path(args.out).expanduser().resolve() if args.out else (lib_root / "exports").resolve()
