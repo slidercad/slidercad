@@ -3,6 +3,7 @@
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { presetDisplayDescription } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
+	import { submitOnCtrlEnter } from '../lib/submitShortcut';
 	import { normalizeTags } from '../lib/tags';
 	import type { VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
@@ -197,6 +198,7 @@
 					id="preset-details-verification-note"
 					bind:value={draftNote}
 					rows="3"
+					onkeydown={submitOnCtrlEnter}
 					disabled={locked}
 					placeholder="Material, measurements, tolerances, fit feedback, or known issues..."
 					class="textarea-bordered textarea w-full py-1.5 text-xs leading-relaxed"></textarea>
