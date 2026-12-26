@@ -467,6 +467,9 @@ draw it in the model that shows it.
 | A spec field defaults to `None` without `T \| None`        | `Class.field: default None requires an optional type (e.g. T \| None)`                                                                                                                         |
 | A spec has no presets                                      | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
 | A non-spec field without a default                         | `Class has no default for field 'name': only a spec's fields may omit one`                                                                                                                     |
+| `params=` gives a spec inside the group a preset key       | `group(Factory, params=...) cannot choose the preset of spec 'name' (Spec): declare a Spec field ...`                                                                                          |
+| `params=` names a field the class lacks                    | `Unknown field(s) in group(Factory, params=...): name (valid fields: ...)`                                                                                                                     |
+| `params=` gives a group anything but a dict or `None`      | `group(Factory, params=...): 'name' is a group, so it takes a dict of its fields, not str`                                                                                                     |
 
 ---
 
@@ -553,6 +556,18 @@ automatically installs it into its managed Python environment:
   per-model overrides) to customize a shared component's defaults. A `preset=`
   key that the component's `presets.json` lacks fails at import, naming the
   presets it has.
+    - `params=` is a dict of the factory's fields, and a group inside takes a
+      dict of its own (`params={"tip": {"length": 3.0}}`) or `None`. An unknown
+      field name, or any other value for a group, fails at import.
+    - `params=` cannot choose the preset of a spec inside the group, unlike
+      `component_presets` in `presets.json`: a key such as
+      `params={"screw": "no8"}` fails at import. Declare the spec on your class
+      and bind the group's field to it
+      (`screw: MachineScrewParams = group(MachineScrewParams, preset="no8")`,
+      then `group(FastenerParams, bind={"screw": "screw"})`), or name with
+      `preset=` a component preset whose `component_presets` picks it. `bind=`
+      reaches only the group's own fields; a spec further down takes the
+      component preset.
     - Pass `show=("field_a", ...)` (allow-list, or `show=()` for a
       preset-picker-only card) or `hide=("field_b", ...)` (deny-list, or
       `hide=()` to force all fields visible) to scope which fields of the nested
