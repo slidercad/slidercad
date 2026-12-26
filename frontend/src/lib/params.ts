@@ -142,8 +142,9 @@ export function componentPresetValues(
 
 /**
  * `params` with every `bind=` field set from its source, outer groups first, as the model will
- * see them. A source path is read from the level that declares the group; a disabled (`null`)
- * group is skipped. Applying it as values change keeps `when` conditions on bound fields live.
+ * see them. A source path is read from the level that declares the group; a source inside a
+ * disabled (`null`) group gives `null`, and a disabled group's own bindings are skipped. Applying
+ * it as values change keeps `when` conditions on bound fields live.
  */
 export function applyBindings(params: ParamsRecord, fields: ParamField[]): ParamsRecord {
 	const out = { ...params };
@@ -152,7 +153,7 @@ export function applyBindings(params: ParamsRecord, fields: ParamField[]): Param
 		if (f.type !== 'group' || DANGEROUS_KEYS.has(f.name) || !isPlainObject(child)) continue;
 		const bound = { ...child };
 		for (const [target, source] of Object.entries(f.bind ?? {})) {
-			if (!DANGEROUS_KEYS.has(target)) bound[target] = deepClone(getParamByPath(out, source));
+			if (!DANGEROUS_KEYS.has(target)) bound[target] = deepClone(getParamByPath(out, source) ?? null);
 		}
 		out[f.name] = applyBindings(bound, f.children ?? []);
 	}

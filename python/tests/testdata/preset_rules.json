@@ -109,6 +109,27 @@
 			],
 			"values": { "chamfer": null, "lid": { "chamfer": 1 } },
 			"want": { "chamfer": null, "lid": { "chamfer": null } }
+		},
+		{
+			"name": "a source inside a disabled group gives null",
+			"fields": [
+				{
+					"name": "grid",
+					"path": "grid",
+					"type": "group",
+					"children": [{ "name": "pitch", "path": "grid.pitch", "type": "float" }],
+					"nullable": true
+				},
+				{
+					"name": "lid",
+					"path": "lid",
+					"type": "group",
+					"children": [{ "name": "pitch", "path": "lid.pitch", "type": "float" }],
+					"bind": { "pitch": "grid.pitch" }
+				}
+			],
+			"values": { "grid": null, "lid": { "pitch": 7 } },
+			"want": { "grid": null, "lid": { "pitch": null } }
 		}
 	],
 	"picks": [
@@ -403,6 +424,56 @@
 			},
 			"preset": { "component_presets": { "spare": "m5", "nowhere": "m5" } },
 			"want": { "box.screw": "m4" }
+		},
+		{
+			"name": "a group the model hides inside a component is left out",
+			"fields": [
+				{
+					"name": "latch",
+					"path": "latch",
+					"type": "group",
+					"children": [
+						{ "name": "gap", "path": "latch.gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "latch.screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "latch.screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3",
+							"hidden": true
+						}
+					],
+					"component_id": "lib/latch"
+				}
+			],
+			"components": {
+				"lib/latch": {
+					"defaults": { "gap": 1, "screw": { "d": 3 } },
+					"fields": [
+						{ "name": "gap", "path": "gap", "type": "float" },
+						{
+							"name": "screw",
+							"path": "screw",
+							"type": "group",
+							"children": [{ "name": "d", "path": "screw.d", "type": "float" }],
+							"component_id": "lib/screw",
+							"component_preset": "m3"
+						}
+					],
+					"presets": [{ "key": "heavy", "params": { "gap": 2 }, "component_presets": { "screw": "m5" } }]
+				},
+				"lib/screw": {
+					"defaults": { "d": 3 },
+					"fields": [{ "name": "d", "path": "d", "type": "float" }],
+					"presets": [
+						{ "key": "m3", "params": { "d": 3 } },
+						{ "key": "m5", "params": { "d": 5 } }
+					]
+				}
+			},
+			"preset": { "component_presets": { "latch": "heavy" } },
+			"want": { "latch": "heavy" }
 		},
 		{
 			"name": "a component that cannot be loaded keeps its pick",

@@ -587,6 +587,17 @@ describe('applyBindings', () => {
 		expect(params.mid.size).toBe(2);
 	});
 
+	it('sets a bound field to null when its source is in a disabled group', () => {
+		const optional: ParamField[] = [
+			group('grid', 'grid', [value('pitch', 'grid.pitch')]),
+			group('lid', 'lid', [value('pitch', 'lid.pitch')], { pitch: 'grid.pitch' }),
+		];
+		const bound = applyBindings({ grid: null, lid: { pitch: 7 } }, optional);
+		expect(bound).toEqual({ grid: null, lid: { pitch: null } });
+		// `when={"pitch": None}` holds, as it does for the model.
+		expect(evaluateWhen({ pitch: null }, bound, bound.lid as ParamsRecord)).toBe(true);
+	});
+
 	it('copies a group source rather than sharing it', () => {
 		const shared: ParamField[] = [
 			group('profile', 'profile', [value('width', 'profile.width')]),
