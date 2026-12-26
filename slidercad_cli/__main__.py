@@ -25,6 +25,10 @@ def _reconfigure_streams() -> None:
                 pass
 
 
+def _add_with_argument(parser: argparse.ArgumentParser, help: str) -> None:
+    parser.add_argument("--with", dest="settings", action="append", default=[], metavar="PATH=VALUE", help=help)
+
+
 def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slidercad-cli",
@@ -52,6 +56,10 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     )
     check_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     check_parser.add_argument("--preset", default=None, help="Check only Base or the named preset key")
+    _add_with_argument(
+        check_parser,
+        "Check one model with this value changed, on top of --preset or Base, instead of every preset (repeatable)",
+    )
     check_parser.add_argument(
         "--no-build",
         action="store_true",
@@ -102,13 +110,9 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     show_parser.add_argument(
         "--preset", default=None, help="Also show the limits, visibility and spec presets this preset gives"
     )
-    show_parser.add_argument(
-        "--with",
-        dest="settings",
-        action="append",
-        default=[],
-        metavar="PATH=VALUE",
-        help="The same as if this value were changed, on top of --preset, --current or Base; saves nothing (repeatable)",
+    _add_with_argument(
+        show_parser,
+        "The same as if this value were changed, on top of --preset, --current or Base; saves nothing (repeatable)",
     )
     show_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     show_parser.add_argument(
@@ -127,6 +131,9 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     export_preset = export_parser.add_mutually_exclusive_group()
     export_preset.add_argument("--preset", default=None, help="Preset key to export (default: base)")
     export_preset.add_argument("--all-presets", action="store_true", help="Export Base and every other preset")
+    _add_with_argument(
+        export_parser, "Export with this value changed, on top of --preset or Base; saves nothing (repeatable)"
+    )
     export_parser.add_argument(
         "--format",
         dest="formats",
