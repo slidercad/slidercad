@@ -242,7 +242,7 @@ def test_check_warns_about_user_presets_and_never_fails_the_library(lib: Library
         "user presets: Preset 'old' sets 'style' to 'wavy', which is not one of: plain, ribbed",
     ) in checks
     assert any(sev == "warning" and "[broken]" in msg and "width is negative" in msg for sev, msg in checks)
-    assert ("ok", "user presets: [fine] 40.0 x 1.0 x 1.0 mm, 1 solid(s)") in checks
+    assert ("ok", "user presets: [fine] 40.0 x 1.0 x 1.0 mm, 0.0 cm³, 1 solid, built in 0.0 s") in checks
 
     # Asked for by name, a preset is what is being checked.
     assert _checks(lib, preset="fine", strict=True)[0] == 0

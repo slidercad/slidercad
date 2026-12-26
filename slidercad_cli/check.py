@@ -18,12 +18,11 @@ from slidercad_worker import (
     discovery,
     export,
     model_loader,
-    tessellate,
 )
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import presets, readme, workspace
+from . import geometry, presets, readme, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -37,7 +36,10 @@ def _check_item(
     key: str | None = None,
     path: str | None = None,
     scope: str | None = None,
+    facts: Mapping[str, Any] | None = None,
+    details: Sequence[str] = (),
 ) -> dict[str, Any]:
+    """One result. `details` are the lines that text output adds under the message."""
     item: dict[str, Any] = {
         "code": code,
         "severity": severity,
@@ -50,6 +52,10 @@ def _check_item(
         item["path"] = path
     if scope is not None:
         item["scope"] = scope
+    if facts is not None:
+        item["geometry"] = dict(facts)
+    if details:
+        item["details"] = list(details)
     return item
 
 
@@ -65,91 +71,36 @@ def _snapshot_library_files(root: Path) -> set[Path]:
     return files
 
 
-def _shape_bbox(shape: Any) -> tuple[float, float, float, float, float, float] | None:
-    bbox_fn = getattr(shape, "bounding_box", None)
-    if callable(bbox_fn):
-        bb = bbox_fn()
-        if hasattr(bb, "min") and hasattr(bb, "max"):
-            return (
-                float(bb.min.X),
-                float(bb.min.Y),
-                float(bb.min.Z),
-                float(bb.max.X),
-                float(bb.max.Y),
-                float(bb.max.Z),
-            )
-        if hasattr(bb, "size"):
-            return (0.0, 0.0, 0.0, float(bb.size.X), float(bb.size.Y), float(bb.size.Z))
-    wrapped = getattr(shape, "wrapped", None)
-    if wrapped is not None:
-        try:
-            return tessellate.compute_bbox_bounds(wrapped)
-        except Exception:
-            return None
-    return None
-
-
-def _inspect_geometry(
+def _check_geometry(
     result: Any,
-    root_name: str,
+    meta: Mapping[str, Any],
+    build_ms: float,
+    add: _AddCheck,
     *,
-    require_solids: bool = True,
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Validate build/preview geometry and return (metrics, error_message)."""
-    if result is None:
-        return None, "entrypoint returned None"
-    parts = tessellate.collect_named_parts(result, root_name)
-    if not parts:
-        return None, "entrypoint produced no geometry"
-
-    total_solids = 0
-    total_volume = 0.0
-    saw_volume = False
-    bounds: list[float] | None = None
-
-    for part_name, shp, _, _, _ in parts:
-        valid_attr = getattr(shp, "is_valid", True)
-        is_valid = valid_attr() if callable(valid_attr) else bool(valid_attr)
-        if not is_valid:
-            return None, f"geometry for {part_name!r} is not valid"
-
-        solids_fn = getattr(shp, "solids", None)
-        if callable(solids_fn):
-            total_solids += len(solids_fn())
-
-        vol = getattr(shp, "volume", None)
-        if isinstance(vol, (int, float)) and not callable(vol):
-            total_volume += float(vol)
-            saw_volume = True
-
-        bb = _shape_bbox(shp)
-        if bb is not None:
-            if bounds is None:
-                bounds = list(bb)
-            else:
-                bounds[0] = min(bounds[0], bb[0])
-                bounds[1] = min(bounds[1], bb[1])
-                bounds[2] = min(bounds[2], bb[2])
-                bounds[3] = max(bounds[3], bb[3])
-                bounds[4] = max(bounds[4], bb[4])
-                bounds[5] = max(bounds[5], bb[5])
-
-    if bounds is None:
-        return None, "geometry exposes no bounding box"
-
-    dx = max(0.0, bounds[3] - bounds[0])
-    dy = max(0.0, bounds[4] - bounds[1])
-    dz = max(0.0, bounds[5] - bounds[2])
-    if max(dx, dy, dz) <= 0.0:
-        return None, "geometry has a zero bounding box"
-
-    if require_solids:
-        if total_solids < 1:
-            return None, "geometry contains 0 solids"
-        if saw_volume and total_volume <= 0.0:
-            return None, f"geometry has non-positive volume ({total_volume})"
-
-    return {"size": (dx, dy, dz), "solids": total_solids}, None
+    code: str = "build",
+    label: str = "",
+    key: str | None = None,
+) -> bool:
+    """Report what was built, and what looks wrong with it. Returns False when it is not usable geometry."""
+    try:
+        built = geometry.describe(result, str(meta["name"]))
+    except geometry.GeometryError as exc:
+        add("geometry-error", "error", f"{label}{exc}", key=key)
+        return False
+    seconds = build_ms / 1000
+    add(
+        code,
+        "ok",
+        f"{label}{geometry.summary(built)}, built in {seconds:.1f} s",
+        key=key,
+        facts={**built.to_json(), "build_seconds": round(seconds, 3)},
+        details=geometry.part_lines(built),
+    )
+    # A component may be drawn where a model needs it, so only a model has to lie on the bed.
+    is_model = meta.get("parametric") is not False and (meta.get("role") or "model") == "model"
+    for problem, message in geometry.problems(built, printable=is_model):
+        add(problem, "warning", f"{label}{message}", key=key)
+    return True
 
 
 def _check_import(
@@ -197,7 +148,7 @@ def _check_plain_script(
 ) -> None:
     """Validate captured `show()` or top-level geometry for a Tier 1 script."""
     try:
-        _, result, _, _ = state.build_shape(model_id, {})
+        _, result, build_ms, _ = state.build_shape(model_id, {})
     except RuntimeError as exc:
         if not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc
@@ -206,16 +157,7 @@ def _check_plain_script(
     except Exception as exc:
         add("build-error", "error", workspace.format_build_error(exc))
         return
-
-    metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
-    if geom_err is not None or metrics is None:
-        add("geometry-error", "error", geom_err or "invalid geometry")
-        return
-    dx, dy, dz = metrics["size"]
-    solids = metrics["solids"]
-    add("script", "ok", f"script (no sliders): {dx:.1f} x {dy:.1f} x {dz:.1f} mm, {solids} solid(s)")
-    if solids > 1:
-        add("multiple-solids", "warning", f"script produced {solids} solids (pieces may be disconnected)")
+    _check_geometry(result, meta, build_ms, add, code="script", label="script (no sliders): ")
 
 
 def _check_spec(
@@ -259,50 +201,43 @@ def _check_builds(
     resolved_cases: Sequence[tuple[str, dict[str, Any]]],
     has_preview: bool,
     add: _AddCheck,
-) -> bool:
-    """Build each resolved preset case (and Base preview when defined). Returns False on error."""
+) -> list[tuple[str, dict[str, Any]]]:
+    """Build every case, and Base's reference geometry when there is any. Returns the cases that built."""
+    built = []
     for case_key, resolved_params in resolved_cases:
+        label = f"[{case_key}] "
         try:
-            _, result, _, _ = state.build_shape(model_id, resolved_params)
+            _, result, build_ms, _ = state.build_shape(model_id, resolved_params)
         except RuntimeError as exc:
             if not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
-            add("build-error", "error", f"[{case_key}] {workspace.format_build_error(exc)}", key=case_key)
-            return False
+            add("build-error", "error", f"{label}{workspace.format_build_error(exc)}", key=case_key)
+            continue
         except Exception as exc:
-            add("build-error", "error", f"[{case_key}] {workspace.format_build_error(exc)}", key=case_key)
-            return False
+            add("build-error", "error", f"{label}{workspace.format_build_error(exc)}", key=case_key)
+            continue
+        if _check_geometry(result, meta, build_ms, add, label=label, key=case_key):
+            built.append((case_key, resolved_params))
+            if has_preview and case_key == "base":
+                _check_preview(state, model_id, meta, resolved_params, add)
+    return built
 
-        metrics, geom_err = _inspect_geometry(result, meta["name"], require_solids=True)
-        if geom_err is not None or metrics is None:
-            add("geometry-error", "error", f"[{case_key}] {geom_err or 'invalid geometry'}", key=case_key)
-            return False
-        dx, dy, dz = metrics["size"]
-        solids = metrics["solids"]
-        add("build", "ok", f"[{case_key}] {dx:.1f} x {dy:.1f} x {dz:.1f} mm, {solids} solid(s)", key=case_key)
-        if solids > 1:
-            add(
-                "multiple-solids",
-                "warning",
-                f"[{case_key}] {solids} solids (pieces may be disconnected)",
-                key=case_key,
-            )
 
-    base_case = next((rp for k, rp in resolved_cases if k == "base"), None)
-    if has_preview and base_case is not None:
-        try:
-            preview_result = state.build_preview(model_id, base_case)
-        except Exception as exc:
-            add("preview-error", "error", f"[base] preview failed: {workspace.format_build_error(exc)}", key="base")
-            return False
-        if preview_result is not None:
-            p_metrics, p_err = _inspect_geometry(preview_result, meta["name"], require_solids=False)
-            if p_err is not None or p_metrics is None:
-                add("preview-error", "error", f"[base] preview {p_err or 'invalid geometry'}", key="base")
-                return False
-            pdx, pdy, pdz = p_metrics["size"]
-            add("preview", "ok", f"[base] preview {pdx:.1f} x {pdy:.1f} x {pdz:.1f} mm", key="base")
-    return True
+def _check_preview(
+    state: WorkerState, model_id: str, meta: Mapping[str, Any], params: dict[str, Any], add: _AddCheck
+) -> None:
+    """Build Base's reference geometry."""
+    try:
+        result = state.build_preview(model_id, params)
+        if result is None:
+            return
+        reference = geometry.describe(result, str(meta["name"]), require_solids=False)
+    except geometry.GeometryError as exc:
+        add("preview-error", "error", f"[base] preview {exc}", key="base")
+    except Exception as exc:
+        add("preview-error", "error", f"[base] preview failed: {workspace.format_build_error(exc)}", key="base")
+    else:
+        add("preview", "ok", f"[base] preview {geometry.size_text(reference.bounds)}", key="base")
 
 
 def _check_export_filename(
@@ -520,9 +455,10 @@ def _check_single_entry(
     # A preset that is only the user's leaves nothing of the library's to build.
     if cases:
         resolved_cases = [(key, resolve_preset(defaults, fields, entry, components)) for key, entry in cases]
-        if not no_build and not _check_builds(state, model_id, meta, resolved_cases, has_preview, add):
-            return finish(**out_meta)
-        _check_answers(state, meta, module, fields, components, resolved_cases, add)
+        if not no_build:
+            resolved_cases = _check_builds(state, model_id, meta, resolved_cases, has_preview, add)
+        if resolved_cases:
+            _check_answers(state, meta, module, fields, components, resolved_cases, add)
     check_user_presets()
     return finish(**out_meta)
 
@@ -628,8 +564,7 @@ def _check_user_presets(
         _check_spec(meta, module, str(meta["rel_path"]), {k: {"params": p} for k, p in cases}, None, user.add)
         return
     if not no_build:
-        # One at a time, as _check_builds stops at the first that fails.
-        cases = [case for case in cases if _check_builds(state, str(meta["id"]), meta, [case], False, user.add)]
+        cases = _check_builds(state, str(meta["id"]), meta, cases, False, user.add)
     if cases:
         _check_answers(state, meta, module, fields, components, cases, user.add)
 
@@ -691,6 +626,7 @@ def format_human_report(report: Mapping[str, Any]) -> str:
         for chk in f.get("checks") or []:
             tag = tag_map.get(chk["severity"], chk["severity"])
             lines.append(f"  {tag}  {chk['message']}")
+            lines.extend(f"          {line}" for line in chk.get("details") or ())
     summary = report["summary"]
     lines.append("")
     status = "PASS" if report["ok"] else "FAIL"
