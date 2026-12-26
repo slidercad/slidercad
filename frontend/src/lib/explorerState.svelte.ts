@@ -11,7 +11,7 @@ import {
 } from './modelTree';
 import { readStored, writeStored } from './storage';
 import { computeExplorerTags, tagSlug, type ExplorerTagSummary, type TagSortMode } from './tags';
-import type { Config, ModelInfo } from './types';
+import type { Config, EmptyFolder, ModelInfo } from './types';
 
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
@@ -36,6 +36,7 @@ function loadCollapsedFolders(): Record<string, boolean> {
 interface ExplorerSource {
 	readonly config: Pick<Config, 'libraries'>;
 	readonly models: ModelInfo[];
+	readonly emptyFolders: EmptyFolder[];
 	readonly libraryErrors: Record<string, string>;
 }
 
@@ -52,8 +53,8 @@ export class ExplorerState {
 	private collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 	/** Lists of presets the user opened or closed, against how they start. */
 	private nodeCollapseOverrides = $state<Record<string, boolean>>({});
-	/** The model to scroll to. A new one each time, also for the same model. */
-	revealRequest = $state.raw<{ modelId: string } | null>(null);
+	/** The model or folder row to scroll to. A new one each time, also for the same one. */
+	revealRequest = $state.raw<{ modelId: string } | { folderKey: string } | null>(null);
 
 	availableRoles = $derived.by<ExplorerRole[]>(() => {
 		const present = new Set<ExplorerRole>();
@@ -77,13 +78,19 @@ export class ExplorerState {
 	);
 
 	tree = $derived.by<TreeNode[]>(() => {
-		const { config, models, libraryErrors } = this.source;
-		return buildModelTree(config.libraries, models, libraryErrors, {
-			query: this.searchQuery,
-			roles: this.selectedRoles,
-			tags: this.selectedTagSlugs,
-			untagged: this.filterUntagged,
-		});
+		const { config, models, emptyFolders, libraryErrors } = this.source;
+		return buildModelTree(
+			config.libraries,
+			models,
+			libraryErrors,
+			{
+				query: this.searchQuery,
+				roles: this.selectedRoles,
+				tags: this.selectedTagSlugs,
+				untagged: this.filterUntagged,
+			},
+			emptyFolders,
+		);
 	});
 
 	/** Whether any folder or list of presets is open. */
@@ -217,21 +224,24 @@ export class ExplorerState {
 		if (this.isFiltering && !treeContainsModel(this.tree, modelId)) {
 			this.clearFilters();
 		}
-		const keys = ancestorKeysForModel(this.tree, modelId);
-		if (keys.length > 0) {
-			const next = { ...this.collapsedFolders };
-			let changed = false;
-			for (const key of keys) {
-				if (next[key]) {
-					delete next[key];
-					changed = true;
-				}
-			}
-			if (changed) {
-				this.collapsedFolders = next;
-				this.saveCollapsedFolders();
-			}
-		}
+		this.expandKeys(ancestorKeysForModel(this.tree, modelId));
 		this.revealRequest = { modelId };
+	}
+
+	/** Opens a folder and those it is in, and scrolls to it. Filters would hide an empty one. */
+	revealFolder(libraryId: string, relPath: string): void {
+		this.clearFilters();
+		const segments = relPath.split('/');
+		const keys = segments.map((_, i) => `folder:${libraryId}:${segments.slice(0, i + 1).join('/')}`);
+		this.expandKeys([`lib:${libraryId}`, ...keys]);
+		this.revealRequest = { folderKey: keys[keys.length - 1] };
+	}
+
+	private expandKeys(keys: string[]): void {
+		if (!keys.some((key) => this.collapsedFolders[key])) return;
+		const next = { ...this.collapsedFolders };
+		for (const key of keys) delete next[key];
+		this.collapsedFolders = next;
+		this.saveCollapsedFolders();
 	}
 }

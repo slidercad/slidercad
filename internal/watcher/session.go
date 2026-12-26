@@ -36,6 +36,7 @@ type watchSession struct {
 	pyChange debounced
 	presets  debounced
 	readmes  debounced
+	folders  debounced
 }
 
 // debounced reports a burst of changes once, when they have stopped for a short while: with their path, or
@@ -102,6 +103,7 @@ func (s *watchSession) loop() {
 		s.pyChange.cancel()
 		s.presets.cancel()
 		s.readmes.cancel()
+		s.folders.cancel()
 	}()
 	for {
 		select {
@@ -160,14 +162,19 @@ func (s *watchSession) addFolder(dir string) {
 	if isSkippedDir(filepath.Base(dir)) {
 		return
 	}
+	reloads := false
 	s.watchTree(dir, func(path string) {
 		name := filepath.Base(path)
 		if isTrackedFile(name) && !s.known[path] {
 			s.known[path] = true
 			s.reportFile(path, true)
 		}
+		reloads = reloads || reloadsModels(name)
 		s.scheduleFor(name, dir)
 	})
+	if !reloads {
+		s.folders.schedule(dir)
+	}
 }
 
 // dropFolder forgets a watched folder that was removed or renamed, with everything in it.

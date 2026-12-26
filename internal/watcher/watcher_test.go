@@ -558,3 +558,41 @@ func TestWatcherLetsGoOfAFolderMovedAway(t *testing.T) {
 	case <-time.After(600 * time.Millisecond):
 	}
 }
+
+// A new folder with nothing to reload in it changes only what the Explorer lists.
+func TestWatcherReportsNewFolderWithoutModels(t *testing.T) {
+	root := t.TempDir()
+	pyEvents := make(chan string, 16)
+	folderEvents := make(chan string, 16)
+	w := New(func(p string) { pyEvents <- p }, func(string) {})
+	w.OnFolderChange(func(p string) { folderEvents <- p })
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatalf("Watch failed: %v", err)
+	}
+
+	dir := filepath.Join(root, "empty")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, folderEvents, dir)
+
+	// Removing it is a change to reload, as for any watched folder.
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, pyEvents, dir)
+
+	// One moved in with a model is reported as that model arriving, not as a folder.
+	moved := filepath.Join(t.TempDir(), "parts")
+	testutil.WriteFile(t, filepath.Join(moved, "bin.py"), "def create_bin(): return None\n")
+	if err := os.Rename(moved, filepath.Join(root, "parts")); err != nil {
+		t.Skipf("cannot move across volumes: %v", err)
+	}
+	expectEvent(t, pyEvents, filepath.Join(root, "parts"))
+	select {
+	case p := <-folderEvents:
+		t.Fatalf("also reported as a folder: %q", p)
+	case <-time.After(500 * time.Millisecond):
+	}
+}

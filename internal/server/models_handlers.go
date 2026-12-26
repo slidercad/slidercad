@@ -78,6 +78,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			"libraries":      []config.Library{},
 			"models":         []worker.ModelInfo{},
 			"library_errors": map[string]string{},
+			"empty_folders":  []worker.EmptyFolder{},
 		})
 		return
 	}
@@ -95,6 +96,10 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	if libErrors == nil {
 		libErrors = map[string]string{}
 	}
+	emptyFolders := resp.EmptyFolders
+	if emptyFolders == nil {
+		emptyFolders = []worker.EmptyFolder{}
+	}
 	s.reconcileUserPresets(models)
 	for i := range models {
 		attachModelSummary(&models[i])
@@ -104,6 +109,7 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		"libraries":             cfg.Libraries,
 		"models":                models,
 		"library_errors":        libErrors,
+		"empty_folders":         emptyFolders,
 		"libraries_with_readme": librariesWithReadme(cfg.Libraries),
 	})
 }

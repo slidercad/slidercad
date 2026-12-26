@@ -6,6 +6,7 @@ import type {
 	DynamicResponse,
 	CliStatus,
 	ConfigResponse,
+	CreateFolderResponse,
 	DeletePresetResponse,
 	DiagnosticsReport,
 	DiagnosticsSaveResponse,
@@ -14,6 +15,7 @@ import type {
 	ExportOptions,
 	ExportQuality,
 	ExportResult,
+	FolderContents,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
 	Library,
@@ -429,6 +431,8 @@ interface SSEHandlers {
 	onWorkerError: (error: string) => void;
 	onReadOnlyLibraryChanged: (event: ReadOnlyLibraryChange) => void;
 	onReadmeChanged: () => void;
+	/** A folder with no model in it appeared or went. */
+	onFoldersChanged: () => void;
 	onSetupProgress: (event: SetupProgressEvent) => void;
 	onSetupLog: (event: SetupLogEvent) => void;
 	/** The connection is back, so events in between may have been missed. */
@@ -468,6 +472,7 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 		on<{ path: string }>('file-changed', ({ path }) => handlers.onFileChanged(path));
 		on('presets-changed', handlers.onPresetsChanged);
 		on('readme-changed', handlers.onReadmeChanged);
+		on('folders-changed', handlers.onFoldersChanged);
 		on('readonly-library-changed', handlers.onReadOnlyLibraryChanged);
 		on<{ error: string }>('worker-error', ({ error }) => handlers.onWorkerError(error));
 		on('setup-progress', handlers.onSetupProgress);
@@ -641,4 +646,18 @@ export function skillDownloadUrl(): string {
 /** Writes an AGENTS.md for AI agents into each library that has none. */
 export function initLibraryContext(libraryIds: string[]): Promise<void> {
 	return post('/api/libraries/init-context', { library_ids: libraryIds });
+}
+
+/** Makes a folder in `parent`, a folder of the library as `parts/clips`, or its root when empty. */
+export function createFolder(libraryId: string, parent: string, name: string): Promise<CreateFolderResponse> {
+	return post(libraryUrl(libraryId, '/folders'), { parent, name });
+}
+
+export function getFolderContents(libraryId: string, path: string): Promise<FolderContents> {
+	return get(libraryUrl(libraryId, `/folders/contents?path=${encodeURIComponent(path)}`));
+}
+
+/** Deletes a folder that still holds what `fingerprint` was given for. */
+export function deleteFolder(libraryId: string, path: string, fingerprint: string): Promise<Result> {
+	return post(libraryUrl(libraryId, '/folders/delete'), { path, fingerprint });
 }

@@ -1,7 +1,7 @@
 import { BASE_PRESET_KEY, isCustomBaseLabel } from './presetSelection';
 import { joinPath } from './paths';
 import { isModelUntagged, matchModelTagSlugs, normalizeTags, tagSlug } from './tags';
-import type { Library, ModelInfo, PresetSummary } from './types';
+import type { EmptyFolder, Library, ModelInfo, PresetSummary } from './types';
 
 export interface TreeFolderNode {
 	kind: 'folder';
@@ -330,14 +330,71 @@ export function filterModelsByQueryAndRole(
 }
 
 /**
+ * The node of the folder that `segments` leads to from a library's root, making whatever nodes on
+ * the way `nodes` does not hold yet.
+ */
+function folderNode(
+	root: TreeFolderNode,
+	lib: Library,
+	segments: readonly string[],
+	labels: readonly string[] | undefined,
+	nodes: Map<string, TreeFolderNode>,
+): TreeFolderNode {
+	let parent = root;
+	for (let i = 0; i < segments.length; i += 1) {
+		const relPath = segments.slice(0, i + 1).join('/');
+		const key = `folder:${lib.id}:${relPath}`;
+		let node = nodes.get(key);
+		if (!node) {
+			node = {
+				kind: 'folder',
+				key,
+				nodeType: 'directory',
+				label: labels?.[i] || segments[i],
+				path: lib.path ? joinPath(lib.path, relPath) : undefined,
+				relPath,
+				libraryId: lib.id,
+				children: [],
+				modelCount: 0,
+			};
+			nodes.set(key, node);
+			parent.children.push(node);
+		}
+		parent = node;
+	}
+	return parent;
+}
+
+/**
+ * Whether an empty folder sits in a model's own folder, as `bin/images` does beside `bin/bin.py`.
+ * That folder has no row of its own unless other models give it one, so neither has what is in it.
+ */
+function isInModelFolder(
+	folder: EmptyFolder,
+	models: readonly ModelInfo[],
+	nodes: Map<string, TreeFolderNode>,
+): boolean {
+	const segments = folder.path.split('/');
+	return segments.slice(0, -1).some((name, i) => {
+		const dir = segments.slice(0, i + 1).join('/');
+		return (
+			!nodes.has(`folder:${folder.library_id}:${dir}`)
+			&& models.some((m) => m.library_id === folder.library_id && m.rel_path === `${dir}/${name}.py`)
+		);
+	});
+}
+
+/**
  * Explorer tree: each library's directory tree as it is on disk, optionally filtered
  * by search query, selected roles (OR), selected tag slugs (AND), or untagged status.
+ * A filter asks for models, so it leaves out the empty folders.
  */
 export function buildModelTree(
 	libraries: Library[],
 	models: ModelInfo[],
 	libraryErrors: Record<string, string>,
 	filter: TreeFilter = {},
+	emptyFolders: readonly EmptyFolder[] = [],
 ): TreeFolderNode[] {
 	const { tokens } = parseSearch(filter.query);
 	const isSearching = tokens.length > 0;
@@ -443,32 +500,7 @@ export function buildModelTree(
 		const groupNodes = new Map<string, TreeFolderNode>();
 
 		for (const { model, matchingPresets, presetsExpandedByDefault } of matchedEntries) {
-			const folders = model.folders ?? [];
-			let parent = rootNode;
-
-			for (let i = 0; i < folders.length; i += 1) {
-				const segment = folders[i];
-				const relPath = folders.slice(0, i + 1).join('/');
-				const key = `folder:${model.library_id}:${relPath}`;
-				const label = model.folder_labels?.[i] || segment;
-				let node = groupNodes.get(key);
-				if (!node) {
-					node = {
-						kind: 'folder',
-						key,
-						nodeType: 'directory',
-						label,
-						path: lib.path ? joinPath(lib.path, relPath) : undefined,
-						relPath,
-						libraryId: lib.id,
-						children: [],
-						modelCount: 0,
-					};
-					groupNodes.set(key, node);
-					parent.children.push(node);
-				}
-				parent = node;
-			}
+			const parent = folderNode(rootNode, lib, model.folders ?? [], model.folder_labels, groupNodes);
 
 			const presetNodes = toPresetNodes(model, matchingPresets, `preset:${model.id}`);
 			parent.children.push({
@@ -478,6 +510,13 @@ export function buildModelTree(
 				subtitle: model.description,
 				...(presetNodes ? { presets: presetNodes, presetsExpandedByDefault } : {}),
 			});
+		}
+
+		if (!hasFilter) {
+			for (const empty of emptyFolders) {
+				if (empty.library_id !== lib.id || isInModelFolder(empty, models, groupNodes)) continue;
+				folderNode(rootNode, lib, empty.path.split('/'), empty.labels, groupNodes);
+			}
 		}
 
 		sortTreeChildren(rootNode.children);

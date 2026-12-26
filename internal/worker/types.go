@@ -63,7 +63,60 @@ type ModelsResponse struct {
 	LibraryErrors map[string]string `json:"library_errors,omitempty"`
 	// Libraries is each library's library.json reading, by library ID.
 	Libraries map[string]LibraryInfo `json:"libraries,omitempty"`
-	Error     string                 `json:"error,omitempty"`
+	// EmptyFolders are the folders holding nothing, which no model's path shows.
+	EmptyFolders []EmptyFolder `json:"empty_folders,omitempty"`
+	Error        string        `json:"error,omitempty"`
+}
+
+// EmptyFolder is a folder of a library with nothing in it but generated or OS files.
+type EmptyFolder struct {
+	LibraryID string `json:"library_id"`
+	// Path is from the library's root, with forward slashes.
+	Path string `json:"path"`
+	// Labels are the names the Explorer shows for each segment of Path.
+	Labels []string `json:"labels"`
+}
+
+// FolderContents is what deleting a folder would take with it.
+type FolderContents struct {
+	// Empty is true when nothing but generated or OS files is in it.
+	Empty      bool          `json:"empty"`
+	Models     []FolderModel `json:"models"`
+	OtherFiles FolderFiles   `json:"other_files"`
+	// Repository is true when it holds a .git, so it is or holds a repository of its own.
+	Repository bool `json:"repository"`
+	// ImportedBy lists the Python files elsewhere that import from it.
+	ImportedBy []FolderImporter `json:"imported_by"`
+	// ImportsChecked is false when not every file could be read, so ImportedBy may be short.
+	ImportsChecked bool `json:"imports_checked"`
+	// Fingerprint changes when the contents do.
+	Fingerprint string `json:"fingerprint"`
+}
+
+type FolderModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// FolderFiles counts a folder's files that are not models, and names the first few.
+type FolderFiles struct {
+	Count int      `json:"count"`
+	Names []string `json:"names"`
+}
+
+type FolderImporter struct {
+	LibraryID   string `json:"library_id"`
+	LibraryName string `json:"library_name"`
+	Path        string `json:"path"`
+}
+
+// FolderDescription is the worker's answer about one folder.
+type FolderDescription struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error"`
+	FolderContents
+	// Leftovers lists everything in an empty folder, in an order it can be removed in.
+	Leftovers []string `json:"leftovers"`
 }
 
 // LibraryInfo is what the worker read from a library's library.json, and

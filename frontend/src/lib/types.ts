@@ -255,6 +255,44 @@ export interface ModelsResponse extends Result {
 	library_errors?: Record<string, string>;
 	/** IDs of the libraries with a README.md at their root. */
 	libraries_with_readme?: string[];
+	/** The folders holding nothing, which no model's path shows. */
+	empty_folders?: EmptyFolder[];
+}
+
+/** A folder of a library with nothing in it but generated or OS files. */
+export interface EmptyFolder {
+	library_id: string;
+	/** From the library's root, with forward slashes. */
+	path: string;
+	/** What the Explorer calls each segment of `path`. */
+	labels: string[];
+}
+
+export interface CreateFolderResponse extends Result {
+	/** The new folder, from the library's root with forward slashes. */
+	path: string;
+}
+
+/** What deleting a folder would take with it. */
+export interface FolderContents extends Result {
+	path: string;
+	/** Nothing but generated or OS files is in it, so it is deleted outright. */
+	empty: boolean;
+	models: { id: string; name: string }[];
+	/** The files that are not models, counted, with the first few named. */
+	other_files: { count: number; names: string[] };
+	/** It holds a .git. */
+	repository: boolean;
+	/** Python files elsewhere that import from it. */
+	imported_by: { library_id: string; library_name: string; path: string }[];
+	/** False when not every file could be read, so `imported_by` may be short. */
+	imports_checked: boolean;
+	/** The user has presets of their own for a model in it; they are kept. */
+	user_presets: boolean;
+	/** False in server mode, which deletes empty folders only. */
+	trash_available: boolean;
+	/** Sent back to delete it: a folder that changed since is not deleted. */
+	fingerprint: string;
 }
 
 export interface ReadmeResponse {

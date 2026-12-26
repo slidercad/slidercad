@@ -189,6 +189,7 @@ describe('api client', () => {
 			onWorkerError: vi.fn(),
 			onReadOnlyLibraryChanged: vi.fn(),
 			onReadmeChanged: vi.fn(),
+			onFoldersChanged: vi.fn(),
 			onSetupProgress: vi.fn(),
 			onSetupLog: vi.fn(),
 			onReconnect,

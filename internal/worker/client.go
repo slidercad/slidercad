@@ -163,6 +163,20 @@ func (m *Manager) ListModels(ctx context.Context) (*ModelsResponse, error) {
 	return out, nil
 }
 
+// DescribeFolder asks the worker what folder, a path from a library's root with forward slashes,
+// holds. With imports it also reads every library for files that import from it.
+func (m *Manager) DescribeFolder(ctx context.Context, libraryID, folder string, imports bool) (*FolderDescription, error) {
+	out, err := fetch[FolderDescription](ctx, m, http.MethodPost, "/folders/describe",
+		map[string]any{"library_id": libraryID, "path": folder, "imports": imports})
+	if err != nil {
+		return nil, err
+	}
+	if !out.OK {
+		return nil, errors.New(out.Error)
+	}
+	return out, nil
+}
+
 // GetSchema asks the worker for modelID's schema, which waits behind any running build,
 // and refreshes the cache that CachedSchema serves. Use it where the schema must be fresh.
 func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaResponse, error) {
