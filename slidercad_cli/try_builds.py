@@ -10,6 +10,7 @@ import io
 import multiprocessing
 import os
 import re
+import sys
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -134,6 +135,7 @@ _builder: Builder | None = None
 
 def _start_process(libraries: list[dict[str, Any]], model_id: str, lib_root: Path) -> None:
     global _builder
+    sys.dont_write_bytecode = True  # as in __main__: never leave __pycache__ in a library
     # Whatever matters is in what a build returns; the rest would be said once by every process.
     os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
     state = WorkerState(libraries)

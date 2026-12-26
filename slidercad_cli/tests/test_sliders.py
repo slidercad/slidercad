@@ -262,14 +262,16 @@ def create_plate(p: PlateParams):
 
 @pytest.mark.cad
 def test_builds_in_other_processes_match_builds_in_this_one(tmp_path: Path) -> None:
+    (tmp_path / "sizes.py").write_text("DEPTH = 10\n", encoding="utf-8")
     source = (
-        "from build123d import Box\n\n"
+        "from build123d import Box\n\nfrom sizes import DEPTH\n\n"
         "def create_box(width: float = 10.0):\n"
         "    print('building')\n"
         "    if width < 0:\n"
         "        raise ValueError('too narrow')\n"
-        "    return Box(width, 10, 10)\n"
+        "    return Box(width, DEPTH, 10)\n"
     )
+    (tmp_path / "library.json").write_text('{"id": "lib"}', encoding="utf-8")
     state, [model] = workspace.build_workspace([_write_model(tmp_path, "box", source)])
     meta, lib_root = workspace.resolve_single_model(state, model)
     builder = try_builds.Builder(state, meta, lib_root)
@@ -279,3 +281,4 @@ def test_builds_in_other_processes_match_builds_in_this_one(tmp_path: Path) -> N
 
     assert apart == [builder.build(case) for case in cases]
     assert [isinstance(outcome, try_builds.Failed) for outcome in apart] == [False, True, False]
+    assert not list(tmp_path.rglob("__pycache__"))
