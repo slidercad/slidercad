@@ -15,7 +15,7 @@ slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <file> [--preset KEY | --all-presets] [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <file> [--preset KEY] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli preview <file> [--preset KEY] [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -318,18 +318,36 @@ arguments or missing `build123d`.
 
 ### `preview <file>`
 
-Renders a 2×2 orthographic PNG contact sheet (`iso`, `front`, `top`, `right`) at
-one shared scale with flat Lambert shading and B-Rep edges:
+Draws a model as a PNG of six views, to see whether it is the right part. They
+are orthographic, at one shared scale:
+
+| Top row    | `iso`: from the front right, above      | `front`: across X and Z | `right`: across Y and Z    |
+| ---------- | --------------------------------------- | ----------------------- | -------------------------- |
+| Bottom row | `below`: from the back left, underneath | `top`: across X and Y   | `section`: cut through it  |
+
+Each view is labelled with its name and the part's size along its axes, unless
+the image is too small for text. The views are framed on the printable part:
+reference geometry around it makes it at most 1.6 times smaller, and the rest
+runs off the edge.
+
+In the section, everything on the viewer's side of a plane is removed. Where the
+plane runs through a solid, the face it cuts is filled flat in a light tint of
+the part's colour and outlined, so walls and floors show their thickness. Any
+other surface there is something seen beyond the plane.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
+- **`--section AXIS[=MM]`** (default: `y`, through the middle of the part): cut
+  across `x`, `y` or `z`, at a position in mm, such as `--section z=2`. Across X
+  is seen from the right, Y from the front and Z from above. A position outside
+  the part is an error that says the part's range.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library).
-- **`--size PX`** (default `1024`, range `64`–`4096`): output square image size
-  in pixels.
+- **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
+  The height is two thirds of it.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
 
-Prints the PNG path, view layout, scale (`px/mm`), and printable bounding box
-(`dx x dy x dz mm`) to `stdout`, and whether the preset is the user's or has
-their changes. Exit codes: `0` on success, `1` on preset/build error, `2` on
-invalid arguments or missing `build123d`.
+Prints the PNG path, view layout, scale (`px/mm`), section plane and printable
+bounding box (`dx x dy x dz mm`) to `stdout`, and whether the preset is the
+user's or has their changes. Exit codes: `0` on success, `1` on preset/build
+error, `2` on invalid arguments or missing `build123d`.
