@@ -6,6 +6,7 @@ import argparse
 import math
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -155,6 +156,22 @@ def _section(value: str | None, bounds: geometry.Bounds) -> render.Section:
     return render.Section(axis, min(max(at, low), high))
 
 
+def _facts(result: Any, meta: Mapping[str, Any], bounds: geometry.Bounds) -> list[str]:
+    """What `check` says of this geometry: its size and parts, then a warning for each thing that looks wrong."""
+    try:
+        built = geometry.describe(result, str(meta["name"]))
+    except geometry.GeometryError as exc:
+        # It is drawn all the same, as the picture helps to find what is wrong with it.
+        return [geometry.size_text(bounds), f"warning: {exc}"]
+    # A component may be drawn where a model needs it, so only a model has to lie on the bed.
+    is_model = meta.get("parametric") is not False and (meta.get("role") or "model") == "model"
+    return [
+        geometry.summary(built),
+        *geometry.part_lines(built),
+        *(f"warning: {message}" for _, message in geometry.problems(built, printable=is_model)),
+    ]
+
+
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli preview` and return an exit code."""
     if args.size < 192 or args.size > 4096:
@@ -214,7 +231,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"scale: {scale:.2f} px/mm")
     seen_from = {"front": "the front", "right": "the right", "top": "above"}[render.SECTION_VIEWS[section.axis]]
     print(f"section: across {section.axis.upper()} at {round(section.at, 2) + 0.0:g} mm, seen from {seen_from}")
-    print(f"bbox: {geometry.size_text(bounds)}")
+    print("\n".join(_facts(result, meta, bounds)))
     if origin := presets.origin(preset):
         print(f"preset: {case_key}, {origin}")
     return 0

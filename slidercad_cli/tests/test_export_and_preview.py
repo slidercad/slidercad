@@ -4,6 +4,7 @@ import json
 import struct
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -371,7 +372,11 @@ def test_cli_preview_mocked(
     ) -> tuple[dict[str, Any], Any, float, str]:
         meta = self.get_model_meta(model_id)
         self.last_build = {"params_obj": params_dict}
-        return meta, object(), 1.0, "box"
+        low, high = SimpleNamespace(X=-10, Y=-10, Z=-10), SimpleNamespace(X=10, Y=10, Z=10)
+        cube = SimpleNamespace(
+            bounding_box=lambda: SimpleNamespace(min=low, max=high), solids=lambda: [None], volume=8000.0
+        )
+        return meta, cube, 1.0, "box"
 
     def fake_build_preview(
         self: WorkerState, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None
@@ -406,7 +411,8 @@ def test_cli_preview_mocked(
         assert "views: iso, front, right; below, top, section" in stdout
         assert "section: across Y at 0 mm, seen from the front" in stdout
         assert "scale:" in stdout
-        assert "bbox: 20.0 x 20.0 x 20.0 mm" in stdout
+        assert "20.0 x 20.0 x 20.0 mm, 8.0 cm³, 1 solid" in stdout
+        assert "warning: the lowest point is 10.00 mm below the bed" in stdout
         assert len(preview_calls) == 1
     finally:
         out_png.unlink(missing_ok=True)

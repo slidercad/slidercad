@@ -347,7 +347,21 @@ other surface there is something seen beyond the plane.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
 
-Prints the PNG path, view layout, scale (`px/mm`), section plane and printable
-bounding box (`dx x dy x dz mm`) to `stdout`, and whether the preset is the
-user's or has their changes. Exit codes: `0` on success, `1` on preset/build
-error, `2` on invalid arguments or missing `build123d`.
+Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
+then what `check` says of the geometry: its size, volume and parts, and a
+`warning:` line for each thing that looks wrong, such as solids that do not join.
+Geometry that is not valid is drawn too, with that as a warning. Last comes
+whether the preset is the user's or has their changes.
+
+```text
+/tmp/slidercad-preview/tslot_hook.png
+views: iso, front, right; below, top, section (top row; bottom row)
+scale: 5.67 px/mm
+section: across Y at 14.24 mm, seen from the front
+40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts
+Utility Hook: 40.0 x 34.0 x 14.0 mm at X 0.00 to 40.00, Y -17.00 to 17.00, Z 0.00 to 14.00
+Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.47, Z 0.00 to 7.63
+```
+
+Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
+invalid arguments or missing `build123d`.
