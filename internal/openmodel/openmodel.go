@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/slidercad/slidercad/internal/filelock"
 	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
@@ -73,7 +74,7 @@ func createLock(dir string) (*os.File, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := lockExclusive(lock, true); err != nil {
+		if err := filelock.Exclusive(lock, true); err != nil {
 			_ = lock.Close()
 			_ = os.Remove(lock.Name())
 			return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
@@ -156,7 +157,7 @@ func isHeld(lockPath string) bool {
 		return false
 	}
 	defer f.Close()
-	return errors.Is(lockShared(f), errHeld)
+	return errors.Is(filelock.Shared(f), filelock.ErrHeld)
 }
 
 // removeLeftovers removes the files of apps that no longer run. It holds each lock meanwhile, so an app that
@@ -167,7 +168,7 @@ func removeLeftovers(dir string) {
 		if err != nil {
 			continue
 		}
-		if lockExclusive(f, false) != nil {
+		if filelock.Exclusive(f, false) != nil {
 			_ = f.Close()
 			continue
 		}

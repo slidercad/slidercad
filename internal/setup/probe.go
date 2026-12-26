@@ -34,10 +34,12 @@ type PythonCandidate struct {
 	Build123dVersion   string `json:"build123d_version,omitempty"`
 	Build123dVersionOK bool   `json:"build123d_version_ok"`
 	// Build123dTested is false when the installed build123d is newer than SliderCAD has been tested with.
-	Build123dTested  bool   `json:"build123d_tested"`
-	HasOCPTessellate bool   `json:"has_ocp_tessellate"`
-	SysPrefix        string `json:"-"`
-	Error            string `json:"error,omitempty"`
+	Build123dTested  bool `json:"build123d_tested"`
+	HasOCPTessellate bool `json:"has_ocp_tessellate"`
+	// OCPTessellateVersion is only for the diagnostics report.
+	OCPTessellateVersion string `json:"-"`
+	SysPrefix            string `json:"-"`
+	Error                string `json:"error,omitempty"`
 }
 
 // ProbeResult summarizes Python, uv, and shared SliderCAD venv readiness across libraries.
@@ -68,15 +70,17 @@ print(json.dumps({
     "has_build123d": importlib.util.find_spec("build123d") is not None,
     "build123d_version": _ver("build123d"),
     "has_ocp_tessellate": importlib.util.find_spec("ocp_tessellate") is not None,
+    "ocp_tessellate_version": _ver("ocp_tessellate"),
 }))`
 
 type probeJSON struct {
-	Executable       string `json:"executable"`
-	SysPrefix        string `json:"sys_prefix"`
-	Version          string `json:"version"`
-	HasBuild123d     bool   `json:"has_build123d"`
-	Build123dVersion string `json:"build123d_version"`
-	HasOCPTessellate bool   `json:"has_ocp_tessellate"`
+	Executable           string `json:"executable"`
+	SysPrefix            string `json:"sys_prefix"`
+	Version              string `json:"version"`
+	HasBuild123d         bool   `json:"has_build123d"`
+	Build123dVersion     string `json:"build123d_version"`
+	HasOCPTessellate     bool   `json:"has_ocp_tessellate"`
+	OCPTessellateVersion string `json:"ocp_tessellate_version"`
 }
 
 // Probe inspects library roots and discovers candidate Python interpreters plus uv availability.
@@ -186,6 +190,7 @@ func ProbeExecutable(ctx context.Context, pythonPath, source, sourceDetail strin
 	cand.Build123dVersionOK = cand.Build123dSupported()
 	cand.Build123dTested = isBuild123dTested(cand.Build123dVersion)
 	cand.HasOCPTessellate = parsed.HasOCPTessellate
+	cand.OCPTessellateVersion = parsed.OCPTessellateVersion
 	cand.SysPrefix = parsed.SysPrefix
 	return cand
 }

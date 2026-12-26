@@ -343,6 +343,7 @@ type stubDialogs struct {
 	filePath     string
 	fileErr      error
 	saveErr      error
+	savePath     string
 	lastSaveDir  string
 	lastSave     string
 }
@@ -365,7 +366,7 @@ func (d *stubDialogs) ChooseFile(title, startDir string) (string, error) {
 func (d *stubDialogs) SaveFile(title, defaultDir, defaultFilename, filterName, filterPattern string) (string, error) {
 	d.lastSaveDir = defaultDir
 	d.lastSave = defaultFilename
-	return "", d.saveErr
+	return d.savePath, d.saveErr
 }
 
 type stubWindow struct {

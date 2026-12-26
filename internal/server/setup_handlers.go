@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -181,6 +182,7 @@ func (s *Server) handleSetupDownloadProject(w http.ResponseWriter, r *http.Reque
 			writeCancelled(w, "Download cancelled")
 			return
 		}
+		log.Printf("[setup] Starter library download failed: %v", err)
 		writeError(w, http.StatusUnprocessableEntity, "download_failed", err.Error())
 		return
 	}
@@ -249,6 +251,7 @@ func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Reques
 			writeCancelled(w, "Preview cancelled")
 			return
 		}
+		log.Printf("[setup] Upgrade preview failed: %v", err)
 		writeError(w, http.StatusUnprocessableEntity, "upgrade_preview_failed", err.Error())
 		return
 	}
@@ -288,11 +291,18 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 		workerStopped = true
 	}
 
+	log.Printf("[setup] Installing the Python environment (upgrade: %t)", req.Upgrade)
 	res, err := s.envOps.install(ctx, setup.InstallOptions{
 		LibraryRoots: req.LibraryRoots,
 		SDKFS:        s.sdkFS,
 		Upgrade:      req.Upgrade,
 	}, func(ev setup.InstallEvent) {
+		// A failed install is a common reason to report a bug, so its output goes to the log too.
+		for _, line := range []string{ev.Message, ev.LogLine} {
+			if line != "" {
+				log.Printf("[setup] %s", line)
+			}
+		}
 		if ev.Message != "" {
 			s.broadcastSSE("setup-progress", setupProgressEvent{Task: "install", Stage: ev.Stage, Message: ev.Message})
 		}
@@ -312,6 +322,7 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 			writeCancelled(w, "Installation cancelled")
 			return
 		}
+		log.Printf("[setup] Installation failed: %v", err)
 		if req.Upgrade && setup.IsLockedFileError(err) {
 			writeError(w, http.StatusUnprocessableEntity, "environment_busy", msgEnvironmentBusy)
 			return

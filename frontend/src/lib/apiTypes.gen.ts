@@ -161,6 +161,8 @@ export interface ConfigResponse {
 	corrupt_backup_path?: string;
 	worker_running: boolean;
 	worker_error: string;
+	/** previous_crash is set when the launch before this one ended unexpectedly, until dismissed. */
+	previous_crash?: PreviousCrash;
 }
 
 /** ConfigUpdate is the body of POST /api/config. A field left out keeps its value. */
@@ -202,6 +204,25 @@ export interface DetectedProject {
 	has_agents_md: boolean;
 	/** source is where its library.json says the library is published; such folders start read-only. */
 	source?: string;
+}
+
+/** DiagnosticsReport is the text a user shares with a bug report. */
+export interface DiagnosticsReport {
+	ok: boolean;
+	id: string;
+	filename: string;
+	text: string;
+}
+
+/** DiagnosticsSaveRequest names the report the user is looking at. */
+export interface DiagnosticsSaveRequest {
+	id: string;
+}
+
+export interface DiagnosticsSaveResponse {
+	ok: boolean;
+	cancelled: boolean;
+	path: string;
 }
 
 /** DialogRequest opens a native picker at the current value of the field it fills. */
@@ -546,6 +567,12 @@ export interface OpenURLRequest {
 	url: string;
 }
 
+/** PageError describes an error nothing in the page caught. */
+export interface PageError {
+	message: string;
+	stack: string;
+}
+
 /** ParamField is one parameter in a model's schema, or a group of them. */
 export interface ParamField {
 	name: string;
@@ -693,6 +720,11 @@ export interface PresetsResponse {
 	components: Record<string, ComponentPresetBundle>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
+}
+
+/** PreviousCrash says that the launch before this one ended unexpectedly. */
+export interface PreviousCrash {
+	time: string;
 }
 
 /** ProjectDirInfo summarizes the current state of a candidate project directory. */
