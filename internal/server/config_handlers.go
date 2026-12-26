@@ -24,6 +24,8 @@ type configResponse struct {
 	CorruptBackupPath   string `json:"corrupt_backup_path,omitempty"`
 	WorkerRunning       bool   `json:"worker_running"`
 	WorkerError         string `json:"worker_error"`
+	// PreviousCrash is set when the launch before this one ended unexpectedly, until dismissed.
+	PreviousCrash *previousCrash `json:"previous_crash,omitempty"`
 }
 
 // buildConfigResponse describes cfg and the worker. workerErr is why the worker could not be
@@ -49,6 +51,7 @@ func (s *Server) buildConfigResponse(cfg config.Config, workerErr error) configR
 		CorruptBackupPath:   s.cfgStore.CorruptBackupPath(),
 		WorkerRunning:       running,
 		WorkerError:         lastErr,
+		PreviousCrash:       s.previousCrash(),
 	}
 }
 

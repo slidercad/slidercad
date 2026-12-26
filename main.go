@@ -42,6 +42,7 @@ func run(diag *diagnostics.Diagnostics) {
 
 	srv := server.New(cfgStore, workerMgr, dialogs)
 	srv.SetVersion(appVersion)
+	srv.SetDiagnostics(diag)
 	srv.SetScaffoldAssets(mustSub(demoLibraryFS, "examples/demo_library", "demo library"))
 	srv.SetSDKAssets(sdk)
 	srv.SetCLIAssets(cliFS, workerFS, sdk)
