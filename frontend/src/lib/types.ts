@@ -68,6 +68,26 @@ export interface ConfigResponse {
 	/** The copy kept of an unreadable config.json; absent if it could not be made. */
 	corrupt_backup_path?: string;
 	worker_error: string;
+	/** Set when the launch before this one ended unexpectedly, until dismissed. */
+	previous_crash?: PreviousCrash;
+}
+
+export interface PreviousCrash {
+	time: string;
+}
+
+/** The text a user shares with a bug report. */
+export interface DiagnosticsReport {
+	ok: boolean;
+	id: string;
+	filename: string;
+	text: string;
+}
+
+export interface DiagnosticsSaveResponse {
+	ok: boolean;
+	cancelled: boolean;
+	path: string;
 }
 
 export interface DetectedProject {

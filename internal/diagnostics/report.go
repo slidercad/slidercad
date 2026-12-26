@@ -39,6 +39,9 @@ func (d *Diagnostics) report(header []Field, settings string, redact func(string
 		b.WriteString(redact(field.Name+": "+field.Value) + "\n")
 	}
 	section := func(title, body string) {
+		if body == "" {
+			body = "(empty)"
+		}
 		b.WriteString("\n===== " + title + " =====\n" + body)
 		if !strings.HasSuffix(body, "\n") {
 			b.WriteString("\n")

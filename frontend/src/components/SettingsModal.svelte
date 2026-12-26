@@ -18,12 +18,14 @@
 	import PythonEnvPanel from './PythonEnvPanel.svelte';
 	import ExportFolderField from './ExportFolderField.svelte';
 	import FormField from './FormField.svelte';
+	import HelpPanel from './HelpPanel.svelte';
 
 	const TAB_LABELS: Record<SettingsTab, string> = {
 		general: 'General',
 		appearance: 'Appearance',
 		python: 'Python',
 		agents: 'AI Agents',
+		help: 'Help',
 	};
 
 	let pythonPanel: PythonEnvPanel | undefined = $state();
@@ -356,6 +358,16 @@
 				in the agent. See the <DocLink href={AGENT_GUIDE_URL}>setup guide</DocLink> for details.
 			</p>
 			<AgentSkillPanel bind:this={skillPanel} variant="settings" bind:installing={installingSkills} />
+		</div>
+
+		<div
+			role="tabpanel"
+			id="settings-panel-help"
+			aria-labelledby="settings-tab-help"
+			hidden={activeTab !== 'help'}
+			class="min-h-[min(32rem,calc(100vh-15rem))] flex-1 space-y-3"
+		>
+			<HelpPanel />
 		</div>
 	</div>
 
