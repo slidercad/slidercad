@@ -34,6 +34,9 @@ The `group` helper comes from `slidercad`.
 | Optional, off by default                         | `tab: TabParams \| None = group(TabParams, enabled=False)`                                     |
 | Share a value the parent already has             | `lug: LugParams = group(LugParams, bind={"profile": "profile"})`                               |
 
+- `params=` cannot choose the preset of a spec inside the group, and a preset
+  key given that way is ignored. To start a model on another one, declare a spec
+  field on the model and pass it to the component or helper.
 - Import the component's params class and `create_` function.
 - When the params class is defined in a discovered component of the same library
   or another registered library (imported via its library namespace, e.g.
