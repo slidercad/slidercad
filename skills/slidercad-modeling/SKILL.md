@@ -182,8 +182,8 @@ structure, parameter style and components. For the shape of each kind of file:
 - **Component:** `components/gridfinity_base/gridfinity_base.py`, which links a
   spec.
 - **Spec:** `specs/magnet_disc/magnet_disc.py` with its `presets.json`.
-- **Screws:** `helpers/fasteners.py` and `specs/machine_screw/`, for holes,
-  nuts, inserts and printed threads.
+- **Screws:** `specs/machine_screw/`, `specs/nut/` and `specs/heat_set_insert/`
+  for sizes, `helpers/fasteners.py` for hole cutters and printed threads.
 
 SliderCAD's demo library holds the first three. Import from a library only
 through its namespace (`from slidercad_models.components.pull_tab import ...`),

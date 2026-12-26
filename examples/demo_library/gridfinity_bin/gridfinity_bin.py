@@ -167,7 +167,8 @@ class GridfinityBinParams:
     """Parameters for the Gridfinity bin."""
 
     core: CoreParams = group(CoreParams)
-    base: GridfinityBaseParams | None = group(GridfinityBaseParams, label="Base Feet")
+    # The base's own grid size is hidden: the bin's Grid X and Grid Y size the feet.
+    base: GridfinityBaseParams | None = group(GridfinityBaseParams, label="Base Feet", hide=("grid_x", "grid_y"))
     stacking_lip: GridfinityStackingLipParams | None = group(GridfinityStackingLipParams, label="Stacking Lip")
     label: GridfinityLabelHolderParams | None = group(GridfinityLabelHolderParams, label="Label Holder")
     scoop: ScoopParams = group(ScoopParams)

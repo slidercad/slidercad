@@ -72,8 +72,9 @@ description.
 
 ## Screws, nuts and inserts
 
-With the reference library, take screws from its `machine_screw` spec, and
-holes, nuts, inserts and threads from `helpers/fasteners.py`, not from here.
+With the reference library, take sizes from its `machine_screw`, `nut` and
+`heat_set_insert` specs, and hole cutters and printed threads from
+`helpers/fasteners.py`, not from here.
 
 | Screw | Clearance hole | Self-tapping pilot | Socket head Ø x h | 90° flat head Ø | Nut across flats x h |
 | :---- | :------------- | :----------------- | :---------------- | :-------------- | :------------------- |
