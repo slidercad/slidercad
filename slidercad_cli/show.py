@@ -361,12 +361,13 @@ def run(args: Any) -> int:
         except current.NothingOpen as exc:
             print(exc, file=sys.stderr)
             return 2
-    payload = run_show(
-        open_model.id if open_model else args.target,
-        preset=args.preset,
-        settings=args.settings,
-        open_model=open_model,
-        extra_libraries=args.library,
-    )
+    with workspace.model_output_to_stderr():
+        payload = run_show(
+            open_model.id if open_model else args.target,
+            preset=args.preset,
+            settings=args.settings,
+            open_model=open_model,
+            extra_libraries=args.library,
+        )
     print(json.dumps(payload, indent=2, ensure_ascii=False) if args.json else format_text(payload))
     return 1 if payload["error"] else 0

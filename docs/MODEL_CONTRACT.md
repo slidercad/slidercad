@@ -984,11 +984,11 @@ the request is refused for one
 
 ## 9. Checking a Model
 
-`slidercad-cli check <path>` runs this contract's checks without the app: the
-role and naming rules (§2), side-effect-free imports (§5), the schema (§4), and
-`presets.json` (§6), and the README's parameter headings (§1), then builds the
-defaults, every preset and `preview_<stem>`, and runs every dynamic-value
+`slidercad-cli check <id or path>` runs this contract's checks without the app:
+the role and naming rules (§2), side-effect-free imports (§5), the schema (§4),
+and `presets.json` (§6), and the README's parameter headings (§1), then builds
+the defaults, every preset and `preview_<stem>`, and runs every dynamic-value
 function on each preset. What the user has saved for the model is checked too,
-as warnings that never fail the library. `slidercad-cli preview <file>` renders
-a model to a PNG. Commands, options, exit codes and the `--json` shape are in
-[`CLI.md`](CLI.md).
+as warnings that never fail the library. `slidercad-cli preview <id or file>`
+renders a model to a PNG. Commands, options, exit codes and the `--json` shape
+are in [`CLI.md`](CLI.md).

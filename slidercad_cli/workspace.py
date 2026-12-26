@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-from collections.abc import Mapping, Sequence
+import sys
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TextIO
 
 from slidercad._manifest import read_manifest
 from slidercad.libraries import _slidercad_config_path
@@ -21,6 +23,17 @@ from . import presets
 
 class SetupError(Exception):
     """Configuration, invocation, or environment error mapped to CLI exit code 2."""
+
+
+@contextlib.contextmanager
+def model_output_to_stderr() -> Iterator[TextIO]:
+    """Send what model code prints to stderr while it runs, so stdout holds only the command's own output.
+
+    Yields the real stdout, for what the command itself has to say meanwhile.
+    """
+    stdout = sys.stdout
+    with contextlib.redirect_stdout(sys.stderr):
+        yield stdout
 
 
 def _unique_library_id(base_slug: str, used_ids: set[str]) -> str:
@@ -67,6 +80,18 @@ def _read_config(config_path: Path | None) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return config if isinstance(config, dict) else {}
+
+
+def configured_export_dir() -> Path | None:
+    """The export folder set in SliderCAD, read as the app reads it, or None when there is none."""
+    raw = _read_config(None).get("export_dir")
+    value = raw.strip() if isinstance(raw, str) else ""
+    if not value:
+        return None
+    # Only the user's own `~`, as the app expands it: `~name` is a folder of that name.
+    if value == "~" or value.startswith(("~/", "~\\")):
+        return Path.home() / value[2:]
+    return Path(value)
 
 
 def load_configured_libraries(config_path: Path | None = None) -> list[dict[str, Any]]:
@@ -185,7 +210,8 @@ def build_workspace(
         if library_isolation.path_is_within(target, known_roots):
             continue
         ad_hoc_root = find_ad_hoc_library_root(target)
-        if target.is_file() and not (ad_hoc_root / "library.json").is_file():
+        names_a_model = target.is_file() or own_model_file(target).is_file()
+        if names_a_model and not (ad_hoc_root / "library.json").is_file():
             _guessed_roots.add(ad_hoc_root)
         if ad_hoc_root not in seen_roots:
             seen_roots.add(ad_hoc_root)
@@ -372,7 +398,45 @@ def display_path(py_path: Path, lib_root: Path | None = None) -> str:
     return resolved.as_posix()
 
 
-def format_build_error(exc: Exception) -> str:
+class Failure(NamedTuple):
+    """An exception from a model's code, as the commands report it."""
+
+    message: str
+    lines: list[str]  # `at <file>:<line> in <function>: <code>`, innermost first
+    trace: list[dict[str, Any]]  # the same, as `errors.library_frames` gives it
+
+
+def failure(state: WorkerState, exc: BaseException, lib_root: Path, message: str = "") -> Failure:
+    """What went wrong (`message`, else as a build error reads) and where in the libraries it was raised."""
+    trace = worker_errors.library_frames(exc, [Path(lib["root"]) for lib in state.libraries])
+    lines = []
+    for index, frame in enumerate(trace):
+        where = f"{'from' if index else 'at'} {display_path(Path(frame['file']), lib_root)}:{frame['line']}"
+        if frame["function"]:
+            where += f" in {frame['function']}"
+        lines.append(f"{where}: {frame['code']}")
+    return Failure(message or _format_build_error(exc), lines, trace)
+
+
+def resolve_failure(state: WorkerState, exc: Exception, lib_root: Path) -> Failure:
+    """`failure` for a model whose presets could not be resolved.
+
+    A refusal of SliderCAD's own, such as an unknown preset, reads as it is. Anything raised by the
+    model's code, as when it fails to import, is named for its type.
+    """
+    found = failure(state, exc, lib_root, import_error_message(exc, lib_root))
+    if not found.trace and isinstance(exc, (ValueError, TypeError, worker_errors.HttpError)):
+        return found._replace(message=str(exc))
+    return found
+
+
+def print_failure(found: Failure, label: str = "") -> None:
+    print(f"error: {label}{found.message}", file=sys.stderr)
+    for line in found.lines:
+        print(f"  {line}", file=sys.stderr)
+
+
+def _format_build_error(exc: BaseException) -> str:
     """Format a build or export exception, leading with any plain-words OCCT summary."""
     try:
         sentence = worker_errors.describe_build_error(exc)
@@ -383,10 +447,17 @@ def format_build_error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+def own_model_file(folder: Path) -> Path:
+    """The file that a model's own folder stands for."""
+    return folder / f"{folder.name}.py"
+
+
 def resolve_single_model(state: WorkerState, target: Path) -> tuple[dict[str, Any], Path]:
-    """Resolve a single model file target into `(meta, lib_root)`, raising SetupError otherwise."""
+    """Resolve a model's file or folder into `(meta, lib_root)`, raising SetupError otherwise."""
     if target.is_dir():
-        raise SetupError(f"Expected a model file, got a directory: {target}")
+        if not own_model_file(target).is_file():
+            raise SetupError(f"Expected a model, got a folder of them: {target}")
+        target = own_model_file(target)
     entries = resolve_targets(state, [target])
     if not entries:
         raise SetupError(f"Model file not found: {target}")
@@ -412,6 +483,7 @@ def resolve_model_cases(
     *,
     preset_key: str | None = None,
     all_presets: bool = False,
+    with_user: bool = True,
 ) -> list[Case]:
     """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
     if meta.get("parse_error"):
@@ -424,7 +496,7 @@ def resolve_model_cases(
         return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
 
     schema_payload = state.get_schema(str(meta["id"]))
-    listing = model_presets(state, meta).listing
+    listing = model_presets(state, meta, with_user=with_user).listing
     if not all_presets:
         wanted = preset_key or presets.BASE
         chosen = [preset for preset in listing if preset["key"] == wanted]
@@ -434,7 +506,7 @@ def resolve_model_cases(
 
     defaults = schema_payload.get("defaults") or {}
     fields = schema_payload.get("fields") or []
-    components = collect_component_bundles(state, fields)
+    components = collect_component_bundles(state, fields, with_user=with_user)
     return [Case(preset["key"], resolve_preset(defaults, fields, preset, components), preset) for preset in listing]
 
 

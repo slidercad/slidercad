@@ -76,7 +76,7 @@ def test_cli_version_and_usage_errors(tmp_path: Path, capsys: pytest.CaptureFixt
     assert capsys.readouterr().out.startswith("slidercad-cli ")
 
     assert cli_main(["check", str(tmp_path / "missing")]) == 2
-    assert "Path not found" in capsys.readouterr().err
+    assert "slidercad-cli list" in capsys.readouterr().err
 
     assert cli_main(["check", str(tmp_path), "--library", str(tmp_path / "no_lib")]) == 2
     assert "Library folder not found" in capsys.readouterr().err

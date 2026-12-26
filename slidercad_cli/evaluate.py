@@ -38,13 +38,17 @@ def case_with(
     preset: str | None,
     settings: Sequence[str],
     on_screen: Sequence[str] = (),
+    *,
+    with_user: bool = True,
 ) -> CaseWithPicks:
     """`preset` (default Base) with each `PATH=VALUE` applied in order: `on_screen`, then `settings`.
+
+    The preset is as the app opens it, or without anything of the user's when `with_user` is false.
 
     Raises SetupError when one of `settings` is not one the model takes, and ValueError when the preset or one of
     `on_screen` is not.
     """
-    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset)
+    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset, with_user=with_user)
     entry = case.preset
     picks = {
         **(entry.get("component_presets") or {}),
@@ -56,7 +60,7 @@ def case_with(
         raise workspace.SetupError("--with is for a model with parameters, and this is a plain script")
 
     fields = state.get_schema(str(meta["id"])).get("fields") or []
-    bundles = workspace.collect_component_bundles(state, fields)
+    bundles = workspace.collect_component_bundles(state, fields, with_user=with_user)
     for setting in on_screen:
         try:
             _apply_setting(case.params, fields, bundles, picks, setting)
@@ -66,6 +70,11 @@ def case_with(
         _apply_setting(case.params, fields, bundles, picks, setting)
     bind_values(case.params, fields)
     return CaseWithPicks(case, picks)
+
+
+def with_note(settings: Sequence[str]) -> str:
+    """What follows a preset's key in a label when `--with` changed its values."""
+    return f" with {', '.join(settings)}" if settings else ""
 
 
 def evaluate(

@@ -100,8 +100,7 @@ def items_in(state: WorkerState, library: Mapping[str, Any], folder: Path | None
 def find_item(state: WorkerState, target: str, path: Path | None) -> dict[str, Any]:
     """The item at `path`, or the one whose ID is `target` when that names no file."""
     if path is not None and path.is_dir():
-        # A model's own folder stands for the model.
-        path = path / f"{path.name}.py"
+        path = workspace.own_model_file(path)
     if path is not None:
         owner = workspace.find_owning_library(state, path)
         libraries = [owner] if owner is not None else []
@@ -114,6 +113,26 @@ def find_item(state: WorkerState, target: str, path: Path | None) -> dict[str, A
     raise workspace.SetupError(
         f"Not the ID or file of anything in a library: {target} (run `slidercad-cli list` to see what there is)"
     )
+
+
+def open_targets(
+    targets: Sequence[str | Path],
+    extra_libraries: Sequence[str | Path] = (),
+    *,
+    config_path: Path | None = None,
+) -> tuple[WorkerState, list[Path]]:
+    """A workspace, and the file or folder each target means, given as a path or as an ID that `list` prints.
+
+    A path that exists wins over an ID that reads the same. Raises SetupError for a target that is neither.
+    """
+    is_path = [Path(target).expanduser().exists() for target in targets]
+    existing = [target for target, found in zip(targets, is_path, strict=True) if found]
+    state, resolved = workspace.build_workspace(existing, extra_libraries, config_path=config_path)
+    paths = iter(resolved)
+    return state, [
+        next(paths) if found else Path(find_item(state, str(target), None)["path"]).resolve()
+        for target, found in zip(targets, is_path, strict=True)
+    ]
 
 
 def component_links(state: WorkerState, fields: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
