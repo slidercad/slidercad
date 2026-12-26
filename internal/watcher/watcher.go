@@ -41,6 +41,7 @@ type Watcher struct {
 	onPresetChange func(path string)
 	onFileChange   func(FileChange)
 	onReadmeChange func(path string)
+	onFolderChange func(path string)
 }
 
 // New returns a Watcher that calls onPyChange and onPresetChange with the path that changed, or "" for
@@ -66,6 +67,15 @@ func (w *Watcher) OnFileChange(fn func(FileChange)) {
 func (w *Watcher) OnReadmeChange(fn func(path string)) {
 	w.mu.Lock()
 	w.onReadmeChange = fn
+	w.mu.Unlock()
+}
+
+// OnFolderChange registers fn to hear, after a short quiet period, of a folder that appeared
+// with no file in it that reloads models. A folder that is removed, or arrives with such files,
+// is reported to onPyChange instead. Call it before Watch.
+func (w *Watcher) OnFolderChange(fn func(path string)) {
+	w.mu.Lock()
+	w.onFolderChange = fn
 	w.mu.Unlock()
 }
 
@@ -157,6 +167,7 @@ func (w *Watcher) Watch(roots []string) error {
 	sess.pyChange = sess.callback(w.onPyChange)
 	sess.presets = sess.callback(w.onPresetChange)
 	sess.readmes = sess.callback(w.onReadmeChange)
+	sess.folders = sess.callback(w.onFolderChange)
 	prev := w.session // set by a Watch that ran at the same time
 	w.stopSessionLocked(prev)
 	w.session = sess
