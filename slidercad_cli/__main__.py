@@ -217,6 +217,15 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         help="Additional library directory for cross-library imports (repeatable)",
     )
 
+    doc_parser = subparsers.add_parser(
+        "doc",
+        help="Show the signature and docstring of a build123d or slidercad name, as installed",
+    )
+    doc_parser.add_argument(
+        "symbol", metavar="SYMBOL", help="A public name, such as Box, Part.split, param or build123d.Box"
+    )
+    doc_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+
     return parser
 
 
@@ -227,7 +236,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import check, current, export, items, listing, preview, show, workspace
+    from . import check, current, doc, export, items, listing, preview, show, workspace
 
     parser = _build_parser([kind.plural for kind in items.KINDS])
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -252,6 +261,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return export.run(args)
         if args.command == "preview":
             return preview.run(args)
+        if args.command == "doc":
+            return doc.run(args)
     except workspace.SetupError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
