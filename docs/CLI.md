@@ -367,10 +367,19 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   choices and condition (a limit or condition the model works out from other
   parameters is noted as set by the model, and a spec group whose presets the
   model filters, or whose preset is Auto, is marked so); the presets, with any
-  verification status, whose they are, the user's changes to them, and for a
-  spec their values; and the components and specs it uses. The parameters of
-  those are left to their own `show`.
+  verification status, whose they are, the user's changes to them, and their
+  values: all of them for a spec, and otherwise one line of what the preset
+  changes, cut short with `+N more` when it is long; and the components and
+  specs it uses.
 - **Helpers**: the functions and classes they define, with their signatures.
+- **`USES`**: for each component or spec, the group it is in, its preset, and
+  whether the group is optional, off by default or only there under a condition.
+  Below that are the fields it takes from the model (`bind`), the values the
+  model pins, and the presets there are to pick from, the first 8 of them. Its
+  parameters are left to its own `show`.
+- **`USED BY`**, for a component, spec or helper: the ID of every model,
+  component, spec, script and helper that imports it, in any library. It is read
+  from their source without running them, so it does not see `importlib` calls.
 - **`--json`**: the item as in `list`, with `readme`, `presets_file` (empty when
   there is none), `user_presets_file` and `new_presets_file` (paths that may not
   exist yet), `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`,
@@ -378,6 +387,12 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   `base`, `library` or `user`, and `user_layer` holds the user's changes to it.
   A parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
   function lists those keywords in `dynamic` and omits the fixed keys.
+    - A link has `group`, `id`, `kind`, `file`, `preset`, `dynamic` and
+      `presets` (every preset key, without `base`). Where they apply it also has
+      `nullable` (`true`), `enabled` (`false` when it is off by default),
+      `when`, `bind` (the model's field by the component's) and `pinned_params`.
+    - A component, spec or helper has `used_by`, a sorted list of IDs that is
+      empty when nothing imports it. Models and scripts do not have it.
 
 **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
 model or component answers for one set of values, without building it or
