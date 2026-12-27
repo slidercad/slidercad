@@ -603,13 +603,26 @@ automatically installs it into its managed Python environment:
       `dataclasses.replace(params, profile=forty)`, or by the app) the bound
       field takes its source's value, outer groups first, so a child's own
       bindings read what its parent bound into it. A disabled (`None`) group is
-      skipped, and a value passed for a bound field is replaced. Assigning a
-      field afterwards (`params.profile = forty`) does not re-bind; use
-      `replace()`. `group()` rejects unknown child fields, malformed paths and
-      the conflicts above at import; a source that does not exist, has another
-      type than its target, or can be `None` when the target cannot fails the
-      model when it loads, and a script the first time it builds the class,
-      naming the binding.
+      skipped, and a value passed for a bound field is replaced. A group can
+      bind to a sibling that is itself bound, whichever is declared first.
+      `group()` rejects unknown child fields, malformed paths and the conflicts
+      above at import; a source that does not exist, has another type than its
+      target, or can be `None` when the target cannot fails the model when it
+      loads, and a script the first time it builds the class, naming the
+      binding.
+    - Assigning a source (`params.profile = forty`) or a bound group
+      (`params.lug = QuarterTurnLugParams()`, or switching an optional one on)
+      binds again, unless the class is `frozen=True`, which allows no
+      assignment. When a value has to change, the bound group is replaced by an
+      updated copy, so read `params.lug` again rather than keeping a reference
+      to the old one.
+    - **Changing a field inside a source group does not bind.** With
+      `bind={"style": "mount.style"}`, `params.mount.style = "proud"` assigns to
+      `params.mount`, and `params` cannot see it, so the bound field keeps its
+      old value. Assign the whole group instead:
+      `params.mount = replace(params.mount, style="proud")`. Likewise, a value
+      set directly on a bound field (`params.lug.profile = forty`) stays only
+      until `params` binds again.
 
         For example, a hook that embeds a quarter-turn lug. Both need the T-slot
         profile, and the lug declares its own so it can be printed on its own:
@@ -714,12 +727,31 @@ automatically installs it into its managed Python environment:
       also uses (`max_cutout_width(p)` above). If a model needs many, simplify
       its parameters instead.
 
-- **`load_preset(cls, key)`**: The params a preset gives: what SliderCAD shows
-  when you pick preset `key` in the app, built in a script. `key` names a preset
-  in the `presets.json` beside `cls`'s module (its `component_presets` are
-  layered as in §6), or `"base"` for the class defaults, which a spec does not
-  have. Change a value afterwards with `dataclasses.replace()`. Presets saved in
-  the app's user scope are not visible to it.
+- **`load_preset(cls, key, /, **overrides)`**: The params a preset gives: what
+  SliderCAD shows when you pick preset `key` in the app, built in a script.
+  `key` names a preset in the `presets.json` beside `cls`'s module (its
+  `component_presets` are layered as in §6), or `"base"` for the class defaults,
+  which a spec does not have. Presets saved in the app's user scope are not
+  visible to it.
+
+    Keyword arguments change fields on top of the preset:
+
+    ```python
+    forty = load_preset(TSlotProfileParams, "40_series")
+    params = load_preset(TSlotHookParams, "large", profile=forty, lug={"clearance": 0.3})
+    ```
+
+    - A nested group or spec takes an instance, a dict of only the fields to
+      change (the rest keep the preset's values), or `None` to switch an
+      optional one off. A dict for an optional group that is off switches it on,
+      starting from the `preset=` and `params=` its `group()` names, or else
+      from its class defaults.
+    - An int for a float, a list for a tuple and an Enum's value are converted.
+    - Bindings run last, so an override of a source reaches its bound fields,
+      and an override of a bound field has no effect.
+    - An unknown field name at any level is a `ValueError`. Any other value for
+      a group, such as a preset key, is a `TypeError`: pass
+      `load_preset(TSlotProfileParams, "40_series")` rather than `"40_series"`.
 
     ```python
     if __name__ == "__main__":

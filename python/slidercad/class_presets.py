@@ -11,32 +11,97 @@ app's user scope are not visible here.
 from __future__ import annotations
 
 import inspect
-from dataclasses import MISSING, Field, fields, is_dataclass
+from collections.abc import Mapping
+from dataclasses import MISSING, Field, fields, is_dataclass, replace
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, get_args, get_origin
 
-from ._typing import public_fields, safe_get_type_hints, unwrap_optional
-from .params import _read_preset_entries, build_instance, is_spec, spec_preset_params
+from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
+from .params import (
+    _build_group_instance,
+    _check_field_names,
+    _read_preset_entries,
+    _typed,
+    build_instance,
+    is_spec,
+    spec_preset_params,
+)
 from .presets import resolve_preset
 
 T = TypeVar("T")
 
 
-def load_preset(cls: type[T], key: str) -> T:
+def load_preset(cls: type[T], key: str, /, **overrides: Any) -> T:
     """``cls`` built from its preset ``key``: the values SliderCAD shows when you pick that preset.
 
     ``key`` is a preset key in the presets.json beside ``cls``'s module, or ``"base"`` for the
     class defaults (a spec has no Base). Presets that name component presets for nested groups
-    are layered the same way as in the app. Change a value afterwards with
-    ``dataclasses.replace()``, which keeps ``bind=`` fields in step.
+    are layered the same way as in the app.
+
+    ``overrides`` are fields to change on top of the preset. A nested group or spec takes an
+    instance, a dict of just the fields to change, or ``None`` to switch an optional one off;
+    a dict for one that is off switches it on. ``bind=`` fields follow their sources, so
+    overriding one directly has no effect.
     """
     key = key.strip()
     if is_spec(cls):
-        return build_instance(cls, spec_preset_params(cls, key))
-    components: dict[str, dict[str, Any]] = {}
-    schema = _fields(cls, "", set(), components)
-    preset = None if key == "base" else _preset_entry(cls, key)
-    return build_instance(cls, resolve_preset(_values(cls()), schema, preset, components))
+        instance = build_instance(cls, spec_preset_params(cls, key))
+    else:
+        components: dict[str, dict[str, Any]] = {}
+        schema = _fields(cls, "", set(), components)
+        preset = None if key == "base" else _preset_entry(cls, key)
+        instance = build_instance(cls, resolve_preset(_values(cls()), schema, preset, components))
+    return _override(cls, instance, overrides, f"load_preset({cls.__name__}, ...)") if overrides else instance
+
+
+def _override(cls: type[T], instance: T | None, overrides: Mapping[str, Any], where: str, prefix: str = "") -> T:
+    """``instance`` with sparse ``overrides`` on top, or a new ``cls`` from them when there is none.
+
+    ``where`` is the call errors name, and ``prefix`` the dotted path of ``instance`` inside it.
+    """
+    _check_field_names(cls, overrides, where, prefix=prefix)
+    hints = safe_get_type_hints(cls)
+    values: dict[str, Any] = {}
+    for f in fields(cls):  # type: ignore[arg-type]
+        if f.name in overrides:
+            current = _field_default(f) if instance is None else getattr(instance, f.name)
+            hint = hints.get(f.name, f.type)
+            values[f.name] = _override_value(hint, f.metadata, current, overrides[f.name], where, prefix + f.name)
+    if instance is not None:
+        return replace(instance, **values)  # type: ignore[type-var]
+    missing = [f.name for f in fields(cls) if f.init and not has_default(f) and f.name not in values]  # type: ignore[arg-type]
+    if missing:
+        raise ValueError(f"{where}: {prefix[:-1]!r} has no value yet, so its {cls.__name__} needs {', '.join(missing)}")
+    return cls(**values)
+
+
+def _override_value(hint: Any, meta: Mapping[str, Any], current: Any, value: Any, where: str, path: str) -> Any:
+    """``value`` for the field at ``path``, turned into the type the field declares."""
+    tp, is_nullable = unwrap_optional(hint)
+    if get_origin(tp) is list and isinstance(value, list):
+        (item,) = get_args(tp) or (Any,)
+        return [_override_value(item, {}, None, v, where, f"{path}[{i}]") for i, v in enumerate(value)]
+    if not (isinstance(tp, type) and is_dataclass(tp)):
+        return _typed(value, hint)
+    if isinstance(value, tp) or (value is None and is_nullable):
+        return value
+    if isinstance(value, Mapping):
+        return _override(tp, _switched_on(tp, meta) if current is None else current, value, where, f"{path}.")
+    if value is None:
+        raise TypeError(f"{where}: {path!r} is not optional, so it cannot be None")
+    expected = (
+        f"a {tp.__name__}, a dict of its fields or None" if is_nullable else f"a {tp.__name__} or a dict of its fields"
+    )
+    raise TypeError(
+        f"{where}: {path!r} is a group, so it takes {expected}, "
+        f"not {type(value).__name__} (for one of its presets, pass load_preset({tp.__name__}, <key>))"
+    )
+
+
+def _switched_on(cls: type[T], meta: Mapping[str, Any]) -> T | None:
+    """What an optional group that is off starts from: the preset and ``params=`` its ``group()`` names, if any."""
+    preset, pins = meta.get("component_preset") or "", meta.get("group_params")
+    return _build_group_instance(cls, preset, pins) if preset or pins else None
 
 
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

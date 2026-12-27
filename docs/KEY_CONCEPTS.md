@@ -142,9 +142,9 @@ preset that names it.
   declare `profile` once on the parent model and bind the lug's copy with
   `group(LugParams, bind={"profile": "profile"})`. SliderCAD hides the lug's
   duplicate picker and keeps `params.lug.profile` synced to `params.profile`
-  whenever the dataclass is built or updated with `dataclasses.replace()`, so
-  users only pick the profile in one place and `create_mount` can pass
-  `params.lug` straight to `create_lug(...)`.
+  whenever the dataclass is built or `params.profile` is assigned, so users only
+  pick the profile in one place and `create_mount` can pass `params.lug`
+  straight to `create_lug(...)`.
 - **Drawing what a spec describes:** Put only the real-world mating dimensions
   in `<Spec>Params`. A component such as `tslot_extrusion` takes the spec as a
   group and adds the drawing's own parameters (`length`, `centered`), so the
@@ -193,8 +193,10 @@ helpers from the `slidercad` package (or plain
       presets.
     - **`bind={...}`:** Bind a nested field to a parent or sibling field path
       (for example, `bind={"profile": "profile"}`), hiding the bound child field
-      so a shared spec or value is picked once. Bindings run on dataclass
-      construction and `dataclasses.replace()`, not plain attribute assignment.
+      so a shared spec or value is picked once. Bindings run when the dataclass
+      is built and when a source or the bound group is assigned
+      (`params.profile = other`), but not when a field inside a source group is
+      changed in place (`params.mount.style = "proud"`).
 
 ---
 
@@ -230,7 +232,9 @@ SliderCAD keeps code clean by storing variations outside Python in JSON:
   safely without touching surrounding code or comments.
 - **Loading presets in scripts:** Call `load_preset(ModelParams, "<key>")` from
   `slidercad` in standalone scripts to construct the exact same layered preset
-  values (including `component_presets` and `bind=`) that SliderCAD shows.
+  values (including `component_presets` and `bind=`) that SliderCAD shows. Add
+  keyword arguments to change fields on top of the preset:
+  `load_preset(ModelParams, "<key>", width=50, lug={"clearance": 0.3})`.
 
 ---
 

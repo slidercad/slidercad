@@ -57,16 +57,18 @@ if __name__ == "__main__":
 - **`group(factory, *, enabled=True, preset=None, params=None, label, description, when, show=None, hide=None, bind=None, compatible=None)`**
   — embeds a nested parameter group, reusable component, or spec (with optional
   preset, sparse default overrides, `show`/`hide` field scoping, and `bind` to
-  sync a nested field to a parent or sibling path on construction and
-  `dataclasses.replace()`). `preset` is required for a spec, which has no Base,
-  and must name a preset in its `presets.json`. On an optional spec
-  (`enabled=False`), `preset` may be a function of the params, which means Auto.
-  `compatible=lambda s, p: ...` (spec groups only) greys out presets that do not
-  fit, returning `False` or a reason string for those, and `True` or `None` for
-  the rest.
-- **`load_preset(cls, key)`** — resolves a library preset from `presets.json`
-  (with its `component_presets` and bindings applied) into a `cls` instance for
-  standalone scripts.
+  sync a nested field to a parent or sibling path when the class is built and
+  when the source or the group is assigned). `preset` is required for a spec,
+  which has no Base, and must name a preset in its `presets.json`. On an
+  optional spec (`enabled=False`), `preset` may be a function of the params,
+  which means Auto. `compatible=lambda s, p: ...` (spec groups only) greys out
+  presets that do not fit, returning `False` or a reason string for those, and
+  `True` or `None` for the rest.
+- **`load_preset(cls, key, /, **overrides)`** — resolves a library preset from
+  `presets.json` (with its `component_presets` and bindings applied) into a
+  `cls` instance for standalone scripts. Keyword arguments change fields on top
+  of the preset; a nested group takes an instance, a dict of only the fields to
+  change, or `None`.
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active
   library root to `sys.path` and binds cross-library namespaces declared in
   `library.json` for standalone CLI runs.

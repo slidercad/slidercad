@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from slidercad_worker import coercion, errors
+from slidercad_worker import coercion, errors, schema
 from slidercad_worker.state import WorkerState
 
 
@@ -48,6 +49,20 @@ def test_a_bound_field_is_hidden_and_takes_its_source_value(tmp_path: Path) -> N
     # The UI sends the bound field's unbound default; the model sees the source's value.
     params = coercion.instantiate_dataclass(module.BoxParams, {"size": 7, "inner": {"size": 1, "depth": 3}})
     assert (params.size, params.inner.size, params.inner.depth) == (7.0, 7.0, 3.0)
+
+
+def test_assigning_in_a_model_binds_and_leaves_the_schema_alone(tmp_path: Path) -> None:
+    state, before = _schema(tmp_path, "size")
+    [model] = state.discover_models()[0]
+    module = state.load_model_module(model["id"])[1]
+    for _ in range(2):  # the class gets its hooks with its first instance
+        params = coercion.instantiate_dataclass(module.BoxParams, {"size": 7, "inner": {"depth": 3}})
+        params.size = 8.0
+        assert (params.inner.size, params.inner.depth) == (8.0, 3.0)
+        params.inner = module.InnerParams()
+        assert (params.inner.size, params.inner.depth) == (8.0, 2.0)
+    assert schema.introspect_dataclass(module.BoxParams)[1] == before["defaults"]
+    assert inspect.signature(module.BoxParams).parameters.keys() == {"size", "inner"}
 
 
 def test_a_broken_binding_fails_the_model_with_the_reason(tmp_path: Path) -> None:
