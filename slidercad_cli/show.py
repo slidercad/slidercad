@@ -306,7 +306,8 @@ def _link_flags(link: Mapping[str, Any]) -> list[str]:
 
 def _link_lines(link: Mapping[str, Any]) -> list[str]:
     preset = f", preset {link['preset']}" if link["preset"] else ""
-    notes = [DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset")]
+    notes = [f"bound to {link['bound_to']}"] if link.get("bound_to") else []
+    notes.extend(DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset"))
     noted = f" ({', '.join(notes)})" if notes else ""
     flags = _link_flags(link)
     flagged = f"  [{', '.join(flags)}]" if flags else ""

@@ -2278,6 +2278,64 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		expect(state.models[0].presets).toEqual([]);
 	});
 
+	it("switches an optional component on with the model's params, or with the preset picked for it", async () => {
+		const model = makeModel('lib/box');
+		mockApi.getModel.mockResolvedValueOnce({
+			ok: true,
+			model,
+			fields: [
+				{
+					name: 'tab',
+					path: 'tab',
+					label: 'Tab',
+					type: 'group',
+					nullable: true,
+					component_id: 'lib/tab',
+					component_preset: 'heavy',
+					default: null,
+					group_defaults: { length: 25, width: 6 },
+					description: '',
+					children: [],
+				},
+			],
+			defaults: { tab: null },
+			components: {
+				'lib/tab': {
+					id: 'lib/tab',
+					name: 'Tab',
+					defaults: { length: 10, width: 4 },
+					presets: [
+						{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
+						{
+							key: 'heavy',
+							label: 'Heavy',
+							description: '',
+							source: 'library',
+							params: {},
+							resolved_params: { length: 18, width: 6 },
+						},
+					],
+				},
+			},
+			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
+			preferred_key: '',
+		} satisfies ModelDetailResponse);
+		await state.selectModel('lib/box');
+		const tab = state.fields[0];
+		expect(state.selectedComponentPresets).toEqual({ tab: 'heavy' });
+
+		state.toggleNullableGroup('tab', tab, true);
+		expect(state.params).toEqual({ tab: { length: 25, width: 6 } });
+		expect(state.paramsModified).toBe(true);
+
+		// Off again, and switched on for the first time with another preset picked.
+		state.selectPreset('base');
+		expect(state.params).toEqual({ tab: null });
+		state.selectedComponentPresets = { tab: 'base' };
+		state.toggleNullableGroup('tab', tab, true);
+		expect(state.params).toEqual({ tab: { length: 10, width: 4 } });
+	});
+
 	it("lists another model's new presets when they change on disk", async () => {
 		const withPreset = { ...cap, presets: [{ key: 'wide', label: 'Wide', source: 'user' }] };
 		state.models = [box, cap];

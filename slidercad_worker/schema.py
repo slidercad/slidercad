@@ -11,7 +11,7 @@ from typing import Any, Literal, get_args, get_origin
 
 from slidercad._typing import is_union_type, safe_get_type_hints, unwrap_optional
 from slidercad.dynamic import is_dynamic
-from slidercad.params import build_instance, is_spec, spec_preset_params, validate_spec_class
+from slidercad.params import group_start, is_spec, validate_spec_class
 
 from . import discovery
 
@@ -308,18 +308,12 @@ def introspect_dataclass(
             comp_preset = str(meta.get("component_preset") or "").strip()
             nested_is_spec = is_spec(nested_cls)
             comp_link = resolve_component_link(nested_cls, current_py_path, component_index)
-            nested_instance: Any = None
-            if nested_is_spec:
-                if isinstance(default_val, nested_cls):
-                    nested_instance = default_val
-                elif default_val is None and comp_preset:
-                    nested_instance = build_instance(nested_cls, spec_preset_params(nested_cls, comp_preset))
-            elif spec and isinstance(default_val, nested_cls):
-                nested_instance = default_val
+            # What the group holds once it is on, which for one that starts off is not its default.
+            start = default_val if isinstance(default_val, nested_cls) else group_start(nested_cls, meta)
             nested_fields, nested_defaults = introspect_dataclass(
                 nested_cls,
                 prefix=field_path,
-                instance=nested_instance,
+                instance=start if nested_is_spec or spec else None,
                 current_py_path=current_py_path,
                 component_index=component_index,
                 in_spec=spec and not nested_is_spec and comp_link is None,
@@ -336,6 +330,7 @@ def introspect_dataclass(
                 group_default_val = nested_defaults
             if has_default:
                 defaults[f.name] = group_default_val
+            group_defaults = nested_defaults if start is None else serialize_default(start)
             if not desc:
                 nested_doc = inspect.getdoc(nested_cls) or ""
                 desc = nested_doc.splitlines()[0].strip() if nested_doc else ""
@@ -352,18 +347,18 @@ def introspect_dataclass(
                 del group_info["default"]
             if is_nullable:
                 group_info["nullable"] = True
-                group_info["group_defaults"] = nested_defaults
+                group_info["group_defaults"] = group_defaults
             if comp_link is not None:
                 group_info["component_id"] = comp_link[0]
                 group_info["component_name"] = comp_link[1]
                 group_info["component_role"] = comp_link[2]
-                group_info.setdefault("group_defaults", nested_defaults)
+                group_info["group_defaults"] = group_defaults
             raw_group_params = meta.get("group_params")
             if not nested_is_spec and isinstance(raw_group_params, dict) and effective_hidden:
                 pinned = {k: v for k, v in raw_group_params.items() if k in effective_hidden}
                 if pinned:
                     group_info["pinned_params"] = serialize_default(pinned)
-            if comp_preset and comp_preset != "base" and (nested_is_spec or not (is_nullable and default_val is None)):
+            if comp_preset and comp_preset != "base":
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):
                 group_info["when"] = serialize_default(meta["when"])

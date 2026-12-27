@@ -16,8 +16,8 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ._typing import public_fields, safe_get_type_hints, unwrap_optional
-from .params import _read_preset_entries, build_instance, is_spec, spec_preset_params
-from .presets import resolve_preset
+from .params import _read_preset_entries, build_instance, group_start, is_spec, spec_preset_params
+from .presets import component_picks, resolve_preset
 
 T = TypeVar("T")
 
@@ -37,6 +37,13 @@ def load_preset(cls: type[T], key: str) -> T:
     schema = _fields(cls, "", set(), components)
     preset = None if key == "base" else _preset_entry(cls, key)
     return build_instance(cls, resolve_preset(_values(cls()), schema, preset, components))
+
+
+def preset_picks(cls: type, key: str) -> dict[str, str]:
+    """The preset that each component and spec inside ``cls`` is on under its preset ``key``, by path."""
+    components: dict[str, dict[str, Any]] = {}
+    schema = _fields(cls, "", set(), components)
+    return component_picks(schema, components, None if key == "base" else _preset_entry(cls, key))
 
 
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -59,12 +66,13 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
                 child_hidden = f.metadata.get("hidden_fields") or ()
             entry["type"] = "group"
             entry["children"] = _fields(child, path + ".", set(child_hidden), components)
-            default = _field_default(f)
-            if default is not None:
-                entry["group_defaults"] = _values(default)
-            elif linked and is_spec(child) and (comp_preset := str(f.metadata.get("component_preset") or "").strip()):
-                entry["component_preset"] = comp_preset
-                entry["group_defaults"] = _values(build_instance(child, spec_preset_params(child, comp_preset)))
+            start = _field_default(f)
+            if start is None:
+                start = group_start(child, f.metadata)
+            if start is not None:
+                entry["group_defaults"] = _values(start)
+            if f.metadata.get("component_preset"):
+                entry["component_preset"] = f.metadata["component_preset"]
             if f.metadata.get("bind"):
                 entry["bind"] = dict(f.metadata["bind"])
             pins = _hidden_pins(f.metadata)

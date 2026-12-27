@@ -468,6 +468,7 @@ draw it in the model that shows it.
 | A spec has no presets                                      | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
 | A non-spec field without a default                         | `Class has no default for field 'name': only a spec's fields may omit one`                                                                                                                     |
 | `params=` gives a spec inside the group a preset key       | `group(Factory, params=...) cannot choose the preset of spec 'name' (Spec): declare a Spec field ...`                                                                                          |
+| `params=` gives a spec inside the group its values         | `group(Factory, params=...) cannot set the values of spec 'name' (Spec), which are edited only in the spec. ...`                                                                               |
 | `params=` names a field the class lacks                    | `Unknown field(s) in group(Factory, params=...): name (valid fields: ...)`                                                                                                                     |
 | `params=` gives a group anything but a dict or `None`      | `group(Factory, params=...): 'name' is a group, so it takes a dict of its fields, not str`                                                                                                     |
 
@@ -556,13 +557,19 @@ automatically installs it into its managed Python environment:
   per-model overrides) to customize a shared component's defaults. A `preset=`
   key that the component's `presets.json` lacks fails at import, naming the
   presets it has.
+    - A section that is off by default starts from its `preset=` and `params=`
+      when it is switched on, in the app or by a preset, just as one that is on
+      by default does.
     - `params=` is a dict of the factory's fields, and a group inside takes a
-      dict of its own (`params={"tip": {"length": 3.0}}`) or `None`. An unknown
-      field name, or any other value for a group, fails at import.
+      dict of its own (`params={"tip": {"length": 3.0}}`), or `None` when it is
+      optional. An unknown field name, or any other value for a group, fails at
+      import.
     - `params=` cannot choose the preset of a spec inside the group, unlike
-      `component_presets` in `presets.json`: a key such as
-      `params={"screw": "no8"}` fails at import. Declare the spec on your class
-      and bind the group's field to it
+      `component_presets` in `presets.json`, or set its values, which are edited
+      only in the spec: a key such as `params={"screw": "no8"}` and a dict such
+      as `params={"screw": {"diameter": 4.2}}` both fail at import. `None` is
+      allowed, and switches an optional spec off. For another preset, declare
+      the spec on your class and bind the group's field to it
       (`screw: MachineScrewParams = group(MachineScrewParams, preset="no8")`,
       then `group(FastenerParams, bind={"screw": "screw"})`), or name with
       `preset=` a component preset whose `component_presets` picks it. `bind=`
@@ -963,7 +970,16 @@ the request is refused for one
     - External shared component and spec groups using `group(...)` can update
       `enabled=True`/`False`, `preset="<key>"`, and sparse `params={...}`
       overrides directly in the model's `.py` file without mutating the shared
-      component file.
+      component file. Switching a group on or off changes only `enabled=`, so
+      its `preset=` and `params=` stay for the next time it is on.
+    - A spec inside a component that is on another preset than the component
+      gives it is reported under `unsupported` (`nested_spec_preset`), because
+      `params=` cannot hold a spec's preset or values (§4.1). Switching an
+      optional one off is written as `params={"screw": None}`.
+    - A field that `bind=` sets is never written: it follows its source. A field
+      of a local group that the group's own `params=` sets is reported under
+      `unsupported` (`set_by_group_params`), because the class's default would
+      have no effect.
     - Non-`group(...)` external shared component dataclasses, computed
       expressions (`a + b`), `Enum` defaults, and `param_list` factories are
       reported under `unsupported` with structured metadata (`reason_code`,
