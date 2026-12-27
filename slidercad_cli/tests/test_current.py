@@ -81,7 +81,7 @@ def built(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict[str, Any
     monkeypatch.setattr(WorkerState, "export", export)
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
     monkeypatch.setattr(render, "require_numpy", lambda: None)
-    monkeypatch.setattr(render, "render_contact_sheet", lambda *_: (None, 1.0))
+    monkeypatch.setattr(render, "render_contact_sheet", lambda *_, **__: (None, 1.0))
     monkeypatch.setattr(render, "write_png", write_png)
     bounds = geometry.Bounds((0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
     monkeypatch.setattr(cli_preview, "tessellate_shapes", lambda *_, **__: ([], [bounds]))

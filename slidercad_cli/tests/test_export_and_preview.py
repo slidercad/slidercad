@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
+import tempfile
+import time
 import zlib
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -21,6 +25,8 @@ from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker.state import WorkerState
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+
+needs_numpy = pytest.mark.skipif(np is None, reason="numpy is not installed")
 
 
 def _make_cube_part(
@@ -151,7 +157,7 @@ def _write_basic_library(tmp_path: Path, *, with_presets: bool = True) -> tuple[
     return lib, model_py
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_png_round_trip(tmp_path: Path) -> None:
     arr = np.zeros((12, 16, 3), dtype=np.uint8)
     arr[0:6, :, 0] = 200
@@ -164,7 +170,7 @@ def test_png_round_trip(tmp_path: Path) -> None:
     assert np.array_equal(decoded, arr)
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_views_show_a_pocket_underneath_and_the_walls_of_a_section() -> None:
     low, high = (0, 0, 0), (20, 20, 10)
     solid = _draw(_solid(_box_mesh(low, high)))
@@ -188,7 +194,7 @@ def test_views_show_a_pocket_underneath_and_the_walls_of_a_section() -> None:
     assert not _has(hollow["front"], cut)
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_nearer_surfaces_hide_farther_ones() -> None:
     def triangle(y: float, size: float, rgb: tuple[int, int, int]) -> cli_render.MeshPart:
         verts = np.array([[-size, y, -size], [size, y, -size], [0.0, y, size]])
@@ -203,7 +209,7 @@ def test_nearer_surfaces_hide_farther_ones() -> None:
         assert front[row, column + 20, 0] > front[row, column + 20, 2]
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_reference_blending_and_framing() -> None:
     solid_cube = _make_cube_part(size=10.0, rgb=(200, 80, 40))
 
@@ -233,7 +239,7 @@ def _line_part(*points: tuple[float, float, float]) -> cli_render.MeshPart:
     return cli_render.MeshPart(no_vertices, no_triangles, [line], (140, 148, 163), is_reference=True, alpha=0.25)
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_a_reference_of_only_lines_is_drawn() -> None:
     cube, grey = _make_cube_part(size=10.0), cli_render._REF_EDGE_RGB
     # The front view looks along +Y, so -Y is in front of the cube.
@@ -249,7 +255,7 @@ def test_a_reference_of_only_lines_is_drawn() -> None:
     assert _has(beside["section"], grey) > 20
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_a_shape_without_faces_is_not_tessellated() -> None:
     def tessellate(tolerance: float) -> None:
         raise AssertionError("there is nothing to tessellate")
@@ -266,7 +272,7 @@ def test_a_shape_without_faces_is_not_tessellated() -> None:
     assert (len(vertices), len(triangles), solids) == (0, 0, (0,))
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_views_are_labelled_unless_tiny() -> None:
     cube = _make_cube_part(size=10.0)
     text = cli_render._EDGE_RGB
@@ -397,23 +403,17 @@ def test_cli_export_errors(
     assert cli_main(["export", str(model_py)]) == 2
 
 
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
-def test_cli_preview_mocked(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    cad_available: None,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    lib, model_py = _write_basic_library(tmp_path)
-    preview_calls: list[bool] = []
-    built: list[dict[str, Any]] = []
+@pytest.fixture
+def fake_builds(monkeypatch: pytest.MonkeyPatch, cad_available: None) -> SimpleNamespace:
+    """Builds a 20 mm cube, with a 10 mm one before it for reference, without CAD. Records what was asked for."""
+    calls = SimpleNamespace(built=[], previews=[], tessellated=[])
 
     def fake_build_shape(
         self: WorkerState, model_id: str, params_dict: dict[str, Any]
     ) -> tuple[dict[str, Any], Any, float, str]:
         meta = self.get_model_meta(model_id)
         self.last_build = {"params_obj": params_dict}
-        built.append(params_dict)
+        calls.built.append(params_dict)
         low, high = SimpleNamespace(X=-10, Y=-10, Z=-10), SimpleNamespace(X=10, Y=10, Z=10)
         cube = SimpleNamespace(
             bounding_box=lambda: SimpleNamespace(min=low, max=high), solids=lambda: [None], volume=8000.0
@@ -423,12 +423,13 @@ def test_cli_preview_mocked(
     def fake_build_preview(
         self: WorkerState, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None
     ) -> Any:
-        preview_calls.append(True)
+        calls.previews.append(True)
         return object()
 
     def fake_tessellate(
         result: Any, root_name: str, *, preview_result: Any = None
     ) -> tuple[list[cli_render.MeshPart], list[geometry.Bounds]]:
+        calls.tessellated.append(True)
         parts = [_make_cube_part(size=20.0)]
         if preview_result is not None:
             parts.append(_make_cube_part(center=(0.0, -25.0, 0.0), size=10.0, is_reference=True, alpha=0.25))
@@ -437,6 +438,13 @@ def test_cli_preview_mocked(
     monkeypatch.setattr(WorkerState, "build_shape", fake_build_shape)
     monkeypatch.setattr(WorkerState, "build_preview", fake_build_preview)
     monkeypatch.setattr(cli_preview, "tessellate_shapes", fake_tessellate)
+    return calls
+
+
+@needs_numpy
+def test_cli_preview_mocked(tmp_path: Path, fake_builds: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
+    lib, model_py = _write_basic_library(tmp_path)
+    preview_calls, built = fake_builds.previews, fake_builds.built
 
     # Default output in temp slidercad-preview/
     rc = cli_main(["preview", str(model_py), "--size", "384"])
@@ -509,8 +517,307 @@ def test_cli_preview_mocked(
     assert "from -10.00 to 10.00 along X" in capsys.readouterr().err
 
 
+@pytest.fixture
+def draw(
+    tmp_path: Path, fake_builds: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Callable[..., str]:
+    """Runs `preview` on a mocked model with these options, and gives what it prints."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp"))
+    _, model_py = _write_basic_library(tmp_path)
+
+    def run(*options: str) -> str:
+        capsys.readouterr()
+        assert cli_main(["preview", str(model_py), "--size", "384", *options]) == 0
+        return capsys.readouterr().out
+
+    return run
+
+
+@needs_numpy
+def test_preview_prints_bounds_build_time_and_reference(draw: Callable[..., str]) -> None:
+    lines = draw().splitlines()
+    assert "20.0 x 20.0 x 20.0 mm, 8.0 cm³, 1 solid, built in 0.0 s" in lines
+    assert "bounds: X -10.00 to 10.00, Y -10.00 to 10.00, Z -10.00 to 10.00" in lines
+    where = "X -5.00 to 5.00, Y -30.00 to -20.00, Z -5.00 to 5.00"
+    assert f"reference: 10.0 x 10.0 x 10.0 mm at {where}" in lines
+    assert "focus:" not in "\n".join(lines)
+    assert "reference:" not in draw("--no-reference")
+
+
+@needs_numpy
+def test_preview_of_geometry_that_is_not_valid(draw: Callable[..., str], monkeypatch: pytest.MonkeyPatch) -> None:
+    def describe(*_: Any, **__: Any) -> geometry.Geometry:
+        raise geometry.GeometryError("geometry contains 0 solids")
+
+    monkeypatch.setattr(geometry, "describe", describe)
+    lines = draw().splitlines()
+    assert "20.0 x 20.0 x 20.0 mm, built in 0.0 s" in lines
+    assert "warning: geometry contains 0 solids" in lines
+    out = json.loads(draw("--json"))
+    assert out["geometry"] is None
+    assert out["warnings"] == [{"code": "geometry-error", "message": "geometry contains 0 solids"}]
+
+
+@needs_numpy
+def test_reference_bounds_without_a_shape_to_measure() -> None:
+    line, cube = _line_part((8.0, 0.0, -3.0), (8.0, 2.0, 3.0)), _make_cube_part(size=4.0, is_reference=True)
+    bounds = geometry.Bounds((-2.0, -2.0, -3.0), (8.0, 2.0, 3.0))
+    assert cli_preview._reference(object(), [_make_cube_part(size=50.0), line, cube]) == (bounds, 2)
+    assert cli_preview._reference(object(), [_make_cube_part()]) is None
+
+
+@needs_numpy
+def test_preview_json(draw: Callable[..., str]) -> None:
+    out = json.loads(draw("--json"))
+    assert Path(out["path"]).is_file()
+    assert out["views"] == [["iso", "front", "right"], ["below", "top", "section"]]
+    assert out["scale"] > 0
+    assert out["focus"] is None
+    assert out["sections"] == [{"axis": "y", "at": 0.0, "seen_from": "front"}]
+    assert out["bounds"] == {"size": [20, 20, 20], "min": [-10, -10, -10], "max": [10, 10, 10]}
+    assert (out["geometry"]["volume"], out["geometry"]["solids"]) == (8000.0, 1)
+    assert [warning["code"] for warning in out["warnings"]] == ["off-the-bed"]
+    assert out["reference"] == {"size": [10, 10, 10], "min": [-5, -30, -5], "max": [5, -20, 5], "parts": 1}
+    assert out["built_seconds"] == 0.001
+    assert out["preset"] == {"key": "base", "origin": None}
+
+    options = ("--views", "front", "--focus", "1,2,-3", "--radius", "4", "--no-reference", "--preset", "wide")
+    out = json.loads(draw("--json", *options))
+    assert (out["views"], out["sections"], out["reference"]) == ([["front"]], [], None)
+    assert out["focus"] == {"point": [1.0, 2.0, -3.0], "radius": 4.0}
+    assert out["preset"]["key"] == "wide"
+
+
+@needs_numpy
+def test_preview_draws_several_sections_of_one_build(draw: Callable[..., str], fake_builds: SimpleNamespace) -> None:
+    lines = draw("--section", "x=0", "--section", "z=2.5").splitlines()
+    assert (len(fake_builds.built), len(fake_builds.previews), len(fake_builds.tessellated)) == (1, 1, 1)
+    assert "views: iso, front, right; below, top, section(x=0); section(z=2.5) (top to bottom)" in lines
+    assert [line for line in lines if line.startswith("section:")] == [
+        "section: across X at 0 mm, seen from the right",
+        "section: across Z at 2.5 mm, seen from above",
+    ]
+    path = Path(lines[0])
+    assert path.name == "box_sec_x_0_sec_z_2.5.png"
+    width, height, sheet = _decode_png(path.read_bytes())
+    assert (width, height) == (384, 384)
+    # The last row holds one tile, and what is left of it is empty but for the lines between tiles.
+    assert np.all(sheet[257:, 129:256] == cli_render._BG_RGB)
+    assert not np.all(sheet[257:, 1:128] == cli_render._BG_RGB)
+
+    lines = draw("--views", "section", "--section", "x", "--section", "y=3").splitlines()
+    assert "views: section(x=0), section(y=3)" in lines
+    assert _decode_png(Path(lines[0]).read_bytes())[:2] == (384, 192)
+
+    # However many there are, the name is one a file can have.
+    many = [option for at in range(30) for option in ("--section", f"x={at / 7}")]
+    assert len(Path(draw(*many).splitlines()[0]).name) < 200
+
+
+@needs_numpy
+@pytest.mark.parametrize(
+    ("views", "size", "layout"),
+    [
+        ("front", (384, 384), "front"),
+        (" Top , FRONT", (384, 192), "top, front"),
+        ("iso,front,right", (384, 128), "iso, front, right"),
+        ("iso,front,right,top", (384, 384), "iso, front; right, top (top row; bottom row)"),
+        ("iso,front,right,top,below", (384, 256), "iso, front, right; top, below (top row; bottom row)"),
+    ],
+)
+def test_preview_views(draw: Callable[..., str], views: str, size: tuple[int, int], layout: str) -> None:
+    lines = draw("--views", views).splitlines()
+    assert f"views: {layout}" in lines
+    assert not [line for line in lines if line.startswith("section:")]
+    path = Path(lines[0])
+    assert path.name == f"box_views_{'_'.join(name.strip().lower() for name in views.split(','))}.png"
+    assert _decode_png(path.read_bytes())[:2] == size
+
+
+@needs_numpy
+def test_preview_focus(draw: Callable[..., str]) -> None:
+    lines = draw("--focus", "10,0,5", "--radius", "5").splitlines()
+    assert "focus: (10.00, 0.00, 5.00), radius 5.00 mm" in lines
+    assert Path(lines[0]).name == "box_focus_10_0_5_r5.png"
+    whole, near = (json.loads(draw("--json", *o))["scale"] for o in ((), ("--focus=-10,0,5", "--radius", "5")))
+    assert near > 2 * whole
+
+
+@needs_numpy
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--views", ""], "--views takes names"),
+        (["--views", "front,,top"], "--views takes names"),
+        (["--views", "front,back"], "iso, front, right, below, top, section"),
+        (["--views", "front,Front"], "more than once"),
+        (["--views", "section,section"], "repeat --section"),
+        (["--views", "front", "--section", "x"], "add section to --views"),
+        (["--focus", "1,2,3"], "go together"),
+        (["--radius", "3"], "go together"),
+        *((["--focus", point, "--radius", "3"], "--focus takes") for point in ("1,2", "1,2,3,4", "1,a,3", "1,nan,3")),
+        *((["--focus", "1,2,3", f"--radius={r}"], "--radius takes") for r in ("0", "-1", "nan", "inf", "wide", "")),
+    ],
+)
+def test_preview_refuses_options(
+    tmp_path: Path,
+    fake_builds: SimpleNamespace,
+    capsys: pytest.CaptureFixture[str],
+    options: list[str],
+    message: str,
+) -> None:
+    _, model_py = _write_basic_library(tmp_path)
+    assert cli_main(["preview", str(model_py), *options]) == 2
+    assert message in capsys.readouterr().err
+    assert not fake_builds.built
+
+
+def _tile(
+    *parts: cli_render.MeshPart,
+    view: str,
+    sections: Sequence[cli_render.Section] = (),
+    focus: cli_render.Focus | None = None,
+    size: int = 300,
+) -> np.ndarray:
+    """One view alone, below its label."""
+    points = np.vstack([p.vertices for p in parts if not p.is_reference])
+    bounds = geometry.Bounds(tuple(points.min(axis=0)), tuple(points.max(axis=0)))
+    views = [view] if view == "section" or not sections else [view, "section"]
+    # A view beside its sections is one tile of a row or grid, all of one size.
+    count = len(views) - 1 + len(sections) if "section" in views else 1
+    columns = 2 if count == 4 else min(3, count)
+    sheet, _ = cli_render.render_contact_sheet(parts, bounds, sections, size * columns, views=views, focus=focus)
+    tile = sheet[:size, : size - 1]
+    labelled = np.all(tile[:, -1] == cli_render._LABEL_BG_RGB, axis=1)
+    return tile[int(labelled.sum()) : -1]
+
+
+def _where(tile: np.ndarray, rgb: Any) -> tuple[set[int], set[int]]:
+    """The rows and columns that hold a colour."""
+    rows, columns = np.nonzero(np.all(tile == rgb, axis=2))
+    return set(rows.tolist()), set(columns.tolist())
+
+
+@needs_numpy
+def test_focus_frames_its_point() -> None:
+    # A small cube that is far from the middle of what is drawn
+    big, small = _make_cube_part(size=100.0), _make_cube_part((80.0, 0.0, 40.0), 2.0, rgb=(200, 60, 60))
+    tile = _tile(big, small, view="front", focus=cli_render.Focus((80.0, 0.0, 40.0), 2.0))
+    rows, columns = _where(tile, cli_render._EDGE_RGB)
+    height, width, _ = tile.shape
+    assert (min(rows) + max(rows)) / 2 == pytest.approx(height / 2, abs=2)
+    assert (min(columns) + max(columns)) / 2 == pytest.approx(width / 2, abs=2)
+    # 2 mm out of the 4 that fill nine tenths of the height
+    assert max(rows) - min(rows) == pytest.approx(height * 0.45, abs=2)
+
+
+@needs_numpy
+def test_zooming_far_in_draws_only_what_is_in_view(monkeypatch: pytest.MonkeyPatch) -> None:
+    drawn = []
+    expand = cli_render._expand
+
+    def counted(np_mod: Any, counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        drawn.append(int(counts.sum()))
+        return expand(np_mod, counts)
+
+    monkeypatch.setattr(cli_render, "_expand", counted)
+    beam = _solid(_box_mesh((0, 0, 0), (100_000, 100_000, 100_000)))
+    corners = [np.array([[0.0, 0.0, z], [100_000.0, 100_000.0 * (z % 2), z]]) for z in range(200)]
+    beam.edges = corners
+    bounds = geometry.Bounds((0.0, 0.0, 0.0), (100_000.0, 100_000.0, 100_000.0))
+    section = cli_render.Section("y", 1.0)
+    start = time.perf_counter()
+    for radius in (0.5, 1e-15):
+        focus = cli_render.Focus((0.0, 0.0, 0.0), radius)
+        cli_render.render_contact_sheet([beam], bounds, section, 768, focus=focus)
+    assert max(drawn) < 1_000_000
+    assert time.perf_counter() - start < 20
+
+
+@needs_numpy
+def test_clipped_edges_keep_their_place() -> None:
+    # A line across the view, from far outside it on both sides, over a part that is out of view
+    part = _make_cube_part((0.0, 500.0, 500.0), 1.0)
+    part.edges = [np.array([[-900.0, 0.0, -450.0], [900.0, 0.0, 450.0]]), np.array([[-900.0, 0, 50], [900.0, 0, 50]])]
+    tile = _tile(part, view="front", focus=cli_render.Focus((0.0, 0.0, 0.0), 10.0))
+    rows, columns = np.nonzero(np.all(tile == cli_render._EDGE_RGB, axis=2))
+    height, width, _ = tile.shape
+    assert len(set(columns.tolist())) > width * 0.95
+    assert np.abs((height / 2 - rows) - (columns - width / 2) / 2).max() < 2
+
+
+@needs_numpy
+def test_the_bed_is_drawn_behind_the_part_in_views_from_the_side() -> None:
+    bed = cli_render._BED_LINE_RGB
+    cube = _solid(_box_mesh((-5, -5, -5), (5, 5, 5)))
+    for name, axis in (("front", None), ("right", None), ("section", "x"), ("section", "y")):
+        sections = [cli_render.Section(axis, 0.0)] if axis else []
+        tile = _tile(cube, view=name, sections=sections)
+        rows, columns = _where(tile, bed)
+        assert rows == {tile.shape[0] // 2}
+        assert 0 in columns and tile.shape[1] - 1 in columns
+        assert tile.shape[1] // 2 not in columns  # the part hides it
+        # The bed is only drawn over what was empty.
+        above = tile[tile.shape[0] // 2 - 3]
+        assert columns == set(np.flatnonzero(np.all(above == cli_render._BG_RGB, axis=1)).tolist())
+    for name, axis in (("iso", None), ("below", None), ("top", None), ("section", "z")):
+        sections = [cli_render.Section(axis, 0.0)] if axis else []
+        assert not _has(_tile(cube, view=name, sections=sections), bed)
+    assert not _has(_tile(cube, view="front", focus=cli_render.Focus((0.0, 0.0, 4.0), 2.0)), bed)
+    # Lines have no depth of their own over the background, and still are not painted over.
+    line = _line_part((-9.0, 0.0, 0.0), (9.0, 0.0, 0.0))
+    assert _has(_tile(cube, line, view="front"), cli_render._REF_EDGE_RGB) > 50
+
+
+@needs_numpy
+def test_sections_are_marked_on_the_other_views() -> None:
+    red = cli_render._SECTION_LINE_RGB
+    cube = _solid(_box_mesh((-5, -5, -5), (5, 5, 5)))
+    cuts = {axis: cli_render.Section(axis, 2.0) for axis in "xyz"}
+
+    def marks(view: str, *axes: str) -> tuple[set[int], set[int]]:
+        return _where(_tile(cube, view=view, sections=[cuts[axis] for axis in axes]), red)
+
+    rows, columns = marks("top", "x")
+    assert len(columns) == 1 and min(columns) > 150  # upright, and right of the middle
+    assert 0.5 < len(rows) / (max(rows) + 1) < 0.7  # dashes
+    rows, columns = marks("top", "y")
+    assert len(rows) == 1 and max(rows) < 144 and len(columns) > 150
+    for view in ("front", "right"):
+        rows, columns = marks(view, "z")
+        assert len(rows) == 1 and max(rows) < 144 and len(columns) > 150
+        assert marks(view, "x", "y") == (set(), set())
+    assert marks("top", "z") == (set(), set())
+    assert marks("iso", "x", "y", "z") == (set(), set())
+    assert marks("top") == (set(), set())
+
+    # Two cuts across the same axis, and one across another
+    several = [cli_render.Section("x", -3.0), cuts["x"], cuts["y"]]
+    top = np.all(_tile(cube, view="top", sections=several) == red, axis=2)
+    assert (top.sum(axis=0) > 100).sum() == 2
+    assert (top.sum(axis=1) > 100).sum() == 1
+    # Out of view
+    focus = cli_render.Focus((-4.0, 0.0, 0.0), 1.0)
+    assert not _has(_tile(cube, view="top", sections=[cuts["x"]], focus=focus), red)
+
+
+@needs_numpy
+@pytest.mark.parametrize(
+    ("geom_type", "straight"),
+    [("LINE", True), ("GeomType.LINE", True), ("BSPLINE", False), ("GeomType.BSPLINE", False), ("CIRCLE", False)],
+)
+def test_only_straight_edges_are_drawn_from_two_points(geom_type: str, straight: bool) -> None:
+    def position_at(t: float) -> SimpleNamespace:
+        return SimpleNamespace(X=t, Y=math.sin(math.pi * t), Z=0.0)
+
+    edge = SimpleNamespace(geom_type=geom_type, length=3.0, position_at=position_at)
+    (points,) = cli_preview._sample_shape_edges(SimpleNamespace(edges=lambda: [edge]))
+    assert len(points) == 2 if straight else len(points) >= 8
+    assert (points[:, 1].max() > 0.9) is not straight
+
+
 @pytest.mark.cad
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
     demo_lib = _REPO_ROOT / "examples" / "demo_library"
     demo_bin = demo_lib / "gridfinity_bin" / "gridfinity_bin.py"
@@ -526,7 +833,7 @@ def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
 
 
 @pytest.mark.cad
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_real_reference_lines_are_drawn() -> None:
     from build123d import Box, Edge, Wire
 
@@ -541,7 +848,7 @@ def test_real_reference_lines_are_drawn() -> None:
 
 
 @pytest.mark.cad
-@pytest.mark.skipif(np is None, reason="numpy is not installed")
+@needs_numpy
 def test_solids_are_meshed_facing_out() -> None:
     from build123d import Box, Cylinder, Plane, Pos, Solid, mirror
 
@@ -551,3 +858,13 @@ def test_solids_are_meshed_facing_out() -> None:
         a, b, c = (vertices[triangles[:, corner]] for corner in range(3))
         assert np.einsum("ij,ij->", a, np.cross(b, c)) / 6 == pytest.approx(solid.volume, rel=0.01)
         assert solids == (len(triangles),)
+
+
+@pytest.mark.cad
+@needs_numpy
+def test_a_real_spline_is_drawn_as_a_curve() -> None:
+    from build123d import Edge
+
+    (points,) = cli_preview._sample_shape_edges(Edge.make_spline([(0, 0, 0), (5, 4, 0), (10, 0, 0)]))
+    assert len(points) >= 8
+    assert points[:, 1].max() > 3.5

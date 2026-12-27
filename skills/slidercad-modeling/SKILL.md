@@ -216,9 +216,15 @@ While you work:
     - `below`: what touches the bed, and what hangs over it?
     - `section`: are walls and floors as thick as meant? Cut through each hole,
       pocket or snap with `--section x|y|z[=mm]`, such as `--section z=3`.
+      Repeat it for several cuts in one picture; dashed red lines in the other
+      views show where they are.
+    - The grey line in the side views is the print bed (`Z = 0`).
 
-    Reference geometry should show without hiding the part (`--no-reference`
-    leaves it out).
+    For a small feature, zoom in with `--focus X,Y,Z --radius MM`
+    (`--focus=-5,0,2` when X is negative), and draw fewer, larger views with
+    `--views front,section`. The `bounds:` line helps to find coordinates.
+    `--json` prints the same facts as JSON. Reference geometry should show
+    without hiding the part (`--no-reference` leaves it out).
 
 3. **Try values** with `--with <path>=<value>` (repeatable) on `check`,
    `preview`, `show` or `export`. Nothing is saved, so write no throwaway
