@@ -51,7 +51,7 @@ def drawn(tmp_path: Path, cad_available: None, monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(preview, "tessellate_shapes", tessellate)
     monkeypatch.setattr(render, "require_numpy", lambda: None)
-    monkeypatch.setattr(render, "render_contact_sheet", lambda *_: (None, 12.3456))
+    monkeypatch.setattr(render, "render_contact_sheet", lambda *_, **__: (None, 12.3456))
     monkeypatch.setattr(render, "write_png", lambda path, sheet: None)
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
     return found

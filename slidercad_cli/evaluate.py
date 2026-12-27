@@ -87,10 +87,7 @@ def case_with(
 
     fields = state.get_schema(str(meta["id"])).get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields)
-    try:
-        apply_settings(case.params, fields, bundles, picks, on_screen)
-    except workspace.SetupError as exc:  # not something the caller typed
-        raise ValueError(str(exc)) from exc
+    apply_on_screen(case.params, fields, bundles, picks, on_screen)
     apply_settings(case.params, fields, bundles, picks, settings)
     return CaseWithPicks(case, picks)
 
@@ -105,6 +102,17 @@ def apply_settings(
     for setting in settings:
         _apply_setting(values, fields, bundles, picks, setting)
     bind_values(values, fields)
+
+
+def apply_on_screen(
+    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], changed: Sequence[str]
+) -> None:
+    """`apply_settings` for what the user has changed in the app, which raises ValueError: nobody typed it here."""
+    try:
+        apply_settings(values, fields, bundles, picks, changed)
+    except workspace.SetupError as exc:
+        reason = str(exc).removeprefix("--with ")
+        raise ValueError(f"The model no longer takes a value that is on screen in SliderCAD: {reason}") from exc
 
 
 def field_answers(
@@ -148,10 +156,14 @@ def file_name_suffix(settings: Sequence[str]) -> str:
     named = "_".join(
         setting.partition("=")[0].rpartition(".")[2] + "_" + setting.partition("=")[2] for setting in settings
     )
-    slug = worker_export.sanitize_filename_stem(named, "changed")
-    if len(slug) > 40:
-        slug = f"{slug[:31]}_{hashlib.sha256(named.encode()).hexdigest()[:8]}"
-    return f"_{slug}"
+    return f"_{shortened(worker_export.sanitize_filename_stem(named, 'changed'), named, 40)}"
+
+
+def shortened(slug: str, named: str, longest: int) -> str:
+    """A slug for a file name, with its end replaced by a hash of what it was made from when it is too long."""
+    if len(slug) <= longest:
+        return slug
+    return f"{slug[: longest - 9]}_{hashlib.sha256(named.encode()).hexdigest()[:8]}"
 
 
 def evaluate(

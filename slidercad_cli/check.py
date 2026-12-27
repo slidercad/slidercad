@@ -25,7 +25,7 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, geometry, items, presets, preview, readme, render, sliders, workspace
+from . import current, evaluate, geometry, items, presets, preview, readme, render, sliders, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -41,6 +41,7 @@ class _Options(NamedTuple):
     only_paths: Sequence[str] = ()
     preview: str | None = None  # the PNG to draw, "" for a temporary one
     is_one_model: bool = False
+    open_model: current.OpenModel | None = None
 
     @property
     def requested_key(self) -> str | None:
@@ -235,8 +236,12 @@ def _check_spec(
     preset_map: Mapping[str, Any],
     preset_filter: str | None,
     add: _AddCheck,
+    settings: Sequence[str] = (),
 ) -> None:
-    """Verify a spec rejects `base` and coerces each preset into `<Stem>Params`."""
+    """Verify a spec rejects `base` and coerces each preset into `<Stem>Params`.
+
+    `settings` are what was changed from the preset, for messages.
+    """
     if preset_filter == "base":
         add("spec-no-base", "error", "A spec has no Base preset", key="base")
         return
@@ -257,7 +262,9 @@ def _check_spec(
             coercion.instantiate_dataclass(params_cls, pentry.get("params") or {})
         except Exception as exc:
             found = workspace.failure(state, exc, lib_root, str(exc))
-            _add_failure(add, "spec-preset-error", found, label=f"Preset {pkey!r}: ", key=pkey)
+            _add_failure(
+                add, "spec-preset-error", found, label=f"Preset {pkey!r}{evaluate.with_note(settings)}: ", key=pkey
+            )
             failed = True
     if not failed:
         add("spec", "ok", f"spec valid ({len(keys_to_check)} preset(s))")
@@ -542,7 +549,14 @@ def _check_single_entry(
         add("script", "ok", "script (no sliders) — build skipped (--no-build)")
         return finish(**out_meta)
 
-    def draw(result: Any, file_stem: str, reference: Any, label: str = "", key: str | None = None) -> None:
+    def draw(
+        result: Any,
+        file_stem: str,
+        reference: Any,
+        label: str = "",
+        key: str | None = None,
+        used_settings: Sequence[str] = settings,
+    ) -> None:
         """Draw for `--preview` what has just been built."""
         if options.preview is None or drawn:
             return
@@ -552,8 +566,8 @@ def _check_single_entry(
                 meta,
                 file_stem,
                 reference=reference,
-                preset=None if is_plain_script else preset_filter,
-                settings=settings,
+                preset=None if is_plain_script else (key or preset_filter),
+                settings=used_settings,
                 out=options.preview,
             )
         except Exception as exc:
@@ -616,12 +630,28 @@ def _check_single_entry(
         for problem in readme.heading_problems(readme_source, fields):
             add("readme-heading", "warning", problem)
 
-    preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
-    user_presets = _UserPresets(state, meta, presets_doc, preset_filter, add)
-
     sweep = None
     if is_swept:
         sweep = sliders.Sweep(state, meta, lib_root, timeout=options.timeout, only=options.only_paths)
+
+    if options.open_model is not None:
+        _check_open_state(
+            state,
+            meta,
+            module,
+            schema_resp,
+            options.open_model,
+            settings,
+            lib_root,
+            add,
+            no_build=no_build,
+            sweep=sweep,
+            draw=draw,
+        )
+        return finish(**out_meta)
+
+    preset_map = raw_presets if isinstance(raw_presets, Mapping) else {}
+    user_presets = _UserPresets(state, meta, presets_doc, preset_filter, add)
 
     def keep(built: _Built) -> None:
         if sweep:
@@ -693,6 +723,63 @@ def _check_single_entry(
         bundles = workspace.collect_component_bundles(state, fields)
         sweep.run(_starts(user_values, settings), fields, bundles, user_presets.add)
     return finish(**out_meta)
+
+
+def _check_open_state(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    module: Any,
+    schema_resp: Mapping[str, Any],
+    open_model: current.OpenModel,
+    settings: Sequence[str],
+    lib_root: Path,
+    add: _AddCheck,
+    *,
+    no_build: bool,
+    sweep: sliders.Sweep | None,
+    draw: Callable[..., None],
+) -> None:
+    """Check only what is on screen in SliderCAD, with `settings` on top.
+
+    The user's presets count here, and their problems like any other: this is what was asked about.
+    """
+    model_id = str(meta["id"])
+    fields = schema_resp.get("fields") or []
+    is_spec = meta.get("role") == "spec"
+    try:
+        preset, changed = current.resolve_state(state, meta, open_model, schema=schema_resp)
+        components = workspace.collect_component_bundles(state, fields)
+        if is_spec:
+            entry = next(p for p in workspace.model_presets(state, meta).listing if p["key"] == preset)
+            params = resolve_preset(schema_resp.get("defaults") or {}, fields, entry, components)
+            evaluate.apply_on_screen(params, fields, components, {}, changed)
+        else:
+            case, picks = evaluate.case_with(state, meta, preset, settings, on_screen=changed)
+    except workspace.SetupError:  # a --with the model does not take
+        raise
+    except Exception as exc:
+        _add_failure(add, "current-error", workspace.resolve_failure(state, exc, lib_root))
+        return
+
+    if is_spec:
+        only = {preset: {"params": params}}
+        _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), only, preset, add, changed)
+        return
+
+    effective = [*changed, *settings]
+    values = [_Values(preset, preset + evaluate.with_note(effective), case.params, picks)]
+
+    def on_built(built: _Built) -> None:
+        if sweep:
+            sweep.keep(built.case.params, built.result, built.file_stem, built.seconds)
+        draw(built.result, built.file_stem, built.reference, f"[{built.case.label}] ", built.case.key, effective)
+
+    built = values
+    if not no_build:
+        built = _check_builds(state, model_id, meta, values, bool(meta.get("has_preview")), lib_root, add, on_built)
+    _check_answers(state, meta, module, fields, components, values, built, lib_root, add, effective)
+    if sweep and built:
+        sweep.run(_starts(built, effective), fields, components, add)
 
 
 def _check_answers(
@@ -855,7 +942,7 @@ def _require_one_picture(entries: Sequence[Mapping[str, Any]], options: _Options
             f"--preview takes a .png file, got {options.preview!r} (put --preview after what is checked)"
         )
     meta = _only_model(entries, "--preview", allow_script=True)["meta"]
-    if meta.get("parametric") is not False and options.requested_key is None:
+    if meta.get("parametric") is not False and options.requested_key is None and options.open_model is None:
         doc, _ = presets.read_file(Path(meta["presets_path"]))
         in_file = doc.get("presets")
         if keys := [key for key in in_file if key != presets.BASE] if isinstance(in_file, Mapping) else []:
@@ -880,17 +967,26 @@ def run_check(
     timeout: float = 30.0,
     only_paths: Sequence[str] = (),
     preview: str | None = None,
+    open_model: current.OpenModel | None = None,
     config_path: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Run checks on `targets` and return `(exit_code, report_dict)`."""
+    """Run checks on `targets` and return `(exit_code, report_dict)`.
+
+    With `open_model`, the model on screen in SliderCAD, only that is checked, with its preset and values.
+    """
     if with_sliders and no_build:
         raise workspace.SetupError("--sliders builds the model, so it cannot go with --no-build")
     if only_paths and not with_sliders:
         raise workspace.SetupError("--only picks what --sliders tries, so it needs --sliders")
     if not (math.isfinite(timeout) and timeout > 0):
         raise workspace.SetupError("--timeout must be a number of seconds above 0")
-    state, resolved_targets = items.open_targets(targets, extra_libraries, config_path=config_path)
-    entries = workspace.resolve_targets(state, resolved_targets)
+    entries: list[dict[str, Any]]
+    if open_model is not None:
+        state, meta, lib_root = current.find_model(open_model, extra_libraries, config_path=config_path)
+        entries = [{"kind": "model", "path": Path(meta["path"]).resolve(), "meta": meta, "lib_root": lib_root}]
+    else:
+        state, resolved_targets = items.open_targets(targets, extra_libraries, config_path=config_path)
+        entries = workspace.resolve_targets(state, resolved_targets)
     if not entries:
         raise workspace.SetupError("No SliderCAD models found in the given path(s)")
     options = _Options(
@@ -902,6 +998,7 @@ def run_check(
         only_paths=[path.strip() for path in only_paths],
         preview=preview,
         is_one_model=sum(entry["kind"] == "model" for entry in entries) == 1,
+        open_model=open_model,
     )
     if settings:
         entries = [_only_model(entries, "--with")]
@@ -996,6 +1093,7 @@ def format_human_report(report: Mapping[str, Any], *, quiet: bool = False) -> st
 
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli check`."""
+    open_model = current.resolve_flag(args, args.targets, "IDs, files or folders")
     code, report = run_check(
         args.targets,
         extra_libraries=args.library or (),
@@ -1007,6 +1105,7 @@ def run(args: Any) -> int:
         timeout=args.timeout,
         only_paths=args.only_paths,
         preview=args.preview,
+        open_model=open_model,
     )
     if args.json:
         print(json.dumps(report, indent=2))

@@ -18,7 +18,7 @@ from . import workspace
 if TYPE_CHECKING:
     import numpy as np
 
-    from .geometry import Bounds
+    from .geometry import Bounds, Point
 
 
 def require_numpy() -> Any:
@@ -34,6 +34,10 @@ _DIVIDER_RGB = (205, 210, 218)
 _LABEL_BG_RGB = (232, 234, 238)
 _EDGE_RGB = (35, 40, 48)
 _REF_EDGE_RGB = (120, 126, 136)
+_BED_LINE_RGB = (172, 184, 198)
+_SECTION_LINE_RGB = (206, 98, 82)
+# The dashes of a section's line and the gaps between them, in pixels, before they grow with the text.
+_DASH, _GAP = 6, 4
 # How far a cut face of a part is from its colour towards white, which no shading reaches.
 _CUT_TINT = 0.55
 # About how many rows of pixels, or pixels, are worked on at once, which bounds the memory drawing takes.
@@ -51,10 +55,15 @@ _PAST_PLANE = 1e-4
 
 # The sheet's width, in pixels.
 DEFAULT_WIDTH = 1536
-# The sheet's tiles, row by row.
+# The tiles of the whole sheet, row by row.
 VIEWS = (("iso", "front", "right"), ("below", "top", "section"))
+VIEW_NAMES = tuple(itertools.chain(*VIEWS))
 # The view a section across each axis is seen as.
 SECTION_VIEWS = {"x": "right", "y": "front", "z": "top"}
+# The views from the side, which see the bed edge-on.
+_SIDE_VIEWS = ("front", "right")
+# The views a line shows each section's plane on.
+_SECTION_LINE_VIEWS = {"x": ("top",), "y": ("top",), "z": _SIDE_VIEWS}
 
 # 5x7 pixels for each character a label uses.
 _FONT = {
@@ -101,6 +110,39 @@ class Section(NamedTuple):
     at: float
 
 
+class Focus(NamedTuple):
+    """What to frame in place of the whole part: `radius` mm around `point`."""
+
+    point: Point
+    radius: float
+
+
+class Tile(NamedTuple):
+    """One picture on the sheet."""
+
+    name: str  # as `preview` prints it
+    seen_as: str  # the view it is drawn from, which for a section is not its name
+    section: Section | None = None
+
+
+def lay_out(views: Sequence[str], sections: Sequence[Section]) -> list[list[Tile]]:
+    """The sheet's tiles, row by row, with one for each section where `views` has `section`. The last row may be short."""
+    tiles: list[Tile] = []
+    for view in views:
+        if view != "section":
+            tiles.append(Tile(view, view))
+            continue
+        for section in sections:
+            name = "section" if len(sections) == 1 else f"section({section.axis}={_position(section)})"
+            tiles.append(Tile(name, SECTION_VIEWS[section.axis], section))
+    columns = 2 if len(tiles) == 4 else min(3, len(tiles))
+    return [tiles[first : first + columns] for first in range(0, len(tiles), columns)]
+
+
+def _position(section: Section) -> str:
+    return f"{round(section.at, 2) + 0.0:g}"
+
+
 @dataclasses.dataclass
 class MeshPart:
     """Tessellated mesh and B-Rep edge polylines for one part."""
@@ -114,6 +156,11 @@ class MeshPart:
     # How many of the triangles, from the first on, belong to each solid in turn, wound so that they face out.
     # Any that follow are loose faces, which enclose nothing and so are never cut through.
     solids: tuple[int, ...] = ()
+
+    @property
+    def points(self) -> list[np.ndarray]:
+        """All that it is drawn from, as arrays of points."""
+        return [points for points in (self.vertices, *self.edges) if len(points)]
 
 
 class _Camera(NamedTuple):
@@ -245,8 +292,9 @@ def _nearest(
     upper_lean = (xb - xa) / np.where(yb > ya, yb - ya, np.inf)
     lower_lean = (xc - xb) / np.where(yc > yb, yc - yb, np.inf)
 
-    top = np.maximum(np.ceil(ya - 0.500001), 0).astype(np.int64)
-    bottom = np.minimum(np.floor(yc - 0.499999), height - 1).astype(np.int64)
+    # Kept to the image at both ends, since far off it a row's number may be too large for an integer.
+    top = np.clip(np.ceil(ya - 0.500001), 0, height).astype(np.int64)
+    bottom = np.clip(np.floor(yc - 0.499999), -1, height - 1).astype(np.int64)
     tall = np.maximum(bottom - top + 1, 0)
     for batch in _batches(np, tall):
         of, down = _expand(np, tall[batch])
@@ -280,14 +328,15 @@ def _nearest(
 
 
 def _layer(
-    np: Any, parts: Sequence[MeshPart], camera: _Camera, width: int, height: int, limit: float
+    np: Any, parts: Sequence[MeshPart], camera: _Camera, backdrop: np.ndarray, limit: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Draw `parts` alone: their colour, depth and opacity at each pixel.
+    """Draw `parts` alone, over `backdrop`: their colour, depth and opacity at each pixel.
 
     With a finite `limit` this is a section: what is nearer is removed, and where the plane runs through a
     solid, its cut face is drawn there.
     """
-    color = np.full((height, width, 3), _BG_RGB, dtype=np.uint8)
+    height, width, _ = backdrop.shape
+    color = backdrop.copy()
     depth = np.full((height, width), -np.inf)
     alpha = np.zeros((height, width))
     light = _normalize(np, np.array(camera.light))
@@ -353,6 +402,25 @@ def _layer(
     return color, depth, alpha
 
 
+def _inside(
+    np: Any, x0: np.ndarray, y0: np.ndarray, x1: np.ndarray, y1: np.ndarray, width: int, height: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """How far along each segment it enters and leaves the image, from 0 to 1. One that misses it leaves before it enters.
+
+    This is Liang-Barsky clipping, to a pixel more than the image on each side.
+    """
+    enter, leave = np.zeros(len(x0)), np.ones(len(x0))
+    for start, along, end in ((x0, x1 - x0, width), (y0, y1 - y0, height)):
+        # Where it crosses the two sides. One that runs beside them never does, and is all in or all out.
+        moving = np.where(along == 0, 1.0, along)
+        low, high = (-1 - start) / moving, (end - start) / moving
+        beside = along == 0
+        within = (start >= -1) & (start <= end)
+        enter = np.maximum(enter, np.where(beside, np.where(within, 0.0, np.inf), np.minimum(low, high)))
+        leave = np.minimum(leave, np.where(beside, 1.0, np.maximum(low, high)))
+    return enter, leave
+
+
 def _draw_edges(
     np: Any,
     color: np.ndarray,
@@ -369,10 +437,15 @@ def _draw_edges(
     height, width = depth.shape
     x0, y0, z0 = camera.project(np.concatenate([poly[:-1] for poly in polylines]), width, height)
     x1, y1, z1 = camera.project(np.concatenate([poly[1:] for poly in polylines]), width, height)
+    # Only what is on the image, as zoomed in, a segment may run on for millions of pixels.
+    enter, leave = _inside(np, x0, y0, x1, y1, width, height)
+    shown = enter <= leave
+    x0, y0, z0, x1, y1, z1 = x0[shown], y0[shown], z0[shown], x1[shown], y1[shown], z1[shown]
+    enter, part = enter[shown], (leave - enter)[shown]
     # One point for each pixel of a segment's length, for all segments at once.
-    steps = np.maximum(np.ceil(np.hypot(x1 - x0, y1 - y0)).astype(np.int64), 2)
+    steps = np.maximum(np.ceil(np.hypot(x1 - x0, y1 - y0) * part).astype(np.int64), 2)
     of, along = _expand(np, steps)
-    t = along / (steps[of] - 1)
+    t = enter[of] + part[of] * (along / (steps[of] - 1))
     px = np.rint(x0[of] + (x1 - x0)[of] * t).astype(np.int64)
     py = np.rint(y0[of] + (y1 - y0)[of] * t).astype(np.int64)
     pz = z0[of] + (z1 - z0)[of] * t
@@ -382,15 +455,13 @@ def _draw_edges(
     color[py[visible], px[visible]] = edge_rgb
 
 
-def _draw_view(
-    np: Any, parts: Sequence[MeshPart], camera: _Camera, width: int, height: int, limit: float
-) -> np.ndarray:
+def _draw_view(np: Any, parts: Sequence[MeshPart], camera: _Camera, backdrop: np.ndarray, limit: float) -> np.ndarray:
     # Lines alone have no surface to see through, and are drawn among the solid parts, which can hide them.
     see_through = [p for p in parts if p.is_reference and p.alpha < 1.0 and len(p.triangles)]
     solid = [p for p in parts if not (p.is_reference and p.alpha < 1.0 and len(p.triangles))]
-    color, depth, _ = _layer(np, solid, camera, width, height, limit)
+    color, depth, _ = _layer(np, solid, camera, backdrop, limit)
     if see_through:
-        ref_color, ref_depth, ref_alpha = _layer(np, see_through, camera, width, height, limit)
+        ref_color, ref_depth, ref_alpha = _layer(np, see_through, camera, backdrop, limit)
         over = ref_depth > depth
         alpha = ref_alpha[over][:, None]
         blended = color[over] * (1.0 - alpha) + ref_color[over] * alpha
@@ -406,27 +477,42 @@ def _draw_text(np: Any, image: np.ndarray, text: str, x: int, y: int, zoom: int)
         image[y : y + 7 * zoom, left : left + 5 * zoom][dots] = _EDGE_RGB
 
 
-def _labels(bounds: Bounds, section: Section) -> dict[str, str]:
-    """Each view's name and the part's size as that view shows it."""
+def _line_across(np: Any, image: np.ndarray, camera: _Camera, axis: str, at: float) -> np.ndarray:
+    """The pixels of `image` where a plane that the camera sees edge-on is, to draw on: none when it is out of view."""
+    height, width, _ = image.shape
+    index = "xyz".index(axis)
+    x, y, _ = camera.project(np.eye(3)[[index]] * at, width, height)
+    # Rounded as edges are, to line up with those that lie on the plane.
+    if camera.basis[0][index]:
+        column = int(np.rint(x[0]))
+        return image[:, column] if 0 <= column < width else image[:0, 0]
+    row = int(np.rint(y[0]))
+    return image[row] if 0 <= row < height else image[:0, 0]
+
+
+def _label(bounds: Bounds, tile: Tile) -> str:
+    """A tile's name and the part's size as it shows it."""
     sizes = dict(zip("XYZ", bounds.size, strict=True))
-    titles = {name: (name.upper(), axes) for name, axes in _LABEL_AXES.items()}
-    cut_at = f"SECTION {section.axis.upper()}={round(section.at, 2) + 0.0:g}"
-    titles["section"] = (cut_at, _LABEL_AXES[SECTION_VIEWS[section.axis]])
-    return {
-        name: title + "".join(f"  {axis} {sizes[axis]:.1f}" for axis in axes) + " mm"
-        for name, (title, axes) in titles.items()
-    }
+    title = tile.name.upper()
+    if tile.section:
+        title = f"SECTION {tile.section.axis.upper()}={_position(tile.section)}"
+    return title + "".join(f"  {axis} {sizes[axis]:.1f}" for axis in _LABEL_AXES[tile.seen_as]) + " mm"
 
 
 def _points(np: Any, parts: Sequence[MeshPart]) -> np.ndarray:
-    return np.concatenate([points for part in parts for points in (part.vertices, *part.edges)])
+    return np.concatenate([points for part in parts for points in part.points])
 
 
-def _frame(np: Any, parts: Sequence[MeshPart], bases: Sequence[np.ndarray], width: int, height: int) -> list[_Camera]:
-    """A camera for each basis, all at one scale, that shows the printable parts whole.
+def _frame(
+    np: Any, parts: Sequence[MeshPart], bases: Sequence[np.ndarray], width: int, height: int, focus: Focus | None
+) -> list[_Camera]:
+    """A camera for each basis, all at one scale, that shows the printable parts whole, or only `focus`.
 
     Reference geometry widens the frame only so far; what is left of it runs off the edge.
     """
+    if focus:
+        scale = min(width, height) * _FILL / 2 / focus.radius
+        return [_Camera(basis, np.array(focus.point) @ basis[:2].T, scale) for basis in bases]
     part = _points(np, [p for p in parts if not p.is_reference])
     everything = _points(np, parts)
     room = np.array([width, height]) * _FILL
@@ -448,45 +534,67 @@ def _frame(np: Any, parts: Sequence[MeshPart], bases: Sequence[np.ndarray], widt
     ]
 
 
-def render_contact_sheet(
-    parts: Sequence[MeshPart], bounds: Bounds, section: Section, width: int = DEFAULT_WIDTH
-) -> tuple[np.ndarray, float]:
-    """Draw `VIEWS` as one `width` pixels wide `(H, W, 3)` uint8 image. Returns it and its scale in px/mm.
+def _cut_limit(bounds: Bounds, section: Section, towards_viewer: float) -> float:
+    """The depth past which a section removes what is nearer. `towards_viewer` is 1 or -1, along the section's axis."""
+    axis = "xyz".index(section.axis)
+    nearest_low = min(towards_viewer * bounds.low[axis], towards_viewer * bounds.high[axis])
+    # Just past the plane, and at the far end of the part just before it, so that there is always a cut to see.
+    return max(towards_viewer * section.at - _PAST_PLANE, nearest_low + _PAST_PLANE)
 
-    `bounds` are the printable part's, which the labels and the section's plane go by.
+
+def render_contact_sheet(
+    parts: Sequence[MeshPart],
+    bounds: Bounds,
+    sections: Section | Sequence[Section],
+    width: int = DEFAULT_WIDTH,
+    *,
+    views: Sequence[str] = VIEW_NAMES,
+    focus: Focus | None = None,
+) -> tuple[np.ndarray, float]:
+    """Draw `views` as `lay_out` places them, in one `(H, W, 3)` uint8 image. Returns it and its scale in px/mm.
+
+    The image is `width` pixels wide. `bounds` are the printable part's, which the labels and the sections' planes
+    go by.
     """
     np = require_numpy()
-    tile = width // 3
-    sheet = np.full((2 * tile, width, 3), _BG_RGB, dtype=np.uint8)
+    rows = lay_out(views, [sections] if isinstance(sections, Section) else sections)
+    tiles = [tile for row in rows for tile in row]
+    cuts = [tile.section for tile in tiles if tile.section]
+    columns = len(rows[0])
+    size = width // columns
+    sheet = np.full((len(rows) * size, width, 3), _BG_RGB, dtype=np.uint8)
 
-    labels = _labels(bounds, section)
+    labels = [_label(bounds, tile) for tile in tiles]
     # Text grows with the image, as far as the longest label fits. None does on very small tiles.
-    zoom = min(max(1, round(tile / 256)), tile // (6 * max(map(len, labels.values())) + 6))
+    zoom = min(max(1, round(size / 256)), size // (6 * max(map(len, labels)) + 6))
     strip = 11 * zoom
 
     bases = _bases(np)
-    bases["section"] = bases[SECTION_VIEWS[section.axis]]
-    names = [name for row in VIEWS for name in row]
-    cameras = _frame(np, parts, [bases[name] for name in names], tile, tile - strip)
+    cameras = _frame(np, parts, [bases[tile.seen_as] for tile in tiles], size, size - strip, focus)
+    dash, gap = _DASH * max(1, zoom), _GAP * max(1, zoom)
 
-    axis = "xyz".index(section.axis)
-    towards_viewer = bases["section"][2][axis]
-    nearest_low = min(towards_viewer * bounds.low[axis], towards_viewer * bounds.high[axis])
-    # Just past the plane, and at the far end of the part just before it, so that there is always a cut to see.
-    plane = max(towards_viewer * section.at - _PAST_PLANE, nearest_low + _PAST_PLANE)
-
-    for index, (name, camera) in enumerate(zip(names, cameras, strict=True)):
-        row, column = divmod(index, len(VIEWS[0]))
-        image = sheet[row * tile : (row + 1) * tile, column * tile : (column + 1) * tile]
-        limit = plane if name == "section" else np.inf
-        if name == "below":
+    for index, (tile, label, camera) in enumerate(zip(tiles, labels, cameras, strict=True)):
+        row, column = divmod(index, columns)
+        image = sheet[row * size : (row + 1) * size, column * size : (column + 1) * size]
+        view = image[strip:]
+        if tile.seen_as == "below":
             camera = camera._replace(light=_LIGHT_FROM_BELOW)
-        image[strip:] = _draw_view(np, parts, camera, tile, tile - strip, limit)
+        limit = np.inf
+        if tile.section:
+            limit = _cut_limit(bounds, tile.section, camera.basis[2]["xyz".index(tile.section.axis)])
+        if tile.seen_as in _SIDE_VIEWS:
+            _line_across(np, view, camera, "z", 0.0)[:] = _BED_LINE_RGB  # behind the parts, as they are drawn over it
+        view[:] = _draw_view(np, parts, camera, view, limit)
+        for cut in cuts:
+            if tile.name in _SECTION_LINE_VIEWS[cut.axis]:
+                line = _line_across(np, view, camera, cut.axis, cut.at)
+                line[np.arange(len(line)) % (dash + gap) < dash] = _SECTION_LINE_RGB
         if zoom:
             image[:strip] = _LABEL_BG_RGB
-            _draw_text(np, image, labels[name], 3 * zoom, 2 * zoom, zoom)
+            _draw_text(np, image, label, 3 * zoom, 2 * zoom, zoom)
 
-    sheet[tile, :] = _DIVIDER_RGB
-    for column in range(1, len(VIEWS[0])):
-        sheet[:, column * tile] = _DIVIDER_RGB
+    for row in range(1, len(rows)):
+        sheet[row * size, :] = _DIVIDER_RGB
+    for column in range(1, columns):
+        sheet[:, column * size] = _DIVIDER_RGB
     return sheet, cameras[0].scale

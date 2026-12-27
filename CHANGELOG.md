@@ -14,7 +14,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli check --sliders` tries every slider, switch and choice** of a model at its ends and reports the values that fail to build, that the model refuses, that break a part into pieces or lift it off the print bed, and the controls that do nothing.
 - **`slidercad-cli check`, `export` and `preview` say where a model failed**: the file, line, function and source line of each step through your libraries, instead of only the error message. `check` says an error that several presets share once.
 - **`slidercad-cli check`, `export` and `preview` take a model's ID**, as `list` prints it, as well as a file. `export` and `preview` also take a model's folder.
+- **`slidercad-cli check`, `preview` and `export` take `--current`**, as `show` does, to check, draw or export the model open in SliderCAD with the preset and unsaved values on screen, so your AI agent works on exactly what you see.
 - **`slidercad-cli check` and `export` take `--with PATH=VALUE`**, as `show` does, to build and check, or export, values that no preset holds.
+- **`slidercad-cli doc` looks up `build123d` and `slidercad` names** in the versions you have installed: `slidercad-cli doc Box` or `doc Part.split` prints the signature and documentation, and suggests the closest names when one is misspelt. Your AI agent uses it instead of guessing at arguments. Update your agent's skill to get this.
+- **`slidercad-cli show` says what uses a component, spec or helper**, in every library, so you and your AI agent know what a change to it could break.
+- **`slidercad-cli show` says more about the components and specs a model uses**: whether each is optional, off by default or only there under a condition, which values the model sets for it, and which presets there are to pick from. It also shows what each preset changes, on one line.
+- **`slidercad-cli preview` zooms in and cuts more than once.** `--focus 10,0,5 --radius 8` fills each view with that spot, `--views front,section` draws only the views you name, larger, and `--section` can be repeated for several cuts in one picture.
+- **`slidercad-cli preview` shows the print bed and where a section cuts**: a thin line at `Z = 0` in the side views, and a dashed line on the views that see the cut from its edge.
+- **`slidercad-cli preview --json`** prints what it drew and what it found as JSON.
 - **`slidercad-cli check --preview` draws what it has just built**, so checking a model and looking at it takes one run instead of two.
 - **`slidercad-cli check` warns about preset values you cannot set in the app**: a value past its slider's limits, a minimum above its maximum, and a spec preset that the model says does not fit.
 - **`slidercad-cli check` warns about two more things that do not print well**: loose faces, wires or shells left beside a part's solids, and a part that touches the print bed only at a point or along an edge.
@@ -33,7 +40,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli check` builds the reference geometry of every preset**, not only Base.
 - **`slidercad-cli check --preset` and `--with` build what you ask for even when another preset has a mistake in it**, which they still report.
 - **`slidercad-cli export` puts files in the export folder set in SliderCAD** when you give no `--out`, instead of the library's `exports` folder.
-- **`slidercad-cli preview` shows more of the part.** It draws six labelled views in place of four, adding one from underneath and a section that shows walls and the inside; `--section x`, `--section z=12.5` and the like choose where it cuts. The image is now wider than tall, `--size` is its width, and large reference geometry no longer shrinks the part to a corner. It also prints what `check` does about the geometry: size, volume, parts and warnings, and `--with width=40` draws the model with a value changed.
+- **`slidercad-cli preview` shows more of the part.** It draws six labelled views in place of four, adding one from underneath and a section that shows walls and the inside; `--section x`, `--section z=12.5` and the like choose where it cuts. The image is now wider than tall, `--size` is its width, and large reference geometry no longer shrinks the part to a corner. It also prints what `check` does about the geometry: size, volume, parts, build time and warnings, where the part and its reference geometry are, and `--with width=40` draws the model with a value changed.
 - **`slidercad-cli preview` draws several times faster.**
 
 ### Fixed
@@ -43,6 +50,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **A mistake in `group(params=...)` is now an error instead of being ignored.** A preset key for a spec inside the group (`params={"screw": "no8"}`), a field name the class lacks, or a single value where a nested group takes a dict used to build the default part without a word. The message says how to choose the spec's preset: `bind=` a spec field of your own, or name a component preset that picks it.
 - **The demo library's Gridfinity bin no longer shows two settings that did nothing**: Grid X and Grid Y under **Base Feet**. The bin's own Grid X and Grid Y set its size, as before.
 - **`slidercad-cli preview` keeps a picture for each `--section` and `--no-reference`** when you give no `--out`, instead of writing over the last one.
+- **`slidercad-cli preview` draws the outline of splines as curves.** They were straight lines from end to end.
 - **`slidercad-cli preview` shows reference geometry that is only lines**, such as a path or an axis. It was left out of the picture.
 - **`slidercad-cli` no longer suggests `--library` when a missing import is not from a library**, such as `numpy` or a module of Python itself.
 - **`slidercad-cli check --sliders` always uses SliderCAD's own `slidercad` package**, even when another copy is installed.

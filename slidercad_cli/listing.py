@@ -84,7 +84,8 @@ def _links_of(state: WorkerState, item: Mapping[str, Any]) -> list[dict[str, Any
     if item["kind"] != "model" or item["error"]:
         return []
     try:
-        return items.component_links(state, state.get_schema(item["id"]).get("fields") or ())
+        schema = state.get_schema(item["id"])
+        return items.component_links(state, schema.get("fields") or (), schema.get("defaults"))
     except Exception:
         return []  # It does not import; `check` says why.
 
