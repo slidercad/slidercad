@@ -517,6 +517,14 @@ class Case(NamedTuple):
     preset: dict[str, Any]
 
 
+def require_geometry(meta: Mapping[str, Any]) -> None:
+    """Raise ValueError for a file that cannot be read, or a spec, which builds nothing."""
+    if meta.get("parse_error"):
+        raise ValueError(str(meta["parse_error"]))
+    if meta.get("role") == "spec":
+        raise ValueError("A spec holds values only and has no 3D geometry.")
+
+
 def resolve_model_cases(
     state: WorkerState,
     meta: Mapping[str, Any],
@@ -526,10 +534,7 @@ def resolve_model_cases(
     with_user: bool = True,
 ) -> list[Case]:
     """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
-    if meta.get("parse_error"):
-        raise ValueError(str(meta["parse_error"]))
-    if meta.get("role") == "spec":
-        raise ValueError("A spec holds values only and has no 3D geometry.")
+    require_geometry(meta)
     if meta.get("parametric") is False:
         if preset_key is not None and preset_key != presets.BASE:
             raise ValueError("Plain scripts do not have presets.")

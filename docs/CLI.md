@@ -11,11 +11,15 @@ SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
 slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
+slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli export --current [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]]... [--views VIEWS] [--focus X,Y,Z --radius MM] [--out FILE.png] [--size PX] [--no-reference] [--json] [--library DIR]...
+slidercad-cli preview --current [--with PATH=VALUE]... [--section AXIS[=MM]]... [--views VIEWS] [--focus X,Y,Z --radius MM] [--out FILE.png] [--size PX] [--no-reference] [--json] [--library DIR]...
+slidercad-cli doc <symbol> [--json]
 slidercad-cli --version
 ```
 
@@ -39,8 +43,8 @@ once to finish setup._ Only `--version` works before that.
 From a `slidercad` repository checkout (development, or CI with the checkout on
 `PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
 
-Only the launcher can tell whether SliderCAD is running, so `show --current`
-needs it.
+Only the launcher can tell whether SliderCAD is running, so `--current` needs
+it.
 
 Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
@@ -79,6 +83,22 @@ Wherever a command takes an item, it takes the ID that `list` prints
 (`my-library/can_lid`) or a path to the file. A path that exists wins over an ID
 that reads the same. `export` and `preview` also take a model's own folder for
 the model.
+
+#### The open model: `--current`
+
+`show`, `check`, `export` and `preview` take `--current` in place of an item,
+for the model that is open in the SliderCAD desktop app. They use what is on
+screen: the open preset, with the user's own presets and changes, and the values
+changed but not saved. Any `--with` goes on top. It cannot go with `--preset` or
+`--all-presets`.
+
+- When several SliderCAD windows are open, it is the one whose model or values
+  changed last.
+- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ to
+  `stderr` and exits `2` when there is nothing open.
+- `check`, `export` and `preview` exit `1` when what is on screen cannot be
+  used: the app has not loaded the model's values yet, the open preset is gone,
+  or the model no longer takes one of the values.
 
 ### `check <id or path>...`
 
@@ -151,6 +171,16 @@ It needs exactly one model or component. Like the rest of `check`, it uses the
 library's presets as they ship, without the user's changes, unless `KEY` is a
 preset only the user has. A setting the model does not take exits `2`. `key` in
 `--json` stays the preset's.
+
+#### The values on screen
+
+**`check --current`** checks [the open model](#the-open-model---current) with
+the preset and values on screen, and any `--with`, instead of every preset. The
+import, the schema and the library's `presets.json` are checked as always. The
+user's presets count here, and their problems are errors and warnings like any
+other. For a spec, it checks the values of the open preset. `--sliders` starts
+from the values on screen. When they cannot be used, the error is
+`current-error`.
 
 #### Where an error happened
 
@@ -367,10 +397,19 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   choices and condition (a limit or condition the model works out from other
   parameters is noted as set by the model, and a spec group whose presets the
   model filters, or whose preset is Auto, is marked so); the presets, with any
-  verification status, whose they are, the user's changes to them, and for a
-  spec their values; and the components and specs it uses. The parameters of
-  those are left to their own `show`.
+  verification status, whose they are, the user's changes to them, and their
+  values: all of them for a spec, and otherwise one line of what the preset
+  changes, cut short with `+N more` when it is long; and the components and
+  specs it uses.
 - **Helpers**: the functions and classes they define, with their signatures.
+- **`USES`**: for each component or spec, the group it is in, its preset, and
+  whether the group is optional, off by default or only there under a condition.
+  Below that are the fields it takes from the model (`bind`), the values the
+  model pins, and the presets there are to pick from, the first 8 of them. Its
+  parameters are left to its own `show`.
+- **`USED BY`**, for a component, spec or helper: the ID of every model,
+  component, spec, script and helper that imports it, in any library. It is read
+  from their source without running them, so it does not see `importlib` calls.
 - **`--json`**: the item as in `list`, with `readme`, `presets_file` (empty when
   there is none), `user_presets_file` and `new_presets_file` (paths that may not
   exist yet), `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`,
@@ -378,6 +417,12 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   `base`, `library` or `user`, and `user_layer` holds the user's changes to it.
   A parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
   function lists those keywords in `dynamic` and omits the fixed keys.
+    - A link has `group`, `id`, `kind`, `file`, `preset`, `dynamic` and
+      `presets` (every preset key, without `base`). Where they apply it also has
+      `nullable` (`true`), `enabled` (`false` when it is off by default),
+      `when`, `bind` (the model's field by the component's) and `pinned_params`.
+    - A component, spec or helper has `used_by`, a sorted list of IDs that is
+      empty when nothing imports it. Models and scripts do not have it.
 
 **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
 model or component answers for one set of values, without building it or
@@ -435,10 +480,6 @@ Changed values: height=30, tab=heavy
   `summary` and `traceback` when the app has them, and `trace`, as
   `check --json` has it, when the traceback names a place in one of your
   libraries.
-- When several SliderCAD windows are open, it is the one whose model or values
-  changed last.
-- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and
-  exits `2` when there is nothing to show.
 
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why; an error on screen alone is not one), or
@@ -454,13 +495,16 @@ using the worker's export pipeline and `export_filename(params)` naming when
 defined:
 
 - **`--preset KEY`**: export the named preset instead of Base.
+- **`--current`**: export [the open model](#the-open-model---current), with the
+  preset and values on screen. Values not saved count as changed ones do under
+  `--with`, for the file's name too.
 - **`--all-presets`**: export Base and every other preset, the library's and the
   user's (colliding stems are disambiguated with `_<preset_key>`).
 - **`--with PATH=VALUE`** (repeatable): export with a value changed, on top of
-  `--preset` or Base, as [`show --with`](#show-id-or-file) takes it. Not with
-  `--all-presets`. When `export_filename(params)` gives the name these values
-  would have had anyway, or the model has none, the changed values are added to
-  it (`tray_width_40.stl`), so the usual export is not replaced.
+  `--preset`, `--current` or Base, as [`show --with`](#show-id-or-file) takes
+  it. Not with `--all-presets`. When `export_filename(params)` gives the name
+  these values would have had anyway, or the model has none, the changed values
+  are added to it (`tray_width_40.stl`), so the usual export is not replaced.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
@@ -504,9 +548,11 @@ Two kinds of line help to place the part:
   Y, and in `front` and `right` for one across Z.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
-- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
-  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
-  value the model does not take exits `2`.
+- **`--current`**: draw [the open model](#the-open-model---current), with the
+  preset and values on screen. The last line names the preset.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
+  `--current` or Base, as [`show`](#show-id-or-file) does. Nothing is saved. A
+  parameter or value the model does not take exits `2`.
 - **`--section AXIS[=MM]`** (default: `y`, through the middle of the largest
   part): cut across `x`, `y` or `z`, at a position in mm, such as
   `--section z=2`. Across X is seen from the right, Y from the front and Z from
@@ -523,9 +569,9 @@ Two kinds of line help to place the part:
   a position near the point.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
-  holds the preset's key and what `--with`, `--section`, `--views`, `--focus`
-  and `--no-reference` ask for, so that each picture can be compared with the
-  plain one.
+  holds the preset's key and what unsaved values on screen, `--with`,
+  `--section`, `--views`, `--focus` and `--no-reference` ask for, so that each
+  picture can be compared with the plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
   The height follows from the number of views, and is two thirds of it for all
   six.
@@ -611,3 +657,61 @@ geometry (lists shortened):
 Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
 followed on `stderr` by where it was raised, as in `check`.
+
+---
+
+### `doc <symbol>`
+
+Shows what the installed `build123d` or `slidercad` says about one of its public
+names: its signature, docstring and version, from the Python that SliderCAD
+uses. It needs no library, and only reads: nothing it finds is called.
+
+```bash
+slidercad-cli doc Box
+slidercad-cli doc Part.split
+slidercad-cli doc slidercad.param --json
+```
+
+- **A plain name** is looked up in what `slidercad` exports, then in
+  `build123d`. Dots reach into a class or module: `Vector.add`, `Mode.ADD`,
+  `Plane.XY`.
+- **`slidercad.` or `build123d.` in front** looks only in that package, and also
+  reaches its modules, such as `build123d.topology`. The package's name alone
+  lists what it exports.
+- Names that start with `_`, and modules from outside the two packages (such as
+  `build123d.sys`), are not found. A misspelt name gets the closest ones as
+  suggestions.
+
+```text
+build123d.Vector.add (build123d 0.14.0)
+method in build123d.geometry
+
+add(self, vec: VectorLike) -> Vector
+
+Mathematical addition function
+```
+
+The signature of a class is that of its `__init__`, without `self`. Overloads
+follow it when there are any, which is where the arguments of `Location`,
+`Plane` and `Vector` are. A default that has no form in code is shown as `...`.
+Classes and modules end with their public members, the first 40 in text output,
+and enums with all of theirs.
+
+`--json` has:
+
+| Key               | What it is                                                                 |
+| ----------------- | -------------------------------------------------------------------------- |
+| `version`         | `1`                                                                        |
+| `symbol`          | The full name, such as `build123d.Part.split`                              |
+| `package`         | `build123d` or `slidercad`                                                 |
+| `package_version` | The installed version                                                      |
+| `kind`            | `class`, `enum`, `function`, `method`, `property`, `module` or `value`     |
+| `signature`       | Such as `(length: float, width: float, ...)`, or `null` when there is none |
+| `docstring`       | Empty when there is none                                                   |
+| `module`          | The module that defines it                                                 |
+| `overloads`       | The signature of each overload. Left out when there are none               |
+| `members`         | Every public member of a class, enum or module. Left out for anything else |
+| `value`           | A constant, type alias or enum member as code. Left out for anything else  |
+
+Exit codes: `0` on success, `2` when the name is not valid or not found, or when
+it needs `build123d` and that is not installed.

@@ -63,10 +63,7 @@ def case_with(
 
     fields = state.get_schema(str(meta["id"])).get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields, with_user=with_user)
-    try:
-        apply_settings(case.params, fields, bundles, picks, on_screen)
-    except workspace.SetupError as exc:  # not something the caller typed
-        raise ValueError(str(exc)) from exc
+    apply_on_screen(case.params, fields, bundles, picks, on_screen)
     apply_settings(case.params, fields, bundles, picks, settings)
     return CaseWithPicks(case, picks)
 
@@ -81,6 +78,17 @@ def apply_settings(
     for setting in settings:
         _apply_setting(values, fields, bundles, picks, setting)
     bind_values(values, fields)
+
+
+def apply_on_screen(
+    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], changed: Sequence[str]
+) -> None:
+    """`apply_settings` for what the user has changed in the app, which raises ValueError: nobody typed it here."""
+    try:
+        apply_settings(values, fields, bundles, picks, changed)
+    except workspace.SetupError as exc:
+        reason = str(exc).removeprefix("--with ")
+        raise ValueError(f"The model no longer takes a value that is on screen in SliderCAD: {reason}") from exc
 
 
 def field_answers(
