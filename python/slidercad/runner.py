@@ -110,6 +110,40 @@ def show_in_viewer(*args: Any, **kwargs: Any) -> None:
     show(*args, **kwargs)
 
 
+def _shape_location(obj: Any) -> Any:
+    """Where a shape has been moved to, or None when it has not moved or has no location."""
+    if getattr(obj, "is_empty", False):
+        return None
+    try:
+        loc = getattr(obj, "location", None)
+    except ValueError:  # An empty Compound has no location to give.
+        return None
+    is_identity = getattr(getattr(loc, "wrapped", None), "IsIdentity", None)
+    return None if callable(is_identity) and is_identity() else loc
+
+
+def _compose_location(parent_loc: Any, child_loc: Any) -> Any:
+    """The location of something placed at ``child_loc`` inside a parent at ``parent_loc``."""
+    if parent_loc is None:
+        return child_loc
+    return parent_loc if child_loc is None else parent_loc * child_loc
+
+
+def _apply_location(shape: Any, loc: Any) -> Any:
+    """A copy of ``shape`` moved by ``loc``, or ``shape`` itself when there is nothing to do."""
+    if loc is None or not callable(getattr(shape, "moved", None)):
+        return shape
+    label, color = getattr(shape, "label", None), getattr(shape, "color", None)
+    moved = shape.moved(loc)
+    # build123d 0.12 may leave these off the copy.
+    if moved is not shape:
+        if label and not getattr(moved, "label", None):
+            moved.label = label
+        if color is not None and getattr(moved, "color", None) is None:
+            moved.color = color
+    return moved
+
+
 def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None, list[Any]]:
     """Flatten nested lists/tuples/dicts/Compounds into (items, dict_names_or_none, item_colors)."""
     items: list[Any] = []
@@ -117,27 +151,29 @@ def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None, list
     item_colors: list[Any] = []
     has_dict = False
 
-    def _walk(val: Any, inherited_label: str = "", inherited_color: Any = None) -> None:
+    def _walk(val: Any, inherited_label: str = "", inherited_color: Any = None, parent_loc: Any = None) -> None:
         nonlocal has_dict
         if val is None:
             return
         if isinstance(val, dict):
             has_dict = True
             for k, v in val.items():
-                _walk(v, str(k), inherited_color)
+                _walk(v, str(k), inherited_color, parent_loc)
             return
         if isinstance(val, (list, tuple)):
             for sub in val:
-                _walk(sub, inherited_label, inherited_color)
+                _walk(sub, inherited_label, inherited_color, parent_loc)
             return
         val_color = getattr(val, "color", None)
         eff_color = val_color if val_color is not None else inherited_color
         children = getattr(val, "children", None)
         if isinstance(children, (list, tuple)) and len(children) > 0:
+            # Children are placed relative to their Compound, which keeps its own move to itself.
+            loc = _compose_location(parent_loc, _shape_location(val))
             for child in children:
-                _walk(child, inherited_label, eff_color)
+                _walk(child, inherited_label, eff_color, loc)
             return
-        items.append(val)
+        items.append(_apply_location(val, parent_loc))
         labels.append(inherited_label or getattr(val, "label", "") or "")
         item_colors.append(eff_color)
 

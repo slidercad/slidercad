@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 from pathlib import Path
 from typing import Any
+
+from slidercad.runner import _apply_location, _shape_location
 
 from . import coercion, errors, tessellate
 
@@ -108,6 +111,8 @@ def export_shape_to_file(
     else:
         children = []
         for name, shp, _, _, _ in named_parts:
+            # A shape has one parent, so putting the model's own in this Compound would take it out of the model's.
+            shp = copy.copy(shp)
             try:
                 shp.label = name
             except Exception:
@@ -125,6 +130,11 @@ def export_shape_to_file(
             angular_tolerance=angular_deflection,
         )
     elif fmt_lower == "3mf":
+        loc = _shape_location(export_obj)
+        children = getattr(export_obj, "children", None)
+        if children and loc is not None:
+            # build123d 0.12 writes a Compound's children without the Compound's own move, so move each instead.
+            export_obj = b3d.Compound(children=[_apply_location(child, loc) for child in children])
         mesher = b3d.Mesher()
         mesher.add_shape(
             export_obj,

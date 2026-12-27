@@ -8,6 +8,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `Compound` that is moved or rotated as a whole is now where the model puts it.** `Pos(100, 0, 1) * Compound(children=[a, b])` was drawn, measured and checked as if it had not moved, and so was its export when it was in a dict or list. The same goes for reference geometry and for `show_reference` in your own scripts.
+- **Exporting a model that returns a `Compound` in a dict or list no longer takes the `Compound` apart**, which could leave the next export of the same model without its parts.
+
 ## [0.15.0] - 2026-12-27
 
 **Upgrading from 0.14.** Your settings, libraries, presets and pane layout carry over, and the starter and demo libraries you already have still work. Check these:
