@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Write a release version into the packaging files before an installer is built.
 
-The release tag is the only place SliderCAD's version is written down. The packaging files below
-must still carry it (Windows reads it from the executable's resources, macOS from Info.plist,
-the .deb and .rpm from nfpm.yaml), so the committed copies hold 0.0.0 and
+The release tag is where SliderCAD's version is written down. The packaging files below must carry
+it (Windows reads it from the executable's resources, macOS from Info.plist, the .deb and .rpm from
+nfpm.yaml), so the committed copies hold 0.0.0 and
 ``.github/workflows/release.yml`` runs this script on each build runner before packaging:
 
     python tools/stamp_version.py v0.4.0          # a release tag
     python tools/stamp_version.py dev-1a2b3c4     # a dry run: stamps 0.0.0
     python tools/stamp_version.py --check v0.4.0  # validate only, print 0.4.0
+
+The Python package has the same version, but it is not stamped: the release commit sets its
+``__version__``, and ``--check`` fails when that differs from the tag.
 
 Packaging formats take only a numeric X.Y.Z, so a pre-release suffix is dropped
 (``v0.5.0-beta.1`` stamps 0.5.0) and a ``dev-`` build stamps 0.0.0. Anything else that is not a
@@ -29,6 +32,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 PLACEHOLDER = "0.0.0"
+PACKAGE_INIT = "python/slidercad/__init__.py"
+_PACKAGE_VERSION_RE = re.compile(r'(?m)^__version__\s*=\s*"([^"]+)"')
 _RELEASE_RE = re.compile(r"^v?(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?$")
 
 
@@ -70,6 +75,14 @@ def numeric_version(version: str) -> str:
     return match.group(1)
 
 
+def check_package_version(root: Path, numeric: str) -> None:
+    """Fail unless the Python package under ``root`` has the release's version."""
+    match = _PACKAGE_VERSION_RE.search((root / PACKAGE_INIT).read_text(encoding="utf-8"))
+    found = match.group(1) if match else "no version"
+    if found != numeric:
+        raise ValueError(f"{PACKAGE_INIT} has {found}, not {numeric}: set __version__ in the release commit")
+
+
 def stamp(root: Path, version: str) -> list[str]:
     """Write the numeric form of ``version`` into every target under ``root``; return the paths."""
     numeric = numeric_version(version)
@@ -95,12 +108,16 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Stamp a release version into the packaging files.")
     parser.add_argument("version", help="a release tag (v0.4.0) or a dev- build version")
     parser.add_argument(
-        "--check", action="store_true", help="only validate the version and print what would be stamped"
+        "--check",
+        action="store_true",
+        help="only validate the version, against the Python package's too, and print what would be stamped",
     )
     args = parser.parse_args(argv)
     try:
         numeric = numeric_version(args.version)
         if args.check:
+            if numeric != PLACEHOLDER:
+                check_package_version(REPO_ROOT, numeric)
             print(numeric)
             return 0
         paths = stamp(REPO_ROOT, args.version)

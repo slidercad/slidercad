@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import stamp_version
-from stamp_version import PLACEHOLDER, TARGETS, numeric_version, stamp
+from stamp_version import PACKAGE_INIT, PLACEHOLDER, TARGETS, numeric_version, stamp
 
 PATHS = sorted({t.path for t in TARGETS})
 
@@ -39,6 +39,23 @@ def test_numeric_version(version: str, expected: str) -> None:
 def test_numeric_version_rejects_non_versions(version: str) -> None:
     with pytest.raises(ValueError):
         numeric_version(version)
+
+
+@pytest.mark.parametrize(
+    ("version", "code"),
+    [("v1.2.3", 0), ("v1.2.3-rc.1", 0), ("dev-1a2b3c4", 0), ("v1.2.4", 1)],
+)
+def test_check_wants_the_package_at_the_release_version(
+    version: str, code: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    init = tmp_path / PACKAGE_INIT
+    init.parent.mkdir(parents=True)
+    init.write_text('"""Docs."""\n\n__version__ = "1.2.3"\n', encoding="utf-8")
+    monkeypatch.setattr(stamp_version, "REPO_ROOT", tmp_path)
+
+    assert stamp_version.main(["--check", version]) == code
+    if code:
+        assert f"{PACKAGE_INIT} has 1.2.3, not 1.2.4" in capsys.readouterr().err
 
 
 def test_committed_files_hold_the_placeholder(packaging_copy: Path) -> None:
