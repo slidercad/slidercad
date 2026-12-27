@@ -18,7 +18,8 @@ from slidercad.presets import bind_values, resolve_component_preset
 from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
 
-from . import workspace
+from . import picks as preset_picks
+from . import presets, workspace
 
 Values = dict[str, Any]
 Field = Mapping[str, Any]
@@ -51,18 +52,14 @@ def case_with(
     `on_screen` is not.
     """
     [case] = workspace.resolve_model_cases(state, meta, preset_key=preset, with_user=with_user)
-    entry = case.preset
-    picks = {
-        **(entry.get("component_presets") or {}),
-        **((entry.get("user_layer") or {}).get("component_presets") or {}),
-    }
-    if not settings and not on_screen:
-        return CaseWithPicks(case, picks)
     if meta.get("parametric") is False:
-        raise workspace.SetupError("--with is for a model with parameters, and this is a plain script")
+        if settings or on_screen:
+            raise workspace.SetupError("--with is for a model with parameters, and this is a plain script")
+        return CaseWithPicks(case, {})
 
     fields = state.get_schema(str(meta["id"])).get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields, with_user=with_user)
+    picks = preset_picks.all_picks(fields, bundles, case.preset)
     try:
         apply_settings(case.params, fields, bundles, picks, on_screen)
     except workspace.SetupError as exc:  # not something the caller typed
@@ -98,6 +95,7 @@ def field_answers(
     answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
     if answer.get("error"):
         raise ValueError(answer["error"])
+    picks = preset_picks.follow_bindings(picks, fields)
     return list(_field_answers(fields, values, values, answer["fields"], bundles, picks))
 
 
@@ -154,7 +152,8 @@ def _apply_setting(
         raise workspace.SetupError(f"--with takes PATH=VALUE, got {setting!r}")
 
     *parents, name = path.split(".")
-    level, bound = fields, {}
+    level: Sequence[Field] = fields
+    bound: Mapping[str, str] = {}
     for parent in parents:
         group = next((f for f in level if f["name"] == parent and f.get("type") == "group"), None)
         if group is None:
@@ -173,12 +172,14 @@ def _apply_setting(
     if name in bound:
         raise workspace.SetupError(f"--with {path}: bind= sets this from {bound[name]}")
     if field.get("type") == "group":
-        values[name] = _group_value(field, text, bundles, picks)
+        values[name] = _group_value(field, text, bundles, is_on=values.get(name) is not None)
+        if field.get("component_id") and values[name] is not None:
+            preset_picks.pick(picks, path, text, fields, bundles)
     else:
         values[name] = _leaf_value(field, text)
 
 
-def _group_value(field: Field, text: str, bundles: Bundles, picks: dict[str, str]) -> Values | None:
+def _group_value(field: Field, text: str, bundles: Bundles, *, is_on: bool) -> Values | None:
     """`null` for off (or Auto), a preset key for a component or spec, `{}` to turn on any other group."""
     path = field["path"]
     if text == "null" and field.get("nullable"):
@@ -189,8 +190,7 @@ def _group_value(field: Field, text: str, bundles: Bundles, picks: dict[str, str
         if not is_spec_group(field):
             keys.insert(0, "base")
         if text in keys:
-            picks[path] = text
-            return component_values(field, text, bundles)
+            return component_values(field, text, bundles) if is_on else switched_on(field, text, bundles)
         options = keys
     else:
         if text == "{}":
@@ -199,6 +199,17 @@ def _group_value(field: Field, text: str, bundles: Bundles, picks: dict[str, str
     if field.get("nullable"):
         options = [*options, "null"]
     raise workspace.SetupError(f"--with {path}: {text!r} is not one of {', '.join(options)}")
+
+
+def switched_on(field: Field, key: str, bundles: Bundles) -> Values:
+    """What an off component or spec group holds once it is on with the preset `key`.
+
+    On the preset it starts from, a component also has the model's `group(params=...)`, as when it is switched
+    on in the app.
+    """
+    if not is_spec_group(field) and key == (field.get("component_preset") or presets.BASE):
+        return copy.deepcopy(field["group_defaults"])
+    return component_values(field, key, bundles)
 
 
 def component_values(field: Field, key: str, bundles: Bundles) -> Values:

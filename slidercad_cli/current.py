@@ -14,12 +14,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from slidercad.presets import component_picks, resolve_preset
+from slidercad.presets import resolve_preset
 
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
 from . import evaluate, presets, workspace
+from . import picks as preset_picks
 
 OPEN_MODEL_ENV = "SLIDERCAD_OPEN_MODEL_FILE"
 
@@ -94,7 +95,7 @@ def changed_values(
 ) -> list[str]:
     """What the user has changed from the preset and not saved, each as `--with` takes it."""
     before = resolve_preset(defaults, fields, preset, bundles)
-    picks = component_picks(fields, bundles, preset)
+    picks = preset_picks.all_picks(fields, bundles, preset)
     return list(_changes(fields, open_model.params, before, open_model.component_presets, picks, bundles, fields))
 
 
@@ -128,10 +129,9 @@ def _changes(
             pick = picks_now.get(path) or presets.BASE
             if old is None or pick != picks_before.get(path):
                 yield f"{path}={pick}"
-                old = evaluate.component_values(field, pick, bundles)
-                # The groups inside it move to what the picked preset uses.
-                inside = component_picks(all_fields, bundles, {"component_presets": {path: pick}})
-                picks_before.update({p: key for p, key in inside.items() if p.startswith(f"{path}.")})
+                values_of = evaluate.switched_on if old is None else evaluate.component_values
+                old = values_of(field, pick, bundles)
+                preset_picks.pick(picks_before, path, pick, all_fields, bundles)
             if evaluate.is_spec_group(field):
                 continue  # A model only picks a spec's preset. Its values are edited in the spec.
         elif old is None:

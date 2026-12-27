@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from slidercad_worker import discovery, schema
+from slidercad_worker import discovery
 from slidercad_worker.state import WorkerState
 
-from . import workspace
+from . import picks, presets, workspace
 
 
 class Kind(NamedTuple):
@@ -136,22 +136,57 @@ def open_targets(
 
 
 def component_links(state: WorkerState, fields: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The components and specs that `fields` link to, and the group each one is in."""
-    links: list[dict[str, Any]] = []
-    for group_path, node in schema.iter_component_links(fields):
-        component_id = str(node["component_id"])
+    """The components and specs that `fields` link to, the group each one is in, and the preset it is on.
+
+    The presets are those of the model's defaults: what an outer component's preset or `bind=` gives a
+    group, not only what its own `group(preset=...)` says.
+    """
+    try:
+        bundles = workspace.collect_component_bundles(state, fields)
+    except Exception:
+        bundles = {}  # A component's presets cannot be read. `check` says why, and the links are still known.
+    return list(_links(state, fields, bundles))
+
+
+def _links(
+    state: WorkerState, scope: Sequence[Mapping[str, Any]], bundles: picks.Bundles, list_path: str = ""
+) -> Iterator[dict[str, Any]]:
+    """The links in `scope`: a model's fields, or the item of the list at `list_path`, whose paths start afresh."""
+    sources = picks.bound_sources(scope)
+    on = picks.follow_bindings(picks.all_picks(scope, bundles), scope)
+    groups = picks.groups_by_path(scope)
+
+    def walk(level: Sequence[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+        for field in level:
+            item = field.get("item")
+            if isinstance(item, Mapping) and item.get("type") == "group":
+                yield from _links(state, [item], bundles, str(field["path"]))
+            if field.get("type") != "group":
+                continue
+            if field.get("component_id"):
+                yield link(field)
+            yield from walk(field.get("children") or ())
+
+    def link(node: Mapping[str, Any]) -> dict[str, Any]:
+        path, component_id = str(node["path"]), str(node["component_id"])
         meta = state.models.get(component_id) or {}
-        links.append(
-            {
-                "group": group_path,
-                "id": component_id,
-                "kind": str(node.get("component_role") or meta.get("role") or ""),
-                "file": str(meta.get("rel_path") or ""),
-                "preset": str(node.get("component_preset") or ""),
-                "dynamic": list(node.get("dynamic") or ()),
-            }
-        )
-    return links
+        source = sources.get(path, "")
+        keywords = list(node.get("dynamic") or ())
+        if source:  # Whether it is Auto is up to what it is bound to.
+            keywords = [k for k in keywords if k != "preset"] + [
+                k for k in groups[source].get("dynamic") or () if k == "preset"
+            ]
+        return {
+            "group": path or list_path,
+            "id": component_id,
+            "kind": str(node.get("component_role") or meta.get("role") or ""),
+            "file": str(meta.get("rel_path") or ""),
+            "preset": "" if on[path] == presets.BASE else on[path],
+            "bound_to": source,
+            "dynamic": keywords,
+        }
+
+    yield from walk(scope)
 
 
 def public_definitions(path: Path) -> list[dict[str, str]]:

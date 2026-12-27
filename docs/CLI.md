@@ -378,6 +378,19 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   `base`, `library` or `user`, and `user_layer` holds the user's changes to it.
   A parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
   function lists those keywords in `dynamic` and omits the fixed keys.
+- **`USES`** (`links` in `--json`) names the preset each component and spec is
+  on by default, which an outer component's preset or `bind=` can decide. A
+  group that `bind=` sets says which group its values come from (`bound_to`,
+  empty otherwise). `preset` is empty for Base and for Auto. `--preset`,
+  `--with` and `--current` do not change this section: their presets are among
+  the values.
+
+```text
+USES
+  profile: spec my-lib/specs/profile, preset 40_series
+  lug: component my-lib/components/lug
+  lug.profile: spec my-lib/specs/profile, preset 40_series (bound to profile)
+```
 
 **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
 model or component answers for one set of values, without building it or
@@ -393,7 +406,9 @@ slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
   an optional group that is off turns the group on.
 - `VALUE` is a number, text, `true` or `false`, or a JSON list. A component or
   spec group takes a preset key, any other group takes `{}` to turn it on, and
-  anything optional takes `null` (for an Auto spec, back to Auto).
+  anything optional takes `null` (for an Auto spec, back to Auto). A component
+  that this turns on also has the model's `group(params=...)` when `KEY` is the
+  preset it starts from, as when it is switched on in the app.
 - With `--json` the answers are in `evaluated`: `preset`, `with` and `fields`,
   an entry for each field and group with its `path`, `type` and `shown`. A
   parameter adds `value`, `min`, `max` and, when it is outside them, `past`

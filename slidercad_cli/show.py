@@ -267,9 +267,10 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
 
 def _link_line(link: Mapping[str, Any]) -> str:
     preset = f", preset {link['preset']}" if link["preset"] else ""
-    notes = [DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset")]
-    filtered = f" ({', '.join(notes)})" if notes else ""
-    return f"  {link['group']}: {link['kind']} {link['id']}{preset}{filtered}"
+    notes = [f"bound to {link['bound_to']}"] if link["bound_to"] else []
+    notes.extend(DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset"))
+    noted = f" ({', '.join(notes)})" if notes else ""
+    return f"  {link['group']}: {link['kind']} {link['id']}{preset}{noted}"
 
 
 def _where_presets_are(payload: Mapping[str, Any]) -> dict[str, str]:
