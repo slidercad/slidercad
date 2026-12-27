@@ -260,6 +260,61 @@ def test_uses_says_how_the_model_uses_each_link(libs: tuple[Path, Path]) -> None
     ]
 
 
+NEST = f"""{HEADER}from dataclasses import field
+from components.clip.clip import ClipParams
+from components.peg.peg import PegParams
+
+@dataclass
+class Inner:
+    peg: PegParams = group(PegParams)
+    clip: ClipParams | None = group(ClipParams)
+
+@dataclass
+class Holder:
+    inner: Inner = group(Inner)
+
+@dataclass
+class NestParams:
+    peg: PegParams = group(PegParams, params={{"enabled": True}})
+    plain: Inner = group(Inner)
+    changed: Inner = group(Inner, params={{"peg": {{"enabled": True}}, "clip": None}})
+    deep: Holder = group(Holder, params={{"inner": {{"peg": {{"enabled": True}}}}}})
+    off: Inner | None = group(Inner, enabled=False)
+    rows: list[Inner] = field(default_factory=list)
+
+def create_nest(p: NestParams):
+    return p
+"""
+
+
+def test_a_link_in_a_group_is_off_when_the_model_says_so_not_the_groups_class(libs: tuple[Path, Path]) -> None:
+    shared, _ = libs
+    _write(shared / "nest" / "nest.py", NEST)
+    payload = show.run_show("shared-lib/nest")
+    assert payload["error"] == ""
+    assert [(link["group"], link.get("enabled", True)) for link in payload["links"]] == [
+        ("peg", True),
+        ("plain.peg", False),
+        ("plain.clip", True),
+        ("changed.peg", True),
+        ("changed.clip", False),
+        ("deep.inner.peg", True),
+        ("deep.inner.clip", True),
+        # Inside a section that is off, and in a list item, there is only the class to go by. The item's
+        # `peg` is not the model's own, though both have that path.
+        ("off.peg", False),
+        ("off.clip", True),
+        ("peg", False),
+        ("clip", True),
+    ]
+    listed = next(item for item in listing.run_list(with_links=True)["items"] if item["id"] == "shared-lib/nest")
+    assert listed["links"] == payload["links"]
+
+    uses = _section(show.format_text(payload), "USES")
+    assert "  changed.peg: component shared-lib/components/peg\n" in uses
+    assert "  changed.clip: component shared-lib/components/clip  [optional, off by default]\n" in uses
+
+
 def test_an_unreadable_presets_file_of_a_link_breaks_neither_show_nor_list(libs: tuple[Path, Path]) -> None:
     shared, _ = libs
     _write(shared / "box" / "box.py", BOX)
@@ -289,8 +344,9 @@ def test_presets_say_what_they_change(libs: tuple[Path, Path]) -> None:
     _write(shared / "box" / "presets.json", json.dumps({"presets": presets}))
     payload = show.run_show("shared-lib/box")
 
-    cut = f"      style = {long_text}"[: 6 + 97] + "..."
-    assert _section(show.format_text(payload), "PRESETS").splitlines() == [
+    lines = _section(show.format_text(payload), "PRESETS").splitlines()
+    assert all(len(line.strip()) <= show.MAX_VALUES_WIDTH for line in lines)
+    assert lines == [
         "  base (opens first)  Base",
         "  mixed  Mixed",
         "      disc = d2, d = 4.0, peg.tip.angle = 30.0, spare = {}",
@@ -298,9 +354,9 @@ def test_presets_say_what_they_change(libs: tuple[Path, Path]) -> None:
         "  many  Many",
         "      parameter_00 = 0, parameter_01 = 1, parameter_02 = 2, parameter_03 = 3, parameter_04 = 4, +15 more",
         "  long  Long",
-        cut,
+        f"      style = {'x' * 89}...",
         "  long_first  Long_First",
-        f"{cut}, +2 more",
+        f"      style = {'x' * 80}..., +2 more",
         "  lines  Lines",
         "      style = one two",
     ]

@@ -169,8 +169,26 @@ def enabled_field(group: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return next((c for c in children if c["name"] == "enabled" and c["type"] == "bool" and not c.get("nullable")), None)
 
 
-def _is_off_by_default(group: Mapping[str, Any]) -> bool:
-    default = group.get("default")
+def _model_default(
+    group: Mapping[str, Any], group_path: str, fields: Sequence[Mapping[str, Any]], defaults: Mapping[str, Any]
+) -> Any:
+    """What `group` is set to in the model's `defaults`, which an outer `group(params=...)` can change.
+
+    Its own default is that of the class it is in. That is all there is for one inside a section that is off, or
+    in a list item: paths there start at the item, so one can read the same as that of a group of the model.
+    """
+    value: Any = defaults
+    found: Mapping[str, Any] = {}
+    for name in group_path.split("."):
+        if not isinstance(value, Mapping) or name not in value:
+            return group.get("default")
+        value = value[name]
+        found = next((field for field in fields if field["name"] == name), {})
+        fields = found.get("children") or ()
+    return value if found is group else group.get("default")
+
+
+def _is_off_by_default(group: Mapping[str, Any], default: Any) -> bool:
     if group.get("nullable"):
         # For a spec with an Auto, None means Auto.
         return default is None and "preset" not in (group.get("dynamic") or ())
@@ -192,12 +210,12 @@ def _preset_keys(state: WorkerState, meta: Mapping[str, Any]) -> list[str]:
     return [preset["key"] for preset in listing if preset["key"] != presets.BASE]
 
 
-def _link_options(node: Mapping[str, Any]) -> dict[str, Any]:
+def _link_options(node: Mapping[str, Any], default: Any) -> dict[str, Any]:
     """What a model's `group(...)` says about a link beyond its preset, leaving out what it does not say."""
     options: dict[str, Any] = {}
     if node.get("nullable"):
         options["nullable"] = True
-    if _is_off_by_default(node):
+    if _is_off_by_default(node, default):
         options["enabled"] = False
     if isinstance(node.get("when"), Mapping):
         options["when"] = dict(node["when"])
@@ -207,8 +225,13 @@ def _link_options(node: Mapping[str, Any]) -> dict[str, Any]:
     return options
 
 
-def component_links(state: WorkerState, fields: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """The components and specs that `fields` link to, the group each one is in and how that group uses it."""
+def component_links(
+    state: WorkerState, fields: Sequence[Mapping[str, Any]], defaults: Mapping[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """The components and specs that `fields` link to, the group each one is in and how that group uses it.
+
+    `defaults` are the model's, which say whether a link inside another group is off by default.
+    """
     links: list[dict[str, Any]] = []
     for group_path, node in schema.iter_component_links(fields):
         component_id = str(node["component_id"])
@@ -222,7 +245,7 @@ def component_links(state: WorkerState, fields: Sequence[Mapping[str, Any]]) -> 
                 "preset": str(node.get("component_preset") or ""),
                 "dynamic": list(node.get("dynamic") or ()),
                 "presets": _preset_keys(state, meta),
-                **_link_options(node),
+                **_link_options(node, _model_default(node, group_path, fields, defaults or {})),
             }
         )
     return links

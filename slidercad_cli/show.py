@@ -177,7 +177,7 @@ def run_show(
         return result
     fields = schema.get("fields") or ()
     result["parameters"] = list(_parameters(fields, schema.get("defaults") or {}))
-    result["links"] = items.component_links(state, fields)
+    result["links"] = items.component_links(state, fields, schema.get("defaults"))
 
     if open_model is not None and open_model.preset and not result["error"]:
         entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
@@ -268,13 +268,13 @@ def _override_values(layer: Mapping[str, Any]) -> list[str]:
 def _values_line(values: Sequence[str]) -> str:
     """As many of `values` as fit on one line, and how many more there are."""
     values = [" ".join(value.splitlines()) for value in values]
-    shown = len(values)
-    while shown > 1 and len(", ".join(values[:shown])) > MAX_VALUES_WIDTH:
-        shown -= 1
-    text = ", ".join(values[:shown])
-    if len(text) > MAX_VALUES_WIDTH:
-        text = f"{text[: MAX_VALUES_WIDTH - 3].rstrip()}..."
-    return text if shown == len(values) else f"{text}, +{len(values) - shown} more"
+    text = more = ""
+    for shown in range(len(values), 0, -1):
+        text = ", ".join(values[:shown])
+        more = f", +{len(values) - shown} more" if shown < len(values) else ""
+        if len(text) + len(more) <= MAX_VALUES_WIDTH:
+            return f"{text}{more}"
+    return f"{text[: MAX_VALUES_WIDTH - len(more) - 3].rstrip()}...{more}"
 
 
 def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
