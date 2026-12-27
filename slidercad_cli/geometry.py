@@ -43,6 +43,10 @@ class Bounds:
         x, y, z = (max(0.0, high - low) for low, high in zip(self.low, self.high, strict=True))
         return x, y, z
 
+    @property
+    def is_on_bed(self) -> bool:
+        return abs(self.low[2]) <= BED_TOLERANCE
+
     @classmethod
     def around(cls, boxes: Iterable[Bounds]) -> Bounds:
         boxes = list(boxes)
@@ -93,7 +97,7 @@ class Geometry:
 
     @property
     def is_on_bed(self) -> bool:
-        return abs(self.bounds.low[2]) <= BED_TOLERANCE
+        return self.bounds.is_on_bed
 
     @property
     def split_parts(self) -> list[Part]:

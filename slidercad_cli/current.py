@@ -1,4 +1,4 @@
-"""The model open in SliderCAD, for `--current` on `show`, `check`, `preview` and `export`.
+"""The model open in SliderCAD, for `--current` on `show`, `check`, `preview`, `measure` and `export`.
 
 The running app keeps a small file with the model on screen (`internal/openmodel`). Only the launcher can
 tell that the app is still running, so it names the file in SLIDERCAD_OPEN_MODEL_FILE, or leaves that empty.

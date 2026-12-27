@@ -175,7 +175,7 @@ def test_check_wants_a_users_spec_preset_complete(lib: Library) -> None:
     assert not any("'m3'" in message for message in messages)
 
 
-def test_show_current_is_the_open_model_with_what_ison_screen(
+def test_show_current_is_the_open_model_with_what_is_on_screen(
     lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
 ) -> None:
     picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}

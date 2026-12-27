@@ -181,6 +181,8 @@ def lib(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) ->
 
 @pytest.fixture
 def open_in_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Report a model as open in SliderCAD, for `--current`."""
+
     def report(**state: Any) -> None:
         path = tmp_path / "app-1.json"
         path.write_text(json.dumps(state), encoding="utf-8")
