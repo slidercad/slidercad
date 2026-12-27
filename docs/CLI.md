@@ -413,7 +413,9 @@ Changed values: height=30, tab=heavy
 ```
 
 - `Changed values` are those the user has changed from the preset and not saved,
-  each in the form `--with` takes. Any `--with` goes on top of them.
+  each in the form `--with` takes. Any `--with` goes on top of them. Text that
+  is empty or holds a space, comma or double quote is shown as a JSON string,
+  such as `label="hello, world"`. `--json` never adds these quotes.
 - When the app shows a failure, it follows, with the lines of your libraries
   that raised it:
 
@@ -504,12 +506,13 @@ other surface there is something seen beyond the plane.
   above. A position outside the part is an error that says the part's range.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
-  holds the preset's key and, with `--with`, a short code for those settings, so
-  that both can be compared with the plain one.
+  holds the preset's key and what `--with`, `--section` and `--no-reference` ask
+  for, so that each picture can be compared with the plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
   The height is two thirds of it.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
+  Reference geometry that is only lines is drawn as grey lines.
 
 Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
 then what `check` says of the geometry: its size, volume and parts, and a

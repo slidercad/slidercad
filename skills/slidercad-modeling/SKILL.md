@@ -54,6 +54,8 @@ Rules:
 - **To save what is on screen**, write the `Changed values:` of
   `show --current`. A component or spec group with a preset's key (`tab=heavy`)
   goes in `component_presets`, and everything else in `params`, nested by group.
+  A value in double quotes (`label="hello, world"`) is text written as a JSON
+  string.
 - **Edit the user presets file like `presets.json`**, creating it and its folder
   if there is none. It takes one more key, `model`, with the model's ID. Keep
   every other key it has.

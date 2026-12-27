@@ -226,6 +226,46 @@ def test_reference_blending_and_framing() -> None:
     assert surrounded == pytest.approx(alone / 1.6)
 
 
+def _line_part(*points: tuple[float, float, float]) -> cli_render.MeshPart:
+    """Reference geometry that is only a line, as the app would show it by default."""
+    no_vertices, no_triangles = np.empty((0, 3)), np.empty((0, 3), dtype=np.int64)
+    line = np.array(points, dtype=np.float64)
+    return cli_render.MeshPart(no_vertices, no_triangles, [line], (140, 148, 163), is_reference=True, alpha=0.25)
+
+
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_a_reference_of_only_lines_is_drawn() -> None:
+    cube, grey = _make_cube_part(size=10.0), cli_render._REF_EDGE_RGB
+    # The front view looks along +Y, so -Y is in front of the cube.
+    before = _draw(cube, _line_part((-3.0, -8.0, 1.0), (3.0, -8.0, 1.0)))
+    behind = _draw(cube, _line_part((-3.0, 8.0, 1.0), (3.0, 8.0, 1.0)))
+    beside = _draw(cube, _line_part((8.0, 0.0, -3.0), (8.0, 0.0, 3.0)))
+    assert _has(before["front"], grey) > 20
+    assert _has(behind["front"], grey) == 0
+    assert _has(behind["top"], grey) > 20  # past the cube's edge, over the background
+    assert _has(beside["front"], grey) > 20
+    # A section through the middle removes what is on the viewer's side of it.
+    assert _has(before["section"], grey) == 0
+    assert _has(beside["section"], grey) > 20
+
+
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_a_shape_without_faces_is_not_tessellated() -> None:
+    def tessellate(tolerance: float) -> None:
+        raise AssertionError("there is nothing to tessellate")
+
+    line = SimpleNamespace(solids=list, faces=list, tessellate=tessellate)
+    vertices, triangles, solids = cli_preview._mesh(line, 0.1)
+    assert (vertices.shape, vertices.dtype) == ((0, 3), np.float64)
+    assert (triangles.shape, triangles.dtype) == ((0, 3), np.int64)
+    assert solids == ()
+
+    # A solid the kernel finds no triangles for
+    solid = SimpleNamespace(faces=list, tessellate=lambda tolerance: ([], []))
+    vertices, triangles, solids = cli_preview._mesh(SimpleNamespace(solids=lambda: [solid], faces=list), 0.1)
+    assert (len(vertices), len(triangles), solids) == (0, 0, (0,))
+
+
 @pytest.mark.skipif(np is None, reason="numpy is not installed")
 def test_views_are_labelled_unless_tiny() -> None:
     cube = _make_cube_part(size=10.0)
@@ -433,6 +473,23 @@ def test_cli_preview_mocked(
         changed.unlink(missing_ok=True)
     assert cli_main(["preview", str(model_py), "--with", "depth=1"]) == 2
 
+    # So does each section, and the picture without reference geometry
+    drawn: list[Path] = []
+    options = ["x", "x=5", "x=-5", "y=5", "y=-5", "z=2.5", "z=-0.0"]
+    capsys.readouterr()
+    try:
+        for extra in ([], *(["--section", value] for value in options), ["--no-reference"]):
+            assert cli_main(["preview", str(model_py), "--size", "192", *extra]) == 0
+            drawn.append(Path(capsys.readouterr().out.splitlines()[0]))
+        assert cli_main(["preview", str(model_py), "--size", "192", "--section", "y=-5", "--no-reference"]) == 0
+        drawn.append(Path(capsys.readouterr().out.splitlines()[0]))
+        assert all(path.is_file() for path in drawn)
+    finally:
+        for path in drawn:
+            path.unlink(missing_ok=True)
+    suffixes = ["", "_sec_x_0", "_sec_x_5", "_sec_x_-5", "_sec_y_5", "_sec_y_-5", "_sec_z_2.5", "_sec_z_0"]
+    assert [path.name for path in drawn] == [f"box{suffix}.png" for suffix in [*suffixes, "_noref", "_sec_y_-5_noref"]]
+
     # --out, --no-reference and --section
     preview_calls.clear()
     custom_png = tmp_path / "out" / "custom.png"
@@ -466,6 +523,21 @@ def test_cli_export_and_preview_demo_bin(tmp_path: Path) -> None:
     assert cli_main(["preview", str(demo_bin), "--library", str(demo_lib), "--out", str(out_png), "--size", "384"]) == 0
     w, h, _ = _decode_png(out_png.read_bytes())
     assert (w, h) == (384, 256)
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(np is None, reason="numpy is not installed")
+def test_real_reference_lines_are_drawn() -> None:
+    from build123d import Box, Edge, Wire
+
+    lines = [Edge.make_line((-3, -8, 1), (3, -8, 1)), Wire.make_polygon([(8, 0, -3), (8, 0, 3), (12, 0, 3)])]
+    parts, boxes = cli_preview.tessellate_shapes(Box(10, 10, 10), "Box", preview_result=lines)
+    assert [len(part.triangles) for part in parts] == [12, 0, 0]
+    assert len(boxes) == 1
+    grey = cli_render._REF_EDGE_RGB
+    cube, edge, wire = parts
+    assert _has(_draw(cube, edge)["front"], grey) > 20
+    assert _has(_draw(cube, wire)["front"], grey) > 20
 
 
 @pytest.mark.cad

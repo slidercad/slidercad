@@ -15,10 +15,11 @@
 
 ## Entry Points & Bundled SDK Isolation
 
-- Both `slidercad_worker/__main__.py` and `slidercad_cli/__main__.py` call
+- Both `slidercad_worker/__main__.py` and `slidercad_cli/__init__.py` call
   `slidercad_worker/bootstrap.py` before importing other modules so the bundled
   `slidercad` SDK (`python/slidercad`) always wins over any copy installed in
-  the environment.
+  the environment. The CLI does so in `__init__.py` because the processes that
+  `try_builds.py` spawns never run `main()`.
 - `slidercad_worker` runs as `python -m slidercad_worker` from a directory
   holding only the package and the bundled SDK, because `-m` puts the working
   directory on `sys.path`; package names (`slidercad_worker`, `slidercad_cli`)

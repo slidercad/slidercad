@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
+import os
+import shutil
+import stat
+import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +17,7 @@ import pytest
 from slidercad_cli import check, try_builds, workspace
 from slidercad_cli.__main__ import main as cli_main
 
-from .test_cli import _write_model
+from .test_cli import REPO_ROOT, _write_model
 
 # A box as SliderCAD reads one, without build123d.
 _SHAPE = """
@@ -258,6 +264,59 @@ def create_plate(p: PlateParams):
     code, checks = _sweep(tmp_path)
     assert code == 0
     assert _by_settings(checks) == {"hole=30.0": "refused", "idle=0.0": "no-effect"}
+
+
+def _sdk_in_use() -> str:
+    import slidercad
+
+    return str(slidercad.__file__)
+
+
+def test_a_spawned_process_uses_the_bundled_sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    decoy, bundled, lib = tmp_path / "decoy", tmp_path / "bundled", tmp_path / "lib"
+    (decoy / "slidercad").mkdir(parents=True)
+    (decoy / "slidercad" / "__init__.py").write_text("raise ImportError('not the bundled SDK')\n", encoding="utf-8")
+    shutil.copytree(REPO_ROOT / "python" / "slidercad", bundled / "slidercad")
+    state, [model] = workspace.build_workspace([_write_model(lib, "box", _BOX)])
+    meta, lib_root = workspace.resolve_single_model(state, model)
+    libraries = [{key: entry[key] for key in ("id", "name", "path")} for entry in state.libraries]
+
+    monkeypatch.setenv("SLIDERCAD_SDK_DIR", str(bundled))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(decoy), str(REPO_ROOT)]))
+    monkeypatch.setattr(sys, "path", [str(decoy), *sys.path])  # a spawned process starts with its parent's
+    context = multiprocessing.get_context("spawn")
+    setup = (libraries, str(meta["id"]), lib_root)
+    with ProcessPoolExecutor(1, context, initializer=try_builds._start_process, initargs=setup) as pool:
+        assert Path(pool.submit(_sdk_in_use).result()).resolve() == (bundled / "slidercad" / "__init__.py").resolve()
+
+
+@pytest.mark.parametrize("was_closed", [False, True])
+def test_silencing_stderr_leaves_no_descriptor_behind(was_closed: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[int] = []
+    real_open = os.open
+
+    def recording_open(*args: Any) -> int:
+        opened.append(real_open(*args))
+        return opened[-1]
+
+    saved = os.dup(2)
+    try:
+        if was_closed:
+            os.close(2)
+        monkeypatch.setattr(os, "open", recording_open)
+        try_builds._silence_stderr()
+        monkeypatch.undo()
+        is_device = stat.S_ISCHR(os.fstat(2).st_mode)
+        os.write(2, b"nobody sees this")
+    finally:
+        os.dup2(saved, 2)
+        os.close(saved)
+
+    assert is_device
+    assert len(opened) == 1 and (opened[0] == 2) is was_closed
+    if not was_closed:
+        with pytest.raises(OSError):
+            os.fstat(opened[0])
 
 
 @pytest.mark.cad

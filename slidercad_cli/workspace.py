@@ -126,6 +126,33 @@ def load_configured_libraries(config_path: Path | None = None) -> list[dict[str,
 # CLI run builds one workspace, so build_workspace resets this and import_error_message reads it.
 _guessed_roots: set[Path] = set()
 
+# Packages that models import and no library holds, so that a missing one is not blamed on the library root.
+_EXTERNAL_PACKAGES = frozenset(
+    {
+        "OCP",
+        "PIL",
+        "bd_warehouse",
+        "build123d",
+        "cadquery",
+        "ezdxf",
+        "matplotlib",
+        "numpy",
+        "ocp_tessellate",
+        "scipy",
+        "shapely",
+        "slidercad",
+        "svgpathtools",
+        "trianglesolver",
+        "trimesh",
+    }
+)
+
+
+def _is_never_in_a_library(module: str) -> bool:
+    """Whether `module` belongs to Python itself or to a package known to be installed separately."""
+    top = module.partition(".")[0]
+    return top in sys.stdlib_module_names or top in sys.builtin_module_names or top in _EXTERNAL_PACKAGES
+
 
 def import_error_message(exc: BaseException, lib_root: Path) -> str:
     """One line for a model that failed to import, naming --library when its root was a guess.
@@ -134,7 +161,11 @@ def import_error_message(exc: BaseException, lib_root: Path) -> str:
     beside it fail; the worker's own hint cannot know the root was guessed.
     """
     message = f"{type(exc).__name__}: {exc}"
-    if isinstance(exc, ModuleNotFoundError) and lib_root in _guessed_roots:
+    if (
+        isinstance(exc, ModuleNotFoundError)
+        and lib_root in _guessed_roots
+        and not _is_never_in_a_library(exc.name or "")
+    ):
         message += (
             f" (no library SliderCAD knows holds this file and no library.json was found above it, so"
             f" {lib_root.name or lib_root} was taken as the library root; pass --library DIR to name the"

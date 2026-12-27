@@ -130,6 +130,17 @@ def test_workspace_reads_config_env_and_ad_hoc_library_roots(
     assert "--library DIR" not in workspace.import_error_message(
         ImportError("cannot import name 'x'"), plain_file.parent
     )
+    # Naming the library cannot help with what no library holds.
+    for name, is_hinted in {
+        "components.clip": True,
+        "my_pkg": True,
+        "numpy": False,
+        "build123d.topology": False,
+        "tomllib": False,
+        "sys": False,
+    }.items():
+        not_found = ModuleNotFoundError(f"No module named {name!r}", name=name)
+        assert ("--library DIR" in workspace.import_error_message(not_found, plain_file.parent)) is is_hinted, name
     workspace.build_workspace([model_file], config_path=cfg_file)
     assert "--library DIR" not in workspace.import_error_message(missing, ad_hoc)
     assert capsys.readouterr().err == ""
