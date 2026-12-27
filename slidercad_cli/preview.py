@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker import export as worker_export
 
-from . import evaluate, geometry, items, presets, render, workspace
+from . import current, evaluate, geometry, items, presets, render, workspace
 
 if TYPE_CHECKING:
     import numpy as np
@@ -186,21 +186,29 @@ def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli preview` and return an exit code."""
     if args.size < 192 or args.size > 4096:
         raise workspace.SetupError("--size must be between 192 and 4096 pixels")
+    open_model = current.resolve_flag(args, args.target, "an ID, or a model's file or folder")
     render.require_numpy()
 
-    state, resolved_targets = items.open_targets([args.target], args.library)
-    meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
+    if open_model is not None:
+        state, meta, lib_root = current.find_model(open_model, args.library)
+    else:
+        state, resolved_targets = items.open_targets([args.target], args.library)
+        meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 
     try:
         with workspace.model_output_to_stderr():
-            (case_key, params_dict, preset), _ = evaluate.case_with(state, meta, args.preset, args.settings)
+            if open_model is not None:
+                case, settings = current.resolve_case(state, meta, open_model, args.settings)
+            else:
+                case, settings = evaluate.case_with(state, meta, args.preset, args.settings).case, args.settings
     except workspace.SetupError:  # a --with the model does not take
         raise
     except Exception as exc:
         workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
         return 1
+    case_key, params_dict, preset = case
 
     try:
         with workspace.model_output_to_stderr():
@@ -216,9 +224,7 @@ def run(args: argparse.Namespace) -> int:
     except Exception as exc:
         if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc
-        workspace.print_failure(
-            workspace.failure(state, exc, lib_root), f"[{case_key}{evaluate.with_note(args.settings)}] "
-        )
+        workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}{evaluate.with_note(settings)}] ")
         return 1
 
     bounds = geometry.Bounds.around(boxes)
@@ -229,12 +235,12 @@ def run(args: argparse.Namespace) -> int:
         out_path = Path(args.out).expanduser().resolve()
     else:
         stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
-        if args.preset and args.preset != "base":
-            preset_slug = worker_export.sanitize_filename_stem(args.preset, "preset")
+        if case_key != presets.BASE:
+            preset_slug = worker_export.sanitize_filename_stem(case_key, "preset")
             if preset_slug not in stem:
                 stem = f"{stem}_{preset_slug}"
         # A file of its own, so that it can be compared with the one without these settings or options.
-        stem += evaluate.file_name_suffix(args.settings)
+        stem += evaluate.file_name_suffix(settings)
         if args.section is not None:
             stem += _section_suffix(section)
         if args.no_reference:
@@ -250,4 +256,6 @@ def run(args: argparse.Namespace) -> int:
     print("\n".join(_facts(result, meta, bounds)))
     if origin := presets.origin(preset):
         print(f"preset: {case_key}, {origin}")
+    elif open_model is not None:
+        print(f"preset: {case_key}")
     return 0

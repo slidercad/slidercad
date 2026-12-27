@@ -11,11 +11,14 @@ SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
 slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
+slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli export --current [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli preview --current [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -39,8 +42,8 @@ once to finish setup._ Only `--version` works before that.
 From a `slidercad` repository checkout (development, or CI with the checkout on
 `PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
 
-Only the launcher can tell whether SliderCAD is running, so `show --current`
-needs it.
+Only the launcher can tell whether SliderCAD is running, so `--current` needs
+it.
 
 Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
@@ -79,6 +82,22 @@ Wherever a command takes an item, it takes the ID that `list` prints
 (`my-library/can_lid`) or a path to the file. A path that exists wins over an ID
 that reads the same. `export` and `preview` also take a model's own folder for
 the model.
+
+#### The open model: `--current`
+
+`show`, `check`, `export` and `preview` take `--current` in place of an item,
+for the model that is open in the SliderCAD desktop app. They use what is on
+screen: the open preset, with the user's own presets and changes, and the values
+changed but not saved. Any `--with` goes on top. It cannot go with `--preset` or
+`--all-presets`.
+
+- When several SliderCAD windows are open, it is the one whose model or values
+  changed last.
+- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ to
+  `stderr` and exits `2` when there is nothing open.
+- `check`, `export` and `preview` exit `1` when what is on screen cannot be
+  used: the app has not loaded the model's values yet, the open preset is gone,
+  or the model no longer takes one of the values.
 
 ### `check <id or path>...`
 
@@ -151,6 +170,16 @@ It needs exactly one model or component. Like the rest of `check`, it uses the
 library's presets as they ship, without the user's changes, unless `KEY` is a
 preset only the user has. A setting the model does not take exits `2`. `key` in
 `--json` stays the preset's.
+
+#### The values on screen
+
+**`check --current`** checks [the open model](#the-open-model---current) with
+the preset and values on screen, and any `--with`, instead of every preset. The
+import, the schema and the library's `presets.json` are checked as always. The
+user's presets count here, and their problems are errors and warnings like any
+other. For a spec, it checks the values of the open preset. `--sliders` starts
+from the values on screen. When they cannot be used, the error is
+`current-error`.
 
 #### Where an error happened
 
@@ -435,10 +464,6 @@ Changed values: height=30, tab=heavy
   `summary` and `traceback` when the app has them, and `trace`, as
   `check --json` has it, when the traceback names a place in one of your
   libraries.
-- When several SliderCAD windows are open, it is the one whose model or values
-  changed last.
-- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and
-  exits `2` when there is nothing to show.
 
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why; an error on screen alone is not one), or
@@ -454,13 +479,16 @@ using the worker's export pipeline and `export_filename(params)` naming when
 defined:
 
 - **`--preset KEY`**: export the named preset instead of Base.
+- **`--current`**: export [the open model](#the-open-model---current), with the
+  preset and values on screen. Values not saved count as changed ones do under
+  `--with`, for the file's name too.
 - **`--all-presets`**: export Base and every other preset, the library's and the
   user's (colliding stems are disambiguated with `_<preset_key>`).
 - **`--with PATH=VALUE`** (repeatable): export with a value changed, on top of
-  `--preset` or Base, as [`show --with`](#show-id-or-file) takes it. Not with
-  `--all-presets`. When `export_filename(params)` gives the name these values
-  would have had anyway, or the model has none, the changed values are added to
-  it (`tray_width_40.stl`), so the usual export is not replaced.
+  `--preset`, `--current` or Base, as [`show --with`](#show-id-or-file) takes
+  it. Not with `--all-presets`. When `export_filename(params)` gives the name
+  these values would have had anyway, or the model has none, the changed values
+  are added to it (`tray_width_40.stl`), so the usual export is not replaced.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
@@ -497,17 +525,20 @@ the part's colour and outlined, so walls and floors show their thickness. Any
 other surface there is something seen beyond the plane.
 
 - **`--preset KEY`**: preview the named preset instead of Base.
-- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
-  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
-  value the model does not take exits `2`.
+- **`--current`**: draw [the open model](#the-open-model---current), with the
+  preset and values on screen. The last line names the preset.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
+  `--current` or Base, as [`show`](#show-id-or-file) does. Nothing is saved. A
+  parameter or value the model does not take exits `2`.
 - **`--section AXIS[=MM]`** (default: `y`, through the middle of the largest
   part): cut across `x`, `y` or `z`, at a position in mm, such as
   `--section z=2`. Across X is seen from the right, Y from the front and Z from
   above. A position outside the part is an error that says the part's range.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
-  holds the preset's key and what `--with`, `--section` and `--no-reference` ask
-  for, so that each picture can be compared with the plain one.
+  holds the preset's key and what unsaved values on screen, `--with`,
+  `--section` and `--no-reference` ask for, so that each picture can be compared
+  with the plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
   The height is two thirds of it.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context

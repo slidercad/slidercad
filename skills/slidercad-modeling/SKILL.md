@@ -225,6 +225,11 @@ While you work:
    scripts for this. `show` with it also lists the limits, hidden fields, Auto
    choices and unfit spec presets that result.
 
+    `check`, `preview` and `export` take `--current` in place of `<model>`, as
+    `show` does, to build exactly what the user has on screen: their preset and
+    unsaved values, with any `--with` on top. Use it to reproduce what they see
+    or to export it. It checks only those values, so it does not replace step 4.
+
 Once it is what you meant to build:
 
 4. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
@@ -286,9 +291,10 @@ code, and tell the user the model was checked without SliderCAD.
 
 `slidercad-cli export <model> [--preset <key>] --format stl|step|3mf` writes to
 the export folder the user set in SliderCAD. Pass `--out <dir>` only when they
-ask for another folder; if you think one is needed, ask first. Without
-SliderCAD, export to `exports/` at the root of the library. Tell the user the
-full path of each file you wrote.
+ask for another folder; if you think one is needed, ask first. To export what is
+on screen, unsaved values included, use `--current` in place of `<model>`.
+Without SliderCAD, export to `exports/` at the root of the library. Tell the
+user the full path of each file you wrote.
 
 ## When SliderCAD itself is at fault
 
