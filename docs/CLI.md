@@ -16,6 +16,7 @@ slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli doc <symbol> [--json]
 slidercad-cli --version
 ```
 
@@ -533,3 +534,61 @@ Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.
 Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
 followed on `stderr` by where it was raised, as in `check`.
+
+---
+
+### `doc <symbol>`
+
+Shows what the installed `build123d` or `slidercad` says about one of its public
+names: its signature, docstring and version, from the Python that SliderCAD
+uses. It needs no library, and only reads: nothing it finds is called.
+
+```bash
+slidercad-cli doc Box
+slidercad-cli doc Part.split
+slidercad-cli doc slidercad.param --json
+```
+
+- **A plain name** is looked up in what `slidercad` exports, then in
+  `build123d`. Dots reach into a class or module: `Vector.add`, `Mode.ADD`,
+  `Plane.XY`.
+- **`slidercad.` or `build123d.` in front** looks only in that package, and also
+  reaches its modules, such as `build123d.topology`. The package's name alone
+  lists what it exports.
+- Names that start with `_`, and modules from outside the two packages (such as
+  `build123d.sys`), are not found. A misspelt name gets the closest ones as
+  suggestions.
+
+```text
+build123d.Vector.add (build123d 0.14.0)
+method in build123d.geometry
+
+add(self, vec: VectorLike) -> Vector
+
+Mathematical addition function
+```
+
+The signature of a class is that of its `__init__`, without `self`. Overloads
+follow it when there are any, which is where the arguments of `Location`,
+`Plane` and `Vector` are. A default that has no form in code is shown as `...`.
+Classes and modules end with their public members, the first 40 in text output,
+and enums with all of theirs.
+
+`--json` has:
+
+| Key               | What it is                                                                 |
+| ----------------- | -------------------------------------------------------------------------- |
+| `version`         | `1`                                                                        |
+| `symbol`          | The full name, such as `build123d.Part.split`                              |
+| `package`         | `build123d` or `slidercad`                                                 |
+| `package_version` | The installed version                                                      |
+| `kind`            | `class`, `enum`, `function`, `method`, `property`, `module` or `value`     |
+| `signature`       | Such as `(length: float, width: float, ...)`, or `null` when there is none |
+| `docstring`       | Empty when there is none                                                   |
+| `module`          | The module that defines it                                                 |
+| `overloads`       | The signature of each overload. Left out when there are none               |
+| `members`         | Every public member of a class, enum or module. Left out for anything else |
+| `value`           | A constant, type alias or enum member as code. Left out for anything else  |
+
+Exit codes: `0` on success, `2` when the name is not valid or not found, or when
+it needs `build123d` and that is not installed.

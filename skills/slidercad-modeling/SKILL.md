@@ -345,21 +345,19 @@ disagree.
 | [`api_import_export_joints.md`](references/api_import_export_joints.md) | Import, export, joints                    |
 | [`cheatsheet_and_faq.md`](references/cheatsheet_and_faq.md)             | Best practices, design tips, FAQ          |
 
-For anything still unclear, inspect the installed library rather than guessing.
-Primitives are classes, so inspect `__init__`; operations such as `extrude` are
-functions:
+For anything still unclear, ask the installed library rather than guessing.
+`slidercad-cli doc <symbol>` prints the signature, overloads and docstring of
+any public `build123d` or `slidercad` name, from the Python that SliderCAD uses:
 
 ```bash
-<python> -c "import inspect, build123d as b; print(inspect.signature(b.Box.__init__)); print(b.Box.__doc__)"
+slidercad-cli doc Box
+slidercad-cli doc Part.split
+slidercad-cli doc param
 ```
 
-`<python>` is the one SliderCAD uses: `python_path` in its `config.json` if that
-is not empty, otherwise its managed Python. Without SliderCAD, use the library's
-`.venv` or `venv`, else `python3` (`python` on Windows). Do not install packages
-into the managed environment unless the user asks.
+A misspelt name gets suggestions, and `slidercad-cli doc build123d --json` lists
+what `build123d` exports. Do not install packages into SliderCAD's managed
+environment unless the user asks.
 
-| System  | `config.json`                                         | Managed Python                                               |
-| :------ | :---------------------------------------------------- | :----------------------------------------------------------- |
-| Windows | `%APPDATA%\slidercad\config.json`                     | `%LOCALAPPDATA%\slidercad\venv\Scripts\python.exe`           |
-| macOS   | `~/Library/Application Support/slidercad/config.json` | `~/Library/Caches/slidercad/venv/bin/python`                 |
-| Linux   | `${XDG_CONFIG_HOME:-~/.config}/slidercad/config.json` | `${XDG_DATA_HOME:-~/.local/share}/slidercad/venv/bin/python` |
+Without SliderCAD, run `<python> -c "help('build123d.Box')"`. `<python>` is the
+one in the library's `.venv` or `venv`, else `python3` (`python` on Windows).
