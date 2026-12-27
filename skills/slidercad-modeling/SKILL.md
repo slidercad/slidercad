@@ -220,14 +220,19 @@ While you work:
     Reference geometry should show without hiding the part (`--no-reference`
     leaves it out).
 
-3. **Try values** with `--with <path>=<value>` (repeatable) on `check`,
-   `preview`, `show` or `export`. Nothing is saved, so write no throwaway
-   scripts for this. `show` with it also lists the limits, hidden fields, Auto
-   choices and unfit spec presets that result.
+3. **Measure what has to fit** with `slidercad-cli measure <model>`; never judge
+   a distance from the PNG. It gives the exact gap or overlap between parts, and
+   between each part and the reference geometry, and how much of each part lies
+   on the bed. `--holes` lists the diameter, depth and position of every hole
+   and pin, and `--current` measures what is on the user's screen.
+4. **Try values** with `--with <path>=<value>` (repeatable) on `check`,
+   `preview`, `measure`, `show` or `export`. Nothing is saved, so write no
+   throwaway scripts for this. `show` with it also lists the limits, hidden
+   fields, Auto choices and unfit spec presets that result.
 
 Once it is what you meant to build:
 
-4. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
+5. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
    `FAIL`. It builds the defaults and every preset and checks `presets.json`,
    export names, reference geometry and limit functions. Read each `warn`:
     - _separate solids that do not join_: pieces do not touch. Overlap them. A
@@ -236,7 +241,7 @@ Once it is what you meant to build:
     - _above / below the bed_: move the part so its lowest point is at `Z = 0`.
     - `user presets:` lines are about what the user saved. If you renamed or
       removed a parameter that one sets, carry its value over in their file.
-5. **`slidercad-cli check <model> --sliders`**, when the model is otherwise
+6. **`slidercad-cli check <model> --sliders`**, when the model is otherwise
    done. It moves every control to its ends and builds. That can take minutes,
    so run it in the background or with a long timeout.
     - _Fails to build, is refused, splits a part or leaves the bed_: fix the
@@ -247,8 +252,8 @@ Once it is what you meant to build:
     - _Changes nothing_: hide it with `when` where it cannot act, or fix the
       geometry that ignores it.
 
-For slow print-in-place models, measure gaps on a few representative joints, not
-every pair of every preset.
+For slow print-in-place models, run `measure` on one or two representative
+presets, not on every one.
 
 If the shell cannot find `slidercad-cli` (agent shells often start with a
 shorter `PATH` than the user's terminal), run it by its full path:

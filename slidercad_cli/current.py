@@ -1,4 +1,4 @@
-"""The model open in SliderCAD, for `slidercad-cli show --current`.
+"""The model open in SliderCAD, for `--current` on `slidercad-cli show` and `measure`.
 
 The running app keeps a small file with the model on screen (`internal/openmodel`). Only the launcher can
 tell that the app is still running, so it names the file in SLIDERCAD_OPEN_MODEL_FILE, or leaves that empty.
@@ -96,6 +96,32 @@ def changed_values(
     before = resolve_preset(defaults, fields, preset, bundles)
     picks = component_picks(fields, bundles, preset)
     return list(_changes(fields, open_model.params, before, open_model.component_presets, picks, bundles, fields))
+
+
+def unsaved_changes(state: WorkerState, meta: Mapping[str, Any], open_model: OpenModel) -> list[str]:
+    """`changed_values` for a model that is to be built as it is on screen. A plain script has none.
+
+    Raises ValueError when what is on screen cannot be built: the app has no values for it, or its preset is gone.
+    """
+    if meta.get("parametric") is False:
+        return []
+    if meta.get("parse_error"):
+        raise ValueError(str(meta["parse_error"]))
+    if meta.get("role") == "spec":
+        raise ValueError("A spec holds values only and has no 3D geometry.")
+    if not open_model.preset:
+        raise ValueError(
+            "SliderCAD has not loaded this model's values, so there is nothing to build"
+            " (`slidercad-cli show --current` says if it failed)"
+        )
+    listing = workspace.model_presets(state, meta).listing
+    entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
+    if entry is None:
+        raise ValueError(f"The preset open in SliderCAD is no longer there: {open_model.preset}")
+    schema = state.get_schema(str(meta["id"]))
+    fields = schema.get("fields") or []
+    bundles = workspace.collect_component_bundles(state, fields)
+    return changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
 
 
 def _changes(

@@ -16,6 +16,8 @@ slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
 slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli measure <id or file> [--preset KEY] [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
+slidercad-cli measure --current [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -39,8 +41,8 @@ once to finish setup._ Only `--version` works before that.
 From a `slidercad` repository checkout (development, or CI with the checkout on
 `PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
 
-Only the launcher can tell whether SliderCAD is running, so `show --current`
-needs it.
+Only the launcher can tell whether SliderCAD is running, so `show --current` and
+`measure --current` need it.
 
 Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
@@ -77,8 +79,8 @@ only paths.
 
 Wherever a command takes an item, it takes the ID that `list` prints
 (`my-library/can_lid`) or a path to the file. A path that exists wins over an ID
-that reads the same. `export` and `preview` also take a model's own folder for
-the model.
+that reads the same. `export`, `preview` and `measure` also take a model's own
+folder for the model.
 
 ### `check <id or path>...`
 
@@ -533,3 +535,160 @@ Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.
 Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
 followed on `stderr` by where it was raised, as in `check`.
+
+---
+
+### `measure <id or file>`
+
+Measures what a model builds from its exact geometry, not from a mesh or a
+picture: how far apart its parts are, where they overlap, how much of them lies
+on the print bed, and how wide its holes are.
+
+- **`--preset KEY`**: measure the named preset instead of Base.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
+  `--current` or Base, as [`show --with`](#show-id-or-file) takes it. Nothing is
+  saved.
+- **`--current`**, in place of an ID or file: measure the model that is open in
+  the SliderCAD desktop app, with its preset and the values on screen. Not with
+  `--preset`.
+- **`--holes`**: also list every cylindrical face.
+
+```text
+Phone Stand (my-library/phone_stand)
+preset: wide with gap=0.3
+
+TOTAL
+  60.3 x 20.0 x 10.0 mm at X 0.00 to 60.30, Y 0.00 to 20.00, Z 0.00 to 10.00
+  2 solids, volume 11874.34 mm³, area 4500.53 mm², 1187.43 mm² on the bed
+
+PARTS
+  Base: 40.0 x 20.0 x 10.0 mm at X 0.00 to 40.00, Y 0.00 to 20.00, Z 0.00 to 10.00
+      1 solid, volume 7874.34 mm³, area 2900.53 mm², 787.43 mm² on the bed
+      center of mass (20.160, 10.000, 5.000)
+  ...
+
+CLEARANCES
+  Base / Arm: 0.3000 mm apart
+  Base / Phone (reference): touching
+  Arm / Phone (reference): overlapping by 12.0000 mm³, 2.0 x 2.0 x 3.0 mm at X 41.00 to 43.00, Y 4.00 to 6.00, Z 7.00 to 10.00
+
+CYLINDRICAL FACES
+  Base: concave, diameter 4.000 mm, depth 10.000 mm, 360.0°, axis (0.000, 0.000, 1.000), center (10.000, 10.000, 5.000)
+```
+
+- **Parts**: the size and place, number of solids, volume, surface area and
+  center of mass of each, and the area of its flat faces that lie on the bed,
+  within 0.01 mm of Z = 0 and facing down. A part that only touches the bed
+  along a line or at a point, as a ball does, is on the bed with an area of 0.
+  `TOTAL` adds up several parts. A second part named `pin` is `pin_2`.
+- **Clearances**: the shortest distance between every two printable parts, and
+  between each of them and each piece of reference geometry (`preview_<stem>` or
+  `show_reference()`). Parts within 0.0001 mm are _touching_. Parts that share a
+  volume are _overlapping_, also when one is wholly inside the other, with that
+  volume and the box around it. A line or face of reference geometry has no
+  volume to share, so inside a part it is _touching_.
+- **Cylindrical faces**: _concave_ is a hole or an inner fillet, and _convex_ a
+  pin or a rounded edge. The degrees tell them apart: a full hole is 360°, and a
+  rounded square corner 90°. A hole that other geometry cuts through can be
+  several faces. The depth is along the axis, and the center is halfway.
+- A `warning:` line follows for each thing that `check` would warn about in the
+  geometry, and when the reference geometry fails to build. The parts are
+  measured all the same.
+
+#### `measure --json` Schema
+
+In mm, mm² and mm³:
+
+```json
+{
+	"version": 1,
+	"id": "my-library/phone_stand",
+	"name": "Phone Stand",
+	"path": "/path/to/my_library/phone_stand/phone_stand.py",
+	"preset": "wide",
+	"origin": "",
+	"with": ["gap=0.3"],
+	"totals": {
+		"bounds": {
+			"size": [60.3, 20.0, 10.0],
+			"min": [0.0, 0.0, 0.0],
+			"max": [60.3, 20.0, 10.0]
+		},
+		"solids": 2,
+		"volume": 11874.336294,
+		"area": 4500.530965,
+		"bed_contact_area": 1187.433629,
+		"on_bed": true
+	},
+	"parts": [
+		{
+			"name": "Base",
+			"bounds": {
+				"size": [40.0, 20.0, 10.0],
+				"min": [0.0, 0.0, 0.0],
+				"max": [40.0, 20.0, 10.0]
+			},
+			"solids": 1,
+			"volume": 7874.336294,
+			"area": 2900.530965,
+			"center_of_mass": [20.159585, 10.0, 5.0],
+			"bed_contact_area": 787.433629,
+			"on_bed": true
+		}
+	],
+	"pairs": [
+		{
+			"kind": "part-part",
+			"a": "Base",
+			"b": "Arm",
+			"status": "separated",
+			"distance": 0.3,
+			"intersection_volume": 0.0
+		},
+		{
+			"kind": "part-reference",
+			"a": "Arm",
+			"b": "Phone",
+			"status": "overlapping",
+			"distance": 0.0,
+			"intersection_volume": 12.0,
+			"overlap_bounds": {
+				"size": [2.0, 2.0, 3.0],
+				"min": [41.0, 4.0, 7.0],
+				"max": [43.0, 6.0, 10.0]
+			}
+		}
+	],
+	"holes": [
+		{
+			"part": "Base",
+			"kind": "concave",
+			"diameter": 4.0,
+			"depth": 10.0,
+			"arc_degrees": 360.0,
+			"axis": [0.0, 0.0, 1.0],
+			"center": [10.0, 10.0, 5.0]
+		}
+	],
+	"warnings": []
+}
+```
+
+- `with` holds the values changed from the preset: with `--current`, those on
+  screen that are not saved, then those of `--with`. `origin` is `user preset`,
+  `with user changes`, or empty for the library's own.
+- `center_of_mass` is `null` for a part without solids.
+- A pair's `status` is `separated`, `touching`, `overlapping` or `error`. With
+  `error`, the reason is in `error` and there are no measurements.
+  `overlap_bounds` is there only for `overlapping`.
+- `holes` is there only with `--holes`. An `axis` is a unit vector whose first
+  component that is not zero is positive.
+- `warnings` are each a `code` and a `message`. `reference_error` is there only
+  when the reference geometry failed to build, and says why and where.
+
+Exit codes: `0` on success, warnings, overlaps and failed reference geometry
+included; `1` when the preset, the build or its geometry fails (also for a spec,
+or with `--current` while the app has no values for the model); `2` on invalid
+arguments, `--current` with nothing open, or missing `build123d`. An error
+raised by the model's code is followed on `stderr` by where it was raised, as in
+`check`.

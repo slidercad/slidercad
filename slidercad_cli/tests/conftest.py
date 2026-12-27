@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_PKG_DIR = REPO_ROOT / "python"
@@ -63,3 +65,15 @@ def cad_warmup_done(monkeypatch: pytest.MonkeyPatch) -> None:
 def cad_available(cad_warmup_done: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Mark CAD warmup finished and pretend build123d is available for mocked build tests."""
     monkeypatch.setattr(cad_warmup, "HAS_BUILD123D", True)
+
+
+@pytest.fixture
+def open_in_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Report a model as open in SliderCAD, for `--current`."""
+
+    def report(**state: Any) -> None:
+        path = tmp_path / "app-1.json"
+        path.write_text(json.dumps(state), encoding="utf-8")
+        monkeypatch.setenv("SLIDERCAD_OPEN_MODEL_FILE", str(path))
+
+    return report

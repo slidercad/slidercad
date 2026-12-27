@@ -275,16 +275,6 @@ def test_check_wants_a_users_spec_preset_complete(lib: Library) -> None:
     assert not any("'m3'" in message for message in messages)
 
 
-@pytest.fixture
-def open_in_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    def report(**state: Any) -> None:
-        path = tmp_path / "app-1.json"
-        path.write_text(json.dumps(state), encoding="utf-8")
-        monkeypatch.setenv("SLIDERCAD_OPEN_MODEL_FILE", str(path))
-
-    return report
-
-
 def _on_screen(**changes: Any) -> dict[str, Any]:
     """The values of the box's `big` preset, as the page reports them, with `changes`."""
     tab = {"size": 5.0, "screw": {"d": 3.0}}

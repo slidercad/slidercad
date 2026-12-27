@@ -165,6 +165,34 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         help="Additional library directory for cross-library imports (repeatable)",
     )
 
+    measure_parser = subparsers.add_parser(
+        "measure",
+        help="Measure a model exactly: sizes, bed contact, clearances, overlaps and hole diameters",
+    )
+    measure_parser.add_argument("target", nargs="?", metavar="ID_OR_FILE", help=model_target)
+    measure_parser.add_argument(
+        "--current",
+        action="store_true",
+        help="Measure the model that is open in SliderCAD, with the preset and values on screen",
+    )
+    measure_parser.add_argument("--preset", default=None, help="Preset key to measure (default: base)")
+    _add_with_argument(
+        measure_parser, "Measure it with this value changed, on top of --preset, --current or Base (repeatable)"
+    )
+    measure_parser.add_argument(
+        "--holes",
+        action="store_true",
+        help="Also list every cylindrical face: holes, pins and rounded edges, with their diameters",
+    )
+    measure_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    measure_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional library directory for cross-library imports (repeatable)",
+    )
+
     preview_parser = subparsers.add_parser(
         "preview",
         help="Render a PNG of a model: six views, with one from below and a section",
@@ -214,7 +242,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import check, export, items, listing, preview, show, workspace
+    from . import check, export, items, listing, measure, preview, show, workspace
 
     parser = _build_parser([kind.plural for kind in items.KINDS])
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -237,6 +265,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return show.run(args)
         if args.command == "export":
             return export.run(args)
+        if args.command == "measure":
+            return measure.run(args)
         if args.command == "preview":
             return preview.run(args)
     except workspace.SetupError as exc:
