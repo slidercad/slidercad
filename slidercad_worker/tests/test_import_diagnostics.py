@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import PARAMETRIC_SRC, _write
 
+from conftest import PARAMETRIC_SRC, _write
 from slidercad_worker import import_diagnostics, library_isolation
 from slidercad_worker.state import WorkerState
 

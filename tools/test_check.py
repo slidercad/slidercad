@@ -58,6 +58,7 @@ def test_python_runs_only_the_suites_a_change_can_affect():
     assert check.pytest_suites(["slidercad_cli/check.py"]) == ["slidercad_cli/tests"]
     assert check.pytest_suites(["slidercad_worker/server.py"]) == ["slidercad_worker/tests", "slidercad_cli/tests"]
     assert check.pytest_suites(["python/slidercad/params.py"]) == check.ALL_SUITES
+    assert check.pytest_suites(["pytest.ini"]) == check.pytest_suites(["conftest.py"]) == check.ALL_SUITES
     assert check.pytest_suites(["skills/slidercad-modeling/SKILL.md", "docs/CLI.md"]) == []
 
 
@@ -135,8 +136,12 @@ def test_ci_runs_both_for_embedded_python():
     assert check.ci_jobs(["slidercad_worker/server.py"]) == {"go": True, "e2e": True}
 
 
-def test_ci_skips_both_for_python_tests_and_tools():
-    assert check.ci_jobs(["python/tests/test_params.py", "tools/qa_state.py"]) == {"go": False, "e2e": False}
+def test_ci_skips_both_for_tools():
+    assert check.ci_jobs(["tools/qa_state.py"]) == {"go": False, "e2e": False}
+
+
+def test_ci_runs_e2e_for_python_tests_as_it_has_the_cad_they_need():
+    assert check.ci_jobs(["python/tests/test_params.py"]) == {"go": False, "e2e": True}
 
 
 def test_ci_runs_e2e_for_what_it_reads_outside_the_code():

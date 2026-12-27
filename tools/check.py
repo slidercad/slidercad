@@ -34,6 +34,8 @@ ALL_SUITES = ["python/tests", "slidercad_worker/tests", "slidercad_cli/tests", "
 PYTEST_SUITES = {
     "python/": ALL_SUITES,
     "requirements-dev.txt": ALL_SUITES,
+    "pytest.ini": ALL_SUITES,
+    "conftest.py": ALL_SUITES,
     "slidercad_worker/": ["slidercad_worker/tests", "slidercad_cli/tests"],
     "examples/": ["slidercad_worker/tests", "slidercad_cli/tests"],
     "slidercad_cli/": ["slidercad_cli/tests"],
@@ -72,7 +74,7 @@ CI_CONFIG = (".github/", "tools/check.py")
 # Folders the CAD e2e job never reads. Its suite reads files from across the repository (the
 # frontend bundle, the demo library, the licences), so a pull request skips it only when every
 # change is in one of these, or is prose.
-E2E_UNSEEN = (".agents/", "frontend/ui-tests/", "python/tests/", "slidercad_worker/tests/", "tools/")
+E2E_UNSEEN = (".agents/", "frontend/ui-tests/", "tools/")
 # The exceptions: the e2e job checks the demo mirror against the pinned library.
 E2E_TOOLS = ("tools/slidercad-models.lock", "tools/sync_demo_library.py")
 

@@ -279,11 +279,11 @@ jobs:
 
             # The rest run in the Python job. These check and build the demo library, and run beside
             # the e2e suite, which leaves cores idle while it waits on servers.
-            - name: Start the CLI tests that need CAD (${{ matrix.resolution }})
+            - name: Start the Python tests that need CAD (${{ matrix.resolution }})
               id: start-cli
               run: |
                   ( set +e
-                    "$RUNNER_TEMP/cad-venv/bin/python" -m pytest -m cad slidercad_cli/tests
+                    "$RUNNER_TEMP/cad-venv/bin/python" -m pytest -m cad python/tests slidercad_worker/tests slidercad_cli/tests
                     echo $? > "$RUNNER_TEMP/cli-tests.status"
                   ) > "$RUNNER_TEMP/cli-tests.log" 2>&1 < /dev/null &
 
@@ -296,7 +296,7 @@ jobs:
                   export E2E_LIBRARY_DIR="$GITHUB_WORKSPACE/slidercad-models"
                   go test -tags e2e -v -count=1 ./tests/e2e/...
 
-            - name: Finish the CLI tests that need CAD (${{ matrix.resolution }})
+            - name: Finish the Python tests that need CAD (${{ matrix.resolution }})
               if: ${{ !cancelled() && steps.start-cli.outcome == 'success' }}
               timeout-minutes: 10
               run: |

@@ -8,8 +8,8 @@ import types
 from pathlib import Path
 
 import pytest
-from conftest import PARAMETRIC_SRC, _write, http_request, running_worker_server
 
+from conftest import PARAMETRIC_SRC, _write, http_request, running_worker_server
 from slidercad_worker import errors, model_loader, tessellate
 from slidercad_worker.state import WorkerState
 
