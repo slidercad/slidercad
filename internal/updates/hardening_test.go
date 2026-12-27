@@ -74,7 +74,7 @@ func TestLibraryHeadsIgnoreTamperedCachedCommit(t *testing.T) {
 	}
 	// Treated as a miss, so an automatic check replaces it even though it is fresh.
 	heads, err := c.LibraryHeads(context.Background(), sources, Auto)
-	if err != nil || heads["github.com/slidercad/models"].Commit != good {
+	if err != nil || heads["github.com/slidercad/models"] != good {
 		t.Fatalf("heads = %+v, err = %v", heads, err)
 	}
 }
@@ -112,7 +112,7 @@ func TestRecordLibraryHeadReplacesAnOlderCachedHead(t *testing.T) {
 	c.RecordLibraryHead("https://github.com/slidercad/models", remote.Commit{SHA: newer})
 
 	heads, err := c.LibraryHeads(context.Background(), sources, Auto)
-	if err != nil || heads["github.com/slidercad/models"].Commit != newer {
+	if err != nil || heads["github.com/slidercad/models"] != newer {
 		t.Fatalf("heads = %+v, err = %v; want the recorded head", heads, err)
 	}
 	if src.calls["slidercad/models"] != 1 {

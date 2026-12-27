@@ -238,7 +238,6 @@ function collectUniqueModelIds(node: TreeFolderNode): Set<string> {
 function buildLibraryScaffold(
 	libraries: Library[],
 	models: ModelInfo[],
-	libraryErrors: Record<string, string>,
 ): { libOrder: Library[]; nameCounts: Map<string, number> } {
 	const nameCounts = new Map<string, number>();
 	for (const lib of libraries) {
@@ -404,7 +403,7 @@ export function buildModelTree(
 	const isUntagged = Boolean(filter.untagged) && selectedSlugs.length === 0;
 	const hasFilter = isSearching || hasRoleFilter || selectedSlugs.length > 0 || isUntagged;
 
-	const { libOrder, nameCounts } = buildLibraryScaffold(libraries, models, libraryErrors);
+	const { libOrder, nameCounts } = buildLibraryScaffold(libraries, models);
 	const libNodes: TreeFolderNode[] = [];
 
 	for (const lib of libOrder) {

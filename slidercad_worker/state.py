@@ -449,7 +449,7 @@ class WorkerState:
                         current_py_path=Path(meta["path"]).resolve(),
                         component_index=comp_index,
                     )
-                except (schema.DynamicInListItem, schema.AutoPresetNotOptional, ValueError) as exc:
+                except ValueError as exc:
                     raise errors.HttpError(422, str(exc)) from exc
                 self._dynamic_plans[model_id] = dynamic.build_plan(params_cls, Path(meta["path"]).resolve(), comp_index)
             else:
@@ -825,8 +825,7 @@ class WorkerState:
                 payload["reference_part_ids"] = reference_part_ids
             if preview_warning:
                 payload["preview_warning"] = preview_warning
-                if preview_traceback:
-                    payload["preview_traceback"] = preview_traceback
+                payload["preview_traceback"] = preview_traceback
             else:
                 self._render_cache.put(cache_key, payload)
             return payload

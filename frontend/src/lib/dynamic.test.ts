@@ -81,13 +81,13 @@ describe('limitNotice', () => {
 	const f = field({ unit: 'mm', dynamic: ['min', 'max'] });
 
 	it('warns when a value is past a dynamic limit', () => {
-		expect(limitNotice(f, { max: 9.1 }, undefined, 12)).toBe('Limited to 9.1 mm');
-		expect(limitNotice(f, { min: 3 }, undefined, 1)).toBe('Raised to 3 mm');
-		expect(limitNotice(f, { min: 3, max: 9 }, undefined, 5)).toBeNull();
+		expect(limitNotice(f, { max: 9.1 }, 12)).toBe('Limited to 9.1 mm');
+		expect(limitNotice(f, { min: 3 }, 1)).toBe('Raised to 3 mm');
+		expect(limitNotice(f, { min: 3, max: 9 }, 5)).toBeNull();
 	});
 
 	it('does not warn about a static limit', () => {
-		expect(limitNotice(field({ max: 5 }), { max: 5 }, undefined, 8)).toBeNull();
+		expect(limitNotice(field({ max: 5 }), { max: 5 }, 8)).toBeNull();
 	});
 });
 

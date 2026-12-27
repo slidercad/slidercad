@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-	ancestorKeysForModel,
 	buildModelTree,
 	collectFolderKeys,
 	collectPresetModelNodes,
@@ -32,10 +31,6 @@ function makeModel(overrides: Partial<ModelInfo> & { id: string; name: string })
 		dir: '/tmp',
 		...overrides,
 	};
-}
-
-function label(node: TreeNode): string {
-	return node.kind === 'folder' ? node.label : node.model.name;
 }
 
 function asFolder(node: TreeNode | undefined): TreeFolderNode {

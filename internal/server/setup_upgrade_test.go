@@ -140,7 +140,7 @@ func TestUpgradeBlocksWorkerStartUntilItFinishes(t *testing.T) {
 	srv, _ := newUpgradeTestServer(t, nil)
 	var startErr error
 	srv.envOps.install = func(context.Context, setup.InstallOptions, func(setup.InstallEvent)) (setup.InstallResult, error) {
-		startErr = srv.ensureWorkerRunning(context.Background())
+		startErr = srv.ensureWorkerRunning()
 		return setup.InstallResult{}, nil
 	}
 	rec := postSetup(t, srv, "/api/setup/install-env", map[string]any{"upgrade": true})

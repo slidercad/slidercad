@@ -317,7 +317,7 @@ def _collect_default_changes(
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
         target_type = hints.get(f.name, f.type)
-        unwrapped, is_nullable = schema.unwrap_optional(target_type)
+        unwrapped, _ = schema.unwrap_optional(target_type)
         default_val = getattr(default_instance, f.name)
         raw_override = overrides[f.name]
 
@@ -327,7 +327,7 @@ def _collect_default_changes(
                 # What bind= sets follows its source, so it is never a change of its own.
                 bound = f.metadata.get("bind") or ()
                 raw_override = {name: value for name, value in raw_override.items() if name not in bound}
-            is_external = resolved_py is not None and not _cls_is_in_file(nested_cls, resolved_py)
+            is_external = not _cls_is_in_file(nested_cls, resolved_py)
             is_toggled = (default_val is None) != (raw_override is None)
             if f.name in written and (is_toggled or (is_external and _differs(default_val, raw_override))):
                 changes.append({"path": field_path, "owner_cls": cls, "set_by_group_params": True})
@@ -342,7 +342,6 @@ def _collect_default_changes(
                         "nested_cls": nested_cls,
                         "default_val": default_val,
                         "raw_override": raw_override,
-                        "is_nullable": is_nullable,
                         "external_group": True,
                     }
                 )
@@ -602,7 +601,7 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
             plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
             return
         plan.edit(span, "True" if enable else "False")
-        plan.enabled_change(path, enabled_kw.value.lineno or field_stmt.lineno, not enable, enable)
+        plan.enabled_change(path, enabled_kw.value.lineno, not enable, enable)
         return
 
     # No enabled= yet: rewrite the call with one.
@@ -620,7 +619,7 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
         plan.refuse(path, "uses a non-standard group() call", "non_literal_expression", owner_cls)
         return
     plan.edit(span, new_call_src)
-    plan.enabled_change(path, call_node.lineno or field_stmt.lineno, not enable, enable)
+    plan.enabled_change(path, call_node.lineno, not enable, enable)
 
 
 def _plan_component_group(
@@ -718,7 +717,7 @@ def _plan_component_group(
 
     plan.edit(span, new_call_src)
     # One call is rewritten, but the preview lists each value that changes within it.
-    call_line = call_node.lineno or field_stmt.lineno
+    call_line = call_node.lineno
     if not was_enabled:
         plan.enabled_change(path, call_line, False, True)
     if cur_preset != new_preset:

@@ -29,15 +29,15 @@ def serialize_default(val: Any) -> Any:
     return val
 
 
-def _infer_numeric_bounds(name: str, default: float, is_int: bool) -> dict[str, Any]:
-    """Provide sensible UI step values for numeric inputs."""
-    step: float | int = 1 if is_int else 0.1
-    if not is_int and isinstance(default, (int, float)):
-        if abs(default) >= 10:
-            step = 0.5
-        elif abs(default) < 1 and default != 0:
-            step = 0.05
-    return {"step": step}
+def _infer_step(default: float, is_int: bool) -> float:
+    """A sensible slider step for a number whose field declares none."""
+    if is_int:
+        return 1
+    if abs(default) >= 10:
+        return 0.5
+    if abs(default) < 1 and default != 0:
+        return 0.05
+    return 0.1
 
 
 # The metadata keys that may hold a function, in the order the schema lists them.
@@ -429,14 +429,12 @@ def introspect_dataclass(
         elif unwrapped is int or (isinstance(default_val, int) and not isinstance(default_val, bool)):
             field_info["type"] = "int"
             num_default = int(default_val) if default_val is not None else 0
-            bounds = _infer_numeric_bounds(f.name, num_default, is_int=True)
-            field_info["step"] = meta.get("step", bounds["step"])
+            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=True))
             field_info.update(static_limits(meta))
         elif unwrapped is float or isinstance(default_val, float):
             field_info["type"] = "float"
             num_default = float(default_val) if default_val is not None else 0.0
-            bounds = _infer_numeric_bounds(f.name, num_default, is_int=False)
-            field_info["step"] = meta.get("step", bounds["step"])
+            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=False))
             field_info.update(static_limits(meta))
         elif is_union_type(unwrapped) and all(m in (int, float) for m in get_args(unwrapped)):
             members = get_args(unwrapped)
@@ -447,8 +445,7 @@ def introspect_dataclass(
                 if default_val is not None
                 else (0.0 if is_float_union else 0)
             )
-            bounds = _infer_numeric_bounds(f.name, num_default, is_int=not is_float_union)
-            field_info["step"] = meta.get("step", bounds["step"])
+            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=not is_float_union))
             field_info.update(static_limits(meta))
         else:
             field_info["type"] = "str"

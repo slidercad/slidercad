@@ -118,7 +118,7 @@ func attachModelSummary(m *worker.ModelInfo) {
 
 // listModels asks the worker which models the libraries hold, or writes the error and reports false.
 func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return nil, false
 	}
 	resp, err := s.worker.ListModels(r.Context())
@@ -204,7 +204,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return
 	}
 
@@ -297,7 +297,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return
 	}
 
@@ -349,7 +349,7 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return
 	}
 

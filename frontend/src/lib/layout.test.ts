@@ -13,7 +13,6 @@ import {
 	parseArrangement,
 	sameArrangement,
 	slotHeights,
-	slotOf,
 	workspaceGrid,
 	type Arrangement,
 	type Destination,

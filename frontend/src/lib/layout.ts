@@ -144,7 +144,7 @@ export function panesOf({ left, right }: Arrangement): PaneId[] {
 
 export const DEFAULT_ARRANGEMENT = BUILT_IN_LAYOUTS[0].arrangement;
 
-export function hasPane({ slots }: Column, pane: PaneId): boolean {
+function hasPane({ slots }: Column, pane: PaneId): boolean {
 	return slots.some((slot) => slot.panes.includes(pane));
 }
 

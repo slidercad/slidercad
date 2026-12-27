@@ -227,7 +227,7 @@ func (s *Server) defaultEnvOps() envOps {
 				s.handlePyFileChanged(venvDir)
 				return
 			}
-			s.startWorkerReporting(context.Background())
+			s.startWorkerReporting()
 		},
 	}
 }

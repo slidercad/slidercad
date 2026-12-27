@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { CadViewportController } from '../cadViewer';
 import { DEFAULT_ARRANGEMENT } from '../layout';
-import type { ConfigResponse, ModelDetailResponse, ModelInfo, ParamsRecord, Preset } from '../types';
+import type { ModelDetailResponse, ModelInfo, ParamsRecord, Preset } from '../types';
 import { workspaceLayout } from '../workspaceLayout.svelte';
 
 /** Stands in for the API client's calls, in files that have `vi.mock('./api', mockedApi)` in the form below. */
@@ -88,21 +88,6 @@ export function makeDetail(model: ModelInfo, width: number, preferredKey = ''): 
 		presets: [basePreset({ width })],
 		components: {},
 		preferred_key: preferredKey,
-	};
-}
-
-/** The server's answer with the settings it has now. */
-function makeConfigResponse(config: Partial<ConfigResponse['config']> = {}): ConfigResponse {
-	return {
-		config: { libraries: [], python_path: '', export_dir: '', theme: 'slider-dark', ...config },
-		needs_onboarding: false,
-		has_desktop: true,
-		updates_check_enabled: true,
-		os: 'linux',
-		version: 'v1.0.0',
-		resolved_python: '/venv/bin/python',
-		worker_running: true,
-		worker_error: '',
 	};
 }
 

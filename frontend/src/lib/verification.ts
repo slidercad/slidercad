@@ -1,4 +1,4 @@
-import type { Preset, PresetVerification, VerificationStatus } from './types';
+import type { Preset, VerificationStatus } from './types';
 
 export interface VerificationStatusMeta {
 	value: VerificationStatus;

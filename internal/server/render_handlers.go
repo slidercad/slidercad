@@ -141,7 +141,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		req.Params = map[string]any{}
 	}
 
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return
 	}
 
@@ -160,7 +160,7 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, true) {
 		return
 	}
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return
 	}
 
@@ -274,7 +274,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err, "invalid_export")
 		return
 	}
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return
 	}
 	filename := s.exportStem(r.Context(), modelID, req) + "." + opts.Format

@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import hmac
 import json
-import os
 import re
-import secrets
 import socketserver
 import sys
 import traceback
@@ -92,17 +90,8 @@ def _spec_presets(body: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
     return spec_presets
 
 
-def make_handler(state: WorkerState, auth_token: str | None = None) -> type[BaseHTTPRequestHandler]:
-    """Build the request handler class serving `state`.
-
-    The token is `auth_token`, else SLIDERCAD_WORKER_TOKEN, else a random one nobody knows
-    (so a worker started without a token refuses every request rather than accepting all).
-    """
-    expected_token = (
-        auth_token.strip()
-        if isinstance(auth_token, str) and auth_token.strip()
-        else os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
-    )
+def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHandler]:
+    """Build the request handler class serving `state` to callers that carry `auth_token`."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -151,7 +140,7 @@ def make_handler(state: WorkerState, auth_token: str | None = None) -> type[Base
             supplied = parts[1].strip()
             if not supplied or not hmac.compare_digest(
                 supplied.encode("utf-8"),
-                expected_token.encode("utf-8"),
+                auth_token.encode("utf-8"),
             ):
                 return self._unauthorized()
             return True
