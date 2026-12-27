@@ -10,12 +10,18 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
+slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli export --current [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
+slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]]... [--views VIEWS] [--focus X,Y,Z --radius MM] [--out FILE.png] [--size PX] [--no-reference] [--json] [--library DIR]...
+slidercad-cli preview --current [--with PATH=VALUE]... [--section AXIS[=MM]]... [--views VIEWS] [--focus X,Y,Z --radius MM] [--out FILE.png] [--size PX] [--no-reference] [--json] [--library DIR]...
+slidercad-cli measure <id or file> [--preset KEY] [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
+slidercad-cli measure --current [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
+slidercad-cli doc <symbol> [--json]
 slidercad-cli --version
 ```
 
@@ -39,8 +45,8 @@ once to finish setup._ Only `--version` works before that.
 From a `slidercad` repository checkout (development, or CI with the checkout on
 `PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
 
-Only the launcher can tell whether SliderCAD is running, so `show --current`
-needs it.
+Only the launcher can tell whether SliderCAD is running, so `--current` needs
+it.
 
 Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
@@ -77,8 +83,24 @@ only paths.
 
 Wherever a command takes an item, it takes the ID that `list` prints
 (`my-library/can_lid`) or a path to the file. A path that exists wins over an ID
-that reads the same. `export` and `preview` also take a model's own folder for
-the model.
+that reads the same. `export`, `preview` and `measure` also take a model's own
+folder for the model.
+
+#### The open model: `--current`
+
+`show`, `check`, `export`, `preview` and `measure` take `--current` in place of
+an item, for the model that is open in the SliderCAD desktop app. They use what
+is on screen: the open preset, with the user's own presets and changes, and the
+values changed but not saved. Any `--with` goes on top. It cannot go with
+`--preset` or `--all-presets`.
+
+- When several SliderCAD windows are open, it is the one whose model or values
+  changed last.
+- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ to
+  `stderr` and exits `2` when there is nothing open.
+- `check`, `export`, `preview` and `measure` exit `1` when what is on screen
+  cannot be used: the app has not loaded the model's values yet, the open preset
+  is gone, or the model no longer takes one of the values.
 
 ### `check <id or path>...`
 
@@ -106,27 +128,40 @@ built, so one that fails does not hide the next:
    preset (or `--preset KEY`) through `resolve_preset`, requiring `is_valid`, at
    least one solid, positive volume (when exposed), and a non-zero bounding box.
    Each built line gives the size, volume, number of solids or parts, and build
-   time, followed by where each part is when there are several. Two things are
-   warnings (failing only with `--strict`): a part made of several solids that
-   do not join (`multiple-solids`), and a model, not a component, whose lowest
-   point is not on the print bed at Z = 0 (`off-the-bed`).
+   time, followed by where each part is when there are several. These are
+   warnings, which fail only with `--strict`:
+    - `multiple-solids`: a part made of several solids that do not join.
+    - `loose-geometry`: shells, faces or wires that belong to none of a part's
+      solids, such as a sketch returned along with the part made from it.
+    - `off-the-bed`: a model, not a component, whose lowest point is not on the
+      print bed at Z = 0.
+    - `no-bed-contact`: a part of a model that touches the bed with no flat
+      area, only at a point or along an edge, as a ball does.
 5. **Preview** (skipped with `--no-build`): when `preview_<stem>` is defined,
-   checks that Base preview geometry builds cleanly and has a non-zero bounding
-   box.
+   checks for every preset that built that its reference geometry builds cleanly
+   and has a non-zero bounding box.
 6. **Dynamic limits**: when a model gives `min`, `max`, `when`, `compatible` or
    an Auto spec's `preset` a function, runs each one on the values of Base and
    every preset (also with `--no-build`). A function that raises, or a
    `min`/`max` that returns something other than a number, is a warning naming
-   the preset, field and keyword.
-7. **`export_filename`**: when defined, verifies that `export_filename(params)`
+   the preset, field and keyword (`dynamic-error`).
+7. **Limits**: warns about values of Base and every preset that the app's
+   controls cannot reach (also with `--no-build`, and for a preset that fails to
+   build). Fields that do not show do not count.
+    - `past-limit`: a value below its `min` or above its `max`, whether fixed or
+      worked out by the model.
+    - `inverted-limits`: a `min` above its `max`, so that no value fits.
+    - `incompatible-spec-preset`: a spec on a preset that its `compatible=`
+      rules out, with the reason it gives.
+8. **`export_filename`**: when defined, verifies that `export_filename(params)`
    returns a lowercase `snake_case` stem without whitespace, path separators, or
    `.stl`/`.step`/`.stp`/`.3mf` extensions for every checked preset.
-8. **Specs**: checks that `--preset base` is rejected, every preset coerces into
+9. **Specs**: checks that `--preset base` is rejected, every preset coerces into
    `<Stem>Params`, and no geometry is built.
-9. **Plain scripts**: executes captured `show()` / `show_reference()` or
-   top-level geometry and checks validity, bounding box, and solids
-   (`script (no sliders)`).
-10. **User presets**: checks the user's own presets, and their changes to the
+10. **Plain scripts**: executes captured `show()` / `show_reference()` or
+    top-level geometry and checks validity, bounding box, and solids
+    (`script (no sliders)`).
+11. **User presets**: checks the user's own presets, and their changes to the
     library's, in the same way. Their lines start with `user presets:`. The
     steps above check the library as it ships, without anything of the user's.
 
@@ -134,13 +169,23 @@ Problems in user presets are only warnings, and `--strict` does not count them,
 so what a user has saved never fails a library's check. With `--preset KEY`,
 that preset is what is being checked, and its problems count like any other.
 
+A mistake in `presets.json` stops the check before anything is built. With
+`--preset` or `--with`, only one that keeps the requested preset from being read
+does: a mistake in another preset, or in `preferred`, is still reported and
+still fails the check, but the requested one is built too.
+
+`--quiet` (`-q`) leaves out what is fine, for a run over a whole library: it
+shows only files with warnings or errors, only those lines, and the summary. It
+does not change `--json`.
+
 #### Trying values
 
 **`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
 holds: `--preset KEY`, or Base without it, with each value changed as
 [`show --with`](#show-id-or-file) takes it. It runs the steps that
 `--preset KEY` runs, on those values only, and nothing is saved. A value past
-the parameter's `min` or `max` is built, with a warning (`past-limit`).
+the parameter's `min` or `max` is built, with a warning (`past-limit`), even
+when the parameter does not show.
 
 ```text
   FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
@@ -151,6 +196,37 @@ It needs exactly one model or component. Like the rest of `check`, it uses the
 library's presets as they ship, without the user's changes, unless `KEY` is a
 preset only the user has. A setting the model does not take exits `2`. `key` in
 `--json` stays the preset's.
+
+#### The values on screen
+
+**`check --current`** checks [the open model](#the-open-model---current) with
+the preset and values on screen, and any `--with`, instead of every preset. The
+import, the schema and the library's `presets.json` are checked as always. The
+user's presets count here, and their problems are errors and warnings like any
+other. For a spec, it checks the values of the open preset. `--sliders` starts
+from the values on screen. When they cannot be used, the error is
+`current-error`.
+
+#### Checking and drawing at once
+
+**`--preview [FILE.png]`** also draws what was built, as
+[`preview`](#preview-id-or-file) does, without starting up or building again:
+
+```bash
+slidercad-cli check my-lib/hook --preset wide --preview
+```
+
+```text
+  ok    [wide] preview image: /tmp/slidercad-preview/hook_wide.png (8.31 px/mm)
+```
+
+The reference geometry is drawn too. Without `FILE.png`, the picture goes where
+`preview` would put it. It needs one model, component or script, and one set of
+values: when the library gives the model presets besides Base, add
+`--preset KEY`, `--with` or `--current`. Anything else exits `2`, as do
+`--no-build`, a file that does not end in `.png` and a missing `numpy`. Nothing
+is drawn when the build fails. `--quiet` hides the line above, so name the file
+or use `--json` with it.
 
 #### Where an error happened
 
@@ -179,7 +255,21 @@ that is quicker, so run it once a model is ready. It cannot go with
 
 ```bash
 slidercad-cli check my-lib/hook --sliders
+slidercad-cli check my-lib/hook --sliders --only hook.reach --only lip
 ```
+
+- **`--only PATH`** (repeatable) tries only that parameter, or everything in
+  that group, such as after changing what it does. A path that the model does
+  not have exits `2`. Of several models, only those that have one of the paths
+  are swept.
+- **`--timeout SECONDS`** (default 30) is how long each build may take. One that
+  takes longer is stopped and reported (`slider-timeout`), and the others go on.
+  Give a model whose presets take nearly that long more time. The presets
+  themselves have no time limit.
+
+While it runs, a line on `stderr` says how far it is, such as
+`sliders: Hook: 12/40 builds (31s)`: every 3 seconds on a terminal, and every 15
+elsewhere.
 
 | Control                     | What is tried                                                                    |
 | --------------------------- | -------------------------------------------------------------------------------- |
@@ -202,6 +292,7 @@ same, so `preview my-lib/hook --preset wide --with hook.reach=12.0` draws it.
 | Code                 | Severity | Meaning                                                                                                              |
 | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
 | `slider-build-error` | error    | It fails to build or gives invalid geometry                                                                          |
+| `slider-timeout`     | error    | It takes longer than `--timeout` to build                                                                            |
 | `slider-refused`     | warning  | The model's own code raises `ValueError` for the value                                                               |
 | `slider-splits-part` | warning  | A part of a model becomes several solids that do not join                                                            |
 | `slider-off-the-bed` | warning  | A model that was on the print bed no longer is                                                                       |
@@ -217,7 +308,7 @@ change.
 
 The components a model builds in have their own controls tried as part of the
 model. On its own, a component may come in pieces that the model joins, or have
-a value that only the model reads, so it gets only the first two codes.
+a value that only the model reads, so it gets only the first three codes.
 
 Text output gives one line to tries that went wrong the same way, such as
 `[sizing.a=0.0, sizing.a=50.0]`, and the last line says how much was tried and
@@ -229,7 +320,8 @@ which controls no preset shows. `--json` keeps an item for each try.
 - `1`: one or more check errors (or, with `--strict`, warnings that are not
   about user presets).
 - `2`: invalid arguments, a target that is neither a path nor an ID, a missing
-  `--library` folder, no models found, or missing `build123d` when building.
+  `--library` folder, no models found, missing `build123d` when building, or
+  missing `numpy` with `--preview`.
 
 #### `check --json` Schema
 
@@ -298,6 +390,9 @@ otherwise. Each preset keeps its own item.
   whether it is `on_bed`, its `build_seconds`, and `parts`, each with its
   `name`, box, `volume` and `solids`. A part of several solids also has
   `pieces`, the box of each.
+- `preview`, on a file that `--preview` drew, is the `path` of the PNG and its
+  `scale` in px/mm. The `preview-image` item says the same in words, or why it
+  could not be drawn.
 - `details` are the further lines that text output shows under the message.
 - `trace`, on an error raised by a model's code, is where: a list of `file`
   (absolute), `line`, `function` and `code`, innermost first.
@@ -367,10 +462,19 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   choices and condition (a limit or condition the model works out from other
   parameters is noted as set by the model, and a spec group whose presets the
   model filters, or whose preset is Auto, is marked so); the presets, with any
-  verification status, whose they are, the user's changes to them, and for a
-  spec their values; and the components and specs it uses. The parameters of
-  those are left to their own `show`.
+  verification status, whose they are, the user's changes to them, and their
+  values: all of them for a spec, and otherwise one line of what the preset
+  changes, cut short with `+N more` when it is long; and the components and
+  specs it uses.
 - **Helpers**: the functions and classes they define, with their signatures.
+- **`USES`**: for each component or spec, the group it is in, its preset, and
+  whether the group is optional, off by default or only there under a condition.
+  Below that are the fields it takes from the model (`bind`), the values the
+  model pins, and the presets there are to pick from, the first 8 of them. Its
+  parameters are left to its own `show`.
+- **`USED BY`**, for a component, spec or helper: the ID of every model,
+  component, spec, script and helper that imports it, in any library. It is read
+  from their source without running them, so it does not see `importlib` calls.
 - **`--json`**: the item as in `list`, with `readme`, `presets_file` (empty when
   there is none), `user_presets_file` and `new_presets_file` (paths that may not
   exist yet), `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`,
@@ -378,6 +482,24 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   `base`, `library` or `user`, and `user_layer` holds the user's changes to it.
   A parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
   function lists those keywords in `dynamic` and omits the fixed keys.
+    - A link has `group`, `id`, `kind`, `file`, `preset`, `bound_to`, `dynamic`
+      and `presets` (every preset key, without `base`). `preset` is the preset
+      it is on by default (which an outer component's preset or `bind=` can
+      decide; empty for Base and for Auto), and `bound_to` names the group its
+      values come from when bound (empty otherwise). Where they apply it also
+      has `nullable` (`true`), `enabled` (`false` when it is off by default),
+      `when`, `bind` (the model's field by the component's) and `pinned_params`.
+      `--preset`, `--with` and `--current` do not change `USES`: their presets
+      are among the values.
+    - A component, spec or helper has `used_by`, a sorted list of IDs that is
+      empty when nothing imports it. Models and scripts do not have it.
+
+```text
+USES
+  profile: spec my-lib/specs/profile, preset 40_series
+  lug: component my-lib/components/lug
+  lug.profile: spec my-lib/specs/profile, preset 40_series (bound to profile)
+```
 
 **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
 model or component answers for one set of values, without building it or
@@ -393,7 +515,9 @@ slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
   an optional group that is off turns the group on.
 - `VALUE` is a number, text, `true` or `false`, or a JSON list. A component or
   spec group takes a preset key, any other group takes `{}` to turn it on, and
-  anything optional takes `null` (for an Auto spec, back to Auto).
+  anything optional takes `null` (for an Auto spec, back to Auto). A component
+  that this turns on also has the model's `group(params=...)` when `KEY` is the
+  preset it starts from, as when it is switched on in the app.
 - With `--json` the answers are in `evaluated`: `preset`, `with` and `fields`,
   an entry for each field and group with its `path`, `type` and `shown`. A
   parameter adds `value`, `min`, `max` and, when it is outside them, `past`
@@ -435,10 +559,6 @@ Changed values: height=30, tab=heavy
   `summary` and `traceback` when the app has them, and `trace`, as
   `check --json` has it, when the traceback names a place in one of your
   libraries.
-- When several SliderCAD windows are open, it is the one whose model or values
-  changed last.
-- It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ and
-  exits `2` when there is nothing to show.
 
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why; an error on screen alone is not one), or
@@ -454,13 +574,16 @@ using the worker's export pipeline and `export_filename(params)` naming when
 defined:
 
 - **`--preset KEY`**: export the named preset instead of Base.
+- **`--current`**: export [the open model](#the-open-model---current), with the
+  preset and values on screen. Values not saved count as changed ones do under
+  `--with`, for the file's name too.
 - **`--all-presets`**: export Base and every other preset, the library's and the
   user's (colliding stems are disambiguated with `_<preset_key>`).
 - **`--with PATH=VALUE`** (repeatable): export with a value changed, on top of
-  `--preset` or Base, as [`show --with`](#show-id-or-file) takes it. Not with
-  `--all-presets`. When `export_filename(params)` gives the name these values
-  would have had anyway, or the model has none, the changed values are added to
-  it (`tray_width_40.stl`), so the usual export is not replaced.
+  `--preset`, `--current` or Base, as [`show --with`](#show-id-or-file) takes
+  it. Not with `--all-presets`. When `export_filename(params)` gives the name
+  these values would have had anyway, or the model has none, the changed values
+  are added to it (`tray_width_40.stl`), so the usual export is not replaced.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
@@ -496,40 +619,335 @@ plane runs through a solid, the face it cuts is filled flat in a light tint of
 the part's colour and outlined, so walls and floors show their thickness. Any
 other surface there is something seen beyond the plane.
 
+Two kinds of line help to place the part:
+
+- **The print bed**: a thin grey line at `Z = 0`, behind the part, in `front`,
+  `right` and sections across X and Y.
+- **Where each section cuts**: a dashed red line, in `top` for a cut across X or
+  Y, and in `front` and `right` for one across Z.
+
 - **`--preset KEY`**: preview the named preset instead of Base.
-- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
-  Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
-  value the model does not take exits `2`.
+- **`--current`**: draw [the open model](#the-open-model---current), with the
+  preset and values on screen. The last line names the preset.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
+  `--current` or Base, as [`show`](#show-id-or-file) does. Nothing is saved. A
+  parameter or value the model does not take exits `2`.
 - **`--section AXIS[=MM]`** (default: `y`, through the middle of the largest
   part): cut across `x`, `y` or `z`, at a position in mm, such as
   `--section z=2`. Across X is seen from the right, Y from the front and Z from
   above. A position outside the part is an error that says the part's range.
+  Repeat it for a view of each cut; the model is built only once.
+- **`--views VIEWS`** (default: all six): draw only these, in this order, from
+  `iso,front,right,below,top,section`, separated by commas. Fewer views are
+  larger: one fills the image, two or three share a row, and four make two rows
+  of two. More are in rows of three. `--section` needs `section` among them.
+- **`--focus X,Y,Z`** with **`--radius MM`**: zoom in, with that point in the
+  middle of every view and at least the radius around it in sight. The labels
+  still give the size of the whole part. Where X is negative, write it with an
+  equals sign, as `--focus=-10,0,5`. `--section` cuts where it says, so give it
+  a position near the point.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
-  holds the preset's key and what `--with`, `--section` and `--no-reference` ask
-  for, so that each picture can be compared with the plain one.
+  holds the preset's key and what unsaved values on screen, `--with`,
+  `--section`, `--views`, `--focus` and `--no-reference` ask for, so that each
+  picture can be compared with the plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
-  The height is two thirds of it.
+  The height follows from the number of views, and is two thirds of it for all
+  six.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
   Reference geometry that is only lines is drawn as grey lines.
+- **`--json`**: print one JSON object in place of the text.
 
-Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
-then what `check` says of the geometry: its size, volume and parts, and a
-`warning:` line for each thing that looks wrong, such as solids that do not
-join. Geometry that is not valid is drawn too, with that as a warning. Last
-comes whether the preset is the user's or has their changes.
+Prints to `stdout` the PNG path, view layout, scale (`px/mm`), what `--focus`
+frames and each section plane, then what `check` says of the geometry: its size,
+volume, parts, build time and bounds, and a `warning:` line for each thing that
+looks wrong, such as solids that do not join. Geometry that is not valid is
+drawn too, with that as a warning. Last come the size and place of the reference
+geometry, if any is drawn, and whether the preset is the user's or has their
+changes.
 
 ```text
 /tmp/slidercad-preview/tslot_hook.png
 views: iso, front, right; below, top, section (top row; bottom row)
 scale: 5.67 px/mm
 section: across Y at 14.24 mm, seen from the front
-40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts
+40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts, built in 0.6 s
+bounds: X 0.00 to 40.00, Y -17.00 to 45.47, Z 0.00 to 14.00
 Utility Hook: 40.0 x 34.0 x 14.0 mm at X 0.00 to 40.00, Y -17.00 to 17.00, Z 0.00 to 14.00
 Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.47, Z 0.00 to 7.63
 ```
 
+With `--section x=0 --section z=2.5 --json`, for a 20 mm cube with reference
+geometry (lists shortened):
+
+```json
+{
+	"path": "/tmp/slidercad-preview/box_sec_x_0_sec_z_2.5.png",
+	"views": [
+		["iso", "front", "right"],
+		["below", "top", "section(x=0)"],
+		["section(z=2.5)"]
+	],
+	"scale": 13.0154,
+	"focus": null,
+	"sections": [
+		{ "axis": "x", "at": 0.0, "seen_from": "right" },
+		{ "axis": "z", "at": 2.5, "seen_from": "top" }
+	],
+	"bounds": {
+		"size": [20.0, 20.0, 20.0],
+		"min": [-10.0, -10.0, 0.0],
+		"max": [10.0, 10.0, 20.0]
+	},
+	"geometry": {
+		"size": [20.0, 20.0, 20.0],
+		"min": [-10.0, -10.0, 0.0],
+		"max": [10.0, 10.0, 20.0],
+		"volume": 8000.0,
+		"solids": 1,
+		"on_bed": true,
+		"parts": []
+	},
+	"warnings": [],
+	"reference": {
+		"size": [10.0, 10.0, 10.0],
+		"min": [-5.0, -30.0, 0.0],
+		"max": [5.0, -20.0, 10.0],
+		"parts": 1
+	},
+	"built_seconds": 0.012,
+	"preset": { "key": "base", "origin": null }
+}
+```
+
+- `views`: the image's tiles, row by row. A single section is `section`.
+- `scale`: pixels per mm, the same in every view.
+- `focus`: `{"point": [x, y, z], "radius": mm}`, or `null` without `--focus`.
+- `sections`: the planes drawn, in order; empty when `--views` leaves `section`
+  out.
+- `geometry`: as in `check --json`, in mm and mm³, or `null` when the geometry
+  is not valid. `bounds` is there either way.
+- `warnings`: `{"code", "message"}` for each, with `check`'s codes, such as
+  `multiple-solids` and `off-the-bed`, or `geometry-error`.
+- `reference`: `null` when no reference geometry is drawn.
+- `preset.origin`: `user preset`, `with user changes` or `null`.
+
 Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
 followed on `stderr` by where it was raised, as in `check`.
+
+---
+
+### `measure <id or file>`
+
+Measures what a model builds from its exact geometry, not from a mesh or a
+picture: how far apart its parts are, where they overlap, how much of them lies
+on the print bed, and how wide its holes are.
+
+- **`--preset KEY`**: measure the named preset instead of Base.
+- **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
+  `--current` or Base, as [`show --with`](#show-id-or-file) takes it. Nothing is
+  saved.
+- **`--current`**, in place of an ID or file: measure the model that is open in
+  the SliderCAD desktop app, with its preset and the values on screen. Not with
+  `--preset`.
+- **`--holes`**: also list every cylindrical face.
+
+```text
+Phone Stand (my-library/phone_stand)
+preset: wide with gap=0.3
+
+TOTAL
+  60.3 x 20.0 x 10.0 mm at X 0.00 to 60.30, Y 0.00 to 20.00, Z 0.00 to 10.00
+  2 solids, volume 11874.34 mm³, area 4500.53 mm², 1187.43 mm² on the bed
+
+PARTS
+  Base: 40.0 x 20.0 x 10.0 mm at X 0.00 to 40.00, Y 0.00 to 20.00, Z 0.00 to 10.00
+      1 solid, volume 7874.34 mm³, area 2900.53 mm², 787.43 mm² on the bed
+      center of mass (20.160, 10.000, 5.000)
+  ...
+
+CLEARANCES
+  Base / Arm: 0.3000 mm apart
+  Base / Phone (reference): touching
+  Arm / Phone (reference): overlapping by 12.0000 mm³, 2.0 x 2.0 x 3.0 mm at X 41.00 to 43.00, Y 4.00 to 6.00, Z 7.00 to 10.00
+
+CYLINDRICAL FACES
+  Base: concave, diameter 4.000 mm, depth 10.000 mm, 360.0°, axis (0.000, 0.000, 1.000), center (10.000, 10.000, 5.000)
+```
+
+- **Parts**: the size and place, number of solids, volume, surface area and
+  center of mass of each, and the area of its flat faces that lie on the bed,
+  within 0.01 mm of Z = 0 and facing down. A part that only touches the bed
+  along a line or at a point, as a ball does, is on the bed with an area of 0.
+  `TOTAL` adds up several parts. A second part named `pin` is `pin_2`.
+- **Clearances**: the shortest distance between every two printable parts, and
+  between each of them and each piece of reference geometry (`preview_<stem>` or
+  `show_reference()`). Parts within 0.0001 mm are _touching_. Parts that share a
+  volume are _overlapping_, also when one is wholly inside the other, with that
+  volume and the box around it. A line or face of reference geometry has no
+  volume to share, so inside a part it is _touching_.
+- **Cylindrical faces**: _concave_ is a hole or an inner fillet, and _convex_ a
+  pin or a rounded edge. The degrees tell them apart: a full hole is 360°, and a
+  rounded square corner 90°. A hole that other geometry cuts through can be
+  several faces. The depth is along the axis, and the center is halfway.
+- A `warning:` line follows for each thing that `check` would warn about in the
+  geometry, and when the reference geometry fails to build. The parts are
+  measured all the same.
+
+#### `measure --json` Schema
+
+In mm, mm² and mm³:
+
+```json
+{
+	"version": 1,
+	"id": "my-library/phone_stand",
+	"name": "Phone Stand",
+	"path": "/path/to/my_library/phone_stand/phone_stand.py",
+	"preset": "wide",
+	"origin": "",
+	"with": ["gap=0.3"],
+	"totals": {
+		"bounds": {
+			"size": [60.3, 20.0, 10.0],
+			"min": [0.0, 0.0, 0.0],
+			"max": [60.3, 20.0, 10.0]
+		},
+		"solids": 2,
+		"volume": 11874.336294,
+		"area": 4500.530965,
+		"bed_contact_area": 1187.433629,
+		"on_bed": true
+	},
+	"parts": [
+		{
+			"name": "Base",
+			"bounds": {
+				"size": [40.0, 20.0, 10.0],
+				"min": [0.0, 0.0, 0.0],
+				"max": [40.0, 20.0, 10.0]
+			},
+			"solids": 1,
+			"volume": 7874.336294,
+			"area": 2900.530965,
+			"center_of_mass": [20.159585, 10.0, 5.0],
+			"bed_contact_area": 787.433629,
+			"on_bed": true
+		}
+	],
+	"pairs": [
+		{
+			"kind": "part-part",
+			"a": "Base",
+			"b": "Arm",
+			"status": "separated",
+			"distance": 0.3,
+			"intersection_volume": 0.0
+		},
+		{
+			"kind": "part-reference",
+			"a": "Arm",
+			"b": "Phone",
+			"status": "overlapping",
+			"distance": 0.0,
+			"intersection_volume": 12.0,
+			"overlap_bounds": {
+				"size": [2.0, 2.0, 3.0],
+				"min": [41.0, 4.0, 7.0],
+				"max": [43.0, 6.0, 10.0]
+			}
+		}
+	],
+	"holes": [
+		{
+			"part": "Base",
+			"kind": "concave",
+			"diameter": 4.0,
+			"depth": 10.0,
+			"arc_degrees": 360.0,
+			"axis": [0.0, 0.0, 1.0],
+			"center": [10.0, 10.0, 5.0]
+		}
+	],
+	"warnings": []
+}
+```
+
+- `with` holds the values changed from the preset: with `--current`, those on
+  screen that are not saved, then those of `--with`. `origin` is `user preset`,
+  `with user changes`, or empty for the library's own.
+- `center_of_mass` is `null` for a part without solids.
+- A pair's `status` is `separated`, `touching`, `overlapping` or `error`. With
+  `error`, the reason is in `error` and there are no measurements.
+  `overlap_bounds` is there only for `overlapping`.
+- `holes` is there only with `--holes`. An `axis` is a unit vector whose first
+  component that is not zero is positive.
+- `warnings` are each a `code` and a `message`. `reference_error` is there only
+  when the reference geometry failed to build, and says why and where.
+
+Exit codes: `0` on success, warnings, overlaps and failed reference geometry
+included; `1` when the preset, the build or its geometry fails (also for a spec,
+or with `--current` while the app has no values for the model); `2` on invalid
+arguments, `--current` with nothing open, or missing `build123d`. An error
+raised by the model's code is followed on `stderr` by where it was raised, as in
+`check`.
+
+---
+
+### `doc <symbol>`
+
+Shows what the installed `build123d` or `slidercad` says about one of its public
+names: its signature, docstring and version, from the Python that SliderCAD
+uses. It needs no library, and only reads: nothing it finds is called.
+
+```bash
+slidercad-cli doc Box
+slidercad-cli doc Part.split
+slidercad-cli doc slidercad.param --json
+```
+
+- **A plain name** is looked up in what `slidercad` exports, then in
+  `build123d`. Dots reach into a class or module: `Vector.add`, `Mode.ADD`,
+  `Plane.XY`.
+- **`slidercad.` or `build123d.` in front** looks only in that package, and also
+  reaches its modules, such as `build123d.topology`. The package's name alone
+  lists what it exports.
+- Names that start with `_`, and modules from outside the two packages (such as
+  `build123d.sys`), are not found. A misspelt name gets the closest ones as
+  suggestions.
+
+```text
+build123d.Vector.add (build123d 0.14.0)
+method in build123d.geometry
+
+add(self, vec: VectorLike) -> Vector
+
+Mathematical addition function
+```
+
+The signature of a class is that of its `__init__`, without `self`. Overloads
+follow it when there are any, which is where the arguments of `Location`,
+`Plane` and `Vector` are. A default that has no form in code is shown as `...`.
+Classes and modules end with their public members, the first 40 in text output,
+and enums with all of theirs.
+
+`--json` has:
+
+| Key               | What it is                                                                 |
+| ----------------- | -------------------------------------------------------------------------- |
+| `version`         | `1`                                                                        |
+| `symbol`          | The full name, such as `build123d.Part.split`                              |
+| `package`         | `build123d` or `slidercad`                                                 |
+| `package_version` | The installed version                                                      |
+| `kind`            | `class`, `enum`, `function`, `method`, `property`, `module` or `value`     |
+| `signature`       | Such as `(length: float, width: float, ...)`, or `null` when there is none |
+| `docstring`       | Empty when there is none                                                   |
+| `module`          | The module that defines it                                                 |
+| `overloads`       | The signature of each overload. Left out when there are none               |
+| `members`         | Every public member of a class, enum or module. Left out for anything else |
+| `value`           | A constant, type alias or enum member as code. Left out for anything else  |
+
+Exit codes: `0` on success, `2` when the name is not valid or not found, or when
+it needs `build123d` and that is not installed.

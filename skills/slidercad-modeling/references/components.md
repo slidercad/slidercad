@@ -35,11 +35,15 @@ The `group` helper comes from `slidercad`.
 | Share a value the parent already has             | `lug: LugParams = group(LugParams, bind={"profile": "profile"})`                               |
 
 - `params=` takes a dict (a nested group takes its own dict). It cannot choose
-  the preset of a spec inside the group: `params={"screw": "no8"}` is an error,
-  as is an unknown field name. To start a model on another preset, declare the
-  spec on the model and bind the group's field to it
-  (`bind={"screw": "screw"}`), or give the component a preset whose
-  `component_presets` picks it and name that with `preset=`.
+  the preset of a spec inside the group or set its values:
+  `params={"screw": "no8"}` and `params={"screw": {"diameter": 4.2}}` are
+  errors, as is an unknown field name. `None` switches an optional group or spec
+  off. To start a model on another preset, declare the spec on the model and
+  bind the group's field to it (`bind={"screw": "screw"}`), or give the
+  component a preset whose `component_presets` picks it and name that with
+  `preset=`.
+- An optional group that is off by default (`enabled=False`) starts from its
+  `preset=` and `params=` when the user or a preset switches it on.
 - Import the component's params class and `create_` function.
 - When the params class is defined in a discovered component of the same library
   or another registered library (imported via its library namespace, e.g.
@@ -173,8 +177,10 @@ script (`MountParams(profile=forty)`, `replace(params, profile=forty)`),
 its own field and never needs the value passed in. A source path is read from
 the class that declares the group (`"mount.style"` reaches into a sibling
 group); its type must match the target's, and a source that can be `None` needs
-a target that can be too. Assigning `params.profile = forty` afterwards does not
-re-bind; build a new instance with `replace()`.
+a target that can be too. Assigning `params.profile = forty` or a new
+`params.lug` binds again. Changing a field inside a source group in place
+(`params.mount.style = "proud"`) does not: assign the whole group instead
+(`params.mount = replace(params.mount, style="proud")`).
 
 ### Catalog specs with optional variants
 

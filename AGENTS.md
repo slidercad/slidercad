@@ -96,10 +96,11 @@
           their first slider.
         - **State Python-vs-app sharp edges plainly:** Whenever SDK behavior
           differs from naive Python expectations (for example, `group(bind=...)`
-          runs on construction and `dataclasses.replace()`, not attribute
-          assignment; `register_libraries(__file__)` resolves cross-library
-          namespaces at runtime rather than for static type checkers/IDEs),
-          document it explicitly in the contract and guides.
+          runs on construction and when a field of the declaring instance is
+          assigned, not when a field inside a sibling group is changed in place;
+          `register_libraries(__file__)` resolves cross-library namespaces at
+          runtime rather than for static type checkers/IDEs), document it
+          explicitly in the contract and guides.
 - **Security & Persistence Invariants** (see
   [`docs/SECURITY.md`](docs/SECURITY.md)):
     - Preserve loopback `Host`, `Origin`/`Sec-Fetch-Site`, `Content-Type`, 2 MiB

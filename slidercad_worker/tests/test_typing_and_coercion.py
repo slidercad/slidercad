@@ -281,7 +281,6 @@ def test_group_preset_and_params_layering(tmp_path: Path) -> None:
         by_name = {f["name"]: f for f in fields}
         assert by_name["from_preset"]["component_preset"] == "heavy"
         assert by_name["layered"]["component_preset"] == "heavy"
-        assert "component_preset" not in by_name["disabled"]
     finally:
         sys.path.remove(str(tmp_path / "comp_lib"))
         sys.modules.pop("components.widget.widget", None)
