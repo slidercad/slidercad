@@ -158,6 +158,14 @@ def evaluate(
     return fields
 
 
+_CROSSED = ("below the minimum of", "above the maximum of")
+
+
+def is_crossed_limit(error: str) -> bool:
+    """Whether a `min` or `max` error of `evaluate` says that the field's min is above its max."""
+    return error.startswith("returned ") and any(text in error for text in _CROSSED)
+
+
 def _reject_crossed_limits(
     plan: list[DynamicEntry], fields: dict[str, dict[str, Any]], record: Callable[..., None]
 ) -> None:
@@ -177,7 +185,8 @@ def _reject_crossed_limits(
         if low is None or high is None or high >= low:
             continue
         value = state.pop(entry.keyword)
-        bound = f"below the minimum of {low:g}" if entry.keyword == "max" else f"above the maximum of {high:g}"
+        below, above = _CROSSED
+        bound = f"{below} {low:g}" if entry.keyword == "max" else f"{above} {high:g}"
         record(entry, error=f"returned {value:g}, {bound}")
 
 

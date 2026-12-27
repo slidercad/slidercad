@@ -29,6 +29,32 @@ def is_spec_group(field: Field) -> bool:
     return field.get("type") == "group" and field.get("component_role") == "spec"
 
 
+def enabled_field(group: Field) -> Field | None:
+    """The `enabled: bool` that switches a section on and off, as the app finds it."""
+    if group.get("nullable"):
+        return None
+    children = group.get("children") or ()
+    return next((c for c in children if c["name"] == "enabled" and c["type"] == "bool" and not c.get("nullable")), None)
+
+
+def control_paths(fields: Sequence[Field], values: Mapping[str, Any]) -> Iterator[str]:
+    """The path of each field and group that has a control for `values`, whatever its `when=` says.
+
+    What is hidden, what `bind=` sets and what is in a section that is off have none.
+    """
+    for field in fields:
+        if field.get("hidden"):
+            continue
+        yield field["path"]
+        value = values.get(field["name"])
+        if field["type"] != "group" or is_spec_group(field) or value is None:
+            continue
+        switch, bound = enabled_field(field), field.get("bind") or {}
+        is_off = switch is not None and not value.get("enabled")
+        children = [switch] if is_off else field.get("children") or ()
+        yield from control_paths([child for child in children if child["name"] not in bound], value)
+
+
 class CaseWithPicks(NamedTuple):
     case: workspace.Case
     picks: dict[str, str]  # the preset each component or spec group is on, by its path
@@ -40,17 +66,15 @@ def case_with(
     preset: str | None,
     settings: Sequence[str],
     on_screen: Sequence[str] = (),
-    *,
-    with_user: bool = True,
 ) -> CaseWithPicks:
     """`preset` (default Base) with each `PATH=VALUE` applied in order: `on_screen`, then `settings`.
 
-    The preset is as the app opens it, or without anything of the user's when `with_user` is false.
+    The preset is as the app opens it.
 
     Raises SetupError when one of `settings` is not one the model takes, and ValueError when the preset or one of
     `on_screen` is not.
     """
-    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset, with_user=with_user)
+    [case] = workspace.resolve_model_cases(state, meta, preset_key=preset)
     entry = case.preset
     picks = {
         **(entry.get("component_presets") or {}),
@@ -62,7 +86,7 @@ def case_with(
         raise workspace.SetupError("--with is for a model with parameters, and this is a plain script")
 
     fields = state.get_schema(str(meta["id"])).get("fields") or []
-    bundles = workspace.collect_component_bundles(state, fields, with_user=with_user)
+    bundles = workspace.collect_component_bundles(state, fields)
     try:
         apply_settings(case.params, fields, bundles, picks, on_screen)
     except workspace.SetupError as exc:  # not something the caller typed
@@ -98,7 +122,18 @@ def field_answers(
     answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
     if answer.get("error"):
         raise ValueError(answer["error"])
-    return list(_field_answers(fields, values, values, answer["fields"], bundles, picks))
+    return describe_fields(fields, values, answer["fields"], bundles, picks)
+
+
+def describe_fields(
+    fields: Sequence[Field],
+    values: Values,
+    answers: Mapping[str, Mapping[str, Any]],
+    bundles: Bundles,
+    picks: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    """`field_answers` from what `WorkerState.evaluate_dynamic` has already said of `values`."""
+    return list(_field_answers(fields, values, values, answers, bundles, picks))
 
 
 def with_note(settings: Sequence[str]) -> str:
@@ -301,11 +336,16 @@ def _limits(field: Field, answer: Mapping[str, Any], value: Any) -> dict[str, An
         if limit is not None:
             out[keyword] = inwards(limit) if keyword in dynamic and field["type"] == "int" else limit
     if isinstance(value, (int, float)):
-        if "min" in out and value < out["min"]:
+        if "min" in out and value < out["min"] and not _is_noise(value, out["min"]):
             out["past"] = "min"
-        elif "max" in out and value > out["max"]:
+        elif "max" in out and value > out["max"] and not _is_noise(value, out["max"]):
             out["past"] = "max"
     return out
+
+
+def _is_noise(value: float, limit: float) -> bool:
+    """Whether they differ by no more than the rounding of a limit that a function works out."""
+    return math.isclose(value, limit, rel_tol=1e-9, abs_tol=1e-9)
 
 
 def _is_shown(field: Field, answer: Mapping[str, Any], root: Mapping[str, Any], level: Mapping[str, Any]) -> bool:

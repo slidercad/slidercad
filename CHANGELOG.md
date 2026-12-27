@@ -15,6 +15,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli check`, `export` and `preview` say where a model failed**: the file, line, function and source line of each step through your libraries, instead of only the error message. `check` says an error that several presets share once.
 - **`slidercad-cli check`, `export` and `preview` take a model's ID**, as `list` prints it, as well as a file. `export` and `preview` also take a model's folder.
 - **`slidercad-cli check` and `export` take `--with PATH=VALUE`**, as `show` does, to build and check, or export, values that no preset holds.
+- **`slidercad-cli check --preview` draws what it has just built**, so checking a model and looking at it takes one run instead of two.
+- **`slidercad-cli check` warns about preset values you cannot set in the app**: a value past its slider's limits, a minimum above its maximum, and a spec preset that the model says does not fit.
+- **`slidercad-cli check` warns about two more things that do not print well**: loose faces, wires or shells left beside a part's solids, and a part that touches the print bed only at a point or along an edge.
+- **`slidercad-cli check --sliders` no longer waits for ever on a value the CAD kernel cannot finish.** It stops a build after 30 seconds, or `--timeout`, reports it and goes on. `--only` tries just the parameters or groups you name, and a line now and then says how far it is.
+- **`slidercad-cli check --quiet` shows only the files with warnings or errors**, for checking a whole library.
 - **Your AI agent checks its work better, and designs for printing.** The skill now has it look at each model from six sides and cut through it, try your values without saving them, try every slider before handing a model back, and follow numbers for walls, overhangs, fits, screws and magnets on an FDM printer. Update your agent's skill to get this.
 - **Make and delete folders in the Explorer.** Right-click a library or folder for **New Folder…**, and a folder for **Delete…**. A folder with something in it goes to the Trash or Recycle Bin, after showing you its models, its other files and what imports from it; in server mode only empty folders can be deleted.
 - **The Explorer shows empty folders**, so you can make them first and sort your models into them.
@@ -25,6 +30,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **`slidercad-cli check` says what it built**: the size, volume, parts, where they are and the build time. It warns when a model does not lie on the print bed, and about solids that do not join only when they are one part, not for every model with several parts. It also goes on after a preset that fails, so you see every broken one at once.
+- **`slidercad-cli check` builds the reference geometry of every preset**, not only Base.
+- **`slidercad-cli check --preset` and `--with` build what you ask for even when another preset has a mistake in it**, which they still report.
 - **`slidercad-cli export` puts files in the export folder set in SliderCAD** when you give no `--out`, instead of the library's `exports` folder.
 - **`slidercad-cli preview` shows more of the part.** It draws six labelled views in place of four, adding one from underneath and a section that shows walls and the inside; `--section x`, `--section z=12.5` and the like choose where it cuts. The image is now wider than tall, `--size` is its width, and large reference geometry no longer shrinks the part to a corner. It also prints what `check` does about the geometry: size, volume, parts and warnings, and `--with width=40` draws the model with a value changed.
 - **`slidercad-cli preview` draws several times faster.**

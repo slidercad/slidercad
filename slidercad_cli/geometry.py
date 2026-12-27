@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple
 
 from slidercad_worker import tessellate
 
@@ -13,6 +13,18 @@ Point = tuple[float, float, float]
 
 # How far a part may be from Z = 0 and still count as on the print bed, in mm.
 BED_TOLERANCE = 0.01
+
+
+class Loose(NamedTuple):
+    """How much of a part belongs to none of its solids."""
+
+    shells: int = 0
+    faces: int = 0  # in none of the loose shells either
+    wires: int = 0  # around no face
+
+    def __str__(self) -> str:
+        counts = [f"{n} loose {kind if n > 1 else kind[:-1]}" for kind, n in self._asdict().items() if n]
+        return " and ".join([", ".join(counts[:-1]), counts[-1]] if len(counts) > 1 else counts)
 
 
 class GeometryError(ValueError):
@@ -54,6 +66,8 @@ class Part:
     volume: float | None  # mm³, None when the shape does not say
     solids: int
     pieces: tuple[Bounds, ...] = ()  # each solid's, largest first, when there is more than one
+    loose: Loose = field(default_factory=Loose)
+    bed_contact_area: float | None = None  # mm² lying flat on Z = 0, None when the shape does not say
 
     def to_json(self) -> dict[str, Any]:
         out = {"name": self.name, **self.bounds.to_json(), "volume": _rounded(self.volume), "solids": self.solids}
@@ -104,7 +118,8 @@ def describe(result: Any, root_name: str, *, require_solids: bool = True) -> Geo
     """
     if result is None:
         raise GeometryError("entrypoint returned None")
-    parts = tuple(_part(name, shape) for name, shape, *_ in tessellate.collect_named_parts(result, root_name))
+    named = tessellate.collect_named_parts(result, root_name)
+    parts = tuple(_part(name, shape, is_printed=require_solids) for name, shape, *_ in named)
     if not parts:
         raise GeometryError("entrypoint produced no geometry")
     geometry = Geometry(parts)
@@ -118,7 +133,7 @@ def describe(result: Any, root_name: str, *, require_solids: bool = True) -> Geo
     return geometry
 
 
-def _part(name: str, shape: Any) -> Part:
+def _part(name: str, shape: Any, *, is_printed: bool) -> Part:
     valid = getattr(shape, "is_valid", True)
     if not (valid() if callable(valid) else valid):
         raise GeometryError(f"geometry for {name!r} is not valid")
@@ -135,7 +150,54 @@ def _part(name: str, shape: Any) -> Part:
         volume=float(volume) if isinstance(volume, (int, float)) else None,
         solids=len(solids),
         pieces=tuple(sorted(pieces, key=lambda piece: sum(piece.size), reverse=True)),
+        loose=_loose(shape, solids) if is_printed else Loose(),
+        bed_contact_area=_bed_contact_area(solids) if is_printed else None,
     )
+
+
+def _pieces_of(shapes: Iterable[Any], kind: str) -> set[Any] | None:
+    """Every one of `kind` ("faces", say) in `shapes`, or None when one of them cannot list its own."""
+    found: set[Any] = set()
+    for shape in shapes:
+        find = getattr(shape, kind, None)
+        if not callable(find):
+            return None
+        found.update(find())
+    return found
+
+
+def _loose(shape: Any, solids: Sequence[Any]) -> Loose:
+    """What is in `shape` besides its solids, as when a sketch is returned along with the part made from it."""
+
+    def outside(kind: str, *owners: Iterable[Any] | None) -> set[Any]:
+        """Those of `kind` that none of `owners` has: nothing when a shape cannot say."""
+        everything = _pieces_of([shape], kind)
+        owned = [None if each is None else _pieces_of(each, kind) for each in owners]
+        if everything is None or any(each is None for each in owned):
+            return set()
+        return everything.difference(*(each for each in owned if each is not None))
+
+    shells = outside("shells", solids)
+    faces = outside("faces", solids, shells)
+    wires = outside("wires", _pieces_of([shape], "faces"))
+    return Loose(len(shells), len(faces), len(wires))
+
+
+def _bed_contact_area(solids: Sequence[Any]) -> float | None:
+    """The area of the faces that lie flat on the print bed, or None when the solids cannot list their faces."""
+    faces = _pieces_of(solids, "faces") if solids else None
+    if faces is None:
+        return None
+    return sum((float(face.area) for face in faces if _lies_on_bed(face)), 0.0)
+
+
+def _lies_on_bed(face: Any) -> bool:
+    # A face's corners are quick to read, and rule out nearly all of them before the slow bounding box.
+    find_vertices = getattr(face, "vertices", None)
+    if callable(find_vertices) and any(abs(vertex.Z) > BED_TOLERANCE for vertex in find_vertices()):
+        return False
+    bounds = shape_bounds(face)
+    return bounds is not None and bounds.low[2] >= -BED_TOLERANCE and bounds.high[2] <= BED_TOLERANCE
 
 
 @dataclass(frozen=True)
@@ -251,10 +313,21 @@ def problems(geometry: Geometry, *, printable: bool) -> list[tuple[str, str]]:
         more = f"; and {part.solids - 4} more" if part.solids > 4 else ""
         about = f": {pieces}{more}" if pieces else ""
         found.append(("multiple-solids", f"{part.name!r} is {part.solids} separate solids that do not join{about}"))
+    for part in geometry.parts:
+        if any(part.loose):
+            found.append(
+                ("loose-geometry", f"{part.name!r} has {part.loose} outside its solids, and only solids print")
+            )
     if printable and not geometry.is_on_bed:
         low = geometry.bounds.low[2]
         where = f"{low:.2f} mm above" if low > 0 else f"{-low:.2f} mm below"
         found.append(("off-the-bed", f"the lowest point is {where} the bed (Z = 0)"))
+    elif printable:
+        for part in geometry.parts:
+            is_flat = part.bed_contact_area is None or part.bed_contact_area > 0.0
+            if abs(part.bounds.low[2]) <= BED_TOLERANCE and not is_flat:
+                message = f"{part.name!r} touches the bed (Z = 0) with no flat area, only at a point or along an edge"
+                found.append(("no-bed-contact", message))
     return found
 
 

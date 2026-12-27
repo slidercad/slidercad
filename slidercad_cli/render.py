@@ -49,6 +49,8 @@ _REFERENCE_SHRINK = 1.6
 # How far past the plane a section is cut, in mm, so that a face lying on the plane does not count either way.
 _PAST_PLANE = 1e-4
 
+# The sheet's width, in pixels.
+DEFAULT_WIDTH = 1536
 # The sheet's tiles, row by row.
 VIEWS = (("iso", "front", "right"), ("below", "top", "section"))
 # The view a section across each axis is seen as.
@@ -447,7 +449,7 @@ def _frame(np: Any, parts: Sequence[MeshPart], bases: Sequence[np.ndarray], widt
 
 
 def render_contact_sheet(
-    parts: Sequence[MeshPart], bounds: Bounds, section: Section, width: int = 1536
+    parts: Sequence[MeshPart], bounds: Bounds, section: Section, width: int = DEFAULT_WIDTH
 ) -> tuple[np.ndarray, float]:
     """Draw `VIEWS` as one `width` pixels wide `(H, W, 3)` uint8 image. Returns it and its scale in px/mm.
 

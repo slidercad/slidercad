@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import multiprocessing
 import os
+import re
 import shutil
 import stat
+import subprocess
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from slidercad_cli import check, try_builds, workspace
+from slidercad_cli import check, sliders, try_builds, workspace
 from slidercad_cli.__main__ import main as cli_main
 
 from .test_cli import REPO_ROOT, _write_model
@@ -336,8 +340,255 @@ def test_builds_in_other_processes_match_builds_in_this_one(tmp_path: Path) -> N
     builder = try_builds.Builder(state, meta, lib_root)
     cases = [{"width": 5.0}, {"width": -1.0}, {"width": 7.0}]
 
-    apart = list(builder.build_each(cases, seconds_each=try_builds._WORTH_IT_SECONDS))
+    with contextlib.closing(builder):
+        apart = list(builder.build_each(cases, seconds_each=try_builds._WORTH_IT_SECONDS))
 
     assert apart == [builder.build(case) for case in cases]
     assert [isinstance(outcome, try_builds.Failed) for outcome in apart] == [False, True, False]
     assert not list(tmp_path.rglob("__pycache__"))
+
+
+_PLATE = """
+import os
+import time
+from dataclasses import dataclass
+from build123d import Box, Pos
+from slidercad import param
+
+@dataclass
+class PlateParams:
+    width: float = param(5.0, min=2.0, max=9.0)
+    height: float = param(3.0, min=2.0, max=4.0)
+
+def create_plate(p: PlateParams):
+    if p.width == 9:
+        time.sleep(600)
+    if p.width == 2:
+        os._exit(7)
+    return Pos(0, 0, p.height / 2) * Box(p.width, 5, p.height)
+"""
+
+
+def _children() -> set[int]:
+    return {process.pid for process in multiprocessing.active_children() if process.pid is not None}
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill(pid, 0) ends the process on Windows")
+def test_a_build_that_hangs_or_crashes_is_stopped_and_the_others_go_on(tmp_path: Path) -> None:
+    state, [model] = workspace.build_workspace([_write_model(tmp_path, "plate", _PLATE)])
+    meta, lib_root = workspace.resolve_single_model(state, model)
+    before, seen = _children(), set()
+    builder = try_builds.Builder(state, meta, lib_root, timeout=1.0)
+    values = [{"width": 9.0, "height": 3.0}, {"width": 2.0, "height": 3.0}, {"width": 5.0, "height": 3.0}]
+
+    with contextlib.closing(builder):
+        # One process, as for a model that builds fast, once it is seen to build real shapes.
+        assert isinstance(first := builder.build(values[2]), try_builds.Built)
+        began = time.monotonic()
+        hung, crashed, fine = builder.build_each(values, 0.0, lambda done, total: seen.update(_children() - before))
+        assert time.monotonic() - began < 60
+        assert isinstance(hung, try_builds.Failed) and hung.is_timeout
+        assert hung.message == "still building after 1 s, so it was stopped"
+        assert isinstance(crashed, try_builds.Failed) and not crashed.is_timeout
+        assert crashed.message == "the build crashed Python (exit code 7)"
+        assert fine == first
+        # The process that is left is used again.
+        kept = _children() - before
+        assert len(kept) == 1
+        assert list(builder.build_each(values[2:], 0.0)) == [fine]
+        assert _children() - before == kept
+
+        # Not reading every answer stops what is still running.
+        outcomes = builder.build_each([values[2], values[0]], 0.0)
+        assert next(outcomes) == fine
+        outcomes.close()
+
+    assert len(seen) >= 3
+    assert _children() == before
+    assert not any(map(_is_running, seen))
+
+
+@pytest.mark.cad
+def test_check_reports_a_slider_that_hangs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    model = _write_model(tmp_path, "plate", _PLATE)
+    before = _children()
+
+    arguments = ["check", str(model), "--sliders", "--only", "width", "--timeout", "1", "--json"]
+    assert cli_main(arguments) == 1
+
+    checks = json.loads(capsys.readouterr().out)["files"][0]["checks"]
+    assert [(c["code"], c["severity"], c["key"], c["path"], c["with"]) for c in checks if "with" in c] == [
+        ("slider-build-error", "error", "base", "width", ["width=2.0"]),
+        ("slider-timeout", "error", "base", "width", ["width=9.0"]),
+    ]
+    assert next(c["message"] for c in checks if c["code"] == "slider-timeout").startswith("[width=9.0] still building")
+    assert _children() == before
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM to handle")
+def test_ending_the_command_ends_a_build_that_hangs(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    source = _PLATE.replace(
+        "time.sleep(600)", f"open({str(pid_file)!r}, 'w').write(f'{{os.getpid()}} ')\n        time.sleep(600)"
+    )
+    model = _write_model(tmp_path / "lib", "plate", source)
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(REPO_ROOT), str(REPO_ROOT / "python")])}
+    arguments = ["check", str(model), "--sliders", "--only", "width"]
+    command = subprocess.Popen(
+        [sys.executable, "-m", "slidercad_cli", *arguments],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not (pid_file.is_file() and pid_file.read_text().endswith(" ")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        worker = int(pid_file.read_text())
+        assert worker != command.pid and _is_running(worker)
+        command.terminate()
+        assert command.wait(10) == 143
+        assert not _is_running(worker)
+    finally:
+        command.kill()
+
+
+def test_without_a_process_to_build_in_it_builds_here(
+    tmp_path: Path, cad_available: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, [model] = workspace.build_workspace([_write_model(tmp_path, "box", _BOX)])
+    meta, lib_root = workspace.resolve_single_model(state, model)
+    builder = try_builds.Builder(state, meta, lib_root, timeout=5.0)
+    monkeypatch.setattr(builder, "_uses_cad", True)
+    monkeypatch.setattr(try_builds, "_START_SECONDS", 0.0)
+    params = state.get_schema(str(meta["id"]))["defaults"]
+    before = _children()
+
+    [outcome] = builder.build_each([params], 0.0)
+    assert isinstance(outcome, try_builds.Built)
+    assert _children() == before
+
+
+def test_only_tries_what_it_names(tmp_path: Path, cad_available: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = _write_model(tmp_path, "box", _BOX)
+    opened: list[str] = []
+    switch_on = sliders.Sweep._switched_on
+
+    def recorded(self: sliders.Sweep, start: sliders.Start, field: Any) -> Any:
+        opened.append(field["path"])
+        return switch_on(self, start, field)
+
+    monkeypatch.setattr(sliders.Sweep, "_switched_on", recorded)
+
+    def tried(*only: str) -> tuple[dict[str, str], dict[str, Any]]:
+        opened.clear()
+        _, checks = _sweep(model, only_paths=only)
+        return _by_settings(checks), checks[-1]
+
+    # A section that cannot hold what was asked for stays off.
+    found, summary = tried("depth", "idle")
+    assert found == {"depth=20.0": "refused", "idle=0.0": "no-effect"}
+    assert opened == []
+    assert summary["message"].startswith("sliders: 2 controls tried") and "details" not in summary
+
+    # A group stands for all that is in it, and one value in a section that is off is reached through its switch.
+    assert tried("lip")[0] == {"lip.enabled=true lip.height=5.0": "splits-part"}
+    assert opened == ["lip"]
+    assert tried("lip.height")[0] == {"lip.enabled=true lip.height=5.0": "splits-part"}
+    assert tried("ear.size")[1]["message"].startswith("sliders: 1 control tried")
+    assert opened == ["ear"]
+    # A name that only starts the same is another parameter, and what no preset shows is still said.
+    assert tried("tabs")[1]["details"] == ["not reached from any preset, so not tried: tabs.count"]
+
+
+def test_only_still_knows_what_the_other_controls_do(tmp_path: Path, cad_available: None) -> None:
+    """`angle` does nothing until `overhang` is moved, which is not among what is tried."""
+    source = (
+        _SHAPE
+        + """
+@dataclass
+class BoxParams:
+    useless: float = param(1.0, min=0.0, max=2.0)
+    overhang: float = param(0.0, min=0.0, max=5.0)
+    angle: float = param(1.0, min=1.0, max=3.0)
+
+def create_box(p: BoxParams):
+    return Shape(10.0 + p.overhang * p.angle)
+"""
+    )
+    model = _write_model(tmp_path, "box", source)
+    assert _by_settings(_sweep(model, only_paths=["angle"])[1]) == {}
+    assert _by_settings(_sweep(model, only_paths=["useless"])[1]) == {"useless=0.0": "no-effect"}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--only", "width"], "needs --sliders"),
+        (["--sliders", "--only", "widht"], "--only widht: no such parameter or group"),
+        (["--sliders", "--only", "width", "--only", "lip.hight"], "--only lip.hight: no such"),
+        (["--sliders", "--timeout", "0"], "--timeout must be"),
+        (["--sliders", "--timeout", "nan"], "--timeout must be"),
+        (["--sliders", "--timeout", "inf"], "--timeout must be"),
+    ],
+)
+def test_slider_options_that_cannot_work_are_refused(
+    tmp_path: Path, cad_available: None, capsys: pytest.CaptureFixture[str], arguments: list[str], message: str
+) -> None:
+    model = _write_model(tmp_path, "box", _BOX)
+    assert cli_main(["check", str(model), *arguments]) == 2
+    captured = capsys.readouterr()
+    assert message in captured.err and captured.out == ""
+
+
+def test_only_may_name_what_one_of_several_models_has(
+    tmp_path: Path, cad_available: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib = tmp_path / "lib"
+    _write_model(lib, "box", _BOX)
+    _write_model(lib, "tray", f"{_SHAPE}\n\ndef create_tray(length: float = 5.0):\n    return Shape(length)\n")
+
+    _, report = check.run_check([lib], with_sliders=True, only_paths=["idle"])
+    swept = [f["id"] for f in report["files"] if any(c["code"] == "sliders" for c in f["checks"])]
+    assert swept == ["lib/box"]
+    with pytest.raises(workspace.SetupError, match="--only nothing: no such"):
+        check.run_check([lib], with_sliders=True, only_paths=["idle", "nothing"])
+    # The model that does not load may have it, so what is wrong with that one is what counts.
+    _write_model(lib, "broken", "def create_broken(:\n")
+    capsys.readouterr()
+    assert check.run_check([lib], with_sliders=True, only_paths=["idle", "nothing"])[0] == 1
+    assert "--only nothing: no such" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("is_terminal", [True, False])
+def test_progress_goes_to_stderr(
+    tmp_path: Path,
+    cad_available: None,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    is_terminal: bool,
+) -> None:
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: is_terminal)
+    used, unused = "_TTY_HEARTBEAT_SECONDS", "_HEARTBEAT_SECONDS"
+    if not is_terminal:
+        used, unused = unused, used
+    monkeypatch.setattr(sliders, unused, 0.0)
+    target = str(_write_model(tmp_path, "box", _BOX))
+    assert cli_main(["check", target, "--sliders", "--json"]) == 1
+    assert "sliders: Box:" not in capsys.readouterr().err
+
+    monkeypatch.setattr(sliders, used, 0.0)
+    assert cli_main(["check", target, "--sliders", "--json"]) == 1
+    captured = capsys.readouterr()
+    assert re.search(r"^sliders: Box: \d+/\d+ builds \(\d+s\)$", captured.err, re.MULTILINE)
+    json.loads(captured.out)
