@@ -145,7 +145,7 @@ def test_uses_names_the_preset_each_group_is_on(lib: Path) -> None:
 
     text = show.format_text(payload)
     assert "  mount.screw: spec lib/specs/screw, preset m5\n" in text
-    assert "  lug.screw: spec lib/specs/screw, preset m5 (bound to core.screw)\n" in text
+    assert "  lug.screw: spec lib/specs/screw, preset m5 (bound to core.screw)  [optional]\n" in text
     assert "  auto_lug.screw: spec lib/specs/screw (bound to auto, Auto: preset chosen by the model)\n" in text
     # They describe the model, whichever preset is evaluated.
     assert _show(lib, "thin")["links"] == payload["links"]

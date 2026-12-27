@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -72,3 +73,63 @@ def test_check_does_not_ask_a_component_to_lie_on_the_bed(tmp_path: Path) -> Non
 
     warned = {f["kind"]: [c["code"] for c in f["checks"] if c["severity"] == "warning"] for f in report["files"]}
     assert warned == {"model": ["off-the-bed"], "component": []}
+
+
+@pytest.mark.cad
+def test_what_is_outside_the_solids_is_counted(tmp_path: Path) -> None:
+    from build123d import Box, Compound, Cylinder, Face, Pos, Shell, Wire
+
+    box = (Pos(0, 0, 5) * Box(10, 10, 10)).solid()
+    sheet, circle = Face.make_rect(3, 3), Wire.make_circle(9)
+    # Two loose faces on their own, and one more in a shell, which counts as that shell only.
+    loose = Compound([box, sheet, Pos(20, 0, 0) * sheet, Shell(Face.make_rect(5, 5).faces()), circle])
+
+    [(code, message)] = geometry.problems(geometry.describe(loose, "Box"), printable=False)
+    assert code == "loose-geometry"
+    assert message == (
+        "'Box' has 1 loose shell, 2 loose faces and 1 loose wire outside its solids, and only solids print"
+    )
+    for whole in (box, box - Cylinder(2, 30), Compound([box, Pos(10, 0, 0) * box])):
+        assert not any(geometry.describe(whole, "Box").parts[0].loose)
+    # Reference geometry is not printed, so it may be anything.
+    assert not any(geometry.describe(loose, "Box", require_solids=False).parts[0].loose)
+
+    source = (
+        "from build123d import Box, Compound, Pos, Wire\n\n"
+        "def create_part():\n    return Compound([(Pos(0, 0, 5) * Box(9, 9, 10)).solid(), Wire.make_circle(9)])\n"
+    )
+    _write_model(tmp_path, "part", '__role__ = "component"\n' + source)
+    _, report = check.run_check([tmp_path])
+    assert [c["code"] for c in report["files"][0]["checks"] if c["severity"] == "warning"] == ["loose-geometry"]
+
+
+@pytest.mark.cad
+def test_a_part_that_only_touches_the_bed_is_warned_about() -> None:
+    from build123d import Box, Cylinder, Pos, Rot, Sphere
+
+    def problems(result: Any, *, printable: bool = True) -> list[str]:
+        return [code for code, _ in geometry.problems(geometry.describe(result, "Part"), printable=printable)]
+
+    box, ball = Pos(0, 0, 5) * Box(10, 10, 10), Pos(30, 0, 5) * Sphere(5)
+    assert geometry.describe(box, "Box").parts[0].bed_contact_area == pytest.approx(100)
+    assert problems(box) == []
+    assert problems(Pos(0, 0, 0.005) * box) == []
+    assert problems(ball) == problems(Pos(0, 0, 5) * Rot(0, 90, 0) * Cylinder(5, 20)) == ["no-bed-contact"]
+    assert problems(ball, printable=False) == []
+    # Each part that reaches the bed counts, but not one that rests on another, nor when all of it is off the bed.
+    [(_, message)] = geometry.problems(geometry.describe({"box": box, "ball": ball}, "Set"), printable=True)
+    assert message.startswith("'ball' touches the bed")
+    assert problems({"box": box, "ball": Pos(0, 0, 10) * ball}) == []
+    assert problems(Pos(0, 0, 3) * ball) == ["off-the-bed"]
+
+
+def test_a_shape_that_cannot_list_its_pieces_has_no_such_problems() -> None:
+    class Faces(_Box):
+        """Its faces are known, but not those of its solids."""
+
+        def faces(self) -> list[object]:
+            return [object()]
+
+    [part] = geometry.describe(Faces(pieces=[_Box()]), "Box").parts
+    assert (tuple(part.loose), part.bed_contact_area) == ((0, 0, 0), None)
+    assert "loose" not in part.to_json()

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -38,6 +37,11 @@ DYNAMIC_NOTES = {
     "compatible": "presets filtered by the model",
     "preset": "Auto: preset chosen by the model",
 }
+
+# How many characters of values a line of text output holds before it only counts the rest.
+MAX_VALUES_WIDTH = 100
+# How many presets of a linked component or spec text output names before it only counts the rest.
+MAX_LINK_PRESETS = 8
 
 
 def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
@@ -118,7 +122,12 @@ def run_show(
             f"--preset and --with are for a model or component, and {item['id']} is a {item['kind']}"
         )
     if item["kind"] == "helper":
-        return {"version": 1, **item, "definitions": items.public_definitions(path)}
+        return {
+            "version": 1,
+            **item,
+            "definitions": items.public_definitions(path),
+            "used_by": items.used_by(state, item),
+        }
 
     meta = state.models[item["id"]]
     readme = path.parent / "README.md"
@@ -138,6 +147,8 @@ def run_show(
         "presets": [],
         "links": [],
     }
+    if item["kind"] in ("component", "spec"):
+        result["used_by"] = items.used_by(state, item)
     changed: list[str] = []
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
@@ -165,24 +176,20 @@ def run_show(
         return result
     fields = schema.get("fields") or ()
     result["parameters"] = list(_parameters(fields, schema.get("defaults") or {}))
-    result["links"] = items.component_links(state, fields)
+    result["links"] = items.component_links(state, fields, schema.get("defaults"))
 
-    if open_model is not None and open_model.preset and not result["error"]:
-        entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
-        if entry is None:
-            result["error"] = f"The preset open in SliderCAD is no longer there: {open_model.preset}"
-            return result
+    # Without its values, which the app may still be loading, there is the rest to show.
+    if open_model is not None and (open_model.preset or settings) and not result["error"]:
         try:
-            bundles = workspace.collect_component_bundles(state, fields)
-            changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+            preset, changed = current.resolve_state(state, meta, open_model, schema=schema, listing=listing)
+        except ValueError as exc:
+            result["error"] = str(exc)
+            return result
         except Exception as exc:
             result["error"] = f"Could not compare what is on screen with its preset: {exc}"
             return result
         result["current"]["changed"] = changed
-        preset, evaluating = open_model.preset, has_geometry
-    elif open_model is not None and settings and not result["error"]:
-        result["error"] = "SliderCAD has not loaded this model's values, so there is nothing for --with to change"
-        return result
+        evaluating = has_geometry
     if evaluating and not result["error"]:
         try:
             result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings, on_screen=changed)
@@ -248,6 +255,23 @@ def _flat_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
     return out
 
 
+def _override_values(layer: Mapping[str, Any]) -> list[str]:
+    """What a preset, or the user's changes to one, sets: the presets it picks, then its values."""
+    return [*_flat_values(layer.get("component_presets") or {}), *_flat_values(layer.get("params") or {})]
+
+
+def _values_line(values: Sequence[str]) -> str:
+    """As many of `values` as fit on one line, and how many more there are."""
+    values = [" ".join(value.splitlines()) for value in values]
+    text = more = ""
+    for shown in range(len(values), 0, -1):
+        text = ", ".join(values[:shown])
+        more = f", +{len(values) - shown} more" if shown < len(values) else ""
+        if len(text) + len(more) <= MAX_VALUES_WIDTH:
+            return f"{text}{more}"
+    return f"{text[: MAX_VALUES_WIDTH - len(more) - 3].rstrip()}...{more}"
+
+
 def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     notes = ["opens first"] if preset["preferred"] else []
     if preset["verification"] not in ("", "unverified"):
@@ -259,18 +283,43 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     lines = [f"  {preset['key']}{noted}  {preset['label']}{about}"]
     if is_spec:
         lines.append(f"      {', '.join(_flat_values(preset['params']))}")
+    elif values := _override_values(preset):
+        lines.append(f"      {_values_line(values)}")
     if changes := preset.get("user_layer"):
-        values = [*_flat_values(changes.get("component_presets", {})), *_flat_values(changes.get("params", {}))]
-        lines.append(f"      User changes: {', '.join(values)}")
+        lines.append(f"      User changes: {', '.join(_override_values(changes))}")
     return lines
 
 
-def _link_line(link: Mapping[str, Any]) -> str:
+def _link_flags(link: Mapping[str, Any]) -> list[str]:
+    """Whether the group is there at all: optional, off to start with, or only under a condition."""
+    flags: list[str] = []
+    if link.get("nullable") and "preset" not in link["dynamic"]:  # An Auto spec is never off.
+        flags.append("optional")
+    if link.get("enabled") is False:
+        flags.append("off by default")
+    if when := link.get("when"):
+        flags.append(f"only when {_condition(when)}")
+    if "when" in link["dynamic"]:
+        flags.append(DYNAMIC_NOTES["when"])
+    return flags
+
+
+def _link_lines(link: Mapping[str, Any]) -> list[str]:
     preset = f", preset {link['preset']}" if link["preset"] else ""
-    notes = [f"bound to {link['bound_to']}"] if link["bound_to"] else []
+    notes = [f"bound to {link['bound_to']}"] if link.get("bound_to") else []
     notes.extend(DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset"))
     noted = f" ({', '.join(notes)})" if notes else ""
-    return f"  {link['group']}: {link['kind']} {link['id']}{preset}{noted}"
+    flags = _link_flags(link)
+    flagged = f"  [{', '.join(flags)}]" if flags else ""
+    lines = [f"  {link['group']}: {link['kind']} {link['id']}{preset}{noted}{flagged}"]
+    if bind := link.get("bind"):
+        lines.append(f"      bind: {', '.join(f'{child}={parent}' for child, parent in bind.items())}")
+    if pinned := link.get("pinned_params"):
+        lines.append(f"      pinned: {_values_line(_flat_values(pinned))}")
+    if keys := link["presets"]:
+        more = f", +{len(keys) - MAX_LINK_PRESETS} more" if len(keys) > MAX_LINK_PRESETS else ""
+        lines.append(f"      presets: {', '.join(keys[:MAX_LINK_PRESETS])}{more}")
+    return lines
 
 
 def _where_presets_are(payload: Mapping[str, Any]) -> dict[str, str]:
@@ -315,7 +364,7 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
 
 
 def format_text(payload: Mapping[str, Any]) -> str:
-    """What it is and where, then its parameters, presets and links, or the code a helper offers."""
+    """What it is and where, then its parameters, presets and links, or the code a helper offers, and what uses it."""
     is_spec = payload["kind"] == "spec"
     is_current = "current" in payload
     facts = {
@@ -349,7 +398,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     title = "PARAMETERS" if is_spec else "PARAMETERS AND THEIR DEFAULTS"
     section(title, [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
     section("PRESETS", [line for p in payload.get("presets") or () for line in _preset_lines(p, is_spec)])
-    section("USES", [_link_line(link) for link in payload.get("links") or ()])
+    section("USES", [line for link in payload.get("links") or () for line in _link_lines(link)])
     section(
         "DEFINES",
         [
@@ -359,6 +408,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
             if line.strip()
         ],
     )
+    section("USED BY", [f"  {item_id}" for item_id in payload.get("used_by") or ()])
     if not is_current:
         section(*values)
     return "\n".join(lines)
@@ -366,17 +416,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
 
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli show`: 1 when the item could not be read in full."""
-    if args.current == bool(args.target):
-        raise workspace.SetupError("show takes an ID or a file, or --current for the model open in SliderCAD")
-    if args.current and args.preset is not None:
-        raise workspace.SetupError("--current already has the preset that is open; change its values using --with")
-    open_model = None
-    if args.current:
-        try:
-            open_model = current.read()
-        except current.NothingOpen as exc:
-            print(exc, file=sys.stderr)
-            return 2
+    open_model = current.resolve_flag(args, args.target, "an ID or a file")
     with workspace.model_output_to_stderr():
         payload = run_show(
             open_model.id if open_model else args.target,
