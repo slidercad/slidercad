@@ -71,7 +71,7 @@ def _bin_wall(
     return wall.part
 
 
-def create_gridfinity_stacking_lip(
+def create(
     params: GridfinityStackingLipParams,
     *,
     outer_w: float | None = None,
@@ -88,7 +88,7 @@ def create_gridfinity_stacking_lip(
 
     It is a solid prism with a ruled loft cut out of the middle, which stays valid at corner
     radii smaller than the lip is deep. Without ``outer_w`` or ``outer_l`` it fits the example bin
-    that ``preview_gridfinity_stacking_lip`` draws.
+    that ``reference`` draws.
     """
     standalone = outer_w is None or outer_l is None
     eff_w = EXAMPLE_OUTER_W if outer_w is None else outer_w
@@ -146,7 +146,7 @@ def create_gridfinity_stacking_lip(
     return lip_part
 
 
-def preview_gridfinity_stacking_lip(params: GridfinityStackingLipParams) -> Part:
+def reference(params: GridfinityStackingLipParams) -> Part:
     """Show the top of the example bin the lip sits on."""
     wall = _bin_wall(
         EXAMPLE_OUTER_W, EXAMPLE_OUTER_L, DEFAULT_CORNER_RADIUS, DEFAULT_WALL_THICKNESS, EXAMPLE_BODY_TOP_Z, (0.0, 0.0)

@@ -11,5 +11,5 @@ def export_filename(params: WidgetParams) -> str:
     return f"widget_{int(round(params.size))}mm"
 
 
-def create_widget(params: WidgetParams):
+def create(params: WidgetParams):
     return b3d.Box(params.size, params.size, params.size)

@@ -19,7 +19,7 @@ def _schema(tmp_path: Path, body: str) -> dict[str, Any]:
         "from typing import Literal\n"
         "from slidercad import param\n\n"
         f"{body}\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return params\n",
         encoding="utf-8",
     )

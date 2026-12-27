@@ -25,7 +25,7 @@ def _model(imports: str, stem: str) -> str:
     cls = f"{stem.title()}Params"
     return (
         f"{HEADER}{imports}\nraise RuntimeError('must not execute')\n"
-        f"@dataclass\nclass {cls}:\n    w: float = 1.0\ndef create_{stem}(p: {cls}):\n    return p\n"
+        f"@dataclass\nclass {cls}:\n    w: float = 1.0\ndef create(p: {cls}):\n    return p\n"
     )
 
 
@@ -44,7 +44,7 @@ class PegParams:
     length: float = 10.0
     tip: Tip = group(Tip)
 
-def create_peg(p: PegParams):
+def create(p: PegParams):
     return p
 '''
 
@@ -55,7 +55,7 @@ __role__ = "component"
 class ClipParams:
     gap: float = 2.0
 
-def create_clip(p: ClipParams):
+def create(p: ClipParams):
     return p
 '''
 
@@ -203,7 +203,7 @@ class BoxParams:
     auto: DiscParams | None = group(DiscParams, preset=lambda p: "d2", enabled=False)
     late: DiscParams = group(DiscParams, preset="d1", when=lambda p: p.d > 2, compatible=lambda s, p: True)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     return p
 """
 
@@ -282,7 +282,7 @@ class NestParams:
     off: Inner | None = group(Inner, enabled=False)
     rows: list[Inner] = field(default_factory=list)
 
-def create_nest(p: NestParams):
+def create(p: NestParams):
     return p
 """
 
@@ -361,3 +361,36 @@ def test_presets_say_what_they_change(libs: tuple[Path, Path]) -> None:
         "      style = one two",
     ]
     assert payload["presets"][3]["params"] == entries["many"]["params"]  # `--json` has them all
+
+
+@pytest.mark.parametrize(
+    ("file", "init", "source", "statement"),
+    [
+        ("components/peg/peg.py", True, PEG, "from components.peg import PegParams, create as create_peg"),
+        ("components/peg/peg.py", False, PEG, "from components.peg.peg import PegParams, create as create_peg"),
+        ("components/peg.py", True, PEG, "from components.peg import PegParams, create as create_peg"),
+        ("peg.py", False, PEG, "from peg import PegParams, create as create_peg"),
+        ("specs/disc/disc.py", True, DISC, "from specs.disc import DiscParams"),
+        ("specs/disc/disc.py", False, DISC, "from specs.disc.disc import DiscParams"),
+        (
+            "parts/rod.py",
+            False,
+            '__role__ = "component"\ndef create(d: float = 1.0): return d\n',
+            "from parts.rod import create as create_rod",
+        ),
+        ("my-parts/peg.py", False, PEG, None),
+        ("parts/2-peg.py", False, PEG, None),
+        ("class/peg.py", False, PEG, None),
+        ("peg.py", False, PEG.replace("component", "model"), None),
+    ],
+)
+def test_show_gives_the_import_of_a_component_or_spec(
+    tmp_path: Path, cad_warmup_done: None, file: str, init: bool, source: str, statement: str | None
+) -> None:
+    path = _write(tmp_path / "lib" / file, source)
+    _write(tmp_path / "lib" / "library.json", json.dumps({"id": "lib"}))
+    if init:
+        _write(path.parent / "__init__.py", f"from .{path.stem} import *\n")
+    payload = show.run_show(str(path))
+    assert payload.get("import") == statement
+    assert (f"Import:       {statement}" in show.format_text(payload)) is (statement is not None)

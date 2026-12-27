@@ -73,8 +73,8 @@ type ModelInfo struct {
 	// A pointer, so false survives the round trip and absent stays distinct from it.
 	Parametric *bool  `json:"parametric,omitempty"`
 	ParseError string `json:"parse_error,omitempty"`
-	// Diagnostics are naming near misses discovery noticed, such as a `build`
-	// function that would be an entrypoint if it were `create_<stem>`.
+	// Diagnostics are what discovery noticed that keeps SliderCAD from using the file as its
+	// author meant, such as a `build` function that would be the entrypoint if it were `create`.
 	Diagnostics []Diagnostic            `json:"diagnostics,omitempty"`
 	Tags        []string                `json:"tags,omitempty"`
 	LibraryTags []string                `json:"library_tags,omitempty"`
@@ -93,11 +93,12 @@ type ModelInfo struct {
 //
 //ts:export ModelDiagnostic
 type Diagnostic struct {
-	// Code is entrypoint-misnamed, entrypoint-missing or params-misnamed.
+	// Code is entrypoint-misnamed, entrypoint-missing, entrypoint-uncallable, create-shadowed or
+	// reference-misnamed.
 	Code string `json:"code"`
 	// Message says what to do, in a sentence naming the fix.
 	Message string `json:"message"`
-	// Symbol is the name in the file the hint is about.
+	// Symbol is the name in the file the hint is about; the module imported for create-shadowed.
 	Symbol    string `json:"symbol"`
 	Suggested string `json:"suggested"`
 }

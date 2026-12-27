@@ -262,7 +262,7 @@ def _example_grid_x(params: GridfinityLabelHolderParams) -> int:
     return max(3, params.units, params.column or 1)
 
 
-def create_gridfinity_label_holder(
+def create(
     params: GridfinityLabelHolderParams,
     *,
     grid_x: int | None = None,
@@ -281,7 +281,7 @@ def create_gridfinity_label_holder(
     """Build the label shelf with its support fins and label slots.
 
     With ``compartment_y_spans`` it builds only the shelf, clipped to ``inner_envelope``, for a
-    bin to use. Without it, it fits the example bin that ``preview_gridfinity_label_holder`` draws.
+    bin to use. Without it, it fits the example bin that ``reference`` draws.
     """
     standalone = compartment_y_spans is None
     if standalone:
@@ -472,7 +472,7 @@ def create_gridfinity_label_holder(
     return label_builder.part
 
 
-def preview_gridfinity_label_holder(params: GridfinityLabelHolderParams) -> Part:
+def reference(params: GridfinityLabelHolderParams) -> Part:
     """Show the walls of the example bin the holder sits in."""
     outer_w = _example_grid_x(params) * EXAMPLE_UNIT_SIZE - 0.5
     outer_l = EXAMPLE_UNIT_SIZE - 0.5

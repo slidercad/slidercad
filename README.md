@@ -100,7 +100,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
        (`param_list`), reusable components and shared `__role__ = "spec"`
        parameter specifications, and safe AST source default updates.
     2. **Function Parametric**: Auto-generated controls from the typed signature
-       of `create_<file name>`.
+       of `create`.
     3. **Arbitrary `build123d` Scripts**: Zero-boilerplate preview capturing
        `show()`/`show_object()` or top-level shapes—plus inline diagnostics for
        files with syntax errors.
@@ -113,7 +113,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
   and save as layouts of your own, preserving camera pose, clipping planes,
   ortho/perspective mode, grid/axes, transparency, black edges, and part-tree
   visibility across parameter edits, presets, layout switches, and hot reloads,
-  with optional `preview_<stem>` / `show_reference(...)` context geometry
+  with optional `reference(params)` / `show_reference(...)` context geometry
   excluded from exports.
 - **Presets & Verification Notes**: Stores sparse-diff presets in `presets.json`
   (or `<stem>.presets.json` in shared folders) plus user-local overrides, with

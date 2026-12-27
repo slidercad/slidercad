@@ -689,7 +689,7 @@ class WorkerState:
             return meta, result, build_ms, export_stem
 
     def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
-        """Return reference/context geometry for `model_id` (captured `show_reference` or `preview_<stem>`), or None."""
+        """Return reference/context geometry for `model_id` (captured `show_reference` or `reference(params)`), or None."""
         with self.lock:
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
@@ -703,7 +703,7 @@ class WorkerState:
                 raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
             meta, module = self.load_model_module(model_id)
-            preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
+            preview_fn = model_loader.resolve_preview_entrypoint(module)
             if preview_fn is None:
                 return None
             with model_loader.running(meta, self.libraries):

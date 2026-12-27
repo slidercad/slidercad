@@ -24,7 +24,7 @@ import build123d as b3d
 class BoxParams:
     width: float = 10.0
 
-def create_box(params: BoxParams):
+def create(params: BoxParams):
     return b3d.Box(params.width, 10.0, 10.0)
 `
 
@@ -190,7 +190,7 @@ import build123d as b3d
 class PartParams:
     size: float = 10.0
 
-def create_part(params: PartParams):
+def create(params: PartParams):
     return b3d.Box(params.size, 10.0, 10.0)
 `
 	srv := startMockServer(t, setupTempModelLib(t, map[string]string{
@@ -236,7 +236,7 @@ from components.helper import make_dim
 class BoxParams:
     size: float = 10.0
 
-def create_box(params: BoxParams):
+def create(params: BoxParams):
     w = make_dim(params.size)
     return b3d.Box(w, 10.0, 10.0)
 `,

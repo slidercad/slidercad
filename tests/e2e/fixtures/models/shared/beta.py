@@ -7,5 +7,5 @@ class BetaParams:
     radius: float = 8.0
 
 
-def create_beta(params: BetaParams):
+def create(params: BetaParams):
     return b3d.Cylinder(params.radius, 12.0)

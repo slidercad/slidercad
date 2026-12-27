@@ -27,7 +27,7 @@ function makeModel(overrides: Partial<ModelInfo> & { id: string; name: string })
 		rel_path: `${localId}.py`,
 		description: '',
 		params_class: 'Params',
-		entrypoint: `create_${localId}`,
+		entrypoint: 'create',
 		dir: '/tmp',
 		...overrides,
 	};

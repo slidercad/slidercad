@@ -458,7 +458,7 @@ def open_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, open_in_app: Cal
         "from dataclasses import dataclass\nfrom build123d import Align, Box\nfrom slidercad import param\n\n"
         "@dataclass\nclass BlockParams:\n"
         "    width: float = param(10.0, min=5.0, max=50.0)\n    height: float = param(4.0, min=1.0, max=9.0)\n\n"
-        "def create_block(p: BlockParams):\n"
+        "def create(p: BlockParams):\n"
         "    return Box(p.width, 6, p.height, align=(Align.CENTER, Align.CENTER, Align.MIN))\n"
     )
     library.add("block", source, {"base": {"label": "Small"}, "presets": {"wide": preset_entry(width=40.0)}})

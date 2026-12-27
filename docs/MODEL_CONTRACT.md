@@ -107,7 +107,7 @@ supported and neither is privileged.
   freely, and a model another model imports does not. Every folder on an import
   path must also be a valid Python identifier, while a model's own folders may
   be named anything, because models are loaded by path rather than imported.
-- Non-CAD helper modules (no exact `create_<stem>` entrypoint and no
+- Non-CAD helper modules (no `create` entrypoint and no
   `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery wherever
   they live.
 
@@ -119,8 +119,15 @@ are called). A model may import components, specs or helpers from **another**
 registered library using that library's namespace:
 
 ```python
-from slidercad_models.components.pull_tab import PullTabParams, create_pull_tab
+from slidercad_models.components.pull_tab import PullTabParams, create as create_pull_tab
 ```
+
+Every component's function is called `create`, so import it under a name of its
+own: a bare `import create` would replace, or be replaced by, the model's own.
+`slidercad-cli show <component>` prints the line to use. Prefer it to importing
+the module (`from components import pull_tab`), whose name is easily hidden by a
+variable. When a component has no `__init__.py` that re-exports its names, the
+module path repeats the name: `components.pull_tab.pull_tab`.
 
 - **Default namespace**: Each registered library is exposed under its
   `library.json` `"id"` if present, or its sanitized registered library slug
@@ -180,56 +187,65 @@ discovered file is described by four independent fields:
 | `parametric`  | Does it expose a parameter schema?            | `true`, `false`, or absent           | Derived from the AST                                                                               |
 | `role`        | Is it standalone, embedded, or a shared spec? | `"model"` / `"component"` / `"spec"` | Declared via `__role__`; defaults to `"model"`. `"helper"` opts the file out of discovery entirely |
 | `parse_error` | Is the file currently valid?                  | `""` or a diagnostic message         | Re-derived every discovery pass                                                                    |
-| `diagnostics` | Is a name one step from being recognised?     | A list of naming hints (see 2.1.1)   | Derived from the AST                                                                               |
+| `diagnostics` | Does something in it need a fix to be used?   | A list of naming hints (see 2.1.1)   | Derived from the AST                                                                               |
 
 ### 2.1 Parameter interface (`parametric`)
 
-Naming is the contract: discovery never guesses. For a file whose stem is
-`<stem>` (the file name without `.py`):
+Two function names are the contract, the same in every file, whatever the file
+is called:
 
-- the entrypoint is the function named exactly `create_<stem>`;
-- the Params class is the class named `<Stem>Params`, compared
-  **case-insensitively** after dropping underscores from the stem, so
-  `tslot_profile.py` accepts `TslotProfileParams` and `TSlotProfileParams`, and
-  `usbc_mount.py` accepts `USBCMountParams`, with no special case.
-- A character a Python name cannot hold becomes an underscore, so
-  `cable-clip.py` takes `create_cable_clip` and `CableClipParams`, and a stem
-  that starts with a digit takes a `Model` prefix on the class (`1U Shelf.py`
-  takes `create_1U_Shelf` and `Model1UShelfParams`).
+- **`create`** builds the part. It is what makes a file parametric.
+- **`reference`** optionally returns context geometry (see
+  [§4.1](#41-slidercad-package-helpers)). It takes what `create` takes.
 
-Nothing else is an entrypoint or a Params class: not the last `create_*`
-function, not `build`, `generate` or `create`, not the last or only `*Params`
-class in the file, and not an annotation on the entrypoint's first argument.
+SliderCAD must be able to call `create` from its signature alone:
 
-| Tier                             | `parametric` | Criteria                                                                                                                          | Schema & Preview Behavior                                                                                                                                                                                                                                           |
-| -------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Tier 3 (Full Parametric)**     | `true`       | Defines `<Stem>Params` `@dataclass` + `create_<stem>(params)`                                                                     | Full structured UI form, presets, and safe source `update-defaults`.                                                                                                                                                                                                |
-| **Tier 2 (Function Parametric)** | `true`       | Defines `create_<stem>` with typed function parameters and no `<Stem>Params` class                                                | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported.                                                                                                                                                            |
-| **Tier 1 (Arbitrary Script)**    | `false`      | No `create_<stem>`, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` at module level | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
+- **With a Params class (Tier 3)**: its first positional parameter is annotated
+  with a `@dataclass` defined in the same file, by name or as a string. The
+  class can have any name; `<Name>Params` is the convention. SliderCAD passes
+  only that object, so every other parameter needs a default. A component can
+  use those for what a host passes it, such as a placement.
+- **With plain arguments (Tier 2)**: every parameter has a default and none is
+  positional-only. `def create():` is fine too.
 
-Files that contain neither `create_<stem>` nor `build123d`/`ocp_vscode`/`show`
-AST usage are ignored, unless they trip a naming hint below. A role of `"spec"`
-needs a `@dataclass` named `<Stem>Params` and must not define geometry (it is a
-`parse_error` otherwise; see the spec role below).
+`*args` and `**kwargs` are allowed in both and left out of the form. Any other
+`create` is not an entrypoint, and a hint gives the signature to write (see
+2.1.1).
+
+| Tier                             | `parametric` | Criteria                                                                                                                                           | Schema & Preview Behavior                                                                                                                                                                                                                                           |
+| -------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Tier 3 (Full Parametric)**     | `true`       | `create(params: <Name>Params)`, with that `@dataclass` in the same file                                                                            | Full structured UI form, presets, and safe source `update-defaults`.                                                                                                                                                                                                |
+| **Tier 2 (Function Parametric)** | `true`       | `create(width: float = 10.0, ...)`, every argument with a default                                                                                  | Auto-generated UI controls from function signature; presets work; `update-defaults` reports unsupported.                                                                                                                                                            |
+| **Tier 1 (Arbitrary Script)**    | `false`      | No `create` that SliderCAD can call, but AST imports `build123d` / `ocp_vscode` / `ocp_viewer` or calls `show()` / `show_object()` at module level | `GET /models/<id>/schema` returns empty `fields: []` without executing the script. `POST /models/<id>/render` executes the script in a `show()`/`show_object()` capture context, falling back to top-level `Part`/`Compound`/`BuildPart`/`Solid`/`Sketch` bindings. |
+
+Files that contain neither `create` nor `build123d`/`ocp_vscode`/`show` AST
+usage are ignored, unless a hint below shows that they were meant as a model. A
+role of `"spec"` needs exactly one `@dataclass` whose name ends in `Params` and
+must not define geometry (it is a `parse_error` otherwise; see the spec role
+below).
 
 #### 2.1.1 Naming hints (`diagnostics`)
 
-When a `model` or `component` file nearly follows the contract, discovery lists
-it as a Tier 1 script and attaches structured hints, which the UI shows as a
-banner above the parameters. Each hint is `{code, message, symbol, suggested}`:
-a stable `code`, a sentence naming the fix, the name found in the file, and the
-name it should have. Hints are produced only when the file imports `build123d`
-(or uses it at module level), and never for a `spec` or a `helper`.
+When a `model` or `component` file nearly follows the contract, discovery
+attaches structured hints, which the UI shows as a banner above the parameters
+and `slidercad-cli check` reports as errors. Each hint is
+`{code, message, symbol, suggested}`: a stable `code`, a sentence naming the
+fix, the name found in the file (for `create-shadowed`, the module imported),
+and what to write instead. A `spec` or a `helper` never has any.
 
-| `code`                | Raised when                                                                                                                                                                                            | Example message                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `entrypoint-misnamed` | A top-level `build`, `generate` or `create` exists and `create_<stem>` does not                                                                                                                        | Rename `build` to `create_my_bracket` to enable sliders.                                                              |
-| `entrypoint-missing`  | `<Stem>Params` exists, `create_<stem>` does not, and none of those generic names exists                                                                                                                | Add `create_my_bracket(params)` to enable sliders: the file defines `MyBracketParams` but no function with that name. |
-| `params-misnamed`     | No `<Stem>Params` exists, but `create_<stem>`'s argument is annotated with a class in the file, or a `*Param`/`*Params`/`*Parameters` class differs from it only by underscores, a plural, or one typo | Rename `MyBraketParams` to `MyBracketParams` so its fields become sliders.                                            |
+| `code`                  | Raised when                                                                                                                                                                                                 | Example `suggested`                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `entrypoint-uncallable` | `create` exists, but SliderCAD cannot call it: `params` has no annotation, its class is not a `@dataclass` or not defined in this file, an argument has no default, or a Tier 2 argument is positional-only | `def create(params: HookParams):`                           |
+| `entrypoint-misnamed`   | There is no `create`, but a `create_<file name>` (its name up to 0.15), `build`, `generate`, or a name one typo away                                                                                        | `create`                                                    |
+| `entrypoint-missing`    | There is a `*Params` `@dataclass`, but no `create` nor any of those names                                                                                                                                   | `def create(params: HookParams):`                           |
+| `create-shadowed`       | The file defines `create` and also has `from ... import create` without `as`, so that one replaces the other                                                                                                | `from components.pull_tab import create as create_pull_tab` |
+| `reference-misnamed`    | There is no `reference`, but a `preview_<file name>` (its name up to 0.15), `preview`, or a name one typo away                                                                                              | `reference`                                                 |
+
+A file without a usable `create` is listed as a Tier 1 script. The last two
+hints also appear on a model that otherwise works.
 
 Extra `create_*` functions (for example `create_fastener_cutout`) are ordinary
-helpers and are never reported. The hints are plain data, so
-`slidercad-cli check` reports them too.
+helpers and are never reported.
 
 ### 2.2 Broken files keep their identity
 
@@ -265,14 +281,15 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       parent preset that names it, while choosing a different spec preset in one
       model changes only that model. A spec's preset keys are therefore its
       public API: renaming or removing one breaks the models that name it.
-    - A spec file must define a `@dataclass`-decorated `<Stem>Params` class;
-      only that class counts as the spec, so plain helper dataclasses for nested
-      groups may live beside it in the same file. **Required fields have no
-      default** (`param(unit="mm")`, no first argument), so Python rejects an
-      incomplete preset and `MagnetDiscParams()` cannot build a meaningless
-      magnet. Optional plain fields (`T | None = param(None)`) and optional
-      nested groups (`group(Sub, enabled=False)`) default to `None`; required
-      groups (`group(Sub)`) have no default. Non-`None` defaults and nested
+    - A spec file must define **exactly one** `@dataclass` whose name ends in
+      `Params`. That class is the spec, so plain helper dataclasses for nested
+      groups may live beside it under names without the suffix (`ScrewHead`).
+      **Required fields have no default** (`param(unit="mm")`, no first
+      argument), so Python rejects an incomplete preset and `MagnetDiscParams()`
+      cannot build a meaningless magnet. Optional plain fields
+      (`T | None = param(None)`) and optional nested groups
+      (`group(Sub, enabled=False)`) default to `None`; required groups
+      (`group(Sub)`) have no default. Non-`None` defaults and nested
       component/spec links are errors. Only a spec (and the plain groups inside
       it) may leave a field without a default; a model or component, or a group
       dataclass inside one, with such a field is an error naming the field.
@@ -285,9 +302,9 @@ __role__ = "component"  # or "spec"; omit for "model", the default
       `Not set` (never `Auto`) for optional unset fields. A new preset in the
       app starts as a copy of the one on screen.
     - **A spec never defines geometry.** It must not import `build123d` or
-      define `create_<stem>` or `preview_<stem>`; computed values such as an
-      `@property` stay allowed. A spec never renders or exports, and
-      `update-defaults` does not apply to it.
+      define `create` or `reference`; computed values such as an `@property`
+      stay allowed. A spec never renders or exports, and `update-defaults` does
+      not apply to it.
     - **Catalog entries with variants** (such as a screw thread size with
       optional socket, pan and flat heads) keep the variant as an optional group
       on the spec
@@ -311,24 +328,24 @@ __role__ = "component"  # or "spec"; omit for "model", the default
   code and is never discovered, whatever folder it sits in. It is the only way
   to exclude a file, since no directory name does. A helper needs it only when
   it would otherwise look like a model — a module-level `build123d` import or
-  `show()` call, or a lazy `build123d` import beside a function named `build`,
-  `generate` or `create` (which draws a naming hint).
+  `show()` call, a function named `create`, or a lazy `build123d` import beside
+  one named `build` or `generate` (which draws a naming hint).
 
 The four kinds differ in what they hold:
 
-| Kind          | `__role__`               | Holds     | Fields and presets                                                         | `create_<stem>` / `build123d` | In the Explorer                                    |
-| :------------ | :----------------------- | :-------- | :------------------------------------------------------------------------- | :---------------------------- | :------------------------------------------------- |
-| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets                                    | Required                      | Opens, renders and exports                         |
-| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets                                    | Required                      | Opens, renders and exports; embedded by models     |
-| **Spec**      | `"spec"`                 | Values    | `<Stem>Params` with fields **without defaults**; complete presets, no Base | Neither                       | Catalog view of its presets; never renders/exports |
-| **Helper**    | `"helper"`               | Functions | Shared code, optionally with inline `@dataclass` parameter groups          | Any                           | Never discovered                                   |
+| Kind          | `__role__`               | Holds     | Fields and presets                                                              | `create` / `build123d` | In the Explorer                                    |
+| :------------ | :----------------------- | :-------- | :------------------------------------------------------------------------------ | :--------------------- | :------------------------------------------------- |
+| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets                                         | Required               | Opens, renders and exports                         |
+| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets                                         | Required               | Opens, renders and exports; embedded by models     |
+| **Spec**      | `"spec"`                 | Values    | One `*Params` class with fields **without defaults**; complete presets, no Base | Neither                | Catalog view of its presets; never renders/exports |
+| **Helper**    | `"helper"`               | Functions | Shared code, optionally with inline `@dataclass` parameter groups               | Any                    | Never discovered                                   |
 
 Role is a presentation and composition hint. It affects the Explorer's row icon
 and sort order (models → components → specs within each folder), and the
 `is:component` / `is:spec` search tokens; it does not affect importability, and
 changing `__role__` reclassifies a file on the next discovery pass **without
-changing its canonical ID**. An unrecognised value is treated as `"model"` and
-logged as a warning rather than failing discovery.
+changing its canonical ID**. Any value but `"model"`, `"component"`, `"spec"`
+and `"helper"` is a `parse_error` on the file.
 
 When `__role__` is omitted, a file defaults to `"model"` regardless of which
 folder it sits in.
@@ -376,8 +393,7 @@ The value/function/geometry split: a spec holds values, a helper holds
 functions, and a component or model holds geometry. When geometry is needed to
 show or print the thing a spec describes, it moves into a component. The spec
 keeps the standard's name and the component is named for the object, so their
-`<Stem>Params` classes never collide (`EquipmentRackParams` and
-`RackRailsParams`).
+Params classes never collide (`EquipmentRackParams` and `RackRailsParams`).
 
 ```python
 # specs/equipment_rack/equipment_rack.py: values only (shortened)
@@ -440,7 +456,7 @@ class RackRailsParams:
     units: int = param(2, unit="U", min=1, max=12)
 
 
-def create_rack_rails(params: RackRailsParams) -> Part:
+def create(params: RackRailsParams) -> Part:
     rack = params.rack
     width = (rack.panel_width - rack.rail_opening) / 2
     rail = Box(width, 2.0, params.units * rack.unit_height, align=Align.MIN)
@@ -455,22 +471,24 @@ draw it in the model that shows it.
 
 ### 2.5 Spec errors
 
-| When                                                       | Message                                                                                                                                                                                        |
-| :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A spec imports `build123d` or defines `create_`/`preview_` | `A spec holds values and never defines geometry, so it must not import build123d or define create_<stem> or preview_<stem>: move the geometry into a component that takes the spec as a group` |
-| `group(Spec)` without `preset=`                            | `group(Spec) needs preset=<key>: a spec has no Base, so a model must name the preset it was designed around (presets: ...)`                                                                    |
-| `group(Spec, preset="base")`                               | `specs have no Base`                                                                                                                                                                           |
-| `group(Spec)` with `show=`, `hide=`, `params=` or `bind=`  | `group(Spec) cannot use show=, hide=, params= or bind=: a spec's values are edited in the spec. Add a preset to it, or give the model a parameter of its own`                                  |
-| A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                                       |
-| A preset leaves a required field out (or null)             | `Preset 'key' of spec Spec is missing field(s): name` (or `group.field`)                                                                                                                       |
-| A spec field has a non-`None` default                      | `Class.field: a spec has no Base defaults, so fields may only omit a default or default to None`                                                                                               |
-| A spec field defaults to `None` without `T \| None`        | `Class.field: default None requires an optional type (e.g. T \| None)`                                                                                                                         |
-| A spec has no presets                                      | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                               |
-| A non-spec field without a default                         | `Class has no default for field 'name': only a spec's fields may omit one`                                                                                                                     |
-| `params=` gives a spec inside the group a preset key       | `group(Factory, params=...) cannot choose the preset of spec 'name' (Spec): declare a Spec field ...`                                                                                          |
-| `params=` gives a spec inside the group its values         | `group(Factory, params=...) cannot set the values of spec 'name' (Spec), which are edited only in the spec. ...`                                                                               |
-| `params=` names a field the class lacks                    | `Unknown field(s) in group(Factory, params=...): name (valid fields: ...)`                                                                                                                     |
-| `params=` gives a group anything but a dict or `None`      | `group(Factory, params=...): 'name' is a group, so it takes a dict of its fields, not str`                                                                                                     |
+| When                                                       | Message                                                                                                                                                                            |
+| :--------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A spec has no `*Params` `@dataclass`                       | `__role__ = "spec" requires a @dataclass whose name ends in Params`                                                                                                                |
+| A spec has several                                         | `A spec has exactly one @dataclass whose name ends in Params, and this one has A, B: drop Params from the names of its groups, or move each spec to its own file`                  |
+| A spec imports `build123d` or defines `create`/`reference` | `A spec holds values and never defines geometry, so it must not import build123d or define create or reference: move the geometry into a component that takes the spec as a group` |
+| `group(Spec)` without `preset=`                            | `group(Spec) needs preset=<key>: a spec has no Base, so a model must name the preset it was designed around (presets: ...)`                                                        |
+| `group(Spec, preset="base")`                               | `specs have no Base`                                                                                                                                                               |
+| `group(Spec)` with `show=`, `hide=`, `params=` or `bind=`  | `group(Spec) cannot use show=, hide=, params= or bind=: a spec's values are edited in the spec. Add a preset to it, or give the model a parameter of its own`                      |
+| A preset key the spec lacks                                | `Spec is a spec with no preset 'key' (its presets: ...)`                                                                                                                           |
+| A preset leaves a required field out (or null)             | `Preset 'key' of spec Spec is missing field(s): name` (or `group.field`)                                                                                                           |
+| A spec field has a non-`None` default                      | `Class.field: a spec has no Base defaults, so fields may only omit a default or default to None`                                                                                   |
+| A spec field defaults to `None` without `T \| None`        | `Class.field: default None requires an optional type (e.g. T \| None)`                                                                                                             |
+| A spec has no presets                                      | `Spec Spec has no presets: add a presets.json with at least one complete preset`                                                                                                   |
+| A non-spec field without a default                         | `Class has no default for field 'name': only a spec's fields may omit one`                                                                                                         |
+| `params=` gives a spec inside the group a preset key       | `group(Factory, params=...) cannot choose the preset of spec 'name' (Spec): declare a Spec field ...`                                                                              |
+| `params=` gives a spec inside the group its values         | `group(Factory, params=...) cannot set the values of spec 'name' (Spec), which are edited only in the spec. ...`                                                                   |
+| `params=` names a field the class lacks                    | `Unknown field(s) in group(Factory, params=...): name (valid fields: ...)`                                                                                                         |
+| `params=` gives a group anything but a dict or `None`      | `group(Factory, params=...): 'name' is a group, so it takes a dict of its fields, not str`                                                                                         |
 
 ---
 
@@ -643,13 +661,16 @@ automatically installs it into its managed Python environment:
 
 
         # tslot_hook.py (a model)
+        from components.quarter_turn_lug import QuarterTurnLugParams, create as create_quarter_turn_lug
+
+
         @dataclass
         class TSlotHookParams:
             profile: TSlotProfileParams = group(TSlotProfileParams, preset="15_series")
             lug: QuarterTurnLugParams = group(QuarterTurnLugParams, bind={"profile": "profile"})
 
 
-        def create_tslot_hook(params: TSlotHookParams) -> Part:
+        def create(params: TSlotHookParams) -> Part:
             lug = create_quarter_turn_lug(params.lug)  # params.lug.profile == params.profile
             ...
         ```
@@ -695,8 +716,8 @@ automatically installs it into its managed Python environment:
       does not call it.
     - **Values are never rewritten.** A limit changes what the sliders offer and
       shows a notice when the value is past it. A preset that stops fitting
-      stays selected, with the reason shown. So `create_<stem>` must still clamp
-      or reject values it cannot build.
+      stays selected, with the reason shown. So `create` must still clamp or
+      reject values it cannot build.
     - **Auto** (`preset=<function>` on an optional spec): the spec is one
       dropdown with no toggle. Its first entry is `Auto (<preset>)`, the preset
       the function picks right now. Choosing a preset overrides Auto, and
@@ -716,7 +737,7 @@ automatically installs it into its managed Python environment:
             screw: MachineScrewParams | None = group(MachineScrewParams, preset=auto_screw, enabled=False)
 
 
-        def create_gusset(params: GussetParams) -> Part:
+        def create(params: GussetParams) -> Part:
             screw = params.screw or load_preset(MachineScrewParams, auto_screw(params))
             ...
         ```
@@ -774,27 +795,27 @@ automatically installs it into its managed Python environment:
     python tslot_hook.py --preset 40_series_8mm_j_hook --export 3mf --no-show
     ```
 
-- **`preview_<stem>(params)` (optional hook)** and
+- **`reference(params)` (optional hook)** and
   **`show_reference(*objs, names=None, colors=None)`**: Provide visual-only
-  context geometry in the same coordinate frame as `create_<stem>(params)` (or
-  in a Tier 1 script via `show_reference(...)`). Context shapes are excluded
-  from the printable bounding box and never included in STL/STEP/3MF exports. A
-  shape with no colour is drawn slate gray (`Color(0.55, 0.58, 0.64)`) at 25%
-  opacity, which suits one that surrounds the part. A shape with a `build123d`
-  `Color` is drawn in it, with its alpha as the opacity; a colour without an
-  alpha is solid, which suits one that sits in a pocket. The viewport's
-  **Reference** menu can override the opacity for the open model until the app
-  closes. When `create_<stem>` and `preview_<stem>` share placement coordinates,
-  extract a small `_layout(params)` helper.
+  context geometry in the same coordinate frame as `create(params)` (or in a
+  Tier 1 script via `show_reference(...)`). Context shapes are excluded from the
+  printable bounding box and never included in STL/STEP/3MF exports. A shape
+  with no colour is drawn slate gray (`Color(0.55, 0.58, 0.64)`) at 25% opacity,
+  which suits one that surrounds the part. A shape with a `build123d` `Color` is
+  drawn in it, with its alpha as the opacity; a colour without an alpha is
+  solid, which suits one that sits in a pocket. The viewport's **Reference**
+  menu can override the opacity for the open model until the app closes. When
+  `create` and `reference` share placement coordinates, extract a small
+  `_layout(params)` helper.
 - **`register_libraries(caller_file=None, *, aliases=None)`**: Appends the
   active library root to `sys.path` and binds cross-library namespaces declared
   in `library.json` for standalone CLI runs.
 - **`main(argv=None)`**: Standard one-line `if __name__ == "__main__":` CLI
-  runner for parametric models. Finds `create_<stem>`, `<Stem>Params`,
-  `export_filename`, and `preview_<stem>` in the calling module and supports
-  `--preset <key>` (`"base"` or a key from `presets.json`), `--list-presets`,
-  `--export stl|step|3mf` (repeatable or comma-separated), `--out <dir>`,
-  `--no-show`, and `--no-preview`.
+  runner for parametric models. Runs `create` from the calling module, with the
+  Params class it is annotated with, and `export_filename` and `reference` when
+  defined. Supports `--preset <key>` (`"base"` or a key from `presets.json`),
+  `--list-presets`, `--export stl|step|3mf` (repeatable or comma-separated),
+  `--out <dir>`, `--no-show`, and `--no-preview`.
 - **`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`**,
   **`show_in_viewer(*args, **kwargs)`**, and
   **`get_exports_dir(output_dir=None)`**: Low-level standalone export and viewer
@@ -825,9 +846,8 @@ automatically installs it into its managed Python environment:
 ## 5. Generator Function, Exports & Side-Effect-Free Imports
 
 - **Generator signature**:
-  `def create_<model>(params: <Model>Params) -> Part | Compound | Solid`
-  (returning geometry without writing files, printing to stdout, or launching
-  viewers).
+  `def create(params: <Model>Params) -> Part | Compound | Solid` (returning
+  geometry without writing files, printing to stdout, or launching viewers).
 - **Side-effect-free imports**: Never import `ocp_viewer` / `ocp_vscode`, call
   `set_defaults()`, or construct geometry at module top-level in parametric
   models. Keep standalone execution and exports (`slidercad.main()` or
@@ -1050,7 +1070,7 @@ the request is refused for one
 `slidercad-cli check <id or path>` runs this contract's checks without the app:
 the role and naming rules (§2), side-effect-free imports (§5), the schema (§4),
 and `presets.json` (§6), and the README's parameter headings (§1), then builds
-the defaults, every preset and `preview_<stem>`, and runs every dynamic-value
+the defaults, every preset and `reference`, and runs every dynamic-value
 function on each preset. With `--sliders` it also moves each control to its ends
 and builds, so a value that breaks the part is found before a user reaches it.
 What the user has saved for the model is checked too, as warnings that never

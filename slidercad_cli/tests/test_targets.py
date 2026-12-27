@@ -17,7 +17,7 @@ _BOX = (
     "@dataclass\n"
     "class BoxParams:\n"
     "    width: float = 10.0\n\n"
-    "def create_box(p: BoxParams):\n"
+    "def create(p: BoxParams):\n"
     "    return p\n"
 )
 
@@ -74,7 +74,7 @@ def test_a_models_folder_stands_for_the_model(library: Path) -> None:
 @pytest.mark.cad
 def test_check_and_export_a_model_by_id(library: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (library / "box" / "box.py").write_text(
-        "from build123d import Box\n\ndef create_box(width: float = 10.0):\n    return Box(width, 10, 10)\n",
+        "from build123d import Box\n\ndef create(width: float = 10.0):\n    return Box(width, 10, 10)\n",
         encoding="utf-8",
     )
     assert cli_main(["check", "lib/box", "--library", str(library), "--json"]) == 0
@@ -93,7 +93,7 @@ def test_export_goes_to_the_folder_set_in_slidercad(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: str | None, expected: str
 ) -> None:
     lib = tmp_path / "lib"
-    _write_model(lib, "box", "from build123d import Box\n\ndef create_box():\n    return Box(1, 1, 1)\n")
+    _write_model(lib, "box", "from build123d import Box\n\ndef create():\n    return Box(1, 1, 1)\n")
     (lib / "library.json").write_text('{"id": "lib"}', encoding="utf-8")
     config = tmp_path / "config.json"
     if configured is not None:

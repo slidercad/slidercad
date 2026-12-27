@@ -175,7 +175,7 @@ func TestCancelledAndFailedDialogs(t *testing.T) {
 class CancelBoxParams:
     width: float = 10.0
 
-def create_cancel_box(params: CancelBoxParams):
+def create(params: CancelBoxParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "cancel_box.py"), modelSrc)

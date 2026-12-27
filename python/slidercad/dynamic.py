@@ -9,9 +9,10 @@ called the way SliderCAD will call it.
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable
 from typing import Any
+
+from ._typing import safe_signature
 
 # What each keyword's function receives, shown in the error so the fix is obvious.
 _EXAMPLES = {
@@ -31,7 +32,7 @@ def check_function(fn: Any, keyword: str, arg_count: int) -> Callable[..., Any]:
     if not is_dynamic(fn):
         raise TypeError(f"{expected}, got {fn!r}")
     try:
-        inspect.signature(fn).bind(*([None] * arg_count))
+        safe_signature(fn).bind(*([None] * arg_count))
     except TypeError:
         raise TypeError(f"{expected}; it takes the wrong number of arguments") from None
     except ValueError:  # a builtin whose signature cannot be read: trust it

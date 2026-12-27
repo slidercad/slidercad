@@ -177,17 +177,6 @@ func splitIdentifierWords(name string) []string {
 	return words
 }
 
-// toFileIdentifier is the file name as it appears in Python names, matching
-// the worker's identifier_stem: characters a name cannot hold become underscores.
-func toFileIdentifier(name string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
-			return r
-		}
-		return '_'
-	}, name)
-}
-
 // titleWords splits a model name into capitalised words: "cable_clip" and "CableClip" both
 // give ["Cable", "Clip"].
 func titleWords(name string) []string {
@@ -258,8 +247,6 @@ func modelIDForPath(libraryID, libraryRoot, pyPath string) (string, error) {
 func buildStarterModelSource(name string, role worker.ModelRole) string {
 	pascal := toPascalCase(name)
 	display := toDisplayName(name)
-	// Discovery looks for create_<file name> exactly, so the function takes the file's own name.
-	fileIdent := toFileIdentifier(name)
 	declarations := starterDeclarations(role)
 	if role == worker.RoleSpec {
 		// A spec holds values and no geometry: its fields have no defaults, because every
@@ -312,7 +299,7 @@ class %sParams:
     )
 
 
-def create_%s(params: %sParams):
+def create(params: %sParams):
     import build123d as b3d
 
     with b3d.BuildPart() as bp:
@@ -326,7 +313,7 @@ if __name__ == "__main__":
     from slidercad import main
 
     main()
-`, display, declarations, pascal, fileIdent, pascal, display)
+`, display, declarations, pascal, pascal, display)
 }
 
 // starterSpecPresets is the presets.json a new spec starts with: one complete preset,

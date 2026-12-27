@@ -32,7 +32,7 @@ class PlugParams:
         BoltParams, preset=lambda p: {pick}, enabled=False
     )
 
-def create_plug(params: PlugParams):
+def create(params: PlugParams):
     return params
 """
 

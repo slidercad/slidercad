@@ -36,7 +36,7 @@ def export_filename(params: ListDemoParams) -> str:
         return "list_demo_auto"
     return "list_demo_" + "_".join(str(int(v)) for v in params.slots.z_positions)
 
-def create_list_demo(params: ListDemoParams):
+def create(params: ListDemoParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "list_demo.py"), modelSrc)
@@ -72,7 +72,7 @@ class ListDemoParams:
 def export_filename(params: ListDemoParams) -> str:
     return "list_demo_reloaded"
 
-def create_list_demo(params: ListDemoParams):
+def create(params: ListDemoParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "list_demo.py"), editedSrc)

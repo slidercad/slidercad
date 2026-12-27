@@ -101,7 +101,7 @@ def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) 
 
     (shared_dir / "components" / "__init__.py").write_text("", encoding="utf-8")
     (shared_dir / "components" / "pull_tab" / "__init__.py").write_text(
-        "from .pull_tab import PullTabParams, create_pull_tab\n",
+        "from .pull_tab import PullTabParams, create\n",
         encoding="utf-8",
     )
     (shared_dir / "components" / "pull_tab" / "pull_tab.py").write_text(
@@ -113,7 +113,7 @@ def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) 
         "class PullTabParams:\n"
         "    length: float = param(6.0, unit='mm')\n"
         "    width: float = param(16.0, unit='mm')\n"
-        "def create_pull_tab(params: PullTabParams):\n"
+        "def create(params: PullTabParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -131,7 +131,7 @@ def test_cross_library_component_linking(tmp_path: Path, cad_warmup_done: None) 
         "class MyLidParams:\n"
         "    diameter: float = param(54.0, unit='mm')\n"
         "    pull_tab: PullTabParams | None = group(PullTabParams)\n"
-        "def create_my_lid(params: MyLidParams):\n"
+        "def create(params: MyLidParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -205,7 +205,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(tmp_path: Path, cad_wa
         "class PullTabParams:\n"
         "    length: float = param(6.0, unit='mm')\n"
         "    width: float = param(16.0, unit='mm')\n"
-        "def create_pull_tab(params: PullTabParams):\n"
+        "def create(params: PullTabParams):\n"
         "    return params\n",
     )
 
@@ -218,7 +218,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(tmp_path: Path, cad_wa
         "class MyLidParams:\n"
         "    diameter: float = param(54.0, unit='mm')\n"
         "    pull_tab: PullTabParams | None = group(PullTabParams)\n"
-        "def create_my_lid(params: MyLidParams):\n"
+        "def create(params: MyLidParams):\n"
         "    return params\n",
     )
 
@@ -253,7 +253,7 @@ def test_namespaced_cross_library_imports_and_warm_reload(tmp_path: Path, cad_wa
             "class PullTabParams:\n"
             "    length: float = param(9.5, unit='mm')\n"
             "    width: float = param(16.0, unit='mm')\n"
-            "def create_pull_tab(params: PullTabParams):\n"
+            "def create(params: PullTabParams):\n"
             "    return params\n",
         )
         state.reload_project()
@@ -286,7 +286,7 @@ def test_consumer_scoped_requires_alias_is_isolated(tmp_path: Path, cad_warmup_d
         "@dataclass\n"
         "class PullTabParams:\n"
         "    length: float = 6.0\n"
-        "def create_pull_tab(params: PullTabParams):\n"
+        "def create(params: PullTabParams):\n"
         "    return params\n",
     )
 
@@ -311,7 +311,7 @@ def test_consumer_scoped_requires_alias_is_isolated(tmp_path: Path, cad_warmup_d
         "@dataclass\n"
         "class LidAParams:\n"
         "    x: float = 1.0\n"
-        "def create_lid_a(params: LidAParams):\n"
+        "def create(params: LidAParams):\n"
         "    return params\n",
     )
     _write(
@@ -321,7 +321,7 @@ def test_consumer_scoped_requires_alias_is_isolated(tmp_path: Path, cad_warmup_d
         "@dataclass\n"
         "class LidBParams:\n"
         "    x: float = 1.0\n"
-        "def create_lid_b(params: LidBParams):\n"
+        "def create(params: LidBParams):\n"
         "    return params\n",
     )
 
@@ -370,7 +370,7 @@ def test_missing_required_library_reports_actionable_error(tmp_path: Path, cad_w
         "@dataclass\n"
         "class BinParams:\n"
         "    x: float = 1.0\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return params\n",
     )
 
@@ -405,7 +405,7 @@ def test_ambiguous_default_namespace_reports_both_libraries(tmp_path: Path, cad_
         "@dataclass\n"
         "class BinParams:\n"
         "    x: float = 1.0\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return params\n",
     )
 
@@ -519,7 +519,7 @@ def _write_workshop_library(root: Path) -> None:
     _write(
         root / "standards" / "hinge" / "presets.json", json.dumps({"presets": {"standard": {"params": {"pin": 3.0}}}})
     )
-    _write(root / "parts" / "lid" / "__init__.py", "from .lid import LidParams, create_lid\n")
+    _write(root / "parts" / "lid" / "__init__.py", "from .lid import LidParams, create\n")
     _write(
         root / "parts" / "lid" / "lid.py",
         "__role__ = 'component'\n"
@@ -532,7 +532,7 @@ def _write_workshop_library(root: Path) -> None:
         "class LidParams:\n"
         "    width: float = param(40.0, unit='mm')\n"
         "    hinge: HingeParams = group(HingeParams, preset='standard')\n"
-        "def create_lid(params: LidParams):\n"
+        "def create(params: LidParams):\n"
         "    import standards.hinge.hinge as hinge_module\n"
         "    return (params.hinge.pin, shared_math.SCALE, hinge_module.__name__, hasattr(json, 'dumps'))\n",
     )
@@ -561,12 +561,12 @@ def test_library_imported_by_namespace_resolves_its_own_imports(
         consumer / "box" / "box.py",
         "from dataclasses import dataclass\n"
         "from slidercad import group, param\n"
-        "from workshop.parts.lid import LidParams, create_lid\n"
+        "from workshop.parts.lid import LidParams, create as create_lid\n"
         "@dataclass\n"
         "class BoxParams:\n"
         "    depth: float = param(20.0, unit='mm')\n"
         "    lid: LidParams = group(LidParams)\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return create_lid(params.lid)\n",
     )
 
@@ -580,8 +580,8 @@ def test_library_imported_by_namespace_resolves_its_own_imports(
     try:
         state.discover_models()
         _meta, mod = state.load_model_module("garage/box")
-        # The lazy import inside create_lid runs here, after loading has finished.
-        assert mod.create_box(mod.BoxParams()) == (3.0, 2, "workshop.standards.hinge.hinge", True)
+        # The lazy import inside create runs here, after loading has finished.
+        assert mod.create(mod.BoxParams()) == (3.0, 2, "workshop.standards.hinge.hinge", True)
         assert type(mod.BoxParams().lid.hinge).__module__ == "workshop.standards.hinge.hinge"
 
         lid = {f["name"]: f for f in state.get_schema("garage/box")["fields"]}["lid"]
@@ -629,7 +629,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(tmp_path:
         "@dataclass\n"
         "class BoxParams:\n"
         "    width: float = param(10.0, unit='mm')\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return CLIP_OK + HELPER_OK\n",
     )
 
@@ -645,7 +645,7 @@ def test_library_namespace_never_shadows_active_library_local_packages(tmp_path:
         state.discover_models()
         # First load: user's utils/ and components/ must win over the registered libraries.
         _meta, mod = state.load_model_module("user/box")
-        assert mod.create_box(mod.BoxParams()) == 49
+        assert mod.create(mod.BoxParams()) == 49
 
         # Re-activating the same library must not pop user's already-loaded utils/components.
         state.libraries.activate("user")
@@ -697,7 +697,7 @@ def test_requires_source_takes_precedence_over_sourceless_id_match(tmp_path: Pat
         "@dataclass\n"
         "class ModelParams:\n"
         "    x: float = 1.0\n"
-        "def create_model(params: ModelParams):\n"
+        "def create(params: ModelParams):\n"
         "    return ORIGIN\n",
     )
 
@@ -812,7 +812,7 @@ def test_worker_suppresses_top_level_register_libraries(tmp_path: Path, cad_warm
         "@dataclass\n"
         "class BoxParams:\n"
         "    w: float = param(10.0, unit='mm')\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return CLIP\n",
     )
 
@@ -822,7 +822,7 @@ def test_worker_suppresses_top_level_register_libraries(tmp_path: Path, cad_warm
         state.discover_models()
         _meta, mod = state.load_model_module("user/box")
         assert mod.RESOLVED == {}
-        assert mod.create_box(mod.BoxParams()) == 99
+        assert mod.create(mod.BoxParams()) == 99
         assert "unregistered_sib" not in sys.modules
         assert getattr(sys, "_slidercad_worker", False) is False
     finally:

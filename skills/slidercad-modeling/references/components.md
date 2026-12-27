@@ -8,7 +8,7 @@ components.
 
 - A module-level `__role__ = "component"` declaration. This is what makes it a
   component — the folder it lives in does not.
-- Its own `<Name>Params` and `create_<name>(...)`, exactly as a model has.
+- Its own `<Name>Params` and `create(params)`, exactly as a model has.
 - Optional `presets.json` beside it.
 
 Place it wherever the library's layout suggests: `components/<name>/<name>.py`
@@ -44,7 +44,16 @@ The `group` helper comes from `slidercad`.
   `preset=`.
 - An optional group that is off by default (`enabled=False`) starts from its
   `preset=` and `params=` when the user or a preset switches it on.
-- Import the component's params class and `create_` function.
+- Import the component's params class, and its `create` under a name of its own:
+  `from components.pull_tab import PullTabParams, create as create_pull_tab`.
+  `slidercad-cli show <component>` prints the line that works for it. Without an
+  `__init__.py` that re-exports the names, the path repeats the component's name
+  (`components.pull_tab.pull_tab`).
+    - Never write a bare `import create`: it and the model's own `create`
+      replace each other, and the model builds the wrong part or calls itself
+      forever.
+    - Do not import the module instead (`from components import pull_tab`): a
+      variable called `pull_tab` would hide it.
 - When the params class is defined in a discovered component of the same library
   or another registered library (imported via its library namespace, e.g.
   `from slidercad_models.components.pull_tab import PullTabParams`), SliderCAD
@@ -68,10 +77,10 @@ Store only values that differ.
 ## Reference geometry
 
 A component opened on its own often needs something to show it against, such as
-the wall it attaches to. Build that in `preview_<stem>`, as
-[`model_contract.md`](model_contract.md#reference-geometry-preview_stem)
-describes. `create_<stem>` returns only the printable part, whether or not a
-host passed it placement arguments.
+the wall it attaches to. Build that in `reference`, as
+[`model_contract.md`](model_contract.md#reference-geometry-reference) describes.
+`create` returns only the printable part, whether or not a host passed it
+placement arguments.
 
 ## Spec, helper, or plain parameters?
 
@@ -106,8 +115,7 @@ holds **geometry**; the rules for each are in
   starts. A model preset's `component_presets` overrides it, and the user's pick
   overrides both.
 - Geometry for the object goes in a component named for the object
-  (`rack_rails`, not `equipment_rack`), so the `<Stem>Params` classes never
-  collide.
+  (`rack_rails`, not `equipment_rack`), so their Params classes never collide.
 - A spec shares definitions, not selections: each model that links it picks its
   own preset.
 
@@ -166,7 +174,7 @@ class MountParams:
     lug: QuarterTurnLugParams = group(QuarterTurnLugParams, bind={"profile": "profile"})
 
 
-# Inside create_mount(params): params.lug.profile is params.profile.
+# Inside create(params): params.lug.profile is params.profile.
 insert(create_quarter_turn_lug(params.lug))
 ```
 
@@ -210,11 +218,12 @@ class MachineScrewParams:
     flat: ScrewHead | None = group(ScrewHead, enabled=False)
 ```
 
-Only `<Stem>Params` counts as the spec, so `ScrewHead` stays in the same file.
-Presets omit variants they do not have (or set them to `null`), and fill in all
-required fields of any variant they include. In a model, read variants with
-plain attribute access (`s.socket` or `getattr(s, p.head)`) and grey out presets
-that lack the selected variant with `compatible=`:
+A spec has one class whose name ends in `Params`, so `ScrewHead` can stay in the
+same file but could not be called `ScrewHeadParams`. Presets omit variants they
+do not have (or set them to `null`), and fill in all required fields of any
+variant they include. In a model, read variants with plain attribute access
+(`s.socket` or `getattr(s, p.head)`) and grey out presets that lack the selected
+variant with `compatible=`:
 
 ```python
 from typing import Literal
@@ -297,7 +306,7 @@ class RackRailsParams:
     units: int = param(2, unit="U", min=1, max=12)
 
 
-def create_rack_rails(params: RackRailsParams) -> Part:
+def create(params: RackRailsParams) -> Part:
     rack = params.rack
     width = (rack.panel_width - rack.rail_opening) / 2
     rail = Box(width, 2.0, params.units * rack.unit_height, align=Align.MIN)
@@ -345,7 +354,7 @@ class FingerTabParams:
     width: float = param(16.0, unit="mm", min=8.0, max=40.0, step=0.1)
 
 
-def create_finger_tab(
+def create(
     params: FingerTabParams,
     *,
     x_attach: float = 0.0,
@@ -365,7 +374,7 @@ def create_finger_tab(
     return tab.part
 
 
-def preview_finger_tab(params: FingerTabParams) -> Part:
+def reference(params: FingerTabParams) -> Part:
     """Show the wall the tab attaches to."""
     wall = Pos(-2.0, 0, 0) * Box(
         4.0,
@@ -384,9 +393,9 @@ def export_filename(params: FingerTabParams) -> str:
 `components/finger_tab/__init__.py`:
 
 ```python
-from .finger_tab import FingerTabParams, create_finger_tab
+from .finger_tab import FingerTabParams, create
 
-__all__ = ["FingerTabParams", "create_finger_tab"]
+__all__ = ["FingerTabParams", "create"]
 ```
 
 `components/finger_tab/presets.json`:
@@ -418,7 +427,7 @@ from build123d import *
 from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
-from components.finger_tab import FingerTabParams, create_finger_tab
+from components.finger_tab import FingerTabParams, create as create_finger_tab
 
 
 @dataclass
@@ -429,7 +438,7 @@ class TrayLidParams:
     tab: FingerTabParams | None = group(FingerTabParams, params={"length": 10.0})
 
 
-def create_tray_lid(params: TrayLidParams) -> Part:
+def create(params: TrayLidParams) -> Part:
     with BuildPart() as lid:
         Box(
             params.length,

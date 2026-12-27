@@ -1,7 +1,7 @@
 """Import a model's file and run its code.
 
-A parametric model is imported once and its create_<name>(params) entrypoint called per
-build. A plain script (no Params dataclass) does its work at import time; its geometry is
+A parametric model is imported once and its create(params) entrypoint called per
+build. A plain script (no such function) does its work at import time; its geometry is
 whatever it passes to show() / show_object(), or failing that a top-level variable.
 
 All model code runs inside running(), which turns import failures into messages a model
@@ -22,6 +22,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from slidercad._typing import safe_signature
 
 from . import cad_warmup, coercion, discovery, import_diagnostics, library_isolation, schema, tessellate
 
@@ -206,15 +208,14 @@ def load(
     return module, captured
 
 
-def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
-    """Return the optional `preview_<stem>(params)` callable on `module`, or None."""
-    stem = Path(meta["path"]).stem
-    fn = getattr(module, discovery.preview_name(stem), None)
+def resolve_preview_entrypoint(module: Any) -> Any:
+    """Return the optional `reference(params)` callable on `module`, or None."""
+    fn = getattr(module, discovery.REFERENCE, None)
     return fn if callable(fn) else None
 
 
 def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None, Any]:
-    """Return a parametric model's `create_<stem>` function and its `<Stem>Params` dataclass (if any)."""
+    """Return a parametric model's `create` function and its Params dataclass (if any)."""
     entrypoint_name = str(meta.get("entrypoint") or "").strip()
 
     func = None
@@ -224,8 +225,7 @@ def resolve_entrypoints(meta: dict[str, Any], module: Any) -> tuple[type | None,
         if func is None:
             raise AttributeError(f"Entrypoint {entrypoint_name} not found in {meta['path']}")
 
-    # The Params class is whatever discovery matched by name: `<Stem>Params`, in any capitalisation.
-    # Nothing is inferred from annotations or other classes in the module.
+    # Discovery read the Params class from the source: what `create` is annotated with, or a spec's only one.
     params_cls = None
     if meta.get("params_class") and hasattr(module, meta["params_class"]):
         candidate = getattr(module, meta["params_class"])
@@ -244,7 +244,7 @@ def call_entrypoint(func: Any, params_cls: type | None, params_dict: dict[str, A
     if params_cls is not None:
         params_obj = coercion.instantiate_dataclass(params_cls, params_dict)
         return func(params_obj), params_obj
-    sig = inspect.signature(func)
+    sig = safe_signature(func)
     hints = schema.safe_get_type_hints(func)
     kwargs = {}
     for name, p in sig.parameters.items():

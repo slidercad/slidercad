@@ -7,7 +7,7 @@ from .gridfinity_base import (
     GRIDFINITY_UNIT_XY,
     GridfinityBaseParams,
     compute_gridfinity_footprint,
-    create_gridfinity_base,
+    create,
 )
 
 __all__ = [
@@ -17,5 +17,5 @@ __all__ = [
     "GRIDFINITY_UNIT_XY",
     "GridfinityBaseParams",
     "compute_gridfinity_footprint",
-    "create_gridfinity_base",
+    "create",
 ]

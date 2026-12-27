@@ -39,7 +39,7 @@ class PegParams:
     lip: LipParams = group(LipParams)
     pin: PinParams = group(PinParams, preset="thin", compatible=lambda s, p: s.d < p.width or "too thick")
 
-def create_peg(p: PegParams):
+def create(p: PegParams):
     if p.width == 13:
         raise KeyError("unlucky")
     return Shape(p.width)
@@ -123,7 +123,7 @@ def test_limits_the_wrong_way_round_are_said_once(
 ) -> None:
     source = (
         f"{_SHAPE}\n@dataclass\nclass BoxParams:\n    width: float = param(10.0, {limits})\n\n"
-        "def create_box(p: BoxParams):\n    return Shape(p.width)\n"
+        "def create(p: BoxParams):\n    return Shape(p.width)\n"
     )
     warned = [c for c in _checks(_write_model(tmp_path, "box", source)) if c["severity"] != "ok"]
     assert [(c["code"], c["path"], c["message"]) for c in warned] == [
@@ -221,11 +221,11 @@ def test_reference_geometry_is_built_for_every_preset(
 class BoxParams:
     width: float = param(10.0)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     p.is_built = True
     return Shape(p.width)
 
-def preview_box(p: BoxParams):
+def reference(p: BoxParams):
     assert p.is_built, "not the params that the part was built from"
     if p.width == 30:
         raise KeyError("no room")

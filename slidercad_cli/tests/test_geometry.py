@@ -65,9 +65,9 @@ def test_only_what_is_printed_has_to_lie_on_the_bed(low: float, where: str) -> N
 
 @pytest.mark.cad
 def test_check_does_not_ask_a_component_to_lie_on_the_bed(tmp_path: Path) -> None:
-    source = "from build123d import Box, Pos\n\ndef create_{stem}():\n    return Pos(0, 0, 20) * Box(1, 1, 1)\n"
-    _write_model(tmp_path, "floating", source.format(stem="floating"))
-    _write_model(tmp_path, "insert", '__role__ = "component"\n' + source.format(stem="insert"))
+    source = "from build123d import Box, Pos\n\ndef create():\n    return Pos(0, 0, 20) * Box(1, 1, 1)\n"
+    _write_model(tmp_path, "floating", source)
+    _write_model(tmp_path, "insert", '__role__ = "component"\n' + source)
 
     _, report = check.run_check([tmp_path])
 
@@ -96,7 +96,7 @@ def test_what_is_outside_the_solids_is_counted(tmp_path: Path) -> None:
 
     source = (
         "from build123d import Box, Compound, Pos, Wire\n\n"
-        "def create_part():\n    return Compound([(Pos(0, 0, 5) * Box(9, 9, 10)).solid(), Wire.make_circle(9)])\n"
+        "def create():\n    return Compound([(Pos(0, 0, 5) * Box(9, 9, 10)).solid(), Wire.make_circle(9)])\n"
     )
     _write_model(tmp_path, "part", '__role__ = "component"\n' + source)
     _, report = check.run_check([tmp_path])

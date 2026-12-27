@@ -528,11 +528,14 @@ export interface ModelDetailResponse {
  * UI banner or a future command-line check to share.
  */
 export interface ModelDiagnostic {
-	/** code is entrypoint-misnamed, entrypoint-missing or params-misnamed. */
+	/**
+	 * code is entrypoint-misnamed, entrypoint-missing, entrypoint-uncallable, create-shadowed or
+	 * reference-misnamed.
+	 */
 	code: string;
 	/** message says what to do, in a sentence naming the fix. */
 	message: string;
-	/** symbol is the name in the file the hint is about. */
+	/** symbol is the name in the file the hint is about; the module imported for create-shadowed. */
 	symbol: string;
 	suggested: string;
 }
@@ -563,8 +566,8 @@ export interface ModelInfo {
 	parametric?: boolean;
 	parse_error?: string;
 	/**
-	 * diagnostics are naming near misses discovery noticed, such as a `build`
-	 * function that would be an entrypoint if it were `create_<stem>`.
+	 * diagnostics are what discovery noticed that keeps SliderCAD from using the file as its
+	 * author meant, such as a `build` function that would be the entrypoint if it were `create`.
 	 */
 	diagnostics?: ModelDiagnostic[];
 	tags?: string[];

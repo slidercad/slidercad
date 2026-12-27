@@ -135,7 +135,7 @@ func TestStarterModelSourceUsesReadableName(t *testing.T) {
 	for _, want := range []string{
 		`"""Cable Clip — parametric build123d model."""`,
 		"class CableClipParams:",
-		"def create_cable_clip(",
+		"def create(params: CableClipParams):",
 		`part.label = "Cable Clip"`,
 	} {
 		if !strings.Contains(src, want) {
@@ -183,7 +183,7 @@ func TestScaffoldRoleValidation(t *testing.T) {
 	if !strings.Contains(src, `__role__ = "spec"`) || !strings.Contains(src, "class ExtrusionProfileParams:") {
 		t.Fatalf("unexpected spec scaffold source:\n%s", src)
 	}
-	if strings.Contains(src, "def create_") || strings.Contains(src, "build123d") {
+	if strings.Contains(src, "def create(") || strings.Contains(src, "build123d") {
 		t.Fatalf("spec scaffold must hold values only, got:\n%s", src)
 	}
 	if strings.Contains(src, "param(40") || strings.Contains(src, "param(\n        40") {

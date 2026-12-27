@@ -79,16 +79,15 @@
       `internal/setup/cad-requirements.txt`.
     - **Progressive contract & DX philosophy**:
         - **Plain Python first, progressive power tools:** Keep the entry floor
-          at vanilla `build123d` (Tier 1 scripts, Tier 2 typed `create_<stem>`
+          at vanilla `build123d` (Tier 1 scripts, Tier 2 typed `create`
           functions with zero imports, flat Tier 3 `@dataclass` + optional
-          `param()`). Geometry inside `create_<stem>` must stay ordinary
-          `build123d`.
+          `param()`). Geometry inside `create` must stay ordinary `build123d`.
         - **SDK complexity budget:** Treat reusable-library features
           (`__role__`, `spec`, `group(...)` keywords, preset layering) as opt-in
           power tools. Before adding a new declarative keyword, special role
           rule, or metaprogramming hook to `slidercad` or
           `docs/MODEL_CONTRACT.md`, confirm the UI genuinely requires it and
-          ordinary Python inside `create_<stem>` cannot express it.
+          ordinary Python inside `create` cannot express it.
         - **Two-track onboarding & docs:** Keep "writing a model" (minimal,
           low-ceremony first) clearly separated from "building reusable
           libraries" (components, specs, `bind`, `library.json`, preset

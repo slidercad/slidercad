@@ -61,7 +61,7 @@ def test_model_load_reports_where_a_moved_import_went(tmp_path: Path) -> None:
         "@dataclass\n"
         "class BinParams:\n"
         "    units: int = 2\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return None\n",
     )
 
@@ -92,7 +92,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(tmp_path: Path,
         "@dataclass\n"
         "class ClipParams:\n"
         "    width: float = 10.0\n"
-        "def create_clip(params: ClipParams):\n"
+        "def create(params: ClipParams):\n"
         "    return params\n",
     )
 
@@ -116,7 +116,7 @@ def test_stale_pycache_namespace_package_diagnostic_and_recovery(tmp_path: Path,
         "@dataclass\n"
         "class BinParams:\n"
         "    width: float = 20.0\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return params\n",
     )
 
@@ -163,7 +163,7 @@ def test_stale_empty_namespace_dir_also_surfaces_moved_module_hint(tmp_path: Pat
         "@dataclass\n"
         "class BinParams:\n"
         "    units: int = 2\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return None\n",
     )
 
@@ -195,7 +195,7 @@ def test_real_package_missing_symbol_not_flagged_as_stale_namespace(tmp_path: Pa
         "@dataclass\n"
         "class BinParams:\n"
         "    units: int = 2\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return None\n",
     )
 
@@ -234,7 +234,7 @@ def test_build_shape_enriches_lazy_cross_library_import_failure(tmp_path: Path, 
         "@dataclass\n"
         "class LazyBoxParams:\n"
         "    width: float = 10.0\n"
-        "def create_lazy_box(params: LazyBoxParams):\n"
+        "def create(params: LazyBoxParams):\n"
         "    from components.clip import VAL\n"
         "    return VAL\n",
     )

@@ -18,7 +18,6 @@ from dataclasses import MISSING, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast, get_args, get_origin, overload
 
-from ._naming import is_params_name
 from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
 from .dynamic import check_function, is_dynamic
@@ -27,22 +26,10 @@ from .when import check_when_shape
 T = TypeVar("T")
 
 
-def _module_stem(module: Any) -> str:
-    """The file stem of ``module``, falling back to the last segment of ``__name__``."""
-    file_path = getattr(module, "__file__", None)
-    if isinstance(file_path, str) and file_path:
-        stem = Path(file_path).stem
-        if stem and stem != "__init__":
-            return stem
-    return str(getattr(module, "__name__", "")).rsplit(".", 1)[-1]
-
-
 def is_spec(cls: type) -> bool:
-    """Whether ``cls`` is the ``<Stem>Params`` class of a module that declares ``__role__ = "spec"``."""
+    """Whether ``cls`` is the ``*Params`` dataclass of a module that declares ``__role__ = "spec"``."""
     module = sys.modules.get(getattr(cls, "__module__", ""))
-    if getattr(module, "__role__", None) != "spec":
-        return False
-    return is_params_name(cls.__name__, _module_stem(module))
+    return getattr(module, "__role__", None) == "spec" and is_dataclass(cls) and cls.__name__.endswith("Params")
 
 
 def _name(cls: Any) -> str:

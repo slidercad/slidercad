@@ -124,7 +124,7 @@ PARAMETRIC_SRC = (
     "@dataclass\n"
     "class BinParams:\n"
     "    units: int = 2\n"
-    "def create_bin(params: BinParams):\n"
+    "def create(params: BinParams):\n"
     "    return None\n"
 )
 

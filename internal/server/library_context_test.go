@@ -266,7 +266,7 @@ func TestReadOnlyLibraryAllowsUserWork(t *testing.T) {
 class LidParams:
     diameter: float = 150.0
 
-def create_lid(params: LidParams):
+def create(params: LidParams):
     return None
 `)
 	shipped := `{"preferred":"medium","presets":{"medium":{"label":"Medium","params":{"diameter":120.0}}}}`

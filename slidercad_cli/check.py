@@ -65,7 +65,7 @@ class _Built(NamedTuple):
     result: Any
     file_stem: str
     seconds: float
-    reference: Any  # the geometry of `preview_<stem>`, None when there is none
+    reference: Any  # the geometry of `reference(params)`, None when there is none
 
 
 def _starts(values: Sequence[_Values], settings: Sequence[str]) -> list[sliders.Start]:
@@ -238,7 +238,7 @@ def _check_spec(
     add: _AddCheck,
     settings: Sequence[str] = (),
 ) -> None:
-    """Verify a spec rejects `base` and coerces each preset into `<Stem>Params`.
+    """Verify a spec rejects `base` and coerces each preset into its Params class.
 
     `settings` are what was changed from the preset, for messages.
     """

@@ -234,7 +234,7 @@ func TestServerShutdownWithActiveWatcherEdits(t *testing.T) {
 
 	libDir := t.TempDir()
 	pyFile := filepath.Join(libDir, "box.py")
-	writeTestFile(t, pyFile, "def create_box(): return None\n")
+	writeTestFile(t, pyFile, "def create(): return None\n")
 
 	serveLibraries(t, srv, config.Library{ID: "lib", Name: "Lib", Path: libDir})
 

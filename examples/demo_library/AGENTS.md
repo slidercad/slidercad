@@ -18,7 +18,8 @@ model's ID comes from its path. These are conventions, not rules:
   `README.md` beside it. Models are what a library is for, so they sit where you
   look first.
 - `components/<component_name>/<component_name>.py`: reusable parts that models
-  import, with an `__init__.py` re-exporting the public names.
+  import, with an `__init__.py` re-exporting the public names, `create` among
+  them.
 - `specs/<spec_name>/<spec_name>.py`: specs, the measured size of something a
   model has to fit (such as a magnet), which models link and never print.
 
@@ -39,6 +40,12 @@ move freely.
 
 ## Rules
 
+- The function that builds a model or component is called `create` in every
+  file, and its first argument is annotated with the file's `@dataclass`:
+  `def create(params: PullTabParams)`. An optional `reference(params)` returns
+  what the part fits against, which is shown and never exported.
+- Import a component's `create` under a name of its own, never bare:
+  `from components.pull_tab import PullTabParams, create as create_pull_tab`.
 - Declare parameters with helpers from the `slidercad` Python package (`param`,
   `param_list`, `group`, `load_preset`, `main`, `register_libraries`,
   `run_model`) — bundled in SliderCAD and available on PyPI
@@ -48,9 +55,10 @@ move freely.
   `components/` across libraries.
 - A reusable part declares `__role__ = "component"` at module level. The folder
   it sits in does not make it one.
-- A spec declares `__role__ = "spec"`. It holds values only: fields without
-  defaults, complete presets, no `build123d` and no `create_<stem>`. Models link
-  it with `group(Spec, preset="<key>")` and keep their own fit clearances.
+- A spec declares `__role__ = "spec"`. It holds values only: one `*Params`
+  `@dataclass` with fields without defaults, complete presets, no `build123d`,
+  no `create` and no `reference`. Models link it with
+  `group(Spec, preset="<key>")` and keep their own fit clearances.
 - A support module that would otherwise look like a model declares
   `__role__ = "helper"`.
 - Every non-spec model or component should give its `"base"` preset a clear

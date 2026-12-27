@@ -10,13 +10,14 @@ and STL/STEP/3MF exports into the library's ``exports/`` folder.
 from __future__ import annotations
 
 import argparse
+import inspect
 import types
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import is_dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from ._naming import canonical_params_name, entrypoint_name, is_params_name, preview_name
+from ._typing import safe_get_type_hints, safe_signature
 from .class_presets import load_preset
 from .libraries import _find_current_library_root, caller_frame
 from .params import _read_presets_doc
@@ -275,14 +276,15 @@ def run_model(
     return exported
 
 
-def _find_params_class(ns: dict[str, Any], stem: str) -> type | None:
-    """Return the module's ``<Stem>Params`` dataclass, preferring exact canonical casing."""
-    canonical = canonical_params_name(stem)
-    if isinstance(ns.get(canonical), type) and is_dataclass(ns[canonical]):
-        return ns[canonical]
-    for name, val in ns.items():
-        if isinstance(val, type) and is_dataclass(val) and is_params_name(name, stem):
-            return val
+def _params_class(create_fn: Callable[..., Any], module_name: Any) -> type | None:
+    """The dataclass of the model's own module that ``create``'s first positional parameter is annotated with."""
+    positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    first = next(iter(safe_signature(create_fn).parameters.values()), None)
+    if first is None or first.kind not in positional:
+        return None
+    annotation = safe_get_type_hints(create_fn).get(first.name)
+    if isinstance(annotation, type) and is_dataclass(annotation) and annotation.__module__ == module_name:
+        return annotation
     return None
 
 
@@ -324,16 +326,15 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
     if ns.get("__role__") == "spec":
         raise ValueError(f"{caller_file.name} is a spec (values only) and has no geometry to build.")
 
-    create_name = entrypoint_name(stem)
-    create_fn = ns.get(create_name)
+    create_fn = ns.get("create")
     if create_fn is None:
-        raise AttributeError(f"{caller_file.name} defines no {create_name}() entrypoint.")
+        raise AttributeError(f"{caller_file.name} defines no create() entrypoint.")
     if not callable(create_fn):
-        raise TypeError(f"{caller_file.name}: {create_name} is not callable.")
+        raise TypeError(f"{caller_file.name}: create is not callable.")
 
-    params_cls = _find_params_class(ns, stem)
+    params_cls = _params_class(create_fn, ns.get("__name__"))
     export_filename_fn = ns.get("export_filename")
-    preview_fn = ns.get(preview_name(stem))
+    reference_fn = ns.get("reference")
 
     parser = argparse.ArgumentParser(prog=caller_file.name)
     parser.add_argument(
@@ -371,7 +372,7 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
     parser.add_argument(
         "--no-preview",
         action="store_true",
-        help="Skip preview_<stem> context geometry even when showing.",
+        help="Skip the reference() context geometry even when showing.",
     )
 
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -405,7 +406,7 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
         part = create_fn()
 
     if part is None:
-        print(f"{caller_file.name}: {create_name}() returned None (no geometry).")
+        print(f"{caller_file.name}: create() returned None (no geometry).")
         return []
 
     if callable(export_filename_fn):
@@ -416,8 +417,8 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
         out_stem = stem
 
     preview = None
-    if not args.no_show and not args.no_preview and callable(preview_fn):
-        preview = preview_fn(params) if params_cls is not None else preview_fn()
+    if not args.no_show and not args.no_preview and callable(reference_fn):
+        preview = reference_fn(params) if params_cls is not None else reference_fn()
 
     return run_model(
         part,

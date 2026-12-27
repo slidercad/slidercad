@@ -45,7 +45,7 @@ func folderServer(t *testing.T, extra ...config.Library) (*Server, string, *fake
 	return srv, root, trash
 }
 
-const testModel = "def create_bin(): return None\n"
+const testModel = "def create(): return None\n"
 
 func createFolder(srv *Server, library, parent, name string) (int, string) {
 	rec := serve(srv, http.MethodPost, "/api/libraries/"+library+"/folders",
@@ -304,7 +304,7 @@ func TestDeleteFolderMovesItToTheTrash(t *testing.T) {
 func TestFolderContentsReportUserPresets(t *testing.T) {
 	srv, root, _ := folderServer(t)
 	writeTestFile(t, filepath.Join(root, "shelf", "bin", "bin.py"),
-		"from dataclasses import dataclass\n\n@dataclass\nclass BinParams:\n    width: int = 1\n\ndef create_bin(params: BinParams): return None\n")
+		"from dataclasses import dataclass\n\n@dataclass\nclass BinParams:\n    width: int = 1\n\ndef create(params: BinParams): return None\n")
 	mustServe(t, srv, http.MethodPost, modelPath("lib/shelf/bin", "/presets"),
 		map[string]any{"label": "Mine", "params": map[string]any{"width": 2}, "scope": "user"})
 

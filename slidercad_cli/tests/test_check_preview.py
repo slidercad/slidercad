@@ -27,12 +27,12 @@ _BOX = (
 class BoxParams:
     width: float = param(10.0, max=50.0)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     if p.width == 13:
         raise KeyError("unlucky")
     return Shape(p.width)
 
-def preview_box(p: BoxParams):
+def reference(p: BoxParams):
     return Shape(p.width * 2)
 """
 )
@@ -197,8 +197,8 @@ def test_the_real_picture_is_the_one_preview_draws(tmp_path: Path, capsys: pytes
     pytest.importorskip("numpy")
     source = (
         "from build123d import Box, Pos\n\n"
-        "def create_block(width: float = 10.0):\n    return Pos(0, 0, 5) * Box(width, 10, 10)\n\n"
-        "def preview_block(width: float = 10.0):\n    return Pos(0, 20, 5) * Box(width, 10, 10)\n"
+        "def create(width: float = 10.0):\n    return Pos(0, 0, 5) * Box(width, 10, 10)\n\n"
+        "def reference(width: float = 10.0):\n    return Pos(0, 20, 5) * Box(width, 10, 10)\n"
     )
     model = str(_write_model(tmp_path, "block", source))
     checked, previewed = tmp_path / "checked.png", tmp_path / "previewed.png"

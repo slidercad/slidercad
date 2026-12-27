@@ -17,7 +17,7 @@ _BOX = (
     "@dataclass\n"
     "class BoxParams:\n"
     "    width: float = param(10.0, max=50.0)\n\n"
-    "def create_box(p: BoxParams):\n"
+    "def create(p: BoxParams):\n"
     "    return p\n\n"
     "def export_filename(p: BoxParams):\n"
     "    return f'box_{p.width:.0f}'\n"
@@ -60,7 +60,7 @@ def test_with_refuses_what_it_cannot_apply(
     message: str,
 ) -> None:
     _write_model(tmp_path, "box", _BOX, _PRESETS)
-    _write_model(tmp_path, "other", _BOX.replace("Box", "Other").replace("create_box", "create_other"))
+    _write_model(tmp_path, "other", _BOX.replace("Box", "Other"))
     monkeypatch.chdir(tmp_path)
 
     assert cli_main(arguments) == 2

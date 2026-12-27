@@ -30,7 +30,7 @@ from slidercad import param
 class EarParams:
     size: float = param(10.0, max=lambda p: p.limit)
     limit: float = param(6.0)
-def create_ear(params: EarParams):
+def create(params: EarParams):
     return params
 """
 
@@ -62,7 +62,7 @@ class BoxParams:
     bad: float = param(1.0, max=lambda p: True, min=lambda p: float("nan"))
     broken: float = param(1.0, when=lambda p: p.nothing)
 
-def create_box(params: BoxParams):
+def create(params: BoxParams):
     return params
 """
 
@@ -231,7 +231,7 @@ def test_models_without_functions_answer_empty(
     model = (
         "from dataclasses import dataclass\nfrom slidercad import param\n"
         "@dataclass\nclass PlainParams:\n    w: float = param(1.0, max=5)\n"
-        "def create_plain(params: PlainParams):\n    return params\n"
+        "def create(params: PlainParams):\n    return params\n"
     )
     root = tmp_path / "lib"
     _write(root / "plain.py", model)
@@ -261,7 +261,7 @@ def test_a_function_inside_a_list_item_fails_the_model_with_422(
         "from dataclasses import dataclass\nfrom slidercad import param, param_list\n"
         "@dataclass\nclass HoleParams:\n    d: float = param(2.0, max=lambda p: 5)\n"
         "@dataclass\nclass PlateParams:\n    holes: list[HoleParams] = param_list(list)\n"
-        "def create_plate(params: PlateParams):\n    return params\n"
+        "def create(params: PlateParams):\n    return params\n"
     )
     root = tmp_path / "lib"
     _write(root / "plate.py", model)
@@ -345,7 +345,7 @@ class LatchParams:
         compatible=lambda s, p: getattr(s, p.head) is not None or f"No {p.head} head listed",
     )
 
-def create_latch(params: LatchParams):
+def create(params: LatchParams):
     return params
 """
     root = tmp_path / "lib"

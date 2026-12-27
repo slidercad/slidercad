@@ -17,6 +17,7 @@ from types import ModuleType
 from typing import Any, NamedTuple
 
 import slidercad
+from slidercad._typing import safe_signature
 
 from . import workspace
 
@@ -25,6 +26,8 @@ _TEXT_MEMBER_LIMIT = 40
 _TEXT_WIDTH = 100
 # What Python puts before the names in an evaluated annotation: `build123d.topology.one_d.Edge`.
 _QUALIFIER = re.compile(r"\b(?:build123d|slidercad|collections|typing)(?:\.[a-z_]\w*)*\.(?=\w)")
+# How a name imported only for type checkers prints: `ForwardRef('Part', owner=<function split at 0x7f...>)`.
+_FORWARD_REF = re.compile(r"""ForwardRef\((['"])(?P<name>.*?)\1(?:, \w+=.*?)?\)(?=[\s,|\]]|$)""")
 
 
 class _Symbol(NamedTuple):
@@ -181,7 +184,8 @@ def _kind(symbol: _Symbol) -> str:
 
 def _annotation_source(annotation: Any) -> str:
     """An annotation as its author wrote it: `Edge | None`, without quotes or module names."""
-    return _QUALIFIER.sub("", annotation if isinstance(annotation, str) else inspect.formatannotation(annotation))
+    text = annotation if isinstance(annotation, str) else inspect.formatannotation(annotation)
+    return _QUALIFIER.sub("", _FORWARD_REF.sub(r"\g<name>", text))
 
 
 def _default_source(value: Any) -> str:
@@ -199,8 +203,8 @@ def _default_source(value: Any) -> str:
 def _signature(function: Callable[..., Any], *, drop_first: bool = False, returns: bool = True) -> str | None:
     """The signature as source code, or None when Python cannot tell it."""
     try:
-        signature = inspect.signature(function)
-    except (NameError, TypeError, ValueError):  # NameError: an annotation imported only for type checkers
+        signature = safe_signature(function)
+    except (TypeError, ValueError):
         return None
     parameters = list(signature.parameters.values())
     if drop_first and parameters and parameters[0].kind is not inspect.Parameter.VAR_POSITIONAL:

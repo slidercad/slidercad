@@ -13,6 +13,7 @@ from typing import Any, overload
 import pytest
 import slidercad
 
+from slidercad_cli import doc
 from slidercad_cli.__main__ import main as cli_main
 
 _REQUIRED_KEYS = {
@@ -353,3 +354,11 @@ def test_real_overloads_enums_and_metaclass_constants(capsys: pytest.CaptureFixt
 def test_real_misspelt_attribute(capsys: pytest.CaptureFixture[str]) -> None:
     assert "build123d.Part.split" in _doc_error(capsys, "Part.splitt")
     _doc_error(capsys, "build123d.sys")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="older versions evaluate annotations at definition")
+def test_hints_for_type_checkers_only_read_as_source() -> None:
+    signature = "(a: Part, b: list[Part] = 1, c: dict[str, Edge | None] = 2) -> Part"
+    namespace: dict[str, Any] = {}
+    exec(compile(f"def split{signature}: ...", "<doc>", "exec", dont_inherit=True), namespace)  # noqa: S102
+    assert doc._signature(namespace["split"]) == signature
