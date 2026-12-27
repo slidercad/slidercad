@@ -287,7 +287,7 @@ def test_a_spawned_process_uses_the_bundled_sdk(tmp_path: Path, monkeypatch: pyt
     context = multiprocessing.get_context("spawn")
     setup = (libraries, str(meta["id"]), lib_root)
     with ProcessPoolExecutor(1, context, initializer=try_builds._start_process, initargs=setup) as pool:
-        assert Path(pool.submit(_sdk_in_use).result()) == bundled / "slidercad" / "__init__.py"
+        assert Path(pool.submit(_sdk_in_use).result()).resolve() == (bundled / "slidercad" / "__init__.py").resolve()
 
 
 @pytest.mark.parametrize("was_closed", [False, True])

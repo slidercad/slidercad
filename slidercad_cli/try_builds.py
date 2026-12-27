@@ -137,8 +137,10 @@ def _silence_stderr() -> None:
     """Discard what is written to stderr, by the CAD kernel's own code too."""
     devnull_fd = os.open(os.devnull, os.O_WRONLY)
     if devnull_fd != 2:  # it is 2 when stderr was closed
-        os.dup2(devnull_fd, 2)
-        os.close(devnull_fd)
+        try:
+            os.dup2(devnull_fd, 2)
+        finally:
+            os.close(devnull_fd)
 
 
 def _start_process(libraries: list[dict[str, Any]], model_id: str, lib_root: Path) -> None:
