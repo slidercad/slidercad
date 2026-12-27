@@ -191,7 +191,10 @@ shows them in `ocp_viewer` / `ocp_vscode` when installed, `--preset <key>`
 builds a preset, `--export stl,3mf` writes files, `--no-show` skips the viewer
 and `--list-presets` lists the presets. From another script,
 `load_preset(BlockParams, "<key>")` returns the parameters of a preset, layered
-exactly as SliderCAD layers them.
+exactly as SliderCAD layers them. Keyword arguments change fields on top of it:
+`load_preset(BlockParams, "<key>", width=50, lug={"clearance": 0.3})`. A nested
+group takes an instance (for a spec, `load_preset(SpecParams, "<key>")`), a dict
+of only the fields to change, or `None` to switch an optional one off.
 
 For plain scripts or custom `__main__` blocks, `run_model`'s signature is
 `run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`.
@@ -212,7 +215,8 @@ Use the helpers from `slidercad`:
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI, except
   for a spec. `preset="<key>"` is required for a spec.
   `bind={"child_field": "path"}` keeps a child field equal to a value of the
-  class declaring the group, and hides it. `compatible=lambda s, p: ...` on a
+  class declaring the group, and hides it. It binds when the class is built and
+  when the source or the group is assigned. `compatible=lambda s, p: ...` on a
   spec group greys out presets that do not fit. On an optional spec
   (`Spec | None`, `enabled=False`), `preset=<function of the params>` means Auto
   (see below).

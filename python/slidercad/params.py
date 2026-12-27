@@ -13,7 +13,7 @@ import enum
 import inspect
 import json
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import MISSING, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast, get_args, get_origin, overload
@@ -341,17 +341,15 @@ def group_start(cls: type[T], metadata: Mapping[str, Any]) -> T | None:
     return _build_group_instance(cls, preset_key, overrides) if preset_key or overrides else cls()
 
 
-def _check_field_names(
-    factory: Callable[[], Any], names: set[str], option: str, *, cls: Any = None, prefix: str = ""
-) -> None:
-    """Raise ValueError for a name that is no field of the nested class.
+def _check_field_names(cls: Any, names: Iterable[str], where: str, *, prefix: str = "") -> None:
+    """Raise ValueError for a name that is no field of ``cls``.
 
-    For names further down, ``cls`` is the class that should have them and ``prefix`` its dotted path.
+    ``where`` is the call to blame, and ``prefix`` the dotted path of ``cls`` inside it.
     """
-    valid = {f.name for f in public_fields(cls or factory)}
-    if unknown := sorted(names - valid):
+    valid = {f.name for f in public_fields(cls)}
+    if unknown := sorted(str(n) for n in names if n not in valid):
         raise ValueError(
-            f"Unknown field(s) in group({_name(factory)}, {option}): {', '.join(prefix + n for n in unknown)} "
+            f"Unknown field(s) in {where}: {', '.join(prefix + n for n in unknown)} "
             f"(valid fields: {', '.join(sorted(valid)) or '(none)'})"
         )
 
@@ -366,7 +364,7 @@ def _check_overrides(
     spec. ``cls`` and ``prefix`` are the nested group being checked.
     """
     cls = cls or factory
-    _check_field_names(factory, set(overrides), "params=...", cls=cls, prefix=prefix)
+    _check_field_names(cls, overrides, f"group({_name(factory)}, params=...)", prefix=prefix)
     hints = safe_get_type_hints(cls)
     for name, value in overrides.items():
         child, _ = unwrap_optional(hints.get(name))
@@ -407,7 +405,7 @@ def _check_bind(
         raise TypeError(f'group({cls_name}) bind= must be a dict of {{"field": "source.path"}}, got {bind!r}')
     if not is_dataclass(factory):
         raise ValueError(f"group() 'bind' requires a dataclass factory, got {factory!r}")
-    _check_field_names(factory, set(bind), "bind=...")
+    _check_field_names(factory, bind, f"group({cls_name}, bind=...)")
     for target, source in bind.items():
         segments = source.split(".") if isinstance(source, str) else []
         if not segments or not all(seg.isidentifier() for seg in segments):
@@ -438,7 +436,7 @@ def _hidden_by(factory: Callable[[], Any], show: Sequence[str] | None, hide: Seq
             f"(did you mean {option}=({names!r},)?)"
         )
     listed = set(names)
-    _check_field_names(factory, listed, "...")
+    _check_field_names(factory, listed, f"group({_name(factory)}, ...)")
     return listed if option == "hide" else {f.name for f in public_fields(factory)} - listed
 
 
@@ -542,7 +540,8 @@ def group(
     the declaring class's ``profile``. A source path is read from the class that declares
     this group (``"mount.style"`` reaches into a sibling group). Bound fields are hidden,
     cannot be pinned with ``params``, and take their value whenever the declaring class is
-    built, in a script or in SliderCAD (see ``slidercad.bindings``).
+    built, in a script or in SliderCAD, and whenever a source or this group is assigned on it
+    (see ``slidercad.bindings``).
     """
     if show is not None and hide is not None:
         raise ValueError("group() accepts either 'show' or 'hide', not both")

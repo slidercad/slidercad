@@ -177,8 +177,10 @@ script (`MountParams(profile=forty)`, `replace(params, profile=forty)`),
 its own field and never needs the value passed in. A source path is read from
 the class that declares the group (`"mount.style"` reaches into a sibling
 group); its type must match the target's, and a source that can be `None` needs
-a target that can be too. Assigning `params.profile = forty` afterwards does not
-re-bind; build a new instance with `replace()`.
+a target that can be too. Assigning `params.profile = forty` or a new
+`params.lug` binds again. Changing a field inside a source group in place
+(`params.mount.style = "proud"`) does not: assign the whole group instead
+(`params.mount = replace(params.mount, style="proud")`).
 
 ### Catalog specs with optional variants
 
