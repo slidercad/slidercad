@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -179,22 +178,18 @@ def run_show(
     result["parameters"] = list(_parameters(fields, schema.get("defaults") or {}))
     result["links"] = items.component_links(state, fields, schema.get("defaults"))
 
-    if open_model is not None and open_model.preset and not result["error"]:
-        entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
-        if entry is None:
-            result["error"] = f"The preset open in SliderCAD is no longer there: {open_model.preset}"
-            return result
+    # Without its values, which the app may still be loading, there is the rest to show.
+    if open_model is not None and (open_model.preset or settings) and not result["error"]:
         try:
-            bundles = workspace.collect_component_bundles(state, fields)
-            changed = current.changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+            preset, changed = current.resolve_state(state, meta, open_model, schema=schema, listing=listing)
+        except ValueError as exc:
+            result["error"] = str(exc)
+            return result
         except Exception as exc:
             result["error"] = f"Could not compare what is on screen with its preset: {exc}"
             return result
         result["current"]["changed"] = changed
-        preset, evaluating = open_model.preset, has_geometry
-    elif open_model is not None and settings and not result["error"]:
-        result["error"] = "SliderCAD has not loaded this model's values, so there is nothing for --with to change"
-        return result
+        evaluating = has_geometry
     if evaluating and not result["error"]:
         try:
             result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings, on_screen=changed)
@@ -420,17 +415,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
 
 def run(args: Any) -> int:
     """CLI entrypoint for `slidercad-cli show`: 1 when the item could not be read in full."""
-    if args.current == bool(args.target):
-        raise workspace.SetupError("show takes an ID or a file, or --current for the model open in SliderCAD")
-    if args.current and args.preset is not None:
-        raise workspace.SetupError("--current already has the preset that is open; change its values using --with")
-    open_model = None
-    if args.current:
-        try:
-            open_model = current.read()
-        except current.NothingOpen as exc:
-            print(exc, file=sys.stderr)
-            return 2
+    open_model = current.resolve_flag(args, args.target, "an ID or a file")
     with workspace.model_output_to_stderr():
         payload = run_show(
             open_model.id if open_model else args.target,

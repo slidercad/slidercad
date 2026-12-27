@@ -225,6 +225,11 @@ While you work:
    scripts for this. `show` with it also lists the limits, hidden fields, Auto
    choices and unfit spec presets that result.
 
+    `check`, `preview` and `export` take `--current` in place of `<model>`, as
+    `show` does, to build exactly what the user has on screen: their preset and
+    unsaved values, with any `--with` on top. Use it to reproduce what they see
+    or to export it. It checks only those values, so it does not replace step 4.
+
 Once it is what you meant to build:
 
 4. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
@@ -286,9 +291,10 @@ code, and tell the user the model was checked without SliderCAD.
 
 `slidercad-cli export <model> [--preset <key>] --format stl|step|3mf` writes to
 the export folder the user set in SliderCAD. Pass `--out <dir>` only when they
-ask for another folder; if you think one is needed, ask first. Without
-SliderCAD, export to `exports/` at the root of the library. Tell the user the
-full path of each file you wrote.
+ask for another folder; if you think one is needed, ask first. To export what is
+on screen, unsaved values included, use `--current` in place of `<model>`.
+Without SliderCAD, export to `exports/` at the root of the library. Tell the
+user the full path of each file you wrote.
 
 ## When SliderCAD itself is at fault
 
@@ -345,21 +351,19 @@ disagree.
 | [`api_import_export_joints.md`](references/api_import_export_joints.md) | Import, export, joints                    |
 | [`cheatsheet_and_faq.md`](references/cheatsheet_and_faq.md)             | Best practices, design tips, FAQ          |
 
-For anything still unclear, inspect the installed library rather than guessing.
-Primitives are classes, so inspect `__init__`; operations such as `extrude` are
-functions:
+For anything still unclear, ask the installed library rather than guessing.
+`slidercad-cli doc <symbol>` prints the signature, overloads and docstring of
+any public `build123d` or `slidercad` name, from the Python that SliderCAD uses:
 
 ```bash
-<python> -c "import inspect, build123d as b; print(inspect.signature(b.Box.__init__)); print(b.Box.__doc__)"
+slidercad-cli doc Box
+slidercad-cli doc Part.split
+slidercad-cli doc param
 ```
 
-`<python>` is the one SliderCAD uses: `python_path` in its `config.json` if that
-is not empty, otherwise its managed Python. Without SliderCAD, use the library's
-`.venv` or `venv`, else `python3` (`python` on Windows). Do not install packages
-into the managed environment unless the user asks.
+A misspelt name gets suggestions, and `slidercad-cli doc build123d --json` lists
+what `build123d` exports. Do not install packages into SliderCAD's managed
+environment unless the user asks.
 
-| System  | `config.json`                                         | Managed Python                                               |
-| :------ | :---------------------------------------------------- | :----------------------------------------------------------- |
-| Windows | `%APPDATA%\slidercad\config.json`                     | `%LOCALAPPDATA%\slidercad\venv\Scripts\python.exe`           |
-| macOS   | `~/Library/Application Support/slidercad/config.json` | `~/Library/Caches/slidercad/venv/bin/python`                 |
-| Linux   | `${XDG_CONFIG_HOME:-~/.config}/slidercad/config.json` | `${XDG_DATA_HOME:-~/.local/share}/slidercad/venv/bin/python` |
+Without SliderCAD, run `<python> -c "help('build123d.Box')"`. `<python>` is the
+one in the library's `.venv` or `venv`, else `python3` (`python` on Windows).
