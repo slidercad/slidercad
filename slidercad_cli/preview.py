@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from slidercad.layouts import LayoutSpec
+
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker import export as worker_export
 
@@ -239,14 +241,16 @@ def _file_number(value: float) -> str:
     return f"{round(value, 6) + 0.0:.15g}"  # never -0
 
 
-def _check(result: Any, meta: Mapping[str, Any]) -> tuple[geometry.Geometry | None, list[tuple[str, str]]]:
+def _check(
+    result: Any, meta: Mapping[str, Any], *, printable: bool
+) -> tuple[geometry.Geometry | None, list[tuple[str, str]]]:
     """What `check` finds of this geometry: the facts, and what looks wrong with it as (code, message)."""
     try:
         built = geometry.describe(result, str(meta["name"]))
     except geometry.GeometryError as exc:
         # It is drawn all the same, as the picture helps to find what is wrong with it.
         return None, [("geometry-error", str(exc))]
-    return built, geometry.problems(built, printable=geometry.belongs_on_bed(meta))
+    return built, geometry.problems(built, printable=printable)
 
 
 def _reference(preview_result: Any, mesh_parts: Sequence[render.MeshPart]) -> tuple[geometry.Bounds, int] | None:
@@ -281,6 +285,7 @@ class _Report:
     preset_key: str
     preset_origin: str
     is_current: bool = False
+    layout: LayoutSpec | None = None  # None for the assembled parts
 
     def to_json(self) -> dict[str, Any]:
         focus = None
@@ -301,6 +306,7 @@ class _Report:
             "reference": {**self.reference[0].to_json(), "parts": self.reference[1]} if self.reference else None,
             "built_seconds": round(self.seconds, 3),
             "preset": {"key": self.preset_key, "origin": self.preset_origin or None},
+            **({"layout": self.layout.key} if self.layout else {}),
         }
 
     def lines(self) -> Iterator[str]:
@@ -329,6 +335,8 @@ class _Report:
             yield f"preset: {self.preset_key}, {self.preset_origin}"
         elif self.is_current:
             yield f"preset: {self.preset_key}"
+        if self.layout:
+            yield f"layout: {self.layout.key} ({self.layout.label})"
 
 
 def _default_path(
@@ -408,12 +416,16 @@ def run(args: argparse.Namespace) -> int:
         workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
         return 1
     case_key, params_dict, preset = case
+    layout = current.resolve_layout(state, meta, open_model, args.layout)
 
     try:
         with workspace.model_output_to_stderr():
             _, result, build_ms, raw_stem = state.build_shape(model_id, params_dict)
             preview_result = None
-            if not args.no_reference:
+            if layout:
+                result = state.apply_layout(model_id, layout.key, result, state.last_build.get("params_obj"))
+                raw_stem = f"{raw_stem}_{layout.key}"
+            elif not args.no_reference:
                 preview_result = state.build_preview(
                     model_id,
                     params_dict,
@@ -438,10 +450,12 @@ def run(args: argparse.Namespace) -> int:
     except Exception as exc:
         if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc
-        workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}{evaluate.with_note(settings)}] ")
+        label = workspace.case_label(case_key, evaluate.with_note(settings), layout)
+        workspace.print_failure(workspace.failure(state, exc, lib_root), label)
         return 1
 
-    built, problems = _check(result, meta)
+    printable = geometry.belongs_on_bed(meta, state.get_layouts(model_id), layout)
+    built, problems = _check(result, meta, printable=printable)
     report = _Report(
         path=picture.path,
         views=[[tile.name for tile in row] for row in render.lay_out(views, picture.sections)],
@@ -456,6 +470,7 @@ def run(args: argparse.Namespace) -> int:
         preset_key=case_key,
         preset_origin=presets.origin(preset),
         is_current=open_model is not None,
+        layout=layout,
     )
     if args.json:
         print(json.dumps(report.to_json(), indent=2, ensure_ascii=False))

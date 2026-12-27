@@ -815,7 +815,12 @@ automatically installs it into its managed Python environment:
   Params class it is annotated with, and `export_filename` and `reference` when
   defined. Supports `--preset <key>` (`"base"` or a key from `presets.json`),
   `--list-presets`, `--export stl|step|3mf` (repeatable or comma-separated),
-  `--out <dir>`, `--no-show`, and `--no-preview`.
+  `--out <dir>`, `--no-show`, and `--no-preview`. For
+  [export layouts](#51-export-layouts-export_layout) it has `--layout <key>` and
+  `--list-layouts`.
+- **`export_layout(label, *, arrange=True)`** (optional): marks a function that
+  prepares the parts for a machine. See
+  [§5.1](#51-export-layouts-export_layout).
 - **`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`**,
   **`show_in_viewer(*args, **kwargs)`**, and
   **`get_exports_dir(output_dir=None)`**: Low-level standalone export and viewer
@@ -855,6 +860,99 @@ automatically installs it into its managed Python environment:
 - **`export_filename(params)` hook (optional)**: Returns a lowercase
   `snake_case` stem (without extension) reused by standalone runs and SliderCAD
   exports (sanitized via `export.sanitize_filename_stem` in the worker).
+
+### 5.1 Export Layouts (`@export_layout`)
+
+Most models need none of this: `create` returns the part as it prints, and that
+is what is exported. An export layout is for a model whose finished object is
+not what goes on the machine, such as an assembly whose parts print side by
+side, or a part that is milled from both sides.
+
+`create` then returns the parts assembled, and each function marked
+`@export_layout` returns them as one machine wants them:
+
+```python
+from slidercad import export_layout
+
+
+def create(params: ClampParams) -> dict[str, Part]:
+    return {"Jaw": _jaw(params), "Screw": _screw(params)}
+
+
+@export_layout("3D print")
+def print_flat(parts: dict[str, Part]) -> dict[str, Part]:
+    """Both parts on their flat sides."""
+    return {**parts, "Screw": Rot(X=90) * parts["Screw"]}
+
+
+@export_layout("CNC, back side", arrange=False)
+def mill_back(parts: dict[str, Part], params: ClampParams) -> Part:
+    """The jaw turned over, with its corner at the machine's zero."""
+    return Pos(0, params.depth, params.thickness) * Rot(X=180) * parts["Jaw"]
+```
+
+**Parameter or layout?** If it changes the finished object, it is a parameter;
+if it only prepares that object for a machine, it is an export layout.
+
+- **Signature**: `(parts)` or `(parts, params)`. `parts` is a copy of what
+  `create` returned, in the same shape, so a layout can move and relabel it
+  freely. `params` is the object `create` was given. A model without a Params
+  class (Tier 2) has none, so its layouts take `(parts)` or give `params` a
+  default; one that requires it is an error on the schema (HTTP `422`). A
+  function that cannot be called this way, an empty label, and the name
+  `assembled` all fail at import.
+- **Key, label and description**: the key is the function's name, which files
+  and `--layout` use. The label is what the user reads, and the description is
+  the first line of the docstring.
+- **Which ones a model has**: those its own file defines, in that order. One
+  imported from a component stays the component's. Plain scripts and specs have
+  none.
+- **It stays an ordinary function**: the decorator returns it unwrapped, so a
+  model's layout can call a component's, as in
+  `{"Lug": lug_print_flat(parts["Lug"], params.lug)}`. Called like that, it only
+  runs its own code: parts are arranged once, for the model's own layout.
+
+**Pieces.** What the parts are held in decides what is separate, in what
+`create` returns as in what a layout returns:
+
+- A `dict`, `list`, `tuple` or `NamedTuple` holds **separate pieces**. Each is
+  arranged on its own, can be exported on its own, and gets its own file when
+  there is one file per part. A piece is named by its key or field, or in a list
+  by its `label`, else `Part_1`, `Part_2` (`Clip_1`, `Clip_2` in a list under
+  the key `Clip`). A second piece called `Clip` is `Clip_2`.
+- A `Part` or a `Compound` is **one rigid unit**, however many children it has.
+  It stays together when arranged, while its coloured children are still drawn
+  and written to 3MF as they are. Use one for parts that print joined or in
+  place.
+
+**Arranging.**
+
+- `arrange=True` (default) puts the pieces the layout returns in a row along X,
+  8 mm apart, each with its lowest point at `Z = 0`, and the row centred on
+  `(0, 0)`. It never turns a piece, so the layout does that. There is no need to
+  position them.
+- `arrange=False` leaves every position as the layout returns it, for a machine
+  whose zero matters. Nothing then checks that the pieces touch the bed.
+
+**Assembled.** What `create` returns is always available too, under the key
+`assembled`. `reference` geometry is shown only there, since that is where the
+parts are in place. A model that has layouts does not have to return parts that
+lie on the bed: only its arranged layouts are checked for that (see
+[`check`](CLI.md#check-id-or-path)).
+
+**File names.** On top of the stem from `export_filename`:
+
+| Export                                | Name                                                     |
+| ------------------------------------- | -------------------------------------------------------- |
+| A model without layouts               | `clamp.stl`                                              |
+| The first layout, as the usual export | `clamp.stl`                                              |
+| Any other layout                      | `clamp_mill_back.stl` (`_<layout_key>`)                  |
+| Assembled, in a model with layouts    | `clamp_assembled.stl`                                    |
+| One file per part                     | `clamp_jaw.stl`, then `clamp_clip_2.stl` for a same name |
+
+`slidercad-cli export` and `main()` export the first layout unless told
+otherwise, and say so. The worker has no such default (see
+[§8](#8-export-formats--quality-presets)).
 
 ---
 
@@ -1062,6 +1160,17 @@ the request is refused for one
     - `"fine"`: `linear_deflection = 0.0005`, `angular_deflection = 0.05`
     - `"custom"`: explicit `linear_deflection` (`1e-5 <= x <= 10.0`) and
       `angular_deflection` (`1e-3 <= x <= 3.15`).
+- **`layout`**: the key of an [export layout](#51-export-layouts-export_layout).
+  Left out, `""` and `"assembled"` all mean the assembled parts; an unknown key
+  returns HTTP `400`. `render` and `export-name` take it too, and a model's
+  layouts are in `layouts` in its schema.
+- **`parts`**: a list of the pieces to export, by the names that `render` gives
+  in its own `parts`. An empty list or an unknown name returns HTTP `400`.
+- **`separate_files`**: `true` for one file per piece. They are written to
+  `output_dir`, or returned as a zip without one.
+
+A layout that fails returns HTTP `500` with `"stage": "layout"`. The assembled
+parts can still be rendered and exported.
 
 ---
 
@@ -1070,9 +1179,10 @@ the request is refused for one
 `slidercad-cli check <id or path>` runs this contract's checks without the app:
 the role and naming rules (§2), side-effect-free imports (§5), the schema (§4),
 and `presets.json` (§6), and the README's parameter headings (§1), then builds
-the defaults, every preset and `reference`, and runs every dynamic-value
-function on each preset. With `--sliders` it also moves each control to its ends
-and builds, so a value that breaks the part is found before a user reaches it.
-What the user has saved for the model is checked too, as warnings that never
-fail the library. `slidercad-cli preview <id or file>` renders a model to a PNG.
-Commands, options, exit codes and the `--json` shape are in [`CLI.md`](CLI.md).
+the defaults, every preset, their export layouts and `reference`, and runs every
+dynamic-value function on each preset. With `--sliders` it also moves each
+control to its ends and builds, so a value that breaks the part is found before
+a user reaches it. What the user has saved for the model is checked too, as
+warnings that never fail the library. `slidercad-cli preview <id or file>`
+renders a model to a PNG. Commands, options, exit codes and the `--json` shape
+are in [`CLI.md`](CLI.md).

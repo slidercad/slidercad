@@ -77,7 +77,13 @@ if __name__ == "__main__":
   its first argument is annotated with, plus `export_filename` and `reference`
   when it defines them. Supports `--preset <key>`, `--list-presets`,
   `--export stl|step|3mf` (repeatable or comma-separated), `--out <dir>`,
-  `--no-show`, and `--no-preview`.
+  `--no-show`, and `--no-preview`, plus `--layout <key>` and `--list-layouts`
+  for export layouts.
+- **`export_layout(label, *, arrange=True)`** — decorator for an optional
+  function that takes the parts `create` returned, and the params if it has a
+  second argument, and returns them as one machine wants them. With `arrange`,
+  they are then set on the bed in a row, 8 mm apart. It returns the function
+  unwrapped.
 - **`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`**
   — low-level runner used by `main()` and plain scripts. Exports `part` in the
   requested formats (`"stl"`, `"step"`, `"3mf"`, or an iterable of them) to

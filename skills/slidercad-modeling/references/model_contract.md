@@ -143,6 +143,8 @@ Models and presets can declare tags in `presets.json` for _Browse by: Tag_ and
   viewer imports. Standalone code goes under `if __name__ == "__main__":`.
 - Optional `export_filename(params) -> str` returns a lowercase `snake_case`
   name without extension.
+- Optional functions marked `@export_layout` prepare the parts for a machine.
+  See [Export layouts](#export-layouts-export_layout).
 
 ## File skeleton
 
@@ -188,7 +190,8 @@ if __name__ == "__main__":
 `main()` runs the model as a script: `python block.py` builds the defaults and
 shows them in `ocp_viewer` / `ocp_vscode` when installed, `--preset <key>`
 builds a preset, `--export stl,3mf` writes files, `--no-show` skips the viewer
-and `--list-presets` lists the presets. From another script,
+and `--list-presets` lists the presets. `--layout <key>` and `--list-layouts` do
+the same for export layouts. From another script,
 `load_preset(BlockParams, "<key>")` returns the parameters of a preset, layered
 exactly as SliderCAD layers them. Keyword arguments change fields on top of it:
 `load_preset(BlockParams, "<key>", width=50, lug={"clearance": 0.3})`. A nested
@@ -269,6 +272,73 @@ def reference(params: LabelParams) -> Compound:
     magnet.color = Color(0.55, 0.58, 0.64)  # solid, because it sits in a pocket
     return Compound(children=[Pos(x, y) * magnet for x, y in _layout(params).magnets])
 ```
+
+## Export layouts (`export_layout`)
+
+Leave this out unless the finished object is not how its parts go on the
+machine: an assembly whose parts print side by side, or a part milled from both
+sides. A part that prints the way `create` returns it needs no layout.
+
+**If it changes the finished object, it is a parameter; if it only prepares that
+object for a machine, it is an export layout.** Width, hole size and the
+clearance between parts are parameters. Turning a part onto its flat side,
+printing four clips at once, and leaving out the parts that are bought are
+layouts.
+
+`create` returns the parts assembled, where they go. Each layout takes them and
+returns them as one machine wants them:
+
+```python
+from slidercad import export_layout
+
+
+def create(params: ClampParams) -> dict[str, Part]:
+    return {"Jaw": _jaw(params), "Screw": _screw(params)}
+
+
+@export_layout("3D print")
+def print_flat(parts: dict[str, Part]) -> dict[str, Part]:
+    """Both parts on their flat sides."""
+    return {**parts, "Screw": Rot(X=90) * parts["Screw"]}
+
+
+@export_layout("CNC, back side", arrange=False)
+def mill_back(parts: dict[str, Part], params: ClampParams) -> Part:
+    """The jaw turned over, with its corner at the machine's zero."""
+    return Pos(0, params.depth, params.thickness) * Rot(X=180) * parts["Jaw"]
+```
+
+- The function takes `(parts)`, or `(parts, params)` when it needs a value.
+  `parts` is a copy of what `create` returned, so it can be changed freely. A
+  model without a Params class has no `params` to give: use `(parts)`.
+- Its name is the key used in file names and by `--layout`, so give it a plain
+  one such as `print_flat`, never `assembled`. The label and the first line of
+  the docstring are what the user reads.
+- Put the layout used most first: it is what `slidercad-cli export` writes,
+  under the plain name (`clamp.stl`). Others add their key
+  (`clamp_mill_back.stl`), and the assembled parts add `_assembled`.
+- **What holds the parts decides what is separate**, in `create` and in a
+  layout:
+    - A `dict`, `list`, `tuple` or `NamedTuple` holds separate pieces. Each is
+      placed on its own and can be exported on its own, in a file named after it
+      (`clamp_jaw.stl`; a second `Clip` is `clamp_clip_2.stl`). Prefer a `dict`
+      or `NamedTuple`, which names them.
+    - A `Part` or `Compound` is one rigid unit. It stays together, and its
+      coloured children keep their colours in the app and in 3MF. Use a
+      `Compound` for parts that print in place or joined.
+- `arrange=True`, the default, sets the pieces on the bed at `Z = 0` in a row
+  along X, 8 mm apart and centred on the origin. Only turn the pieces; do not
+  position them. For four of a clip, return `{"Clip": [parts["Clip"]] * 4}`,
+  whose pieces are `Clip_1` to `Clip_4`.
+- `arrange=False` leaves every piece where the function puts it, for a CNC zero
+  or a nest of your own. `check` then does not look at whether it touches the
+  bed.
+- Reference geometry belongs to the assembled parts and is not shown in a
+  layout.
+- `@export_layout` returns the function as it was, so a model can use a
+  component's layout in its own:
+  `{"Lug": lug_print_flat(parts["Lug"], params.lug)}`. A component's layouts are
+  not listed in a model that imports them.
 
 ## Parameter conventions
 

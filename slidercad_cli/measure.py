@@ -12,6 +12,8 @@ from itertools import combinations, product
 from pathlib import Path
 from typing import Any
 
+from slidercad.layouts import LayoutSpec
+
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker.state import WorkerState
 
@@ -39,10 +41,19 @@ class Body:
     solids: tuple[Any, ...]
 
 
-def measure(result: Any, reference: Any, meta: Mapping[str, Any], *, holes: bool = False) -> dict[str, Any]:
+def measure(
+    result: Any,
+    reference: Any,
+    meta: Mapping[str, Any],
+    *,
+    holes: bool = False,
+    layouts: Sequence[LayoutSpec] = (),
+    layout: LayoutSpec | None = None,
+) -> dict[str, Any]:
     """Every measurement of what a model built, in mm, mm² and mm³, ready for JSON.
 
-    `reference` is its reference geometry, or None. Raises GeometryError when the result is not valid, printable
+    `reference` is its reference geometry, or None. `layout` is which of the model's `layouts` the result is
+    from, or None for the assembled parts. Raises GeometryError when the result is not valid, printable
     geometry.
     """
     root_name = str(meta["name"])
@@ -53,7 +64,7 @@ def measure(result: Any, reference: Any, meta: Mapping[str, Any], *, holes: bool
         tuple(replace(part, name=body.name) for part, body in zip(built.parts, bodies, strict=True))
     )
     parts = [_part(part, body.shape) for part, body in zip(built.parts, bodies, strict=True)]
-    warnings = geometry.problems(built, printable=geometry.belongs_on_bed(meta))
+    warnings = geometry.problems(built, printable=geometry.belongs_on_bed(meta, layouts, layout))
 
     references = _bodies(tessellate.collect_named_parts(reference, "Reference", is_reference=True))
     pairs = [_pair("part-part", a, b) for a, b in combinations(bodies, 2)]
@@ -306,6 +317,8 @@ def format_text(payload: Mapping[str, Any]) -> str:
     """What was measured, then the totals, each part, each pair, the cylindrical faces and the warnings."""
     preset = ", ".join(filter(None, [payload["preset"] + evaluate.with_note(payload["with"]), payload["origin"]]))
     lines = [f"{payload['name']} ({payload['id']})", f"preset: {preset}"]
+    if payload.get("layout"):
+        lines.append(f"layout: {payload['layout']}")
 
     def section(title: str, body: list[str]) -> None:
         if body:
@@ -410,15 +423,21 @@ def run(args: argparse.Namespace) -> int:
             return 1
 
         case_key, params, preset = case
+        layout = current.resolve_layout(state, meta, open_model, args.layout)
         try:
             _, result, _, _ = state.build_shape(model_id, params)
-            reference, reference_error = _reference(state, model_id, params, lib_root)
-            measured = measure(result, reference, meta, holes=args.holes)
+            reference, reference_error = None, {}
+            if layout:
+                result = state.apply_layout(model_id, layout.key, result, state.last_build.get("params_obj"))
+            else:
+                reference, reference_error = _reference(state, model_id, params, lib_root)
+            layouts = state.get_layouts(model_id)
+            measured = measure(result, reference, meta, holes=args.holes, layouts=layouts, layout=layout)
         except Exception as exc:
             if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
             found = workspace.failure(state, exc, lib_root, str(exc) if isinstance(exc, geometry.GeometryError) else "")
-            workspace.print_failure(found, f"[{case_key}{evaluate.with_note(settings)}] ")
+            workspace.print_failure(found, workspace.case_label(case_key, evaluate.with_note(settings), layout))
             return 1
 
     payload = {
@@ -429,6 +448,7 @@ def run(args: argparse.Namespace) -> int:
         "preset": case_key,
         "origin": presets.origin(preset),
         "with": settings,
+        **({"layout": layout.key} if layout else {}),
         **measured,
         **reference_error,
     }

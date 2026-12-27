@@ -31,6 +31,10 @@ def _add_current_argument(parser: argparse.ArgumentParser, help: str) -> None:
     parser.add_argument("--current", action="store_true", help=help)
 
 
+def _add_layout_argument(parser: argparse.ArgumentParser, help: str) -> None:
+    parser.add_argument("--layout", default=None, metavar="KEY", help=help)
+
+
 def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slidercad-cli",
@@ -174,6 +178,19 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         export_parser,
         "Export with this value changed, on top of --preset, --current or Base; saves nothing (repeatable)",
     )
+    _add_layout_argument(
+        export_parser,
+        "Export layout to export, or `assembled` (default: the one on screen with --current, else the first one)",
+    )
+    export_parser.add_argument(
+        "--part",
+        dest="parts",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Export only the part with this name (repeatable)",
+    )
+    export_parser.add_argument("--separate", action="store_true", help="Write one file for each part")
     export_parser.add_argument(
         "--format",
         dest="formats",
@@ -214,6 +231,9 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     _add_with_argument(
         measure_parser, "Measure it with this value changed, on top of --preset, --current or Base (repeatable)"
     )
+    _add_layout_argument(
+        measure_parser, "Measure this export layout (default: the one on screen with --current, else `assembled`)"
+    )
     measure_parser.add_argument(
         "--holes",
         action="store_true",
@@ -239,6 +259,9 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")
     _add_with_argument(
         preview_parser, "Draw it with this value changed, on top of --preset, --current or Base (repeatable)"
+    )
+    _add_layout_argument(
+        preview_parser, "Draw this export layout (default: the one on screen with --current, else `assembled`)"
     )
     preview_parser.add_argument(
         "--out",

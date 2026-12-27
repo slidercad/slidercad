@@ -8,10 +8,12 @@ import json
 import math
 import os
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from slidercad.layouts import LayoutSpec
 from slidercad.presets import resolve_preset, validate_preset_values, validate_presets
 
 from slidercad_worker import (
@@ -66,6 +68,7 @@ class _Built(NamedTuple):
     file_stem: str
     seconds: float
     reference: Any  # the geometry of `reference(params)`, None when there is none
+    laid_out: Mapping[str, Any]  # what each export layout made of it, by key, without those that failed
 
 
 def _starts(values: Sequence[_Values], settings: Sequence[str]) -> list[sliders.Start]:
@@ -82,6 +85,7 @@ def _check_item(
     key: str | None = None,
     path: str | None = None,
     scope: str | None = None,
+    layout: str | None = None,
     facts: Mapping[str, Any] | None = None,
     details: Sequence[str] = (),
     trace: Sequence[Mapping[str, Any]] = (),
@@ -102,6 +106,8 @@ def _check_item(
         item["with"] = list(settings)
     if scope is not None:
         item["scope"] = scope
+    if layout is not None:
+        item["layout"] = layout
     if facts is not None:
         item["geometry"] = dict(facts)
     if details:
@@ -142,27 +148,32 @@ def _check_geometry(
     build_ms: float,
     add: _AddCheck,
     *,
+    printable: bool,
     code: str = "build",
+    error_code: str = "geometry-error",
     label: str = "",
-    key: str | None = None,
+    **where: str | None,
 ) -> bool:
-    """Report what was built, and what looks wrong with it. Returns False when it is not usable geometry."""
+    """Report what was built, and what looks wrong with it. Returns False when it is not usable geometry.
+
+    `printable` is for what `belongs_on_bed`.
+    """
     try:
         built = geometry.describe(result, str(meta["name"]))
     except geometry.GeometryError as exc:
-        add("geometry-error", "error", f"{label}{exc}", key=key)
+        add(error_code, "error", f"{label}{exc}", **where)
         return False
     seconds = build_ms / 1000
     add(
         code,
         "ok",
         f"{label}{geometry.summary(built)}, built in {seconds:.1f} s",
-        key=key,
         facts={**built.to_json(), "build_seconds": round(seconds, 3)},
         details=geometry.part_lines(built),
+        **where,
     )
-    for problem, message in geometry.problems(built, printable=geometry.belongs_on_bed(meta)):
-        add(problem, "warning", f"{label}{message}", key=key)
+    for problem, message in geometry.problems(built, printable=printable):
+        add(problem, "warning", f"{label}{message}", **where)
     return True
 
 
@@ -223,7 +234,15 @@ def _check_plain_script(
             raise workspace.SetupError(str(exc)) from exc
         _add_failure(add, "build-error", workspace.failure(state, exc, lib_root))
         return
-    if _check_geometry(result, meta, build_ms, add, code="script", label="script (no sliders): "):
+    if _check_geometry(
+        result,
+        meta,
+        build_ms,
+        add,
+        printable=geometry.belongs_on_bed(meta),
+        code="script",
+        label="script (no sliders): ",
+    ):
         draw(result, file_stem, state.build_preview(model_id, {}))
 
 
@@ -280,7 +299,12 @@ def _check_builds(
     add: _AddCheck,
     on_built: Callable[[_Built], None],
 ) -> list[_Values]:
-    """Build every case, and its reference geometry when there is any. Returns the cases that built."""
+    """Build every case, its export layouts, and its reference geometry when there is any.
+
+    Returns the cases whose parts built.
+    """
+    layouts = state.get_layouts(model_id)
+    printable = geometry.belongs_on_bed(meta, layouts)
     built = []
     for case in cases:
         label = f"[{case.label}] "
@@ -292,11 +316,50 @@ def _check_builds(
             found = workspace.failure(state, exc, lib_root)
             _add_failure(add, "build-error", found, label=label, key=case.key)
             continue
-        if _check_geometry(result, meta, build_ms, add, label=label, key=case.key):
+        if _check_geometry(result, meta, build_ms, add, printable=printable, label=label, key=case.key):
             built.append(case)
             reference = _check_preview(state, model_id, meta, case, lib_root, add) if has_preview else None
-            on_built(_Built(case, result, stem, build_ms / 1000, reference))
+            began = time.perf_counter()
+            laid_out = _check_layouts(state, meta, layouts, case, result, lib_root, add)
+            seconds = build_ms / 1000 + time.perf_counter() - began
+            on_built(_Built(case, result, stem, seconds, reference, laid_out))
     return built
+
+
+def _check_layouts(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    layouts: Sequence[LayoutSpec],
+    case: _Values,
+    assembled: Any,
+    lib_root: Path,
+    add: _AddCheck,
+) -> dict[str, Any]:
+    """Run each export layout on what was just built. Returns what those that work made of it, by key."""
+    params_obj = state.last_build.get("params_obj")
+    laid_out = {}
+    for layout in layouts:
+        where = {"key": case.key, "layout": layout.key}
+        label = workspace.case_label(case.label, layout=layout)
+        began = time.perf_counter()
+        try:
+            result = state.apply_layout(str(meta["id"]), layout.key, assembled, params_obj)
+        except Exception as exc:
+            _add_failure(add, "layout-error", workspace.failure(state, exc, lib_root), label=label, **where)
+            continue
+        if _check_geometry(
+            result,
+            meta,
+            (time.perf_counter() - began) * 1000,
+            add,
+            printable=geometry.belongs_on_bed(meta, layouts, layout),
+            code="layout",
+            error_code="layout-error",
+            label=label,
+            **where,
+        ):
+            laid_out[layout.key] = result
+    return laid_out
 
 
 def _check_preview(
@@ -655,7 +718,7 @@ def _check_single_entry(
 
     def keep(built: _Built) -> None:
         if sweep:
-            sweep.keep(built.case.params, built.result, built.file_stem, built.seconds)
+            sweep.keep(built.case.params, built.result, built.file_stem, built.seconds, built.laid_out)
 
     def keep_and_draw(built: _Built) -> None:
         keep(built)
@@ -771,7 +834,7 @@ def _check_open_state(
 
     def on_built(built: _Built) -> None:
         if sweep:
-            sweep.keep(built.case.params, built.result, built.file_stem, built.seconds)
+            sweep.keep(built.case.params, built.result, built.file_stem, built.seconds, built.laid_out)
         draw(built.result, built.file_stem, built.reference, f"[{built.case.label}] ", built.case.key, effective)
 
     built = values
@@ -1045,15 +1108,20 @@ def run_check(
     return (0 if overall_ok else 1), report
 
 
+def _preset_label(check: Mapping[str, Any], keys: str) -> str:
+    """What a check's message names its preset by, as `case_label` writes it, with `keys` in its place."""
+    return f"[{keys} / {check['layout']}] " if "layout" in check else f"[{keys}] "
+
+
 def _merge_presets(checks: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """Problems that differ only in their preset, as one that names them all."""
     groups: dict[Any, list[Mapping[str, Any]]] = {}
     for index, check in enumerate(checks):
         same: Any = index
-        label = f"[{check.get('key')}] "
+        label = _preset_label(check, str(check.get("key")))
         if check["severity"] != "ok" and label in check["message"]:
             where = tuple(check.get("details") or ())
-            same = (check["code"], check["severity"], *check["message"].split(label, 1), where)
+            same = (check["code"], check["severity"], *check["message"].split(label, 1), where, check.get("layout"))
         groups.setdefault(same, []).append(check)
 
     merged = []
@@ -1061,7 +1129,8 @@ def _merge_presets(checks: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any
         first = group[0]
         if len(group) > 1:
             keys = ", ".join(check["key"] for check in group)
-            first = {**first, "message": first["message"].replace(f"[{first['key']}]", f"[{keys}]", 1)}
+            label = _preset_label(first, first["key"])
+            first = {**first, "message": first["message"].replace(label, _preset_label(first, keys), 1)}
         merged.append(first)
     return merged
 

@@ -59,7 +59,7 @@ def _model_action(path: str) -> tuple[str, str]:
     return unquote(m.group(1)), m.group(2)
 
 
-_JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string", list: "a list"}
+_JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string", list: "a list", bool: "true or false"}
 
 
 def _optional(body: dict[str, Any], key: str, kind: type) -> Any:
@@ -76,6 +76,11 @@ def _params(body: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(params, dict):
         raise errors.HttpError(400, "params must be a JSON object")
     return params
+
+
+def _layout(body: dict[str, Any]) -> str:
+    """The export layout the request asks for. Without one, that is always the assembled parts."""
+    return _optional(body, "layout", str) or ""
 
 
 def _spec_presets(body: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
@@ -193,7 +198,12 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             except errors.HttpError as exc:
                 self._send_json({"ok": False, "error": exc.message, **exc.extra}, status=exc.status)
             except Exception as exc:
-                body: dict[str, Any] = {"ok": False, "error": str(exc), "traceback": traceback.format_exc()}
+                body: dict[str, Any] = {"ok": False}
+                if isinstance(exc, errors.LayoutError):
+                    body["stage"] = "layout"
+                    exc = exc.original
+                body["error"] = str(exc)
+                body["traceback"] = "".join(traceback.format_exception(exc))
                 summary = errors.describe_build_error(exc)
                 if summary:
                     body["summary"] = summary
@@ -274,11 +284,13 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             model_id, action = _model_action(path)
             if action == "render":
                 include_preview = bool(body.get("include_preview", True))
-                self._send_json(state.render(model_id, _params(body), include_preview=include_preview))
+                self._send_json(
+                    state.render(model_id, _params(body), include_preview=include_preview, layout=_layout(body))
+                )
             elif action == "dynamic":
                 self._send_json(state.evaluate_dynamic(model_id, _params(body), _spec_presets(body)))
             elif action == "export-name":
-                self._send_json(state.get_export_filename(model_id, _params(body)))
+                self._send_json(state.get_export_filename(model_id, _params(body), layout=_layout(body)))
             elif action == "update-defaults":
                 self._send_json(
                     state.update_defaults(
@@ -303,7 +315,10 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                 self._not_found(path)
 
         def _export(self, model_id: str, body: dict[str, Any]) -> None:
-            """Export to output_path when given (answering with its path), else send the file's bytes."""
+            """Export to output_path or output_dir when given (answering with the paths), else send the bytes:
+            of the one file, or of a zip when each part gets its own.
+            """
+            separate_files = bool(_optional(body, "separate_files", bool))
             meta_resp, raw_bytes = state.export(
                 model_id,
                 _params(body),
@@ -312,13 +327,17 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                 quality=body.get("quality", "standard"),
                 linear_deflection=body.get("linear_deflection"),
                 angular_deflection=body.get("angular_deflection"),
+                layout=_layout(body),
+                parts=_optional(body, "parts", list),
+                separate_files=separate_files,
+                output_dir=_optional(body, "output_dir", str) or "",
             )
             if meta_resp is not None:
                 self._send_json(meta_resp)
                 return
             assert raw_bytes is not None
             self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Type", "application/zip" if separate_files else "application/octet-stream")
             self.send_header("Content-Length", str(len(raw_bytes)))
             self.end_headers()
             self.wfile.write(raw_bytes)

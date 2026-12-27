@@ -129,13 +129,18 @@ built, so one that fails does not hide the next:
    preset (or `--preset KEY`) through `resolve_preset`, requiring `is_valid`, at
    least one solid, positive volume (when exposed), and a non-zero bounding box.
    Each built line gives the size, volume, number of solids or parts, and build
-   time, followed by where each part is when there are several. These are
-   warnings, which fail only with `--strict`:
+   time, followed by where each part is when there are several. Every
+   [export layout](MODEL_CONTRACT.md#51-export-layouts-export_layout) of the
+   model is then run on what was built and checked the same way, on a line such
+   as `[wide / print_flat]`. One that raises or gives invalid geometry is an
+   error (`layout-error`). These are warnings, which fail only with `--strict`:
     - `multiple-solids`: a part made of several solids that do not join.
     - `loose-geometry`: shells, faces or wires that belong to none of a part's
       solids, such as a sketch returned along with the part made from it.
     - `off-the-bed`: a model, not a component, whose lowest point is not on the
-      print bed at Z = 0.
+      print bed at Z = 0. In a model with export layouts, this and the next are
+      about its arranged layouts only, never the assembled parts or a layout
+      with `arrange=False`.
     - `no-bed-contact`: a part of a model that touches the bed with no flat
       area, only at a point or along an edge, as a ball does.
 5. **Preview** (skipped with `--no-build`): when `reference` is defined, checks
@@ -292,7 +297,7 @@ same, so `preview my-lib/hook --preset wide --with hook.reach=12.0` draws it.
 
 | Code                 | Severity | Meaning                                                                                                              |
 | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
-| `slider-build-error` | error    | It fails to build or gives invalid geometry                                                                          |
+| `slider-build-error` | error    | It fails to build or gives invalid geometry, or one of its export layouts does                                       |
 | `slider-timeout`     | error    | It takes longer than `--timeout` to build                                                                            |
 | `slider-refused`     | warning  | The model's own code raises `ValueError` for the value                                                               |
 | `slider-splits-part` | warning  | A part of a model becomes several solids that do not join                                                            |
@@ -304,8 +309,12 @@ a control that only offers values the model takes is better still: give `min` or
 `max` a function of the other values, hide the field with `when`, or filter a
 spec's presets with `compatible`. A control that changes nothing usually needs
 `when`, or `bind=` or `hidden` when a parent model sets the value. Changing only
-the export file name, reference geometry or a part's name or colour counts as a
-change.
+an export layout, the export file name, reference geometry or a part's name or
+colour counts as a change.
+
+Every export layout is run for each try. In a model that has them,
+`slider-off-the-bed` is about its arranged layouts only. A preset with a layout
+that already fails is not a starting point.
 
 The components a model builds in have their own controls tried as part of the
 model. On its own, a component may come in pieces that the model joins, or have
@@ -384,13 +393,14 @@ Check `severity` is `"ok"`, `"warning"`, or `"error"`. `key` (preset key) and
 `path` (dotted parameter/group path) are included when applicable. `with`, on a
 `--sliders` item, is the list of `PATH=VALUE` settings tried on top of the
 preset `key`. `scope` is `"user"` on a check of the user's presets, and left out
-otherwise. Each preset keeps its own item.
+otherwise. `layout` is the key of the export layout that an item is about, whose
+`code` is `layout` when it is fine. Each preset keeps its own item.
 
-- `geometry`, on a `build` or `script` item, is in mm and mm³: the `size`, `min`
-  and `max` corners of the whole result, its `volume`, how many `solids` it has,
-  whether it is `on_bed`, its `build_seconds`, and `parts`, each with its
-  `name`, box, `volume` and `solids`. A part of several solids also has
-  `pieces`, the box of each.
+- `geometry`, on a `build`, `layout` or `script` item, is in mm and mm³: the
+  `size`, `min` and `max` corners of the whole result, its `volume`, how many
+  `solids` it has, whether it is `on_bed`, its `build_seconds`, and `parts`,
+  each with its `name`, box, `volume` and `solids`. A part of several solids
+  also has `pieces`, the box of each.
 - `preview`, on a file that `--preview` drew, is the `path` of the PNG and its
   `scale` in px/mm. The `preview-image` item says the same in words, or why it
   could not be drawn.
@@ -465,8 +475,9 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   model filters, or whose preset is Auto, is marked so); the presets, with any
   verification status, whose they are, the user's changes to them, and their
   values: all of them for a spec, and otherwise one line of what the preset
-  changes, cut short with `+N more` when it is long; and the components and
-  specs it uses.
+  changes, cut short with `+N more` when it is long; the export layouts, each
+  with its key, label and description, and `[not arranged]` for one with
+  `arrange=False`; and the components and specs it uses.
 - **Helpers**: the functions and classes they define, with their signatures.
 - **`Import`**, for a component or spec: the line that brings it into another
   file of its library, such as
@@ -483,9 +494,10 @@ Shows one item in full, by the ID that `list` gives it or by its file:
 - **`--json`**: the item as in `list`, with `readme`, `presets_file` (empty when
   there is none), `user_presets_file` and `new_presets_file` (paths that may not
   exist yet), `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`,
-  `presets` and `links`, or for a helper `definitions`. A preset's `source` is
-  `base`, `library` or `user`, and `user_layer` holds the user's changes to it.
-  A parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
+  `presets`, `layouts` (each with `key`, `label`, `description` and `arrange`)
+  and `links`, or for a helper `definitions`. A preset's `source` is `base`,
+  `library` or `user`, and `user_layer` holds the user's changes to it. A
+  parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
   function lists those keywords in `dynamic` and omits the fixed keys.
     - A link has `group`, `id`, `kind`, `file`, `preset`, `bound_to`, `dynamic`
       and `presets` (every preset key, without `base`). `preset` is the preset
@@ -548,6 +560,8 @@ Changed values: height=30, tab=heavy
   each in the form `--with` takes. Any `--with` goes on top of them. Text that
   is empty or holds a space, comma or double quote is shown as a JSON string,
   such as `label="hello, world"`. `--json` never adds these quotes.
+- For a model with export layouts, a `Layout` line names the one on screen, or
+  `assembled`.
 - When the app shows a failure, it follows, with the lines of your libraries
   that raised it:
 
@@ -558,14 +572,16 @@ Changed values: height=30, tab=heavy
 
     A model that cannot be read or imported shows its error the same way.
     Reference geometry that fails beside a part that built is a
-    `Warning on screen`. There is none of either while the app is still
-    building, or once the values have changed and are not yet built.
+    `Warning on screen`; an export layout that fails is an error. There is none
+    of either while the app is still building, or once the values have changed
+    and are not yet built.
 
 - Every value on screen comes next, before the parameters and their defaults.
-- With `--json` they are in `current`: `preset`, `changed` and, after a failure,
-  `error`. That has `stage` (`load`, `build` or `reference`) and `message`, with
-  `summary` and `traceback` when the app has them, and `trace`, as
-  `check --json` has it, when the traceback names a place in one of your
+- With `--json` they are in `current`: `preset`, `changed`, `layout` for a model
+  with export layouts (empty for the assembled parts) and, after a failure,
+  `error`. That has `stage` (`load`, `build`, `layout` or `reference`) and
+  `message`, with `summary` and `traceback` when the app has them, and `trace`,
+  as `check --json` has it, when the traceback names a place in one of your
   libraries.
 
 Exits `0`, `1` when the item could not be read in full or its values not
@@ -592,6 +608,19 @@ defined:
   it. Not with `--all-presets`. When `export_filename(params)` gives the name
   these values would have had anyway, or the model has none, the changed values
   are added to it (`tray_width_40.stl`), so the usual export is not replaced.
+- **`--layout KEY`**: the
+  [export layout](MODEL_CONTRACT.md#51-export-layouts-export_layout) to export,
+  or `assembled` for the parts as `create` returns them. Without it, a model
+  that has layouts is exported in the one on screen with `--current`, and else
+  in its first one, which a note on `stderr` names. The first layout has the
+  plain file name, any other adds its key (`clamp_mill_back.stl`), and the
+  assembled parts of such a model add `_assembled`.
+- **`--part NAME`** (repeatable): export only the parts with these names, which
+  `check` and `measure` list. A name the layout does not have exits `1` and
+  prints those it has. A `Compound` is one part here, with its children in it.
+- **`--separate`**: write one file for each part, named after the export and the
+  part (`clamp_jaw.stl`). Parts whose names give the same file name are numbered
+  (`clamp_clip.stl`, `clamp_clip_2.stl`).
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality
@@ -600,11 +629,15 @@ defined:
   folder set in SliderCAD (`export_dir` in its `config.json`), or to
   `<library_root>/exports/` when there is none, as in CI.
 
+```bash
+slidercad-cli export my-lib/clamp --layout print_flat --part Jaw --separate --format 3mf
+```
+
 Prints each written file path to `stdout`, and a note to `stderr` for each
 preset exported with the user's changes to it. Exit codes: `0` on success, `1`
-on preset/build/export error (specs and unknown presets fail), `2` on invalid
-arguments or missing `build123d`. An error raised by the model's code is
-followed on `stderr` by where it was raised, as in `check`.
+on preset/build/layout/export error (specs and unknown presets fail), `2` on
+invalid arguments, an unknown layout or missing `build123d`. An error raised by
+the model's code is followed on `stderr` by where it was raised, as in `check`.
 
 ---
 
@@ -640,6 +673,10 @@ Two kinds of line help to place the part:
 - **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
   `--current` or Base, as [`show`](#show-id-or-file) does. Nothing is saved. A
   parameter or value the model does not take exits `2`.
+- **`--layout KEY`**: draw this
+  [export layout](MODEL_CONTRACT.md#51-export-layouts-export_layout), without
+  the reference geometry, or `assembled`. Without it, that is the one on screen
+  with `--current`, and else the assembled parts. An unknown one exits `2`.
 - **`--section AXIS[=MM]`** (default: `y`, through the middle of the largest
   part): cut across `x`, `y` or `z`, at a position in mm, such as
   `--section z=2`. Across X is seen from the right, Y from the front and Z from
@@ -657,8 +694,8 @@ Two kinds of line help to place the part:
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
   holds the preset's key and what unsaved values on screen, `--with`,
-  `--section`, `--views`, `--focus` and `--no-reference` ask for, so that each
-  picture can be compared with the plain one.
+  `--layout`, `--section`, `--views`, `--focus` and `--no-reference` ask for, so
+  that each picture can be compared with the plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
   The height follows from the number of views, and is two thirds of it for all
   six.
@@ -672,8 +709,8 @@ frames and each section plane, then what `check` says of the geometry: its size,
 volume, parts, build time and bounds, and a `warning:` line for each thing that
 looks wrong, such as solids that do not join. Geometry that is not valid is
 drawn too, with that as a warning. Last come the size and place of the reference
-geometry, if any is drawn, and whether the preset is the user's or has their
-changes.
+geometry, if any is drawn, whether the preset is the user's or has their
+changes, and the export layout, if one is drawn.
 
 ```text
 /tmp/slidercad-preview/tslot_hook.png
@@ -740,6 +777,8 @@ geometry (lists shortened):
   `multiple-solids` and `off-the-bed`, or `geometry-error`.
 - `reference`: `null` when no reference geometry is drawn.
 - `preset.origin`: `user preset`, `with user changes` or `null`.
+- `layout`: the key of the export layout drawn. It is left out for the assembled
+  parts.
 
 Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
@@ -760,6 +799,11 @@ on the print bed, and how wide its holes are.
 - **`--current`**, in place of an ID or file: measure the model that is open in
   the SliderCAD desktop app, with its preset and the values on screen. Not with
   `--preset`.
+- **`--layout KEY`**: measure this
+  [export layout](MODEL_CONTRACT.md#51-export-layouts-export_layout), as it is
+  arranged and without the reference geometry, or `assembled`. Without it, that
+  is the one on screen with `--current`, and else the assembled parts, which is
+  where to look for clearances. An unknown one exits `2`.
 - **`--holes`**: also list every cylindrical face.
 
 ```text
@@ -886,6 +930,8 @@ In mm, mm² and mm³:
 - `with` holds the values changed from the preset: with `--current`, those on
   screen that are not saved, then those of `--with`. `origin` is `user preset`,
   `with user changes`, or empty for the library's own.
+- `layout` is the key of the export layout measured, and left out for the
+  assembled parts.
 - `center_of_mass` is `null` for a part without solids.
 - A pair's `status` is `separated`, `touching`, `overlapping` or `error`. With
   `error`, the reason is in `error` and there are no measurements.

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import copy
+import io
 import math
 import re
+import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from slidercad.runner import _apply_location, _shape_location
+from slidercad._shapes import _apply_location, _shape_location, unique_name
+from slidercad.layouts import LayoutSpec, layout_filename_stem
 
 from . import coercion, errors, tessellate
 
@@ -142,6 +146,41 @@ def export_shape_to_file(
             angular_deflection=angular_deflection,
         )
         mesher.write(str(out_path))
+
+
+def layout_stem(base_stem: str, layouts: Sequence[LayoutSpec], layout: LayoutSpec | None) -> str:
+    """`layout_filename_stem`, safe to use as a file name."""
+    return sanitize_filename_stem(layout_filename_stem(base_stem, layouts, layout), base_stem)
+
+
+def select_items(items: Sequence[tuple[str, Any]], parts: Sequence[str] | None) -> list[tuple[str, Any]]:
+    """Those of `items` that `parts` names, in the model's order, or all of them for None."""
+    if parts is None:
+        return list(items)
+    if not isinstance(parts, (list, tuple)) or not parts or not all(isinstance(name, str) for name in parts):
+        raise errors.HttpError(400, "parts must be a list of one or more part names")
+    names = [name for name, _ in items]
+    if unknown := [name for name in dict.fromkeys(parts) if name not in names]:
+        raise errors.HttpError(400, f"No part named {', '.join(map(repr, unknown))} (available: {', '.join(names)})")
+    return [(name, shape) for name, shape in items if name in parts]
+
+
+def part_filenames(stem: str, items: Sequence[tuple[str, Any]], fmt: str) -> dict[str, str]:
+    """The file each part goes in when each gets its own, by part name.
+
+    `items` are all the parts there are, so that a part's file is called the same whichever are exported.
+    """
+    taken: set[str] = set()
+    slugs = {name: unique_name(sanitize_filename_stem(name, "part"), taken) for name, _ in items}
+    return {name: f"{stem}_{slug}.{fmt}" for name, slug in slugs.items()}
+
+
+def zip_files(paths: Sequence[Path]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in paths:
+            archive.write(path, path.name)
+    return buffer.getvalue()
 
 
 def filename_stem(

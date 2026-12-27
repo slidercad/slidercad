@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
 from slidercad._manifest import read_manifest
+from slidercad.layouts import LayoutSpec
 from slidercad.libraries import _slidercad_config_path
 from slidercad.presets import resolve_component_preset, resolve_preset
 
@@ -439,6 +440,8 @@ class Failure(NamedTuple):
 
 def failure(state: WorkerState, exc: BaseException, lib_root: Path, message: str = "") -> Failure:
     """What went wrong (`message`, else as a build error reads) and where in the libraries it was raised."""
+    if isinstance(exc, worker_errors.LayoutError):
+        exc = exc.original
     trace = worker_errors.library_frames(exc, library_roots(state))
     return Failure(message or _format_build_error(exc), trace_lines(trace, lib_root), trace)
 
@@ -468,6 +471,11 @@ def resolve_failure(state: WorkerState, exc: Exception, lib_root: Path) -> Failu
     if not found.trace and isinstance(exc, (ValueError, TypeError, worker_errors.HttpError)):
         return found._replace(message=str(exc))
     return found
+
+
+def case_label(key: str, note: str = "", layout: LayoutSpec | None = None) -> str:
+    """What messages about one build start with: its preset, what `--with` changed, and its export layout."""
+    return f"[{key}{note}{f' / {layout.key}' if layout else ''}] "
 
 
 def print_failure(found: Failure, label: str = "") -> None:

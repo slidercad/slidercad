@@ -9,6 +9,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from slidercad.layouts import ASSEMBLED
+
 from slidercad_worker.state import WorkerState
 
 from . import current, evaluate, items, presets, workspace
@@ -164,6 +166,7 @@ def run_show(
         "tags": [],
         "parameters": [],
         "presets": [],
+        "layouts": [],
         "links": [],
     }
     if item["kind"] in ("component", "spec"):
@@ -173,6 +176,8 @@ def run_show(
     changed: list[str] = []
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
+        if open_model.layout:
+            result["current"]["layout"] = open_model.layout
         if open_model.error:
             result["current"]["error"] = current.screen_error(open_model.error, state)
     if item["kind"] == "script" or item["error"]:
@@ -197,6 +202,9 @@ def run_show(
         return result
     fields = schema.get("fields") or ()
     result["parameters"] = list(_parameters(fields, schema.get("defaults") or {}))
+    result["layouts"] = schema.get("layouts") or []
+    if open_model is not None and result["layouts"]:
+        result["current"]["layout"] = open_model.layout
     result["links"] = items.component_links(state, fields, schema.get("defaults"))
 
     # Without its values, which the app may still be loading, there is the rest to show.
@@ -311,6 +319,14 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     return lines
 
 
+def _layout_lines(layout: Mapping[str, Any]) -> list[str]:
+    placed = "" if layout["arrange"] else "  [not arranged]"
+    lines = [f"  {layout['key']}  {layout['label']}{placed}"]
+    if layout["description"]:
+        lines.append(f"      {layout['description']}")
+    return lines
+
+
 def _link_flags(link: Mapping[str, Any]) -> list[str]:
     """Whether the group is there at all: optional, off to start with, or only under a condition."""
     flags: list[str] = []
@@ -378,6 +394,9 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
         about = [key, f'"{entry["label"]}"', presets.origin(entry)]
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(map(_changed_text, changed)) or 'none'}")
+    if (key := payload["current"].get("layout")) is not None:
+        label = next((layout["label"] for layout in payload["layouts"] if layout["key"] == key), "")
+        lines.append(f"Layout:         {key or ASSEMBLED}" + (f', "{label}"' if label else ""))
     if error := payload["current"].get("error"):
         lib_root = Path(payload["path"]).parents[len(Path(payload["file"]).parts) - 1]
         lines.extend(current.error_lines(error, lib_root))
@@ -420,6 +439,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     title = "PARAMETERS" if is_spec else "PARAMETERS AND THEIR DEFAULTS"
     section(title, [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
     section("PRESETS", [line for p in payload.get("presets") or () for line in _preset_lines(p, is_spec)])
+    section("Layouts:", [line for layout in payload.get("layouts") or () for line in _layout_lines(layout)])
     section("USES", [line for link in payload.get("links") or () for line in _link_lines(link)])
     section(
         "DEFINES",

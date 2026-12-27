@@ -22,6 +22,10 @@ Update downloaded libraries, such as SliderCAD Models, under **Manage Libraries*
 
 - **SliderCAD says why it cannot use a `create` function**, with the line to write instead: when its `params` has no annotation, an argument has no default, or the class is from another file. It also points out misspelt names, such as `crate` or `refernce`, and an imported `create` that would replace the model's own.
 - **`slidercad-cli show` prints the `import` line of a component or spec**, ready to paste into a model.
+- **Export layouts, for models whose parts are not made the way they are put together.** `create` returns the parts assembled, and a function marked `@export_layout("3D print")` returns them as one machine wants them: turned, in copies, or only some of them. They are then set on the bed in a row, or left where the function puts them with `arrange=False`, as for a CNC setup. A model without layouts works as before. They are in the Python package and `slidercad-cli` so far, not yet in the app's window. See the model contract.
+- **`slidercad-cli export` takes `--layout`, `--part` and `--separate`**: which layout to export, only the parts named, and one file for each part. It exports a model's first layout unless told otherwise. `preview` and `measure` take `--layout` too, `show` lists a model's layouts, and `check` runs every layout of every preset, also with `--sliders`.
+- **Running a model's file takes `--layout` and `--list-layouts`.**
+- **`create` can return a `NamedTuple` of parts**, which are named after its fields.
 
 ### Changed
 
@@ -33,6 +37,7 @@ Update downloaded libraries, such as SliderCAD Models, under **Manage Libraries*
 - **Models with type hints imported only under `TYPE_CHECKING` open on Python 3.14** without `from __future__ import annotations`, and `slidercad-cli doc` shows the signature of such functions.
 - **A `Compound` that is moved or rotated as a whole is now where the model puts it.** `Pos(100, 0, 1) * Compound(children=[a, b])` was drawn, measured and checked as if it had not moved, and so was its export when it was in a dict or list. The same goes for reference geometry and for `show_reference` in your own scripts.
 - **Exporting a model that returns a `Compound` in a dict or list no longer takes the `Compound` apart**, which could leave the next export of the same model without its parts.
+- **Running a model's file with `--export` works when `create` returns a dict or list of parts.**
 
 ## [0.15.0] - 2026-12-27
 

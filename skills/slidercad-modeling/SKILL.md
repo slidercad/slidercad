@@ -161,6 +161,12 @@ SliderCAD shows the change as soon as you save the file. Check it with
 - Return parts ready to print: turned for strength and as few supports as
   possible, with the lowest face flat on `Z = 0`. Apply the same transform to
   `reference` so the reference geometry still lines up.
+- When the finished object is not how its parts go on the machine, return it
+  assembled and add an
+  [export layout](references/model_contract.md#export-layouts-export_layout) for
+  each machine. If it changes the finished object, it is a parameter; if it only
+  prepares that object for a machine, it is an export layout. Most models need
+  none.
 - Make every value a control offers build: clamp derived sizes in the geometry,
   and keep `min` and `max` to what works. Add
   [dynamic limits](references/model_contract.md#dynamic-limits-and-compatible-presets)
@@ -240,21 +246,25 @@ While you work:
 
     `check`, `preview`, `measure` and `export` take `--current` in place of
     `<model>`, as `show` does, to build exactly what the user has on screen:
-    their preset and unsaved values, with any `--with` on top. Use it to
-    reproduce what they see or to export it. It checks only those values, so it
-    does not replace step 5.
+    their preset, unsaved values and export layout, with any `--with` on top.
+    Use it to reproduce what they see or to export it. It checks only those
+    values, so it does not replace step 5.
 
 Once it is what you meant to build:
 
 5. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
-   `FAIL`. It builds the defaults and every preset and checks `presets.json`,
-   export names, reference geometry and limit functions. Read each `warn`:
+   `FAIL`. It builds the defaults and every preset, runs every export layout on
+   each, and checks `presets.json`, export names, reference geometry and limit
+   functions. Look at each layout too, with `preview <model> --layout <key>`.
+   Read each `warn`:
     - _separate solids that do not join_: pieces do not touch. Overlap them. A
-      model that means to print several pieces returns them as labelled
-      `Compound(children=[...])`.
+      model that means to print several pieces returns them in a `dict` by name,
+      or as labelled `Compound(children=[...])` when they must stay together.
     - _loose faces, wires or shells outside its solids_: return only the
       finished solid, not the sketches or paths it was made from.
     - _above / below the bed_: move the part so its lowest point is at `Z = 0`.
+      In a model with export layouts, only the arranged ones are checked for
+      this and the next.
     - _touches the bed with no flat area_: turn the part, or cut a flat on it,
       so that it has something to stand on.
     - _past its min / max_, _min above its max_, _compatible= rules out_: the
@@ -304,8 +314,8 @@ code, and tell the user the model was checked without SliderCAD.
 ## Before you hand it back
 
 - The size and features match the request.
-- It lies on the bed, printable as returned, and you have looked at its
-  underside and a section.
+- It lies on the bed, printable as returned or in its export layout, and you
+  have looked at its underside and a section.
 - Every preset builds, and both ends of every slider.
 - Each fit has its clearance as a parameter.
 - Names, descriptions and preset text in the app say what the model does now.
@@ -318,9 +328,12 @@ code, and tell the user the model was checked without SliderCAD.
 `slidercad-cli export <model> [--preset <key>] --format stl|step|3mf` writes to
 the export folder the user set in SliderCAD. Pass `--out <dir>` only when they
 ask for another folder; if you think one is needed, ask first. To export what is
-on screen, unsaved values included, use `--current` in place of `<model>`.
-Without SliderCAD, export to `exports/` at the root of the library. Tell the
-user the full path of each file you wrote.
+on screen, unsaved values included, use `--current` in place of `<model>`. A
+model with export layouts is exported in its first one, or with `--current` in
+the one on screen; `--layout <key>` picks another, and `--layout assembled` the
+assembled parts. `--part <name>` (repeatable) exports only some parts, and
+`--separate` writes one file for each. Without SliderCAD, export to `exports/`
+at the root of the library. Tell the user the full path of each file you wrote.
 
 ## When SliderCAD itself is at fault
 

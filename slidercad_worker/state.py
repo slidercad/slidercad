@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad.bindings import validate_bindings
+from slidercad.layouts import ASSEMBLED, LayoutSpec, collect_items, discover_layouts, find_layout, run_layout
 from slidercad.params import check_spec_presets
 from slidercad.when import validate_when
 
@@ -68,30 +69,30 @@ def _estimate_render_payload_bytes(payload: dict[str, Any]) -> int:
 
 
 class RenderCache:
-    """Recent render payloads by (model id, params JSON), least recently used out first.
+    """Recent render payloads by (model id, params JSON, with reference, layout), least recently used out first.
 
     Bounded both by entry count and by an estimate of the payloads' size, since one detailed
     model can outweigh dozens of simple ones.
     """
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[tuple[str, str, bool], tuple[int, dict[str, Any]]] = OrderedDict()
+        self._entries: OrderedDict[tuple[str, str, bool, str], tuple[int, dict[str, Any]]] = OrderedDict()
         self.bytes = 0
 
     def __len__(self) -> int:
         return len(self._entries)
 
-    def __contains__(self, key: tuple[str, str, bool]) -> bool:
+    def __contains__(self, key: tuple[str, str, bool, str]) -> bool:
         return key in self._entries
 
-    def get(self, key: tuple[str, str, bool]) -> dict[str, Any] | None:
+    def get(self, key: tuple[str, str, bool, str]) -> dict[str, Any] | None:
         entry = self._entries.get(key)
         if entry is None:
             return None
         self._entries.move_to_end(key)
         return entry[1]
 
-    def put(self, key: tuple[str, str, bool], payload: dict[str, Any]) -> None:
+    def put(self, key: tuple[str, str, bool, str], payload: dict[str, Any]) -> None:
         """Store a payload, evicting the least recently used until both limits hold. A payload
         larger than the whole byte budget is not cached at all.
         """
@@ -429,6 +430,7 @@ class WorkerState:
                     "description": meta.get("description", ""),
                     "fields": [],
                     "defaults": {},
+                    "layouts": [],
                 }
 
             meta, module = self.load_model_module(model_id)
@@ -467,7 +469,56 @@ class WorkerState:
                 "description": doc.splitlines()[0] if doc else "",
                 "fields": fields,
                 "defaults": defaults,
+                "layouts": [
+                    {
+                        "key": layout.key,
+                        "label": layout.label,
+                        "description": layout.description,
+                        "arrange": layout.arrange,
+                    }
+                    for layout in self.get_layouts(model_id)
+                ],
             }
+
+    def get_layouts(self, model_id: str) -> list[LayoutSpec]:
+        """The model's export layouts, in the order it defines them. A plain script or a spec has none."""
+        with self.lock:
+            meta = self.get_model_meta(model_id)
+            if meta.get("parametric") is False or meta.get("role") == "spec":
+                return []
+            meta, module = self.load_model_module(model_id)
+            params_cls, _ = model_loader.resolve_entrypoints(meta, module)
+            try:
+                return discover_layouts(vars(module), has_params=params_cls is not None)
+            except ValueError as exc:
+                raise errors.HttpError(422, str(exc)) from exc
+
+    def find_layout(self, model_id: str, key: str) -> LayoutSpec | None:
+        """The model's layout called `key`, or None for its assembled parts: "" or "assembled"."""
+        try:
+            return find_layout(self.get_layouts(model_id), key)
+        except ValueError as exc:
+            raise errors.HttpError(400, str(exc)) from exc
+
+    def apply_layout(self, model_id: str, key: str, assembled: Any, params_obj: Any) -> Any:
+        """What the layout `key` makes of `assembled`, which the model built with `params_obj`.
+
+        Leaves `assembled` as it is. Raises LayoutError when the layout fails.
+        """
+        with self.lock:
+            layout = self.find_layout(model_id, key)
+            if layout is None:
+                return assembled
+            meta, _ = self.load_model_module(model_id)
+            try:
+                with model_loader.running(meta, self.libraries):
+                    return run_layout(layout, assembled, params_obj, meta["name"])
+            except Exception as exc:
+                raise errors.LayoutError(layout.key, exc) from exc
+
+    def layout_stem(self, model_id: str, base_stem: str, key: str) -> str:
+        """The export file name for the layout `key`, given what the model calls its exports."""
+        return export.layout_stem(base_stem, self.get_layouts(model_id), self.find_layout(model_id, key))
 
     def evaluate_dynamic(
         self,
@@ -619,7 +670,7 @@ class WorkerState:
                 self.discover_models()
             return response
 
-    def get_export_filename(self, model_id: str, params_dict: dict[str, Any]) -> dict[str, Any]:
+    def get_export_filename(self, model_id: str, params_dict: dict[str, Any], *, layout: str = "") -> dict[str, Any]:
         """The file name an export of the model with `params_dict` would get, without building it."""
         with self.lock:
             meta = self.get_model_meta(model_id)
@@ -631,7 +682,7 @@ class WorkerState:
                 fallback = export.sanitize_filename_stem(Path(meta["path"]).stem, "model")
                 return {
                     "ok": True,
-                    "export_filename": fallback,
+                    "export_filename": self.layout_stem(model_id, fallback, layout),
                     "library_id": meta["library_id"],
                 }
 
@@ -640,7 +691,7 @@ class WorkerState:
             stem = export.filename_stem(meta, module, params_cls, params_dict)
             return {
                 "ok": True,
-                "export_filename": stem,
+                "export_filename": self.layout_stem(model_id, stem, layout),
                 "library_id": meta["library_id"],
             }
 
@@ -688,6 +739,21 @@ class WorkerState:
             }
             return meta, result, build_ms, export_stem
 
+    def _assembled(self, model_id: str, params_dict: dict[str, Any]) -> tuple[Any, float, str]:
+        """What the model builds with `params_dict`: (result, build_ms, export_stem).
+
+        That is the last build when its model and params match, so that exporting what is on screen, or
+        switching its layout, does not build it again.
+        """
+        if (
+            self.last_build.get("model_id") == model_id
+            and self.last_build.get("params_json") == json.dumps(params_dict, sort_keys=True)
+            and self.last_build.get("result") is not None
+        ):
+            return self.last_build["result"], 0.0, self.last_build.get("export_filename") or "model"
+        _, result, build_ms, export_stem = self.build_shape(model_id, params_dict)
+        return result, build_ms, export_stem
+
     def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
         """Return reference/context geometry for `model_id` (captured `show_reference` or `reference(params)`), or None."""
         with self.lock:
@@ -719,10 +785,14 @@ class WorkerState:
         params_dict: dict[str, Any],
         *,
         include_preview: bool = True,
+        layout: str = "",
     ) -> dict[str, Any]:
         """Build and tessellate the model for the viewer, or answer {"superseded": true} when a newer
         render has been requested meanwhile (see the class docstring).
+
+        Draws the assembled parts, with their reference geometry, or the export layout called `layout`, without.
         """
+        layout = "" if layout == ASSEMBLED else layout
         _validate_model_id(model_id)
         my_seq = self._next_render_seq()
         params_key = json.dumps(params_dict, sort_keys=True)
@@ -735,26 +805,28 @@ class WorkerState:
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
 
-            want_preview = bool(include_preview) and (bool(meta.get("has_preview")) or meta.get("parametric") is False)
-            cache_key = (model_id, params_key, want_preview)
+            # Reference geometry is what the parts go on, which is where they are only when assembled.
+            want_preview = (
+                bool(include_preview)
+                and not layout
+                and (bool(meta.get("has_preview")) or meta.get("parametric") is False)
+            )
+            cache_key = (model_id, params_key, want_preview, layout)
 
             cached = self._render_cache.get(cache_key)
             if cached is not None:
                 return {**cached, "cached": True, "build_time_ms": 0.0, "tessellate_time_ms": 0.0}
 
             try:
-                if (
-                    self.last_build.get("model_id") == model_id
-                    and self.last_build.get("params_json") == params_key
-                    and self.last_build.get("result") is not None
-                ):
-                    result = self.last_build["result"]
-                    params_obj = self.last_build.get("params_obj")
-                    export_stem = self.last_build.get("export_filename") or "model"
-                    build_ms = 0.0
-                else:
-                    meta, result, build_ms, export_stem = self.build_shape(model_id, params_dict)
-                    params_obj = self.last_build.get("params_obj")
+                if layout:
+                    self.find_layout(model_id, layout)  # before building, as an unknown one needs none
+                result, build_ms, export_stem = self._assembled(model_id, params_dict)
+                params_obj = self.last_build.get("params_obj")
+                if layout:
+                    t_layout = time.perf_counter()
+                    result = self.apply_layout(model_id, layout, result, params_obj)
+                    build_ms += (time.perf_counter() - t_layout) * 1000.0
+                export_stem = self.layout_stem(model_id, export_stem, layout)
             except Exception:
                 if my_seq != self._latest_render_seq():
                     return {"ok": False, "superseded": True, "model_id": model_id}
@@ -786,6 +858,8 @@ class WorkerState:
                 file_mtime_ns = 0
             params_hash = hashlib.sha1(params_key.encode("utf-8")).hexdigest()[:12]
             cache_prefix = f"{model_id}:{file_mtime_ns}:{params_hash}"
+            if layout:
+                cache_prefix += f":layout={layout}"
 
             t1 = time.perf_counter()
             if preview_result is not None:
@@ -813,6 +887,7 @@ class WorkerState:
                 "bbox": bbox,
                 "shapes": shapes,
                 "export_filename": export_stem,
+                "parts": [name for name, _ in collect_items(result, meta["name"])],
             }
             has_preview = (
                 bool(meta.get("has_preview"))
@@ -839,52 +914,73 @@ class WorkerState:
         quality: str = "standard",
         linear_deflection: Any = None,
         angular_deflection: Any = None,
+        *,
+        layout: str = "",
+        parts: list[str] | None = None,
+        separate_files: bool = False,
+        output_dir: str = "",
+        stem_override: str = "",
     ) -> tuple[dict[str, Any] | None, bytes | None]:
-        """Export the model as `fmt`. With `output_path`, writes there and returns (info, None);
-        otherwise returns (None, file bytes) for Go to stream. Reuses the last build when its
-        model and params match, so exporting what is on screen does not build it again.
+        """Export the model as `fmt`: its assembled parts, or the export layout called `layout`.
+
+        `parts` limits it to the parts with those names. With `output_path`, writes there and returns
+        (info, None); otherwise returns (None, file bytes) for Go to stream.
+
+        With `separate_files`, each part gets a file of its own, named after the export and the part. They go
+        in `output_dir`, or without one are returned as the bytes of a zip. `stem_override` replaces the name
+        of the export in theirs.
         """
         fmt_lower = str(fmt or "").strip().lower().lstrip(".")
         if fmt_lower not in export.ALLOWED_EXPORT_FORMATS:
             raise errors.HttpError(400, f"Unsupported export format: {fmt}")
         lin_defl, ang_defl = export.resolve_export_deflection(quality, linear_deflection, angular_deflection)
+        if separate_files and output_path and not output_dir:
+            raise errors.HttpError(400, "One file per part goes in a folder: give output_dir, not output_path")
+        if output_dir and not separate_files:
+            raise errors.HttpError(400, "output_dir is for one file per part: give output_path for a single file")
+
+        def write(shape: Any, path: Path) -> Path:
+            export.export_shape_to_file(shape, fmt_lower, path, linear_deflection=lin_defl, angular_deflection=ang_defl)
+            return path
 
         with self.lock:
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
+            if layout:
+                self.find_layout(model_id, layout)  # before building, as an unknown one needs none
+            assembled, _, base_stem = self._assembled(model_id, params_dict)
+            result = self.apply_layout(model_id, layout, assembled, self.last_build.get("params_obj"))
+            stem = export.sanitize_filename_stem(
+                stem_override or self.layout_stem(model_id, base_stem, layout), "model"
+            )
 
-            params_key = json.dumps(params_dict, sort_keys=True)
-            if (
-                self.last_build.get("model_id") == model_id
-                and self.last_build.get("params_json") == params_key
-                and self.last_build.get("result") is not None
-            ):
-                result = self.last_build["result"]
-                export_stem = self.last_build.get("export_filename") or "model"
-            else:
-                _, result, _, export_stem = self.build_shape(model_id, params_dict)
+            if separate_files:
+                items = collect_items(result, meta["name"])
+                filenames = export.part_filenames(stem, items, fmt_lower)
+                selected = export.select_items(items, parts)
+                if not selected:
+                    raise ValueError("No geometry to export.")
+                if output_dir:
+                    folder = Path(output_dir).expanduser().resolve()
+                    folder.mkdir(parents=True, exist_ok=True)
+                    files = []
+                    for name, shape in selected:
+                        path = write(shape, folder / filenames[name])
+                        files.append({"part": name, "path": str(path), "size": path.stat().st_size})
+                    return {"ok": True, "output_dir": str(folder), "files": files}, None
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    paths = [write(shape, Path(tmpdir) / filenames[name]) for name, shape in selected]
+                    return None, export.zip_files(paths)
 
+            if parts is not None:
+                selected = export.select_items(collect_items(result, meta["name"]), parts)
+                # One part is exported as it is, which for a Compound keeps it whole.
+                result = dict(selected) if len(selected) > 1 else selected[0][1]
             if output_path:
                 out = Path(output_path).expanduser().resolve()
                 out.parent.mkdir(parents=True, exist_ok=True)
-                export.export_shape_to_file(
-                    result,
-                    fmt_lower,
-                    out,
-                    linear_deflection=lin_defl,
-                    angular_deflection=ang_defl,
-                )
+                write(result, out)
                 return {"ok": True, "path": str(out), "size": out.stat().st_size}, None
-
-            safe_stem = export.sanitize_filename_stem(export_stem, "model")
             with tempfile.TemporaryDirectory() as tmpdir:
-                out = Path(tmpdir) / f"{safe_stem}.{fmt_lower}"
-                export.export_shape_to_file(
-                    result,
-                    fmt_lower,
-                    out,
-                    linear_deflection=lin_defl,
-                    angular_deflection=ang_defl,
-                )
-                return None, out.read_bytes()
+                return None, write(result, Path(tmpdir) / f"{stem}.{fmt_lower}").read_bytes()

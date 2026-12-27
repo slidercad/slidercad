@@ -7,6 +7,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from slidercad.layouts import LayoutSpec
+
 from slidercad_worker import tessellate
 
 Point = tuple[float, float, float]
@@ -304,9 +306,17 @@ def part_lines(geometry: Geometry) -> list[str]:
     return [f"{part.name}: {size_text(part.bounds)} at {range_text(part.bounds)}" for part in geometry.parts]
 
 
-def belongs_on_bed(meta: Mapping[str, Any]) -> bool:
-    """Whether what it builds should lie on the print bed. A component may be drawn where a model needs it."""
-    return meta.get("parametric") is not False and (meta.get("role") or "model") == "model"
+def belongs_on_bed(
+    meta: Mapping[str, Any], layouts: Sequence[LayoutSpec] = (), layout: LayoutSpec | None = None
+) -> bool:
+    """Whether what it builds, as `layout` has it or assembled for None, should lie on the print bed.
+
+    A component may be drawn where a model needs it. A model with `layouts` shows its parts where they go when
+    assembled, and only a layout that is arranged is known to be for the bed.
+    """
+    if meta.get("parametric") is False or (meta.get("role") or "model") != "model":
+        return False
+    return layout.arrange if layout else not layouts
 
 
 def problems(geometry: Geometry, *, printable: bool) -> list[tuple[str, str]]:

@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 from slidercad_worker.state import WorkerState
 
 from . import evaluate, geometry
-from .try_builds import Builder, Failed, Outcome, Progress, Values, ending_on_sigterm
+from .try_builds import Builder, Built, Failed, Outcome, Progress, Values, ending_on_sigterm
 
 Field = Mapping[str, Any]
 
@@ -90,8 +90,9 @@ class Sweep:
         self._builds = 0
         self._began = self._said_at = time.monotonic()
 
-    def keep(self, params: Values, result: Any, file_stem: str, seconds: float) -> None:
-        self._built[_cache_key(params)] = self._builder.measure(result, file_stem)
+    def keep(self, params: Values, result: Any, file_stem: str, seconds: float, laid_out: Mapping[str, Any]) -> None:
+        """Take a build, and what each export layout made of it, by key. One that failed is left out."""
+        self._built[_cache_key(params)] = self._builder.measure(result, file_stem, laid_out)
         self._preset_seconds.append(seconds)
 
     def run(
@@ -105,7 +106,9 @@ class Sweep:
         self._began = self._said_at = time.monotonic()
         self._fields, self._components = fields, components
         with ending_on_sigterm(), contextlib.closing(self._builder):
-            self._sweep(starts, add)
+            # Where a layout already fails, that has been reported, and moving a control says nothing more.
+            if starts := [start for start in starts if not isinstance(self._build(start.params), Failed)]:
+                self._sweep(starts, add)
 
     def _sweep(self, starts: Sequence[Start], add: Callable[..., None]) -> None:
         found = self._controls(starts)
@@ -166,7 +169,7 @@ class Sweep:
             # A component's idle controls are not reported, so what they change does not have to be measured.
             changed = changed or (is_model and not self._same(start.params, params))
             if is_model:
-                for code, message in _damage(before.geometry, outcome.geometry):
+                for code, message in _damage(before, outcome):
                     add(code, "warning", f"{label} {message}", **where)
         return changed
 
@@ -399,11 +402,13 @@ class Sweep:
         return say
 
     def _same(self, before: Values, after: Values) -> bool:
-        """Whether two sets of values give the same parts, export file name and reference geometry."""
+        """Whether two sets of values give the same parts, export layouts, file name and reference geometry."""
         one, other = self._build(before), self._build(after)
         if isinstance(one, Failed) or isinstance(other, Failed):
             return False
         if one.file_stem != other.file_stem or not geometry.same_shape(one.shape, other.shape):
+            return False
+        if not all(geometry.same_shape(a.shape, b.shape) for a, b in zip(one.layouts, other.layouts, strict=True)):
             return False
         if not self._meta.get("has_preview"):
             return True
@@ -472,14 +477,29 @@ def _short(limit: float, inwards: Callable[[float], int]) -> float:
     return limit if past else short
 
 
-def _damage(before: geometry.Geometry, after: geometry.Geometry) -> Iterator[tuple[str, str]]:
+def _damage(before: Built, after: Built) -> Iterator[tuple[str, str]]:
     """What is wrong with `after` that was not so before, as (code, message)."""
+    split = list(_splits(before.geometry, after.geometry))
+    yield from split
+    if not after.layouts:
+        yield from _lifts(before.geometry, after.geometry)
+    for old, new in zip(before.layouts, after.layouts, strict=True):
+        found = [] if split else list(_splits(old.geometry, new.geometry))  # not the same split once more
+        if new.arrange:
+            found += _lifts(old.geometry, new.geometry)
+        yield from ((code, f"export layout {new.key!r}: {message}") for code, message in found)
+
+
+def _splits(before: geometry.Geometry, after: geometry.Geometry) -> Iterator[tuple[str, str]]:
     earlier = {part.name: part for part in before.parts}
     for part in after.parts:
         if (old := earlier.get(part.name)) is None:
             continue
         if old.solids == 1 and part.solids > 1:
             yield "slider-splits-part", f"{part.name!r} becomes {part.solids} separate solids that do not join"
+
+
+def _lifts(before: geometry.Geometry, after: geometry.Geometry) -> Iterator[tuple[str, str]]:
     # Only the whole of it: a part may well be off the bed where the model shows its parts put together.
     if before.is_on_bed:
         for code, message in geometry.problems(after, printable=True):

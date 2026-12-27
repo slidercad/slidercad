@@ -19,6 +19,15 @@ class HttpError(Exception):
         self.extra = extra or {}
 
 
+class LayoutError(Exception):
+    """An export layout failed on parts that did build. `original` is what it raised."""
+
+    def __init__(self, layout: str, original: Exception) -> None:
+        super().__init__(str(original))
+        self.layout = layout
+        self.original = original
+
+
 _OCCT_NOT_DONE = ("StdFail_NotDone", "Standard_Failure", "Standard_ConstructionError")
 _EMPTY_RESULT = re.compile(
     r"\bempty (shape|solid|compound|result|part|boolean)\b|\bnothing (left|remains)\b", re.IGNORECASE

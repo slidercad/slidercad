@@ -10,15 +10,28 @@ and STL/STEP/3MF exports into the library's ``exports/`` folder.
 from __future__ import annotations
 
 import argparse
+import copy
 import inspect
+import sys
 import types
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import is_dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from ._shapes import _apply_location, _compose_location, _shape_location, fields_as_dict
 from ._typing import safe_get_type_hints, safe_signature
 from .class_presets import load_preset
+from .layouts import (
+    ASSEMBLED,
+    LayoutSpec,
+    collect_items,
+    discover_layouts,
+    find_layout,
+    first_layout_note,
+    layout_filename_stem,
+    run_layout,
+)
 from .libraries import _find_current_library_root, caller_frame
 from .params import _read_presets_doc
 
@@ -111,42 +124,8 @@ def show_in_viewer(*args: Any, **kwargs: Any) -> None:
     show(*args, **kwargs)
 
 
-def _shape_location(obj: Any) -> Any:
-    """Where a shape has been moved to, or None when it has not moved or has no location."""
-    if getattr(obj, "is_empty", False):
-        return None
-    try:
-        loc = getattr(obj, "location", None)
-    except ValueError:  # An empty Compound has no location to give.
-        return None
-    is_identity = getattr(getattr(loc, "wrapped", None), "IsIdentity", None)
-    return None if callable(is_identity) and is_identity() else loc
-
-
-def _compose_location(parent_loc: Any, child_loc: Any) -> Any:
-    """The location of something placed at ``child_loc`` inside a parent at ``parent_loc``."""
-    if parent_loc is None:
-        return child_loc
-    return parent_loc if child_loc is None else parent_loc * child_loc
-
-
-def _apply_location(shape: Any, loc: Any) -> Any:
-    """A copy of ``shape`` moved by ``loc``, or ``shape`` itself when there is nothing to do."""
-    if loc is None or not callable(getattr(shape, "moved", None)):
-        return shape
-    label, color = getattr(shape, "label", None), getattr(shape, "color", None)
-    moved = shape.moved(loc)
-    # build123d 0.12 may leave these off the copy.
-    if moved is not shape:
-        if label and not getattr(moved, "label", None):
-            moved.label = label
-        if color is not None and getattr(moved, "color", None) is None:
-            moved.color = color
-    return moved
-
-
 def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None, list[Any]]:
-    """Flatten nested lists/tuples/dicts/Compounds into (items, dict_names_or_none, item_colors)."""
+    """Flatten nested lists/tuples/dicts/NamedTuples/Compounds into (items, dict_names_or_none, item_colors)."""
     items: list[Any] = []
     labels: list[str] = []
     item_colors: list[Any] = []
@@ -156,6 +135,7 @@ def _flatten_viewer_items(*objs: Any) -> tuple[list[Any], list[str] | None, list
         nonlocal has_dict
         if val is None:
             return
+        val = fields_as_dict(val)
         if isinstance(val, dict):
             has_dict = True
             for k, v in val.items():
@@ -198,6 +178,27 @@ def show_reference(*objs: Any, names: Any = None, colors: Any = None, **kwargs: 
     show_in_viewer(*flat, names=names, colors=colors, **kwargs)
 
 
+def _export_shape(part: Any, name: str) -> Any:
+    """The one shape to write to a file: several parts go into a Compound, each under its own name."""
+    if not isinstance(part, (dict, list, tuple)):
+        return part
+    items = collect_items(part, name)
+    if not items:
+        raise ValueError("No geometry to export.")
+    if len(items) == 1:
+        return items[0][1]
+
+    from build123d import Compound  # type: ignore[import-not-found]
+
+    children = []
+    for label, shape in items:
+        # A shape has one parent, so the same one twice, or one already in a Compound, has to be copied.
+        child = copy.copy(shape)
+        child.label = label
+        children.append(child)
+    return Compound(children=children)
+
+
 def run_model(
     part: Any,
     stem: str,
@@ -220,20 +221,21 @@ def run_model(
     if formats:
         exports_path = get_exports_dir(output_dir, caller_file=caller_file)
         exports_path.mkdir(parents=True, exist_ok=True)
+        to_export = _export_shape(part, stem)
 
         for fmt in formats:
             if fmt == "stl":
                 from build123d import export_stl  # type: ignore[import-not-found]
 
                 stl_file = exports_path / f"{stem}.stl"
-                export_stl(part, str(stl_file))
+                export_stl(to_export, str(stl_file))
                 exported.append(stl_file)
                 print(f"Exported STL:  {stl_file}")
             elif fmt == "step":
                 from build123d import export_step  # type: ignore[import-not-found]
 
                 step_file = exports_path / f"{stem}.step"
-                export_step(part, str(step_file))
+                export_step(to_export, str(step_file))
                 exported.append(step_file)
                 print(f"Exported STEP: {step_file}")
             elif fmt == "3mf":
@@ -241,7 +243,7 @@ def run_model(
 
                 threemf_file = exports_path / f"{stem}.3mf"
                 mesher = Mesher()
-                mesher.add_shape(part)
+                mesher.add_shape(to_export)
                 mesher.write(str(threemf_file))
                 exported.append(threemf_file)
                 print(f"Exported 3MF:  {threemf_file}")
@@ -307,6 +309,18 @@ def _print_presets(caller_file: Path) -> None:
             print(f"{key}{suffix}{pref}")
 
 
+def _print_layouts(layouts: Sequence[LayoutSpec]) -> None:
+    """Print the export layouts, after the assembled parts, for ``--list-layouts``."""
+    if not layouts:
+        print("No export layouts (the model has no function marked @export_layout).")
+        return
+    print(f"{ASSEMBLED} - Assembled")
+    for layout in layouts:
+        placed = "" if layout.arrange else " (no auto-arrange)"
+        about = f": {layout.description}" if layout.description else ""
+        print(f"{layout.key} - {layout.label}{placed}{about}")
+
+
 def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None = None) -> list[Path]:
     """Standard ``if __name__ == "__main__":`` CLI runner for parametric SliderCAD models."""
     if module is not None:
@@ -357,6 +371,17 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
         help=f"Export format(s): {', '.join(EXPORT_FORMATS)} (repeat or comma-separate).",
     )
     parser.add_argument(
+        "--layout",
+        default=None,
+        metavar="KEY",
+        help=f"Export layout to show and export, or {ASSEMBLED!r} (default: the first one with --export).",
+    )
+    parser.add_argument(
+        "--list-layouts",
+        action="store_true",
+        help="List the model's export layouts and exit.",
+    )
+    parser.add_argument(
         "-o",
         "--out",
         "--output-dir",
@@ -390,6 +415,18 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
         _print_presets(caller_file)
         return []
 
+    try:
+        layouts = discover_layouts(ns, has_params=params_cls is not None)
+        layout = find_layout(layouts, args.layout or ASSEMBLED)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.list_layouts:
+        _print_layouts(layouts)
+        return []
+    if args.layout is None and formats and layouts:
+        layout = layouts[0]
+        print(first_layout_note(layout), file=sys.stderr)
+
     if params_cls is not None:
         if args.preset is not None:
             try:
@@ -415,9 +452,14 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
         out_stem = f"{stem}_{args.preset.strip()}"
     else:
         out_stem = stem
+    out_stem = layout_filename_stem(out_stem, layouts, layout)
+
+    if layout is not None:
+        part = run_layout(layout, part, params, stem)
 
     preview = None
-    if not args.no_show and not args.no_preview and callable(reference_fn):
+    # Reference geometry is what the parts go on, which is where they are only when assembled.
+    if layout is None and not args.no_show and not args.no_preview and callable(reference_fn):
         preview = reference_fn(params) if params_cls is not None else reference_fn()
 
     return run_model(

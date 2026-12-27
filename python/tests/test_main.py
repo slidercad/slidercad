@@ -48,6 +48,7 @@ def _install_fake_cad(
     fake_b3d.export_stl = _export_stl
     fake_b3d.export_step = _export_step
     fake_b3d.Mesher = _FakeMesher
+    fake_b3d.Compound = lambda children: types.SimpleNamespace(children=children)
     monkeypatch.setitem(sys.modules, "build123d", fake_b3d)
 
     fake_viewer = types.ModuleType("ocp_viewer")
@@ -95,6 +96,10 @@ def _write_sample_library(tmp_path: Path) -> tuple[Path, Path]:
         "from slidercad import group, main, param\n"
         "from components.lip.lip import LipParams\n"
         "\n"
+        "class Shape:\n"
+        "    def __init__(self, size):\n"
+        "        self.size = size\n"
+        "\n"
         "PREVIEW_CALLS = []\n"
         "BUILD_CALLS = []\n"
         "\n"
@@ -108,7 +113,7 @@ def _write_sample_library(tmp_path: Path) -> tuple[Path, Path]:
         "\n"
         "def create(params: WidgetParams):\n"
         "    BUILD_CALLS.append(params)\n"
-        "    return (params.width, params.lip.height)\n"
+        "    return (Shape(params.width), Shape(params.lip.height))\n"
         "\n"
         "def reference(params: WidgetParams):\n"
         "    PREVIEW_CALLS.append(params)\n"
