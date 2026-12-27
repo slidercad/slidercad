@@ -12,7 +12,7 @@ from slidercad_worker import cad_warmup
 from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, items, workspace
+from . import current, evaluate, items, workspace
 
 
 def _normalize_formats(raw_formats: list[str] | None) -> list[str]:
@@ -47,7 +47,7 @@ def _unique_stem(base_stem: str, case_key: str, used_stems: set[str]) -> str:
     return unique
 
 
-def _stem_without_settings(state: WorkerState, meta: Mapping[str, Any], preset: str | None) -> str:
+def _stem_without_settings(state: WorkerState, meta: Mapping[str, Any], preset: str) -> str:
     [case] = workspace.resolve_model_cases(state, meta, preset_key=preset)
     return state.get_export_filename(str(meta["id"]), case.params)["export_filename"]
 
@@ -57,8 +57,12 @@ def run(args: argparse.Namespace) -> int:
     formats = _normalize_formats(getattr(args, "formats", None))
     if args.settings and args.all_presets:
         raise workspace.SetupError("--with changes one set of values, so it cannot go with --all-presets")
-    state, resolved_targets = items.open_targets([args.target], args.library)
-    meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
+    open_model = current.resolve_flag(args, args.target, "an ID, or a model's file or folder")
+    if open_model is not None:
+        state, meta, lib_root = current.find_model(open_model, args.library)
+    else:
+        state, resolved_targets = items.open_targets([args.target], args.library)
+        meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
 
     if args.out:
         out_dir = Path(args.out).expanduser()
@@ -68,9 +72,13 @@ def run(args: argparse.Namespace) -> int:
     model_id = str(meta["id"])
     fallback_stem = Path(str(meta["path"])).stem
 
+    settings: list[str] = args.settings
     with workspace.model_output_to_stderr() as stdout:
         try:
-            if args.settings:
+            if open_model is not None:
+                case, settings = current.resolve_case(state, meta, open_model, args.settings)
+                cases = [case]
+            elif args.settings:
                 cases = [evaluate.case_with(state, meta, args.preset, args.settings).case]
             else:
                 cases = workspace.resolve_model_cases(
@@ -92,9 +100,9 @@ def run(args: argparse.Namespace) -> int:
             try:
                 _, _, _, raw_stem = state.build_shape(model_id, params_dict)
                 stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
-                if args.settings and stem == _stem_without_settings(state, meta, args.preset):
+                if settings and stem == _stem_without_settings(state, meta, case_key):
                     # The model does not name its files by these values, and must not replace its usual one.
-                    stem += evaluate.file_name_suffix(args.settings)
+                    stem += evaluate.file_name_suffix(settings)
                 stem = _unique_stem(stem, case_key, used_stems)
                 for fmt in formats:
                     out_path = out_dir / f"{stem}.{fmt}"
@@ -110,7 +118,7 @@ def run(args: argparse.Namespace) -> int:
             except Exception as exc:
                 if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                     raise workspace.SetupError(str(exc)) from exc
-                label = f"[{case_key}{evaluate.with_note(args.settings)}] "
+                label = f"[{case_key}{evaluate.with_note(settings)}] "
                 workspace.print_failure(workspace.failure(state, exc, lib_root), label)
                 return 1
 
