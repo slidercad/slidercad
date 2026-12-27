@@ -183,19 +183,40 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         type=int,
         default=1536,
         metavar="PX",
-        help="Image width in pixels; its height is two thirds of it (default: 1536)",
+        help="Image width in pixels, which the views share; all six make it two thirds as high (default: 1536)",
     )
     preview_parser.add_argument(
         "--section",
+        dest="sections",
+        action="append",
         default=None,
         metavar="AXIS[=MM]",
-        help="Where the section view cuts: across x, y or z, at a position in mm (default: y, through the middle)",
+        help=(
+            "Where the section view cuts: across x, y or z, at a position in mm "
+            "(repeatable, for a view of each; default: y, through the middle)"
+        ),
+    )
+    preview_parser.add_argument(
+        "--views",
+        default=None,
+        metavar="VIEWS",
+        help="Draw only these, larger: some of iso,front,right,below,top,section, separated by commas",
+    )
+    preview_parser.add_argument(
+        "--focus",
+        default=None,
+        metavar="X,Y,Z",
+        help="Zoom in on this point, in mm, with --radius (write --focus=-5,0,2 when X is negative)",
+    )
+    preview_parser.add_argument(
+        "--radius", default=None, metavar="MM", help="How far around --focus each view shows, in mm"
     )
     preview_parser.add_argument(
         "--no-reference",
         action="store_true",
         help="Exclude preview_<stem> / show_reference() context geometry",
     )
+    preview_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     preview_parser.add_argument(
         "--library",
         action="append",

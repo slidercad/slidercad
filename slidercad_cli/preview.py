@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -41,8 +43,9 @@ def _sample_shape_edges(shp: Any) -> list[np.ndarray]:
 
     for edge in edges:
         try:
-            geom_type = str(getattr(edge, "geom_type", "") or "").upper()
-            if "LINE" in geom_type:
+            geom_type = str(getattr(edge, "geom_type", "") or "").strip().upper()
+            # Not any name that holds LINE, as BSPLINE does.
+            if geom_type == "LINE" or geom_type.endswith(".LINE"):
                 p0 = edge.position_at(0.0)
                 p1 = edge.position_at(1.0)
                 polylines.append(
@@ -161,31 +164,168 @@ def _section(value: str | None, boxes: Sequence[geometry.Bounds]) -> render.Sect
     return render.Section(axis, min(max(at, low), high))
 
 
-def _section_suffix(section: render.Section) -> str:
-    """What to add to a file name for a section that was asked for, as `_sec_y_-5`."""
-    at = round(section.at, 6) + 0.0  # never -0
-    # Sanitized as a whole, since a leading minus sign would be stripped from the number alone.
-    return "_" + worker_export.sanitize_filename_stem(f"sec_{section.axis}_{at:.15g}", "sec")
+def _views(value: str | None) -> tuple[str, ...]:
+    """The views `--views` names, in its order, or all of them without it."""
+    if value is None:
+        return render.VIEW_NAMES
+    known = ", ".join(render.VIEW_NAMES)
+    views = tuple(name.strip().lower() for name in value.split(","))
+    for index, name in enumerate(views):
+        if not name:
+            raise workspace.SetupError(f"--views takes names separated by commas, from {known}, got {value!r}")
+        if name not in render.VIEW_NAMES:
+            raise workspace.SetupError(f"--views: there is no view {name!r}, only {known}")
+        if name in views[:index]:
+            hint = "; for more sections, repeat --section" if name == "section" else ""
+            raise workspace.SetupError(f"--views names {name!r} more than once{hint}")
+    return views
 
 
-def _facts(result: Any, meta: Mapping[str, Any], bounds: geometry.Bounds) -> list[str]:
-    """What `check` says of this geometry: its size and parts, then a warning for each thing that looks wrong."""
+def _focus(point: str | None, radius: str | None) -> render.Focus | None:
+    """What `--focus X,Y,Z` and `--radius MM` ask to frame, or None without them."""
+    if point is None and radius is None:
+        return None
+    if point is None or radius is None:
+        raise workspace.SetupError("--focus X,Y,Z and --radius MM go together: where to look, and how far around it")
+    try:
+        x, y, z = map(_finite, point.split(","))
+    except ValueError:
+        raise workspace.SetupError(f"--focus takes three numbers in mm, as X,Y,Z, got {point!r}") from None
+    try:
+        reach = _finite(radius)
+        if reach <= 0:
+            raise ValueError
+    except ValueError:
+        raise workspace.SetupError(f"--radius takes a number of mm above 0, got {radius!r}") from None
+    return render.Focus((x, y, z), reach)
+
+
+def _finite(text: str) -> float:
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError
+    return number
+
+
+def _options_suffix(
+    asked_sections: Sequence[render.Section], views: Sequence[str], focus: render.Focus | None, *, no_reference: bool
+) -> str:
+    """What to add to a file name for the options that change the picture, as `_sec_y_-5_noref`."""
+    named = [f"sec_{section.axis}_{_file_number(section.at)}" for section in asked_sections]
+    if tuple(views) != render.VIEW_NAMES:
+        named.append("_".join(("views", *views)))
+    if focus:
+        named.append("_".join(("focus", *map(_file_number, focus.point), f"r{_file_number(focus.radius)}")))
+    if no_reference:
+        named.append("noref")
+    if not named:
+        return ""
+    # Sanitized as a whole, since a leading minus sign would be stripped from a number alone.
+    joined = "_".join(named)
+    return "_" + evaluate.shortened(worker_export.sanitize_filename_stem(joined, "options"), joined, 120)
+
+
+def _file_number(value: float) -> str:
+    return f"{round(value, 6) + 0.0:.15g}"  # never -0
+
+
+def _check(result: Any, meta: Mapping[str, Any]) -> tuple[geometry.Geometry | None, list[tuple[str, str]]]:
+    """What `check` finds of this geometry: the facts, and what looks wrong with it as (code, message)."""
     try:
         built = geometry.describe(result, str(meta["name"]))
     except geometry.GeometryError as exc:
         # It is drawn all the same, as the picture helps to find what is wrong with it.
-        return [geometry.size_text(bounds), f"warning: {exc}"]
-    return [
-        geometry.summary(built),
-        *geometry.part_lines(built),
-        *(f"warning: {message}" for _, message in geometry.problems(built, printable=geometry.belongs_on_bed(meta))),
-    ]
+        return None, [("geometry-error", str(exc))]
+    return built, geometry.problems(built, printable=geometry.belongs_on_bed(meta))
+
+
+def _reference(preview_result: Any, mesh_parts: Sequence[render.MeshPart]) -> tuple[geometry.Bounds, int] | None:
+    """Where the reference geometry in the picture is, and how many parts it has. None when there is none."""
+    drawn = [part for part in mesh_parts if part.is_reference and part.points]
+    if not drawn:
+        return None
+    try:
+        return geometry.describe(preview_result, "Reference", require_solids=False).bounds, len(drawn)
+    except Exception:
+        # Whatever the kernel cannot measure was drawn all the same, so go by that.
+        np = render.require_numpy()
+        points = np.concatenate([points for part in drawn for points in part.points])
+        (x0, y0, z0), (x1, y1, z1) = points.min(axis=0).tolist(), points.max(axis=0).tolist()
+        return geometry.Bounds((x0, y0, z0), (x1, y1, z1)), len(drawn)
+
+
+@dataclass(frozen=True)
+class _Report:
+    """What `preview` prints about a picture."""
+
+    path: Path
+    views: list[list[str]]  # the names of the tiles, row by row
+    scale: float
+    focus: render.Focus | None
+    sections: list[render.Section]
+    bounds: geometry.Bounds
+    built: geometry.Geometry | None
+    problems: list[tuple[str, str]]
+    reference: tuple[geometry.Bounds, int] | None
+    seconds: float
+    preset_key: str
+    preset_origin: str
+
+    def to_json(self) -> dict[str, Any]:
+        focus = None
+        if self.focus:
+            focus = {"point": [round(v, 3) + 0.0 for v in self.focus.point], "radius": round(self.focus.radius, 3)}
+        return {
+            "path": str(self.path),
+            "views": self.views,
+            "scale": round(self.scale, 4),
+            "focus": focus,
+            "sections": [
+                {"axis": s.axis, "at": round(s.at, 3) + 0.0, "seen_from": render.SECTION_VIEWS[s.axis]}
+                for s in self.sections
+            ],
+            "bounds": self.bounds.to_json(),
+            "geometry": self.built.to_json() if self.built else None,
+            "warnings": [{"code": code, "message": message} for code, message in self.problems],
+            "reference": {**self.reference[0].to_json(), "parts": self.reference[1]} if self.reference else None,
+            "built_seconds": round(self.seconds, 3),
+            "preset": {"key": self.preset_key, "origin": self.preset_origin or None},
+        }
+
+    def lines(self) -> Iterator[str]:
+        yield str(self.path)
+        order = {1: "", 2: " (top row; bottom row)"}.get(len(self.views), " (top to bottom)")
+        yield f"views: {'; '.join(', '.join(row) for row in self.views)}{order}"
+        yield f"scale: {self.scale:.2f} px/mm"
+        if self.focus:
+            point = ", ".join(f"{round(v, 2) + 0.0:.2f}" for v in self.focus.point)
+            yield f"focus: ({point}), radius {self.focus.radius:.2f} mm"
+        for section in self.sections:
+            seen_from = {"front": "the front", "right": "the right", "top": "above"}[render.SECTION_VIEWS[section.axis]]
+            yield f"section: across {section.axis.upper()} at {round(section.at, 2) + 0.0:g} mm, seen from {seen_from}"
+        size = geometry.summary(self.built) if self.built else geometry.size_text(self.bounds)
+        yield f"{size}, built in {self.seconds:.1f} s"
+        yield f"bounds: {geometry.range_text(self.bounds)}"
+        if self.built:
+            yield from geometry.part_lines(self.built)
+        for _, message in self.problems:
+            yield f"warning: {message}"
+        if self.reference:
+            bounds, count = self.reference
+            parts = f", {count} parts" if count > 1 else ""
+            yield f"reference: {geometry.size_text(bounds)} at {geometry.range_text(bounds)}{parts}"
+        if self.preset_origin:
+            yield f"preset: {self.preset_key}, {self.preset_origin}"
 
 
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli preview` and return an exit code."""
     if args.size < 192 or args.size > 4096:
         raise workspace.SetupError("--size must be between 192 and 4096 pixels")
+    views = _views(args.views)
+    if args.sections and "section" not in views:
+        raise workspace.SetupError("--section needs the section view: add section to --views, or leave --views out")
+    focus = _focus(args.focus, args.radius)
     render.require_numpy()
 
     state, resolved_targets = items.open_targets([args.target], args.library)
@@ -204,7 +344,7 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         with workspace.model_output_to_stderr():
-            _, result, _, raw_stem = state.build_shape(model_id, params_dict)
+            _, result, build_ms, raw_stem = state.build_shape(model_id, params_dict)
             preview_result = None
             if not args.no_reference:
                 preview_result = state.build_preview(
@@ -222,8 +362,9 @@ def run(args: argparse.Namespace) -> int:
         return 1
 
     bounds = geometry.Bounds.around(boxes)
-    section = _section(args.section, boxes)
-    sheet, scale = render.render_contact_sheet(mesh_parts, bounds, section, args.size)
+    asked_sections = [_section(value, boxes) for value in args.sections or []]
+    sections = asked_sections or ([_section(None, boxes)] if "section" in views else [])
+    sheet, scale = render.render_contact_sheet(mesh_parts, bounds, sections, args.size, views=views, focus=focus)
 
     if args.out:
         out_path = Path(args.out).expanduser().resolve()
@@ -235,19 +376,27 @@ def run(args: argparse.Namespace) -> int:
                 stem = f"{stem}_{preset_slug}"
         # A file of its own, so that it can be compared with the one without these settings or options.
         stem += evaluate.file_name_suffix(args.settings)
-        if args.section is not None:
-            stem += _section_suffix(section)
-        if args.no_reference:
-            stem += "_noref"
+        stem += _options_suffix(asked_sections, views, focus, no_reference=args.no_reference)
         out_path = (Path(tempfile.gettempdir()) / "slidercad-preview" / f"{stem}.png").resolve()
 
     render.write_png(out_path, sheet)
-    print(str(out_path))
-    print(f"views: {'; '.join(', '.join(row) for row in render.VIEWS)} (top row; bottom row)")
-    print(f"scale: {scale:.2f} px/mm")
-    seen_from = {"front": "the front", "right": "the right", "top": "above"}[render.SECTION_VIEWS[section.axis]]
-    print(f"section: across {section.axis.upper()} at {round(section.at, 2) + 0.0:g} mm, seen from {seen_from}")
-    print("\n".join(_facts(result, meta, bounds)))
-    if origin := presets.origin(preset):
-        print(f"preset: {case_key}, {origin}")
+    built, problems = _check(result, meta)
+    report = _Report(
+        path=out_path,
+        views=[[tile.name for tile in row] for row in render.lay_out(views, sections)],
+        scale=scale,
+        focus=focus,
+        sections=sections,
+        bounds=bounds,
+        built=built,
+        problems=problems,
+        reference=_reference(preview_result, mesh_parts),
+        seconds=build_ms / 1000.0,
+        preset_key=case_key,
+        preset_origin=presets.origin(preset),
+    )
+    if args.json:
+        print(json.dumps(report.to_json(), indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(report.lines()))
     return 0

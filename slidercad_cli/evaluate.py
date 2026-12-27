@@ -113,10 +113,14 @@ def file_name_suffix(settings: Sequence[str]) -> str:
     named = "_".join(
         setting.partition("=")[0].rpartition(".")[2] + "_" + setting.partition("=")[2] for setting in settings
     )
-    slug = worker_export.sanitize_filename_stem(named, "changed")
-    if len(slug) > 40:
-        slug = f"{slug[:31]}_{hashlib.sha256(named.encode()).hexdigest()[:8]}"
-    return f"_{slug}"
+    return f"_{shortened(worker_export.sanitize_filename_stem(named, 'changed'), named, 40)}"
+
+
+def shortened(slug: str, named: str, longest: int) -> str:
+    """A slug for a file name, with its end replaced by a hash of what it was made from when it is too long."""
+    if len(slug) <= longest:
+        return slug
+    return f"{slug[: longest - 9]}_{hashlib.sha256(named.encode()).hexdigest()[:8]}"
 
 
 def evaluate(

@@ -15,7 +15,7 @@ slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli export <id or file> [--preset KEY | --all-presets] [--with PATH=VALUE]... [--format stl|step|3mf]... [--quality draft|standard|fine] [--out DIR] [--library DIR]...
-slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]] [--out FILE.png] [--size PX] [--no-reference] [--library DIR]...
+slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--section AXIS[=MM]]... [--views VIEWS] [--focus X,Y,Z --radius MM] [--out FILE.png] [--size PX] [--no-reference] [--json] [--library DIR]...
 slidercad-cli --version
 ```
 
@@ -496,6 +496,13 @@ plane runs through a solid, the face it cuts is filled flat in a light tint of
 the part's colour and outlined, so walls and floors show their thickness. Any
 other surface there is something seen beyond the plane.
 
+Two kinds of line help to place the part:
+
+- **The print bed**: a thin grey line at `Z = 0`, behind the part, in `front`,
+  `right` and sections across X and Y.
+- **Where each section cuts**: a dashed red line, in `top` for a cut across X or
+  Y, and in `front` and `right` for one across Z.
+
 - **`--preset KEY`**: preview the named preset instead of Base.
 - **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset` or
   Base, as [`show`](#show-id-or-file) does. Nothing is saved. A parameter or
@@ -504,31 +511,102 @@ other surface there is something seen beyond the plane.
   part): cut across `x`, `y` or `z`, at a position in mm, such as
   `--section z=2`. Across X is seen from the right, Y from the front and Z from
   above. A position outside the part is an error that says the part's range.
+  Repeat it for a view of each cut; the model is built only once.
+- **`--views VIEWS`** (default: all six): draw only these, in this order, from
+  `iso,front,right,below,top,section`, separated by commas. Fewer views are
+  larger: one fills the image, two or three share a row, and four make two rows
+  of two. More are in rows of three. `--section` needs `section` among them.
+- **`--focus X,Y,Z`** with **`--radius MM`**: zoom in, with that point in the
+  middle of every view and at least the radius around it in sight. The labels
+  still give the size of the whole part. Where X is negative, write it with an
+  equals sign, as `--focus=-10,0,5`. `--section` cuts where it says, so give it
+  a position near the point.
 - **`--out FILE.png`**: destination PNG path (default:
   `<temp>/slidercad-preview/<stem>.png`, outside every library). The name also
-  holds the preset's key and what `--with`, `--section` and `--no-reference` ask
-  for, so that each picture can be compared with the plain one.
+  holds the preset's key and what `--with`, `--section`, `--views`, `--focus`
+  and `--no-reference` ask for, so that each picture can be compared with the
+  plain one.
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
-  The height is two thirds of it.
+  The height follows from the number of views, and is two thirds of it for all
+  six.
 - **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
   geometry, which is otherwise drawn in the colour and opacity the app uses.
   Reference geometry that is only lines is drawn as grey lines.
+- **`--json`**: print one JSON object in place of the text.
 
-Prints to `stdout` the PNG path, view layout, scale (`px/mm`) and section plane,
-then what `check` says of the geometry: its size, volume and parts, and a
-`warning:` line for each thing that looks wrong, such as solids that do not
-join. Geometry that is not valid is drawn too, with that as a warning. Last
-comes whether the preset is the user's or has their changes.
+Prints to `stdout` the PNG path, view layout, scale (`px/mm`), what `--focus`
+frames and each section plane, then what `check` says of the geometry: its size,
+volume, parts, build time and bounds, and a `warning:` line for each thing that
+looks wrong, such as solids that do not join. Geometry that is not valid is
+drawn too, with that as a warning. Last come the size and place of the reference
+geometry, if any is drawn, and whether the preset is the user's or has their
+changes.
 
 ```text
 /tmp/slidercad-preview/tslot_hook.png
 views: iso, front, right; below, top, section (top row; bottom row)
 scale: 5.67 px/mm
 section: across Y at 14.24 mm, seen from the front
-40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts
+40.0 x 62.5 x 14.0 mm, 9.4 cm³, 2 parts, built in 0.6 s
+bounds: X 0.00 to 40.00, Y -17.00 to 45.47, Z 0.00 to 14.00
 Utility Hook: 40.0 x 34.0 x 14.0 mm at X 0.00 to 40.00, Y -17.00 to 17.00, Z 0.00 to 14.00
 Quarter-Turn Lug Insert: 16.1 x 20.5 x 7.6 mm at X 0.00 to 16.06, Y 25.00 to 45.47, Z 0.00 to 7.63
 ```
+
+With `--section x=0 --section z=2.5 --json`, for a 20 mm cube with reference
+geometry (lists shortened):
+
+```json
+{
+	"path": "/tmp/slidercad-preview/box_sec_x_0_sec_z_2.5.png",
+	"views": [
+		["iso", "front", "right"],
+		["below", "top", "section(x=0)"],
+		["section(z=2.5)"]
+	],
+	"scale": 13.0154,
+	"focus": null,
+	"sections": [
+		{ "axis": "x", "at": 0.0, "seen_from": "right" },
+		{ "axis": "z", "at": 2.5, "seen_from": "top" }
+	],
+	"bounds": {
+		"size": [20.0, 20.0, 20.0],
+		"min": [-10.0, -10.0, 0.0],
+		"max": [10.0, 10.0, 20.0]
+	},
+	"geometry": {
+		"size": [20.0, 20.0, 20.0],
+		"min": [-10.0, -10.0, 0.0],
+		"max": [10.0, 10.0, 20.0],
+		"volume": 8000.0,
+		"solids": 1,
+		"on_bed": true,
+		"parts": []
+	},
+	"warnings": [],
+	"reference": {
+		"size": [10.0, 10.0, 10.0],
+		"min": [-5.0, -30.0, 0.0],
+		"max": [5.0, -20.0, 10.0],
+		"parts": 1
+	},
+	"built_seconds": 0.012,
+	"preset": { "key": "base", "origin": null }
+}
+```
+
+- `views`: the image's tiles, row by row. A single section is `section`.
+- `scale`: pixels per mm, the same in every view.
+- `focus`: `{"point": [x, y, z], "radius": mm}`, or `null` without `--focus`.
+- `sections`: the planes drawn, in order; empty when `--views` leaves `section`
+  out.
+- `geometry`: as in `check --json`, in mm and mm³, or `null` when the geometry
+  is not valid. `bounds` is there either way.
+- `warnings`: `{"code", "message"}` for each, with `check`'s codes, such as
+  `multiple-solids` and `off-the-bed`, or `geometry-error`.
+- `reference`: `null` when no reference geometry is drawn.
+- `preset.origin`: `user preset`, `with user changes` or `null`.
 
 Exit codes: `0` on success, warnings included, `1` on preset/build error, `2` on
 invalid arguments or missing `build123d`. An error raised by the model's code is
