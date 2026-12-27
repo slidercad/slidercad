@@ -8,10 +8,18 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-27
+
+**Upgrading from 0.14.** Your settings, libraries, presets and pane layout carry over, and the starter and demo libraries you already have still work. Check these:
+
+- **Models of your own that set values inside a component.** A mistake in `group(params=...)`, such as a misspelt field or a preset name for a spec, used to be ignored. Such a model now shows an error instead of opening, and the message says what to write instead.
+- **Scripts that run `slidercad-cli export` without `--out`.** The files now go to the export folder set in SliderCAD, not the library's `exports` folder.
+- **The `slidercad-modeling` skill.** If an AI agent writes your models, update its skill, so that it uses this release's commands. The AI Agent pane offers it when it is out of date. For an agent outside SliderCAD, use **Settings → AI Agents**.
+
 ### Added
 
 - **Your AI agent sees the error you are looking at.** `slidercad-cli show --current` now says what failed in the open model, whether loading it, building it or its reference geometry, and at which line of your code, so you can just ask your agent to fix it.
-- **`slidercad-cli check --sliders` tries every slider, switch and choice** of a model at its ends and reports the values that fail to build, that the model refuses, that break a part into pieces or lift it off the print bed, and the controls that do nothing.
+- **`slidercad-cli check --sliders` tries every slider, switch and choice** of a model at its ends and reports the values that fail to build, that the model refuses, that break a part into pieces or lift it off the print bed, and the controls that do nothing. `--only` tries just the parameters or groups you name. A build that takes longer than 30 seconds, or `--timeout`, is stopped and reported.
 - **`slidercad-cli check`, `export` and `preview` say where a model failed**: the file, line, function and source line of each step through your libraries, instead of only the error message. `check` says an error that several presets share once.
 - **`slidercad-cli check`, `export` and `preview` take a model's ID**, as `list` prints it, as well as a file. `export` and `preview` also take a model's folder.
 - **`slidercad-cli check`, `preview` and `export` take `--current`**, as `show` does, to check, draw or export the model open in SliderCAD with the preset and unsaved values on screen, so your AI agent works on exactly what you see.
@@ -25,7 +33,6 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli check --preview` draws what it has just built**, so checking a model and looking at it takes one run instead of two.
 - **`slidercad-cli check` warns about preset values you cannot set in the app**: a value past its slider's limits, a minimum above its maximum, and a spec preset that the model says does not fit.
 - **`slidercad-cli check` warns about two more things that do not print well**: loose faces, wires or shells left beside a part's solids, and a part that touches the print bed only at a point or along an edge.
-- **`slidercad-cli check --sliders` no longer waits for ever on a value the CAD kernel cannot finish.** It stops a build after 30 seconds, or `--timeout`, reports it and goes on. `--only` tries just the parameters or groups you name, and a line now and then says how far it is.
 - **`slidercad-cli check --quiet` shows only the files with warnings or errors**, for checking a whole library.
 - **`slidercad-cli measure` measures a model exactly**: the size, volume, center of mass and bed contact of each part, the gap or overlap between parts and with reference geometry, and with `--holes` the diameter and depth of every hole and pin. `--current` measures the model open in SliderCAD, with the values on screen. The skill has your AI agent use it instead of guessing from pictures.
 - **Your AI agent checks its work better, and designs for printing.** The skill now has it look at each model from six sides and cut through it, try your values without saving them, try every slider before handing a model back, and follow numbers for walls, overhangs, fits, screws and magnets on an FDM printer. Update your agent's skill to get this.
@@ -61,7 +68,6 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **`slidercad-cli preview` draws the outline of splines as curves.** They were straight lines from end to end.
 - **`slidercad-cli preview` shows reference geometry that is only lines**, such as a path or an axis. It was left out of the picture.
 - **`slidercad-cli` no longer suggests `--library` when a missing import is not from a library**, such as `numpy` or a module of Python itself.
-- **`slidercad-cli check --sliders` always uses SliderCAD's own `slidercad` package**, even when another copy is installed.
 - **`slidercad-cli show --current` puts quotes around changed text that is empty or holds spaces, commas or quotes**, so you and your AI agent can tell where each value ends.
 
 ## [0.14.3] - 2026-12-25
@@ -583,7 +589,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.14.3...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/slidercad/slidercad/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/slidercad/slidercad/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/slidercad/slidercad/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/slidercad/slidercad/compare/v0.14.0...v0.14.1
