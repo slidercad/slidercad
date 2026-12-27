@@ -10,6 +10,8 @@ import re
 import sys
 from typing import Any
 
+from slidercad.runner import _apply_location, _compose_location, _shape_location
+
 from . import cad_warmup
 
 DEFAULT_REFERENCE_HEX = "#8c94a3"
@@ -92,10 +94,13 @@ def collect_named_parts(
     *,
     is_reference: bool = False,
 ) -> list[tuple[str, Any, str, float, bool]]:
-    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha, is_reference)."""
+    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha, is_reference).
+
+    Each shape is where the model put it: one inside a moved Compound is a moved copy.
+    """
     parts: list[tuple[str, Any, str, float, bool]] = []
 
-    def add_item(name: str, item: Any, idx: int) -> None:
+    def add_item(name: str, item: Any, idx: int, parent_loc: Any = None) -> None:
         explicit_color = None
         if isinstance(item, CapturedShape):
             if item.label:
@@ -107,7 +112,7 @@ def collect_named_parts(
                 sub_lbl = str(k)
                 if explicit_color is not None and not isinstance(v, CapturedShape):
                     v = CapturedShape(v, label=sub_lbl, color=explicit_color)
-                add_item(sub_lbl, v, idx + sub_idx)
+                add_item(sub_lbl, v, idx + sub_idx, parent_loc)
             return
         if isinstance(item, (list, tuple)):
             for sub_idx, sub_item in enumerate(item):
@@ -119,7 +124,7 @@ def collect_named_parts(
                     sub_lbl = getattr(sub_item, "label", "") or f"{name}_{sub_idx + 1}"
                     if explicit_color is not None:
                         sub_item = CapturedShape(sub_item, label=sub_lbl, color=explicit_color)
-                add_item(sub_lbl, sub_item, idx + sub_idx)
+                add_item(sub_lbl, sub_item, idx + sub_idx, parent_loc)
             return
         item = unwrap_shape(item)
         if item is None:
@@ -129,16 +134,18 @@ def collect_named_parts(
                 sub_lbl = str(k)
                 if explicit_color is not None and not isinstance(v, CapturedShape):
                     v = CapturedShape(v, label=sub_lbl, color=explicit_color)
-                add_item(sub_lbl, v, idx + sub_idx)
+                add_item(sub_lbl, v, idx + sub_idx, parent_loc)
             return
         if isinstance(item, (list, tuple)):
-            add_item(name, item, idx)
+            add_item(name, item, idx, parent_loc)
             return
         fallback_color = DEFAULT_COLORS[len(parts) % len(DEFAULT_COLORS)]
         # Compound with labeled children
         children = getattr(item, "children", None)
         if children and len(children) > 0:
             parent_color = explicit_color if explicit_color is not None else getattr(item, "color", None)
+            # Children are placed relative to their Compound, which keeps its own move to itself.
+            loc = _compose_location(parent_loc, _shape_location(item))
             for c_idx, child in enumerate(children):
                 child_label = getattr(child, "label", "") or f"{name}_{c_idx + 1}"
                 if (
@@ -147,14 +154,14 @@ def collect_named_parts(
                     and getattr(child, "color", None) is None
                 ):
                     child = CapturedShape(child, label=child_label, color=parent_color)
-                add_item(child_label, child, idx + c_idx)
+                add_item(child_label, child, idx + c_idx, loc)
             return
         color_attr = explicit_color if explicit_color is not None else getattr(item, "color", None)
         if is_reference:
             hex_col, alpha = _color_to_hex(color_attr, DEFAULT_REFERENCE_HEX, DEFAULT_REFERENCE_ALPHA)
         else:
             hex_col, alpha = _color_to_hex(color_attr, fallback_color)
-        parts.append((name, item, hex_col, alpha, is_reference))
+        parts.append((name, _apply_location(item, parent_loc), hex_col, alpha, is_reference))
 
     if isinstance(result, dict):
         for i, (k, v) in enumerate(result.items()):
