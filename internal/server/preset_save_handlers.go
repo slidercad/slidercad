@@ -94,7 +94,7 @@ func (s *Server) presetValues(
 
 // presetSchema starts the worker and returns the model's schema, or writes the error response.
 func (s *Server) presetSchema(w http.ResponseWriter, r *http.Request, modelID string) (*worker.SchemaResponse, bool) {
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return nil, false
 	}
 	schema, err := s.worker.CachedSchema(r.Context(), modelID)

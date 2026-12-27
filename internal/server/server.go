@@ -641,7 +641,7 @@ func (s *Server) handlePyFileChanged(path string) {
 			return
 		}
 		log.Printf("Warm reload after %s failed: %v", path, err)
-		if !s.startWorkerReporting(context.Background()) {
+		if !s.startWorkerReporting() {
 			return
 		}
 	} else {
@@ -652,8 +652,8 @@ func (s *Server) handlePyFileChanged(path string) {
 
 // startWorkerReporting starts a worker if none is running (it crashed, or was
 // stopped) and reports whether one is. A failure is broadcast.
-func (s *Server) startWorkerReporting(ctx context.Context) bool {
-	if err := s.ensureWorkerRunning(ctx); err != nil {
+func (s *Server) startWorkerReporting() bool {
+	if err := s.ensureWorkerRunning(); err != nil {
 		if !s.shuttingDown.Load() {
 			log.Printf("Worker start failed: %v", err)
 			s.broadcastSSE("worker-error", workerErrorEvent{Error: err.Error()})
@@ -767,8 +767,8 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 
 // requireWorker starts the worker if it is not running, and writes the error and reports false
 // when it cannot.
-func (s *Server) requireWorker(w http.ResponseWriter, r *http.Request) bool {
-	if err := s.ensureWorkerRunning(r.Context()); err != nil {
+func (s *Server) requireWorker(w http.ResponseWriter) bool {
+	if err := s.ensureWorkerRunning(); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "worker_unavailable", err.Error())
 		return false
 	}
@@ -786,7 +786,7 @@ func (s *Server) updateConfig(w http.ResponseWriter, change func(*config.Config)
 	return cfg, true
 }
 
-func (s *Server) ensureWorkerRunning(ctx context.Context) error {
+func (s *Server) ensureWorkerRunning() error {
 	running, _ := s.worker.Status()
 	if running {
 		return nil

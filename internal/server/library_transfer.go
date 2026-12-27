@@ -238,7 +238,7 @@ func (j *transferJournal) write(dst string, data []byte) error {
 // runTransfer copies the planned files, fixes their imports, and removes the originals for a move.
 // On any failure the destination is left as it was and the originals are restored.
 func (s *Server) runTransfer(ctx context.Context, from config.Library, items []transferItem, deleteSource bool) (files []string, err error) {
-	if err := s.ensureWorkerRunning(ctx); err != nil {
+	if err := s.ensureWorkerRunning(); err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "worker_unavailable", "%v", err)
 	}
 	j := &transferJournal{}

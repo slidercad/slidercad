@@ -506,7 +506,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		s.handlePyFileChanged(root)
 	case workerStopped:
 		// Nothing changed on disk, so only the stopped worker needs bringing back.
-		s.startWorkerReporting(context.Background())
+		s.startWorkerReporting()
 	}
 	if err != nil {
 		writeLibraryChangeError(w, err)

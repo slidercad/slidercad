@@ -147,22 +147,22 @@ func (s *Server) changeableFolder(lib config.Library, folder string) (string, er
 
 // folderToDelete is changeableFolder for a folder about to go, which may be neither a library nor
 // hold one.
-func (s *Server) folderToDelete(libraryID, folder string) (config.Library, string, error) {
+func (s *Server) folderToDelete(libraryID, folder string) (string, error) {
 	lib, err := s.writableLibrary(libraryID)
 	if err != nil {
-		return lib, "", err
+		return "", err
 	}
 	if folder == "" {
-		return lib, "", refuse(http.StatusBadRequest, "invalid_folder",
+		return "", refuse(http.StatusBadRequest, "invalid_folder",
 			"A library's own folder cannot be deleted. Remove the library in Manage Libraries.")
 	}
 	dir, err := s.changeableFolder(lib, folder)
 	if err != nil {
-		return lib, "", err
+		return "", err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return lib, "", err
+		return "", err
 	}
 	for _, other := range s.cfgStore.Get().Libraries {
 		// Both as configured and resolved: deleting a link on the way to a library breaks it too.
@@ -171,11 +171,11 @@ func (s *Server) folderToDelete(libraryID, folder string) (config.Library, strin
 			roots = append(roots, resolved)
 		}
 		if slices.ContainsFunc(roots, func(root string) bool { return isAtOrBelow(root, info) }) {
-			return lib, "", refuse(http.StatusConflict, "folder_holds_library",
+			return "", refuse(http.StatusConflict, "folder_holds_library",
 				"This folder holds the library %q. Remove it in Manage Libraries first.", other.Name)
 		}
 	}
-	return lib, dir, nil
+	return dir, nil
 }
 
 func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +225,7 @@ func (s *Server) describeFolder(
 	libraryID, folder string,
 	imports bool,
 ) (*worker.FolderDescription, bool) {
-	if !s.requireWorker(w, r) {
+	if !s.requireWorker(w) {
 		return nil, false
 	}
 	description, err := s.worker.DescribeFolder(r.Context(), libraryID, folder, imports)
@@ -238,7 +238,7 @@ func (s *Server) describeFolder(
 
 func (s *Server) handleFolderContents(w http.ResponseWriter, r *http.Request) {
 	id, folder := r.PathValue("id"), r.URL.Query().Get("path")
-	if _, _, err := s.folderToDelete(id, folder); err != nil {
+	if _, err := s.folderToDelete(id, folder); err != nil {
 		writeFailure(w, err, "folder_unreadable")
 		return
 	}
@@ -265,7 +265,7 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if _, _, err := s.folderToDelete(id, req.Path); err != nil {
+	if _, err := s.folderToDelete(id, req.Path); err != nil {
 		writeFailure(w, err, "folder_delete_failed")
 		return
 	}
@@ -313,7 +313,7 @@ func (s *Server) removeFolder(
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
 	// The libraries may have changed while the worker read the folder.
-	_, dir, err := s.folderToDelete(libraryID, folder)
+	dir, err := s.folderToDelete(libraryID, folder)
 	if err != nil {
 		return removed, err
 	}
