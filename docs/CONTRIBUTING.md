@@ -380,8 +380,8 @@ app a throwaway settings folder; pass the tool
 SliderCAD follows [**Semantic Versioning 2.0.0**](https://semver.org/). While in
 pre-release (`0.y.z`), a minor release (`0.2.0`) brings new features and may
 break things; a patch release (`0.2.1`) only fixes bugs. The `python/` PyPI
-package is released with `py-vX.Y.Z` tags only when it changes, and its minor
-follows the app release that ships the change.
+package is published with the app release that changes it, and takes its minor
+from that release.
 
 On-disk files (`config.json`, `presets.json`) carry no version number. Readers
 take the keys they know and ignore the rest; an incompatible change is allowed

@@ -1,6 +1,11 @@
 name: Publish Python Package (PyPI)
 
 on:
+    # An app release takes the package along. One that didn't change the package finds its version
+    # on PyPI already, and uploads nothing.
+    release:
+        types: [published]
+    # A fix to the package alone.
     push:
         tags:
             - 'py-v*'
@@ -12,6 +17,7 @@ permissions:
 jobs:
     build:
         name: Build slidercad wheel/sdist
+        if: github.event_name != 'release' || !github.event.release.prerelease
         runs-on: ubuntu-24.04
         permissions:
             actions: read # the CI run on the tagged commit
@@ -20,9 +26,9 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v7
 
-            # A tag publishes at once and for good, so only a commit CI has passed.
+            # PyPI takes a version once and for good, so only a commit CI has passed.
             - name: Require CI to have passed
-              if: startsWith(github.ref, 'refs/tags/py-v')
+              if: github.ref_type == 'tag'
               uses: ./.github/actions/require-ci
 
             - name: Setup Python 3.12
@@ -81,3 +87,5 @@ jobs:
 
             - name: Publish to PyPI via Trusted Publishing
               uses: pypa/gh-action-pypi-publish@release/v1
+              with:
+                  skip-existing: ${{ github.event_name == 'release' }}
