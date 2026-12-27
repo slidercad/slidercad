@@ -517,6 +517,16 @@ class _Arm:
     spare: _Tip | None = None
 
 
+@dataclass
+class _Rig:
+    arm: _Arm | None = group(_Arm, enabled=False, params={"width": 9.0, "tip": {"length": 7.0}})
+
+
+def test_group_params_switch_on_a_group_inside_with_its_own_params() -> None:
+    built = group(_Rig, params={"arm": {"tip": {"length": 8.0}}}).default_factory()  # type: ignore[misc]
+    assert built.arm == _Arm(9.0, _Tip(8.0))
+
+
 def test_group_params_rejects_what_it_would_leave_out() -> None:
     built = group(_Arm, params={"tip": {"length": 3}, "spare": {"length": 4}}).default_factory()  # type: ignore[misc]
     assert (built.tip, built.spare) == (_Tip(3.0), _Tip(4.0))

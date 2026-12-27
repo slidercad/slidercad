@@ -278,7 +278,7 @@ def _apply_group_overrides(instance: T, overrides: dict[str, Any]) -> T:
         elif cur is None and isinstance(val, dict):
             unwrapped, _ = unwrap_optional(hints.get(f.name, f.type))
             if is_dataclass(unwrapped) and isinstance(unwrapped, type):
-                updates[f.name] = _apply_group_overrides(unwrapped(), val)
+                updates[f.name] = _apply_group_overrides(group_start(unwrapped, f.metadata), val)
         elif isinstance(cur, tuple) and isinstance(val, list):
             updates[f.name] = tuple(val)
         elif isinstance(cur, float) and isinstance(val, int) and not isinstance(val, bool):
@@ -327,6 +327,18 @@ def _build_group_instance(
 
     instance = load_preset(factory, preset_key or "base")  # type: ignore[arg-type]
     return _apply_group_overrides(instance, overrides) if overrides else instance
+
+
+def group_start(cls: type[T], metadata: Mapping[str, Any]) -> T | None:
+    """What a group field of class ``cls`` starts from when it is on: its ``preset=``, then its ``params=``.
+
+    None when there is nothing to build it from: an Auto spec, or a group inside a spec, whose fields
+    have no defaults.
+    """
+    preset_key, overrides = str(metadata.get("component_preset") or ""), metadata.get("group_params")
+    if not preset_key and not all(map(has_default, fields(cls))):
+        return None
+    return _build_group_instance(cls, preset_key, overrides) if preset_key or overrides else cls()
 
 
 def _check_field_names(

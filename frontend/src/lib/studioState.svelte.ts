@@ -40,6 +40,7 @@ import {
 	getGroupDefaultsForField,
 	getParamByPath,
 	isPlainObject,
+	isSpecField,
 	mergeWithDefaults,
 	normalizeParamsWithFields,
 	paramsEqual,
@@ -1461,8 +1462,13 @@ export class StudioState {
 			if (remembered) {
 				nextVal = deepClone(remembered);
 			} else if (field.component_id) {
-				const compKey = this.selectedComponentPresets[groupPath] || BASE_PRESET_KEY;
-				nextVal = componentPresetValues(field, compKey, this.components);
+				const startingKey = field.component_preset || BASE_PRESET_KEY;
+				const compKey = this.selectedComponentPresets[groupPath] || startingKey;
+				// On the preset it starts from, a component also has the model's group(params=...).
+				nextVal =
+					compKey === startingKey && !isSpecField(field)
+						? getGroupDefaultsForField(field)
+						: componentPresetValues(field, compKey, this.components);
 			} else {
 				nextVal = getGroupDefaultsForField(field);
 			}

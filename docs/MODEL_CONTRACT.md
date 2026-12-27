@@ -557,6 +557,9 @@ automatically installs it into its managed Python environment:
   key that the component's `presets.json` lacks fails at import, naming the
   presets it has.
     - `params=` is a dict of the factory's fields, and a group inside takes a
+    - A section that is off by default starts from its `preset=` and `params=`
+      when it is switched on, in the app or by a preset, just as one that is on
+      by default does.
       dict of its own (`params={"tip": {"length": 3.0}}`) or `None`. An unknown
       field name, or any other value for a group, fails at import.
     - `params=` cannot choose the preset of a spec inside the group, unlike

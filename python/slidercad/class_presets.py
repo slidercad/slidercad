@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ._typing import public_fields, safe_get_type_hints, unwrap_optional
-from .params import _read_preset_entries, build_instance, is_spec, spec_preset_params
+from .params import _read_preset_entries, build_instance, group_start, is_spec, spec_preset_params
 from .presets import resolve_preset
 
 T = TypeVar("T")
@@ -59,12 +59,13 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
                 child_hidden = f.metadata.get("hidden_fields") or ()
             entry["type"] = "group"
             entry["children"] = _fields(child, path + ".", set(child_hidden), components)
-            default = _field_default(f)
-            if default is not None:
-                entry["group_defaults"] = _values(default)
-            elif linked and is_spec(child) and (comp_preset := str(f.metadata.get("component_preset") or "").strip()):
-                entry["component_preset"] = comp_preset
-                entry["group_defaults"] = _values(build_instance(child, spec_preset_params(child, comp_preset)))
+            start = _field_default(f)
+            if start is None:
+                start = group_start(child, f.metadata)
+            if start is not None:
+                entry["group_defaults"] = _values(start)
+            if f.metadata.get("component_preset"):
+                entry["component_preset"] = f.metadata["component_preset"]
             if f.metadata.get("bind"):
                 entry["bind"] = dict(f.metadata["bind"])
             pins = _hidden_pins(f.metadata)
