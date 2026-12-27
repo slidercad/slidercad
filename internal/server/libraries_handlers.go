@@ -251,16 +251,16 @@ func (s *Server) librariesStatus(ctx context.Context, mode updates.Mode) librari
 	}
 	for i := range out.Libraries {
 		st := &out.Libraries[i]
-		head, ok := heads[st.Source]
-		if !ok || head.Commit == "" {
+		head := heads[st.Source]
+		if head == "" {
 			continue
 		}
-		st.LatestCommit = head.Commit
-		if st.Origin != nil && head.Commit != st.Origin.Commit {
+		st.LatestCommit = head
+		if st.Origin != nil && head != st.Origin.Commit {
 			// A library that cannot be replaced (a git checkout, a linked folder)
 			// is not offered an update it could not install.
 			st.UpdateAvailable = st.Updatable
-			st.CompareURL = compareURL(st.Source, st.Origin.Commit, head.Commit)
+			st.CompareURL = compareURL(st.Source, st.Origin.Commit, head)
 		}
 	}
 	return out

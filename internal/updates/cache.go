@@ -28,7 +28,6 @@ type releaseRecord struct {
 // An empty Commit records that the repository has no commits or does not exist.
 type headRecord struct {
 	Commit    string    `json:"commit,omitempty"`
-	Date      time.Time `json:"date,omitzero"`
 	ETag      string    `json:"etag,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
 }

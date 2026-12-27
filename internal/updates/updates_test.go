@@ -376,10 +376,10 @@ func TestLibraryHeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if heads["github.com/slidercad/models"].Commit != shaA || heads["github.com/me/lib"].Commit != shaB {
+	if heads["github.com/slidercad/models"] != shaA || heads["github.com/me/lib"] != shaB {
 		t.Fatalf("heads = %+v", heads)
 	}
-	if h, ok := heads["github.com/gone/away"]; !ok || h.Commit != "" {
+	if h, ok := heads["github.com/gone/away"]; !ok || h != "" {
 		t.Fatalf("a missing repository is an answer, not an error: %+v %v", h, ok)
 	}
 
@@ -394,7 +394,7 @@ func TestLibraryHeads(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "github.com/me/lib") {
 		t.Fatalf("err = %v", err)
 	}
-	if heads["github.com/me/lib"].Commit != shaB || heads["github.com/slidercad/models"].Commit != shaA {
+	if heads["github.com/me/lib"] != shaB || heads["github.com/slidercad/models"] != shaA {
 		t.Fatalf("a failed check should keep the cached answer: %+v", heads)
 	}
 
@@ -406,7 +406,7 @@ func TestLibraryHeads(t *testing.T) {
 	c2.now = clk.now
 	st, _ := c2.LatestRelease(ctx, "0.3.1", CachedOnly)
 	heads, _ = c2.LibraryHeads(ctx, sources, CachedOnly)
-	if st.LatestVersion != "0.4.0" || heads["github.com/slidercad/models"].Commit != shaA {
+	if st.LatestVersion != "0.4.0" || heads["github.com/slidercad/models"] != shaA {
 		t.Fatalf("cache lost an entry: release=%+v heads=%+v", st, heads)
 	}
 }

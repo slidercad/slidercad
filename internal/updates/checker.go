@@ -160,19 +160,12 @@ func (c *Checker) stale(cached bool, checkedAt time.Time) bool {
 	return !cached || age < 0 || age >= CacheTTL
 }
 
-// LibraryHead is the latest commit on a library's default branch.
-type LibraryHead struct {
-	// Commit is empty when the repository has no commits or does not exist.
-	Commit    string
-	Date      time.Time
-	CheckedAt time.Time
-}
-
-// LibraryHeads reports the latest commit for each "github.com/<owner>/<repo>"
-// source, under the same Mode and cache rules as releases. Sources that could
-// not be checked are left out, with the first error returned.
-func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode) (map[string]LibraryHead, error) {
-	out := make(map[string]LibraryHead, len(sources))
+// LibraryHeads reports the latest commit on the default branch of each
+// "github.com/<owner>/<repo>" source, under the same Mode and cache rules as
+// releases. It is empty for a repository that has no commits or does not exist.
+// Sources that could not be checked are left out, with the first error returned.
+func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode) (map[string]string, error) {
+	out := make(map[string]string, len(sources))
 	if mode != CachedOnly {
 		c.libraryMu.Lock()
 		defer c.libraryMu.Unlock()
@@ -194,7 +187,7 @@ func (c *Checker) LibraryHeads(ctx context.Context, sources []string, mode Mode)
 			firstErr = fmt.Errorf("%s: %w", key, err)
 		}
 		if known {
-			out[key] = LibraryHead{Commit: rec.Commit, Date: rec.Date, CheckedAt: rec.CheckedAt}
+			out[key] = rec.Commit
 		}
 	}
 	return out, firstErr
@@ -231,7 +224,7 @@ func (c *Checker) RecordLibraryHead(source string, commit remote.Commit) {
 	}
 	c.libraryMu.Lock()
 	defer c.libraryMu.Unlock()
-	c.cache.setLibraryHead(remote.SourceFor(owner, repo), headRecord{Commit: commit.SHA, Date: commit.Date, CheckedAt: c.now()})
+	c.cache.setLibraryHead(remote.SourceFor(owner, repo), headRecord{Commit: commit.SHA, CheckedAt: c.now()})
 }
 
 func (c *Checker) fetchHead(ctx context.Context, owner, repo string, prev headRecord) (headRecord, error) {
@@ -249,5 +242,5 @@ func (c *Checker) fetchHead(ctx context.Context, owner, repo string, prev headRe
 		}
 		return prev, nil
 	}
-	return headRecord{Commit: commit.SHA, Date: commit.Date, ETag: etag, CheckedAt: now}, nil
+	return headRecord{Commit: commit.SHA, ETag: etag, CheckedAt: now}, nil
 }
