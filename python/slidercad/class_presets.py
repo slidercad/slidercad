@@ -18,15 +18,15 @@ from typing import Any, TypeVar, get_args, get_origin
 
 from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
 from .params import (
-    _build_group_instance,
     _check_field_names,
     _read_preset_entries,
     _typed,
     build_instance,
+    group_start,
     is_spec,
     spec_preset_params,
 )
-from .presets import resolve_preset
+from .presets import component_picks, resolve_preset
 
 T = TypeVar("T")
 
@@ -86,7 +86,7 @@ def _override_value(hint: Any, meta: Mapping[str, Any], current: Any, value: Any
     if isinstance(value, tp) or (value is None and is_nullable):
         return value
     if isinstance(value, Mapping):
-        return _override(tp, _switched_on(tp, meta) if current is None else current, value, where, f"{path}.")
+        return _override(tp, group_start(tp, meta) if current is None else current, value, where, f"{path}.")
     if value is None:
         raise TypeError(f"{where}: {path!r} is not optional, so it cannot be None")
     expected = (
@@ -98,10 +98,11 @@ def _override_value(hint: Any, meta: Mapping[str, Any], current: Any, value: Any
     )
 
 
-def _switched_on(cls: type[T], meta: Mapping[str, Any]) -> T | None:
-    """What an optional group that is off starts from: the preset and ``params=`` its ``group()`` names, if any."""
-    preset, pins = meta.get("component_preset") or "", meta.get("group_params")
-    return _build_group_instance(cls, preset, pins) if preset or pins else None
+def preset_picks(cls: type, key: str) -> dict[str, str]:
+    """The preset that each component and spec inside ``cls`` is on under its preset ``key``, by path."""
+    components: dict[str, dict[str, Any]] = {}
+    schema = _fields(cls, "", set(), components)
+    return component_picks(schema, components, None if key == "base" else _preset_entry(cls, key))
 
 
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -124,12 +125,13 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
                 child_hidden = f.metadata.get("hidden_fields") or ()
             entry["type"] = "group"
             entry["children"] = _fields(child, path + ".", set(child_hidden), components)
-            default = _field_default(f)
-            if default is not None:
-                entry["group_defaults"] = _values(default)
-            elif linked and is_spec(child) and (comp_preset := str(f.metadata.get("component_preset") or "").strip()):
-                entry["component_preset"] = comp_preset
-                entry["group_defaults"] = _values(build_instance(child, spec_preset_params(child, comp_preset)))
+            start = _field_default(f)
+            if start is None:
+                start = group_start(child, f.metadata)
+            if start is not None:
+                entry["group_defaults"] = _values(start)
+            if f.metadata.get("component_preset"):
+                entry["component_preset"] = f.metadata["component_preset"]
             if f.metadata.get("bind"):
                 entry["bind"] = dict(f.metadata["bind"])
             pins = _hidden_pins(f.metadata)

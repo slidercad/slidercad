@@ -1,4 +1,4 @@
-"""The model open in SliderCAD, for `slidercad-cli show --current`.
+"""The model open in SliderCAD, for `--current` on `show`, `check`, `preview`, `measure` and `export`.
 
 The running app keeps a small file with the model on screen (`internal/openmodel`). Only the launcher can
 tell that the app is still running, so it names the file in SLIDERCAD_OPEN_MODEL_FILE, or leaves that empty.
@@ -6,6 +6,7 @@ tell that the app is still running, so it names the file in SLIDERCAD_OPEN_MODEL
 
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 import os
@@ -14,12 +15,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from slidercad.presets import component_picks, resolve_preset
+from slidercad.presets import resolve_preset
 
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
 from . import evaluate, presets, workspace
+from . import picks as preset_picks
 
 OPEN_MODEL_ENV = "SLIDERCAD_OPEN_MODEL_FILE"
 
@@ -28,7 +30,7 @@ _REFERENCE_SUMMARY = "The part built, but its reference geometry did not."
 
 
 class NothingOpen(Exception):
-    """There is no open model to show. The message says why, for the user."""
+    """There is no open model. The message says why, for the user."""
 
 
 class OpenModel(NamedTuple):
@@ -44,7 +46,7 @@ def read() -> OpenModel:
     path = os.environ.get(OPEN_MODEL_ENV)
     if path is None:
         raise NothingOpen(
-            "Only the slidercad-cli command that comes with this version of SliderCAD can show the current model."
+            "Only the slidercad-cli command that comes with this version of SliderCAD can tell which model is open."
         )
     try:
         state = json.loads(Path(path).read_text(encoding="utf-8")) if path else None
@@ -61,6 +63,86 @@ def read() -> OpenModel:
         dict(state.get("component_presets") or {}),
         dict(state["error"]) if state.get("error") else None,
     )
+
+
+def resolve_flag(args: argparse.Namespace, target: str | Sequence[str] | None, takes: str) -> OpenModel | None:
+    """The model on screen when `--current` was given, else None. `takes` says what `target` may be.
+
+    Raises SetupError for arguments that do not go together, and NothingOpen.
+    """
+    if args.current == bool(target):
+        raise workspace.SetupError(f"{args.command} takes {takes}, or --current for the model open in SliderCAD")
+    if not args.current:
+        return None
+    if args.preset is not None:
+        raise workspace.SetupError("--current already has the preset that is open; change its values using --with")
+    if getattr(args, "all_presets", False):
+        raise workspace.SetupError("--current is the one preset that is open, so it cannot go with --all-presets")
+    return read()
+
+
+def find_model(
+    open_model: OpenModel, extra_libraries: Sequence[str | Path] = (), *, config_path: Path | None = None
+) -> tuple[WorkerState, dict[str, Any], Path]:
+    """A workspace, and the open model's `meta` and library root in it.
+
+    Found by its ID alone, which could also read as a path from the working directory.
+    """
+    state, _ = workspace.build_workspace([], extra_libraries, config_path=config_path)
+    meta = state.models.get(open_model.id)
+    if meta is None:
+        raise workspace.SetupError(f"The model open in SliderCAD is no longer in a library: {open_model.id}")
+    return state, meta, Path(state.libraries.by_id[meta["library_id"]]["root"])
+
+
+class OpenState(NamedTuple):
+    preset: str
+    changed: list[str]  # what `changed_values` gives
+
+
+def resolve_state(
+    state: WorkerState,
+    meta: Mapping[str, Any],
+    open_model: OpenModel,
+    *,
+    schema: Mapping[str, Any] | None = None,
+    listing: Sequence[Mapping[str, Any]] | None = None,
+) -> OpenState:
+    """The open preset, which may be the user's, and what has been changed from it.
+
+    Raises ValueError when the app has no values yet, or the preset is gone or cannot be read.
+    """
+    if meta.get("parametric") is False:
+        return OpenState(presets.BASE, [])
+    if not open_model.preset:
+        raise ValueError("SliderCAD has not loaded this model's values yet")
+    if listing is None:
+        listing = workspace.model_presets(state, meta).listing
+    entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
+    if entry is None:
+        raise ValueError(f"The preset open in SliderCAD is no longer there: {open_model.preset}")
+    if schema is None:
+        schema = state.get_schema(str(meta["id"]))
+    fields = schema.get("fields") or []
+    bundles = workspace.collect_component_bundles(state, fields)
+    return OpenState(
+        open_model.preset, changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+    )
+
+
+def resolve_case(
+    state: WorkerState, meta: Mapping[str, Any], open_model: OpenModel, settings: Sequence[str]
+) -> tuple[workspace.Case, list[str]]:
+    """The values on screen with `settings` on top, to build, and everything that was changed from the preset.
+
+    Raises SetupError when one of `settings` is not one the model takes, and ValueError as `resolve_state` does.
+    """
+    workspace.require_geometry(meta)
+    # First, as a model that does not import has no values on screen either, and this says why.
+    schema = None if meta.get("parametric") is False else state.get_schema(str(meta["id"]))
+    preset, changed = resolve_state(state, meta, open_model, schema=schema)
+    case = evaluate.case_with(state, meta, preset, settings, on_screen=changed).case
+    return case, [*changed, *settings]
 
 
 def screen_error(error: Mapping[str, str], state: WorkerState) -> dict[str, Any]:
@@ -94,7 +176,7 @@ def changed_values(
 ) -> list[str]:
     """What the user has changed from the preset and not saved, each as `--with` takes it."""
     before = resolve_preset(defaults, fields, preset, bundles)
-    picks = component_picks(fields, bundles, preset)
+    picks = preset_picks.all_picks(fields, bundles, preset)
     return list(_changes(fields, open_model.params, before, open_model.component_presets, picks, bundles, fields))
 
 
@@ -128,10 +210,9 @@ def _changes(
             pick = picks_now.get(path) or presets.BASE
             if old is None or pick != picks_before.get(path):
                 yield f"{path}={pick}"
-                old = evaluate.component_values(field, pick, bundles)
-                # The groups inside it move to what the picked preset uses.
-                inside = component_picks(all_fields, bundles, {"component_presets": {path: pick}})
-                picks_before.update({p: key for p, key in inside.items() if p.startswith(f"{path}.")})
+                values_of = evaluate.switched_on if old is None else evaluate.component_values
+                old = values_of(field, pick, bundles)
+                preset_picks.pick(picks_before, path, pick, all_fields, bundles)
             if evaluate.is_spec_group(field):
                 continue  # A model only picks a spec's preset. Its values are edited in the spec.
         elif old is None:
