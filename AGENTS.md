@@ -183,8 +183,8 @@ These three principles apply to every language in the repo:
       changes don't need one.
     - The app's version is the release tag; packaging files and
       `frontend/package.json` stay at `0.0.0` in git. Never move or delete the
-      tag of a published release. Publishing a release, or pushing a `py-v*`
-      tag, puts the Python package on PyPI for good.
+      tag of a published release. Publishing a release also puts the Python
+      package on PyPI for good.
 - **Branching & Pull Requests** (see
   [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md#5-branching--pull-requests)):
     - `main` must stay releasable. All feature work, and any group of fixes or

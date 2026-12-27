@@ -1,14 +1,8 @@
 name: Publish Python Package (PyPI)
 
 on:
-    # An app release takes the package along. One that didn't change the package finds its version
-    # on PyPI already, and uploads nothing.
     release:
         types: [published]
-    # A fix to the package alone.
-    push:
-        tags:
-            - 'py-v*'
     workflow_dispatch:
 
 permissions:
@@ -38,23 +32,6 @@ jobs:
 
             - name: Install build tools
               run: python -m pip install --upgrade pip build twine
-
-            - name: Verify tag matches the package's __version__
-              if: startsWith(github.ref, 'refs/tags/py-v')
-              run: |
-                  python - <<'EOF'
-                  import os, re, sys
-                  tag = os.environ["GITHUB_REF_NAME"]
-                  expected = tag.removeprefix("py-v")
-                  text = open("python/slidercad/__init__.py", encoding="utf-8").read()
-                  m = re.search(r'(?m)^__version__\s*=\s*"([^"]+)"', text)
-                  if not m:
-                      sys.exit("Could not find __version__ in python/slidercad/__init__.py")
-                  actual = m.group(1)
-                  if actual != expected:
-                      sys.exit(f"Tag {tag!r} expects version {expected!r}, but __version__ is {actual!r}")
-                  print(f"Verified slidercad package version: {actual}")
-                  EOF
 
             - name: Build sdist and wheel
               run: python -m build python/
@@ -88,4 +65,5 @@ jobs:
             - name: Publish to PyPI via Trusted Publishing
               uses: pypa/gh-action-pypi-publish@release/v1
               with:
-                  skip-existing: ${{ github.event_name == 'release' }}
+                  # A release that didn't change the package finds its version on PyPI already.
+                  skip-existing: true

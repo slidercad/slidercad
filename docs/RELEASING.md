@@ -227,12 +227,11 @@ The `python/` package goes to PyPI with the app release that changes it. Its
 without a lookup table. An app minor that does not touch the package does not
 release it, so its minors skip numbers (`0.5.0`, then `0.7.0`); semantic
 versioning allows the gap. Patches are the package's own: a fix to the package
-alone is the next `0.7.z`, whatever the app's patch number.
+is the next `0.7.z`, whatever the app's patch number.
 
 `__version__` in `python/slidercad/__init__.py` is the package's only version
 (`pyproject.toml` reads it). Set it in the `chore: release` commit, and
-publishing the app's release publishes the package.
-
-A patch to the package alone can go out on its own: set `__version__`, commit,
-then tag that commit `py-vX.Y.Z` and push the tag. That publishes at once, and
-such a tag never moves.
+publishing the app's release publishes the package. That is the only way it goes
+out, and it has no tags of its own: the app carries a copy, so a fix to the
+package needs an app release anyway. (`py-vX.Y.Z` tags are from before `0.16.0`,
+when it was published separately.)
