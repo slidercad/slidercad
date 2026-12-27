@@ -79,7 +79,7 @@ people upgrading.
 
 ### 2. Write the release commit
 
-The version itself goes only into the tag (step 6). The binary reads it at build
+The version itself goes only into the tag (step 5). The binary reads it at build
 time, and [`release.yml`](../.github/workflows/release.yml) writes it into the
 packaging files (`tools/stamp_version.py`), which hold `0.0.0` in git. So the
 release commit only closes the changelog section:
@@ -91,10 +91,12 @@ release commit only closes the changelog section:
    the previous one, e.g.
    `[0.2.0]: https://github.com/slidercad/slidercad/compare/v0.1.0...v0.2.0`
 
-If `python/slidercad/` changed since its last `py-vX.Y.Z` tag, release the
-Python package in the same commit, numbered to this release's minor (see
+If `python/slidercad/` changed since the last release
+(`git diff --stat vLAST..HEAD -- python/slidercad`), set the Python package's
+version in the same commit, numbered to this release's minor (see
 [The `slidercad` Python package](#the-slidercad-python-package)): app `v0.7.0`
-ships `slidercad` `0.7.0`.
+ships `slidercad` `0.7.0`. Nothing else reminds you: with the old version, the
+release goes out and the package's changes stay behind.
 
 Commit as `chore: release vX.Y.Z`.
 
@@ -128,6 +130,9 @@ so the installers carry it; left empty, a dry run is stamped `0.0.0`. Download
 the `release-bundle` artifact and check that every expected installer is there
 and that `SHA256SUMS.txt` lists them all.
 
+During the alpha nobody tries the installers by hand before a release: problems
+are fixed as they are reported or turn up in daily use.
+
 GitHub sometimes has no macOS runner free, and a job that waits too long is
 cancelled with _"The job was not acquired by Runner"_.
 [`retry-starved-runners.yml`](../.github/workflows/retry-starved-runners.yml)
@@ -136,22 +141,7 @@ starves again, re-run the failed jobs from the run page (or
 `gh run rerun <run-id> --failed`); there is no need to start the whole release
 again.
 
-### 5. Smoke-test the installers
-
-Ideally on a machine with no Python or `uv` already installed. On each platform,
-go through the whole loop: first-launch setup (`uv`, managed Python, starter
-library download) → move some sliders → save a preset → export a `.3mf`.
-
-- **Windows:** run the NSIS installer, get past SmartScreen (_More info_ → _Run
-  anyway_), and also try _Open in Slicer_ and _Reveal in Explorer_.
-- **macOS:** open the `.dmg`, drag to Applications, and get past Gatekeeper as
-  the README describes.
-- **Linux:** install the `.deb` and the `.rpm`.
-
-Then check that the **Demo Library** works with the network turned off, once
-Python is set up.
-
-### 6. Tag and publish
+### 5. Tag and publish
 
 1. Make sure the starter library (`slidercad/models`) is clean and pushed,
    except for changes held back for this release (below).
@@ -171,9 +161,9 @@ Python is set up.
    release's failed jobs: the installers already built are kept.
 4. Edit the draft: title it like `vX.Y.Z (Alpha)`, review the pre-filled notes,
    and check the assets and `SHA256SUMS.txt`. Then publish.
-5. If this release includes the Python package, push its `py-vX.Y.Z` tag now.
-   That tag publishes to PyPI by itself, so it waits until the app's release is
-   out.
+5. Publishing also sends the Python package to PyPI, through
+   [`pypi-publish.yml`](../.github/workflows/pypi-publish.yml), unless PyPI
+   already has its version. A pre-release leaves the package alone.
 6. Push any `slidercad/models` change that needs this release's SDK. Such a
    change waits on a branch until now: the library is downloaded from its
    `main`, so pushing it earlier hands people on the current release models that
@@ -191,10 +181,10 @@ git tag -f -a vX.Y.Z -m "Release vX.Y.Z"
 git push --force origin vX.Y.Z
 ```
 
-A `py-vX.Y.Z` tag never moves once pushed, because PyPI does not accept the same
-version twice.
+The Python package has no draft: once a version is on PyPI it cannot be
+replaced.
 
-### 7. Afterwards
+### 6. Afterwards
 
 If anything about this process surprised you, fix this file so the next release
 doesn't trip on it.
@@ -231,19 +221,17 @@ opt-in test builds, expected closer to `1.0.0`.
 
 ## The `slidercad` Python package
 
-The `python/` package on PyPI is released with `py-vX.Y.Z` tags, and only when
-`python/slidercad/` has changed since its last one. Its **minor follows the
-app's**: a change released with app `0.7.0` is `slidercad` `0.7.0`, so "models
-for SliderCAD 0.7 need `slidercad` 0.7 or later" holds without a lookup table.
-An app minor that does not touch the package does not release it, so its minors
-skip numbers (`0.5.0`, then `0.7.0`); semantic versioning allows the gap.
-Patches are the package's own: a fix to the package alone is the next `0.7.z`,
-whatever the app's patch number.
+The `python/` package goes to PyPI with the app release that changes it. Its
+**minor follows the app's**: a change released with app `0.7.0` is `slidercad`
+`0.7.0`, so "models for SliderCAD 0.7 need `slidercad` 0.7 or later" holds
+without a lookup table. An app minor that does not touch the package does not
+release it, so its minors skip numbers (`0.5.0`, then `0.7.0`); semantic
+versioning allows the gap. Patches are the package's own: a fix to the package
+is the next `0.7.z`, whatever the app's patch number.
 
-1. Set `__version__` in `python/slidercad/__init__.py`, the package's only
-   version (`pyproject.toml` reads it).
-2. Tag and push `py-vX.Y.Z`.
-   [`pypi-publish.yml`](../.github/workflows/pypi-publish.yml) publishes it.
-
-A minor goes out with its app release, in the same `chore: release` commit. A
-patch to the package alone can go out on its own.
+`__version__` in `python/slidercad/__init__.py` is the package's only version
+(`pyproject.toml` reads it). Set it in the `chore: release` commit, and
+publishing the app's release publishes the package. That is the only way it goes
+out, and it has no tags of its own: the app carries a copy, so a fix to the
+package needs an app release anyway. (`py-vX.Y.Z` tags are from before `0.16.0`,
+when it was published separately.)
