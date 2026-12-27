@@ -35,6 +35,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **A model that calls `print()` no longer breaks `slidercad-cli` output**: what it prints goes to stderr, so `--json` stays valid JSON and `export` lists only the files it wrote.
 - **A mistake in `group(params=...)` is now an error instead of being ignored.** A preset key for a spec inside the group (`params={"screw": "no8"}`), a field name the class lacks, or a single value where a nested group takes a dict used to build the default part without a word. The message says how to choose the spec's preset: `bind=` a spec field of your own, or name a component preset that picks it.
 - **The demo library's Gridfinity bin no longer shows two settings that did nothing**: Grid X and Grid Y under **Base Feet**. The bin's own Grid X and Grid Y set its size, as before.
+- **`slidercad-cli preview` keeps a picture for each `--section` and `--no-reference`** when you give no `--out`, instead of writing over the last one.
+- **`slidercad-cli preview` shows reference geometry that is only lines**, such as a path or an axis. It was left out of the picture.
+- **`slidercad-cli` no longer suggests `--library` when a missing import is not from a library**, such as `numpy` or a module of Python itself.
+- **`slidercad-cli check --sliders` always uses SliderCAD's own `slidercad` package**, even when another copy is installed.
+- **`slidercad-cli show --current` puts quotes around changed text that is empty or holds spaces, commas or quotes**, so you and your AI agent can tell where each value ends.
 
 ## [0.14.3] - 2026-12-25
 

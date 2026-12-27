@@ -11,8 +11,6 @@ import argparse
 import os
 from collections.abc import Sequence
 
-from slidercad_worker import bootstrap
-
 
 def _reconfigure_streams() -> None:
     """Write UTF-8 wherever the output goes: piped on Windows, it would be the system's code page."""
@@ -213,7 +211,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the SliderCAD headless CLI and return an exit code (0=ok, 1=check failure, 2=usage/setup error)."""
     sys.dont_write_bytecode = True
     _reconfigure_streams()
-    bootstrap.ensure_bundled_sdk(os.environ.get("SLIDERCAD_SDK_DIR") or None)
 
     import slidercad
 

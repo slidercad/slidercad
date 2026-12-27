@@ -133,11 +133,19 @@ def _is_raised_by_a_library(exc: BaseException, trace: Sequence[Mapping[str, Any
 _builder: Builder | None = None
 
 
+def _silence_stderr() -> None:
+    """Discard what is written to stderr, by the CAD kernel's own code too."""
+    devnull_fd = os.open(os.devnull, os.O_WRONLY)
+    if devnull_fd != 2:  # it is 2 when stderr was closed
+        os.dup2(devnull_fd, 2)
+        os.close(devnull_fd)
+
+
 def _start_process(libraries: list[dict[str, Any]], model_id: str, lib_root: Path) -> None:
     global _builder
     sys.dont_write_bytecode = True  # as in __main__: never leave __pycache__ in a library
     # Whatever matters is in what a build returns; the rest would be said once by every process.
-    os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
+    _silence_stderr()
     state = WorkerState(libraries)
     _builder = Builder(state, state.models[model_id], lib_root)
 

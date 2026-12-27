@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -285,6 +286,19 @@ def _where_presets_are(payload: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _changed_text(setting: str) -> str:
+    """`PATH=VALUE` for a list of them: a value that would not stand apart there is quoted, as in JSON."""
+    path, _, value = setting.partition("=")
+    if value and not re.search(r'[\s,"]', value):
+        return setting
+    try:
+        is_list = isinstance(json.loads(value), list)
+    except ValueError:
+        is_list = False
+    # Its brackets already hold a list together, and quotes would make it look like text.
+    return setting if is_list else f"{path}={json.dumps(value, ensure_ascii=False)}"
+
+
 def _current_lines(payload: Mapping[str, Any]) -> list[str]:
     """What is on screen, first: which model it is, its file, and how its values differ from its preset."""
     lines = [f"Current model in SliderCAD: {payload['name']}", f"File:           {payload['path']}"]
@@ -292,7 +306,7 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
     if entry := next((entry for entry in payload["presets"] if entry["key"] == key), None):
         about = [key, f'"{entry["label"]}"', presets.origin(entry)]
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
-        lines.append(f"Changed values: {', '.join(changed) or 'none'}")
+        lines.append(f"Changed values: {', '.join(map(_changed_text, changed)) or 'none'}")
     if error := payload["current"].get("error"):
         lib_root = Path(payload["path"]).parents[len(Path(payload["file"]).parts) - 1]
         lines.extend(current.error_lines(error, lib_root))

@@ -342,6 +342,44 @@ def test_show_current_is_the_open_model_with_what_is_on_screen(
     assert "  width = 10 mm" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("setting", "shown"),
+    [
+        *((plain, plain) for plain in ("width=40", "tab=gone", "d=4.2", "ear={}", "lip=null", "a=x=y")),
+        ("label=hello, world", 'label="hello, world"'),
+        ("label=two\nlines", 'label="two\\nlines"'),
+        ("label=a,b", 'label="a,b"'),
+        ("note=", 'note=""'),
+        ('label=say "hi"', 'label="say \\"hi\\""'),
+        # A list is held together by its brackets, and stays apart from text.
+        ("sizes=[1, 2]", "sizes=[1, 2]"),
+        ('names=["a, b"]', 'names=["a, b"]'),
+        ("label=[1, 2", 'label="[1, 2"'),
+    ],
+)
+def test_changed_values_are_quoted_where_they_would_run_together(setting: str, shown: str) -> None:
+    assert show._changed_text(setting) == shown
+
+
+def test_show_current_quotes_text_but_not_in_json(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = lib.root / "box" / "box.py"
+    code = source.read_text(encoding="utf-8")
+    field = "    width: float = param(40.0"
+    assert field in code
+    source.write_text(code.replace(field, f'    label: str = param("Box")\n{field}'), encoding="utf-8")
+    picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
+    params = _on_screen(label="hello, world", holes=[1, 3])
+    open_in_app(model="lib/box", preset="big", params=params, component_presets=picks)
+    assert cli_main(["show", "--current"]) == 0
+    assert 'Changed values: label="hello, world", holes=[1, 3]\n' in capsys.readouterr().out
+    assert cli_main(["show", "--current", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["current"]["changed"] == ["label=hello, world", "holes=[1, 3]"]
+    assert _values(payload)["label"] == "hello, world"
+
+
 def test_show_current_for_a_spec_and_a_model_that_does_not_load(
     lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
 ) -> None:

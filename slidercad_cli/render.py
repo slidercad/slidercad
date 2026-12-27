@@ -291,6 +291,8 @@ def _layer(
     light = _normalize(np, np.array(camera.light))
     cuts = []
     for part in parts:
+        if not len(part.triangles):
+            continue  # only lines, which are drawn below
         sx, sy, at = camera.project(part.vertices, width, height)
         # Flat two-sided Lambert shading, from the normals as the camera sees them.
         corners = (part.vertices @ camera.basis.T)[part.triangles]
@@ -381,8 +383,9 @@ def _draw_edges(
 def _draw_view(
     np: Any, parts: Sequence[MeshPart], camera: _Camera, width: int, height: int, limit: float
 ) -> np.ndarray:
-    see_through = [p for p in parts if p.is_reference and p.alpha < 1.0]
-    solid = [p for p in parts if not (p.is_reference and p.alpha < 1.0)]
+    # Lines alone have no surface to see through, and are drawn among the solid parts, which can hide them.
+    see_through = [p for p in parts if p.is_reference and p.alpha < 1.0 and len(p.triangles)]
+    solid = [p for p in parts if not (p.is_reference and p.alpha < 1.0 and len(p.triangles))]
     color, depth, _ = _layer(np, solid, camera, width, height, limit)
     if see_through:
         ref_color, ref_depth, ref_alpha = _layer(np, see_through, camera, width, height, limit)

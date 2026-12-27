@@ -73,6 +73,10 @@ def _mesh(shape: Any, tolerance: float) -> tuple[np.ndarray, np.ndarray, tuple[i
     np = render.require_numpy()
     find_solids = getattr(shape, "solids", None)
     solids = list(find_solids()) if callable(find_solids) else []
+    find_faces = getattr(shape, "faces", None)
+    if not solids and callable(find_faces) and not list(find_faces()):
+        # Only lines, as a sketched path or an axis is: there is no surface to tessellate.
+        return np.empty((0, 3), dtype=np.float64), np.empty((0, 3), dtype=np.int64), ()
     pieces = [shape]
     if solids:
         inside = {face for solid in solids for face in solid.faces()}
@@ -85,9 +89,10 @@ def _mesh(shape: Any, tolerance: float) -> tuple[np.ndarray, np.ndarray, tuple[i
         triangles = np.array(raw_triangles, dtype=np.int64).reshape(-1, 3)
         if index < len(solids):
             # A solid that is inside out has its triangles facing in, which a section would take for empty.
-            corners = vertices[triangles] - vertices.mean(axis=0)
-            if np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])) < 0:
-                triangles = triangles[:, ::-1]
+            if len(triangles):
+                corners = vertices[triangles] - vertices.mean(axis=0)
+                if np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])) < 0:
+                    triangles = triangles[:, ::-1]
             counts.append(len(triangles))
         all_vertices.append(vertices)
         all_triangles.append(triangles + offset)
@@ -156,6 +161,13 @@ def _section(value: str | None, boxes: Sequence[geometry.Bounds]) -> render.Sect
     return render.Section(axis, min(max(at, low), high))
 
 
+def _section_suffix(section: render.Section) -> str:
+    """What to add to a file name for a section that was asked for, as `_sec_y_-5`."""
+    at = round(section.at, 6) + 0.0  # never -0
+    # Sanitized as a whole, since a leading minus sign would be stripped from the number alone.
+    return "_" + worker_export.sanitize_filename_stem(f"sec_{section.axis}_{at:.15g}", "sec")
+
+
 def _facts(result: Any, meta: Mapping[str, Any], bounds: geometry.Bounds) -> list[str]:
     """What `check` says of this geometry: its size and parts, then a warning for each thing that looks wrong."""
     try:
@@ -221,8 +233,12 @@ def run(args: argparse.Namespace) -> int:
             preset_slug = worker_export.sanitize_filename_stem(args.preset, "preset")
             if preset_slug not in stem:
                 stem = f"{stem}_{preset_slug}"
-        # A file of its own, so that it can be compared with the one without these settings.
+        # A file of its own, so that it can be compared with the one without these settings or options.
         stem += evaluate.file_name_suffix(args.settings)
+        if args.section is not None:
+            stem += _section_suffix(section)
+        if args.no_reference:
+            stem += "_noref"
         out_path = (Path(tempfile.gettempdir()) / "slidercad-preview" / f"{stem}.png").resolve()
 
     render.write_png(out_path, sheet)
