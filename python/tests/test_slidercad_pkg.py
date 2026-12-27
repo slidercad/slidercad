@@ -755,8 +755,19 @@ def test_group_params_cannot_choose_the_preset_of_a_spec_inside(tmp_path: Path) 
         for name, value in (("magnet", "disc"), ("spare", "missing"), ("magnet", chosen)):
             with pytest.raises(TypeError, match=rf"cannot choose the preset of spec '{name}' \(MagnetParams\).*bind="):
                 group(mount_cls, params={name: value})
-        with pytest.raises(TypeError, match=r"group\(CaseParams, params=\.\.\.\) .* spec 'mount\.magnet'"):
-            group(case_cls, params={"mount": {"magnet": "disc"}})
+        for value in ("disc", {"diameter": 8.0}):
+            with pytest.raises(TypeError, match=r"group\(CaseParams, params=\.\.\.\) .* spec 'mount\.magnet'"):
+                group(case_cls, params={"mount": {"magnet": value}})
+
+        # A spec's values are edited only in the spec, so not even a complete dict of them will do.
+        for name in ("magnet", "spare"):
+            for values in ({"diameter": 8.0}, {"diameter": 6.0, "thickness": 2.0}, {}):
+                message = (
+                    rf"cannot set the values of spec '{name}' \(MagnetParams\).*edited only in the spec.*bind=.*preset="
+                )
+                with pytest.raises(TypeError, match=message):
+                    group(mount_cls, params={name: values})
+        assert group(mount_cls, params={"spare": None}).default_factory().spare is None  # type: ignore[misc]
     finally:
         sys.modules.pop("test_magnet_spec", None)
 

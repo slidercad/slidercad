@@ -17,7 +17,7 @@ from typing import Any, TypeVar
 
 from ._typing import public_fields, safe_get_type_hints, unwrap_optional
 from .params import _read_preset_entries, build_instance, group_start, is_spec, spec_preset_params
-from .presets import resolve_preset
+from .presets import component_picks, resolve_preset
 
 T = TypeVar("T")
 
@@ -37,6 +37,13 @@ def load_preset(cls: type[T], key: str) -> T:
     schema = _fields(cls, "", set(), components)
     preset = None if key == "base" else _preset_entry(cls, key)
     return build_instance(cls, resolve_preset(_values(cls()), schema, preset, components))
+
+
+def preset_picks(cls: type, key: str) -> dict[str, str]:
+    """The preset that each component and spec inside ``cls`` is on under its preset ``key``, by path."""
+    components: dict[str, dict[str, Any]] = {}
+    schema = _fields(cls, "", set(), components)
+    return component_picks(schema, components, None if key == "base" else _preset_entry(cls, key))
 
 
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

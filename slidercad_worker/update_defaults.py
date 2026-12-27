@@ -16,11 +16,13 @@ import hashlib
 import importlib.util
 import inspect
 import json
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
 from slidercad import load_preset
-from slidercad.params import is_spec
+from slidercad.class_presets import preset_picks
+from slidercad.params import group_start, is_spec
 
 from . import coercion, errors, schema, source_edit
 
@@ -41,10 +43,13 @@ def _rewrite_group_call_source(
     stmt_indent: str,
     *,
     include_enabled: bool | None,
-    preset_key: str,
-    params_dict: dict[str, Any],
+    preset_key: str | None = None,
+    params_dict: dict[str, Any] | None = None,
 ) -> str | None:
-    """Rebuild a `group(...)` call preserving callee, factory, and non-managed kwargs."""
+    """Rebuild a `group(...)` call preserving callee, factory, and non-managed kwargs.
+
+    `preset=` and `params=` stay as they are written when `preset_key` and `params_dict` are None.
+    """
     callee_src = src.segment(call.func)
     if callee_src is None:
         return None
@@ -74,7 +79,7 @@ def _rewrite_group_call_source(
             if not (isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, bool)):
                 return None
             continue
-        if kw.arg in ("preset", "params"):
+        if (kw.arg == "preset" and preset_key is not None) or (kw.arg == "params" and params_dict is not None):
             continue
         kw_src = src.segment(kw)
         if kw_src is None:
@@ -122,11 +127,29 @@ def _apply_component_preset_to_instance(instance: Any, overrides: dict[str, Any]
             if raw_val is None and is_nullable:
                 updates[f.name] = None
             elif isinstance(raw_val, dict):
-                base_nested = cur_val if dataclasses.is_dataclass(cur_val) else nested_cls()
+                base_nested = cur_val if dataclasses.is_dataclass(cur_val) else group_start(nested_cls, f.metadata)
                 updates[f.name] = _apply_component_preset_to_instance(base_nested, raw_val)
         else:
             updates[f.name] = coercion.coerce_value(raw_val, target_type, cur_val)
     return dataclasses.replace(instance, **updates) if updates else instance
+
+
+def _spec_holds(spec: Any, values: dict[str, Any]) -> bool:
+    """Whether the UI's `values` for a spec group are those of the instance `spec`."""
+    return coercion.instantiate_dataclass(type(spec), {**schema.serialize_default(spec), **values}, spec) == spec
+
+
+def _nested_spec_refusal(path: str, owner_cls: type, spec_cls: type) -> dict[str, Any]:
+    """The `unsupported` item for a spec inside a component that is on another preset than the component gives it."""
+    way_out = "pick a component preset that uses it"
+    if "." not in path:  # bind= reaches only the group's own fields
+        way_out = f"declare a {spec_cls.__name__} on the model and bind= this one to it, or {way_out}"
+    return {
+        "path": path,
+        "reason": f"the preset of a spec inside a component cannot be written to group(params=...): {way_out}",
+        "reason_code": "nested_spec_preset",
+        "owner_class": owner_cls,
+    }
 
 
 def _collect_sparse_component_overrides(
@@ -135,17 +158,22 @@ def _collect_sparse_component_overrides(
     base_instance: Any,
     prefix: str = "",
     *,
-    skip_fields: set[str] | None = None,
+    skip_fields: Collection[str] = (),
+    repicked: Collection[str] = (),
+    written: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance."""
+    """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance.
+
+    `repicked` holds the paths whose preset the user chose over the one `base_instance` uses, and
+    `written` is the `params=` in the source now.
+    """
+    written = written or {}
     hints = schema.safe_get_type_hints(cls)
     sparse: dict[str, Any] = {}
     unsupported: list[dict[str, Any]] = []
 
     for f in dataclasses.fields(cls):
-        if skip_fields and f.name in skip_fields:
-            continue
-        if f.name not in raw_override:
+        if f.name in skip_fields or f.name not in raw_override:
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
         target_type = hints.get(f.name, f.type)
@@ -155,21 +183,27 @@ def _collect_sparse_component_overrides(
 
         if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(base_val):
             nested_cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(base_val)
-            if (base_val is None) != (val_override is None):
-                if val_override is None:
+            if val_override is None:
+                if base_val is not None:
                     sparse[f.name] = None
-                elif isinstance(val_override, dict):
-                    nested_sparse, nested_unsup = _collect_sparse_component_overrides(
-                        nested_cls, val_override, nested_cls(), prefix=field_path
-                    )
-                    sparse[f.name] = nested_sparse
-                    unsupported.extend(nested_unsup)
-            elif isinstance(val_override, dict):
-                nested_base = base_val if dataclasses.is_dataclass(base_val) else nested_cls()
+            elif not isinstance(val_override, dict):
+                pass
+            elif is_spec(nested_cls):
+                if base_val is None or field_path in repicked or not _spec_holds(base_val, val_override):
+                    unsupported.append(_nested_spec_refusal(field_path, cls, nested_cls))
+                    if base_val is not None and written.get(f.name, base_val) is None:
+                        sparse[f.name] = None  # the source goes on switching it off
+            else:
                 nested_sparse, nested_unsup = _collect_sparse_component_overrides(
-                    nested_cls, val_override, nested_base, prefix=field_path
+                    nested_cls,
+                    val_override,
+                    group_start(nested_cls, f.metadata) if base_val is None else base_val,
+                    prefix=field_path,
+                    skip_fields=f.metadata.get("bind") or (),
+                    repicked=repicked,
+                    written=written.get(f.name),
                 )
-                if nested_sparse:
+                if nested_sparse or base_val is None:
                     sparse[f.name] = nested_sparse
                 unsupported.extend(nested_unsup)
             continue
@@ -261,11 +295,18 @@ def _collect_default_changes(
     prefix: str = "",
     *,
     resolved_py: Path | None = None,
+    base: Any = None,
+    written: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return leaf parameter changes comparing overrides against canonical dataclass defaults."""
-    hints = schema.safe_get_type_hints(cls)
+    """Return leaf parameter changes comparing overrides against the defaults.
 
-    default_instance = cls()
+    Those are `base`'s values, or without it the class's own. `written` is the `params=` of the
+    group that holds this class: what it sets, the class's source does not decide.
+    """
+    hints = schema.safe_get_type_hints(cls)
+    written = written or {}
+
+    default_instance = cls() if base is None else base
     changes: list[dict[str, Any]] = []
 
     for f in dataclasses.fields(cls):
@@ -279,7 +320,16 @@ def _collect_default_changes(
 
         if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(default_val):
             nested_cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(default_val)
-            if resolved_py is not None and not _cls_is_in_file(nested_cls, resolved_py):
+            if isinstance(raw_override, dict):
+                # What bind= sets follows its source, so it is never a change of its own.
+                bound = f.metadata.get("bind") or ()
+                raw_override = {name: value for name, value in raw_override.items() if name not in bound}
+            is_external = resolved_py is not None and not _cls_is_in_file(nested_cls, resolved_py)
+            is_toggled = (default_val is None) != (raw_override is None)
+            if f.name in written and (is_toggled or (is_external and _differs(default_val, raw_override))):
+                changes.append({"path": field_path, "owner_cls": cls, "set_by_group_params": True})
+                continue
+            if is_external:
                 changes.append(
                     {
                         "path": field_path,
@@ -294,7 +344,7 @@ def _collect_default_changes(
                     }
                 )
                 continue
-            if (default_val is None) != (raw_override is None):
+            if is_toggled:
                 changes.append(
                     {
                         "path": field_path,
@@ -313,6 +363,8 @@ def _collect_default_changes(
                         raw_override,
                         prefix=field_path,
                         resolved_py=resolved_py,
+                        base=group_start(nested_cls, f.metadata) if default_val is None else default_val,
+                        written={**(f.metadata.get("group_params") or {}), **(written.get(f.name) or {})},
                     )
                 )
             continue
@@ -327,10 +379,18 @@ def _collect_default_changes(
                     "old_value": schema.serialize_default(default_val),
                     "new_value": schema.serialize_default(coerced),
                     "typed_value": coerced,
+                    "set_by_group_params": f.name in written,
                 }
             )
 
     return changes
+
+
+def _differs(default_val: Any, raw_override: Any) -> bool:
+    """Whether the UI's values for a group, as far as it gives them, are not those of `default_val`."""
+    if default_val is None or not isinstance(raw_override, dict):
+        return default_val is not raw_override
+    return bool(_collect_leaf_diffs(schema.serialize_default(default_val), raw_override, ""))
 
 
 class DefaultsPlan:
@@ -448,6 +508,10 @@ def plan_field_defaults(
         path = ch["path"]
         owner_cls = ch["owner_cls"]
 
+        if ch.get("set_by_group_params"):
+            reason = "params= on the group that holds this field sets its default; change it there"
+            plan.refuse(path, reason, "set_by_group_params", owner_cls)
+            continue
         if isinstance(ch.get("typed_value"), enum.Enum):
             plan.refuse(path, "Enum defaults cannot be updated automatically", "enum_default", owner_cls)
             continue
@@ -461,7 +525,7 @@ def plan_field_defaults(
         if ch.get("external_group"):
             _plan_component_group(plan, ch, field_stmt, component_presets or {}, component_index)
         elif ch.get("nullable_group_toggle"):
-            _plan_group_toggle(plan, ch, field_stmt)
+            _plan_group_toggle(plan, ch, field_stmt, enable=ch["new_value"] is not None)
         else:
             _plan_literal_default(plan, ch, field_stmt)
     return plan
@@ -509,8 +573,8 @@ def _plan_literal_default(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: as
     plan.change(path, expr.lineno, ch["old_value"], ch["new_value"], plan.src.text(*span), replacement)
 
 
-def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.AnnAssign) -> None:
-    """Switch an optional group(...) on or off by default, through its enabled= argument."""
+def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.AnnAssign, *, enable: bool) -> None:
+    """Switch an optional group(...) on or off by default, through its enabled= argument alone."""
     path = ch["path"]
     owner_cls = ch["owner_cls"]
     if not source_edit.is_group_call(field_stmt.value):
@@ -523,8 +587,6 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
         return
     call_node = field_stmt.value
     assert isinstance(call_node, ast.Call)
-    old_enabled = ch["old_value"] is not None
-    target_enabled = ch["new_value"] is not None
     enabled_kw = next((kw for kw in call_node.keywords if kw.arg == "enabled"), None)
 
     if enabled_kw is not None:
@@ -536,8 +598,8 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
         if span is None:
             plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
             return
-        plan.edit(span, "True" if target_enabled else "False")
-        plan.enabled_change(path, enabled_kw.value.lineno or field_stmt.lineno, old_enabled, target_enabled)
+        plan.edit(span, "True" if enable else "False")
+        plan.enabled_change(path, enabled_kw.value.lineno or field_stmt.lineno, not enable, enable)
         return
 
     # No enabled= yet: rewrite the call with one.
@@ -549,15 +611,13 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
         call_node,
         plan.src,
         plan.src.indent_of(field_stmt.lineno),
-        include_enabled=target_enabled,
-        preset_key="",
-        params_dict={},
+        include_enabled=enable,
     )
     if new_call_src is None:
         plan.refuse(path, "uses a non-standard group() call", "non_literal_expression", owner_cls)
         return
     plan.edit(span, new_call_src)
-    plan.enabled_change(path, call_node.lineno or field_stmt.lineno, old_enabled, target_enabled)
+    plan.enabled_change(path, call_node.lineno or field_stmt.lineno, not enable, enable)
 
 
 def _plan_component_group(
@@ -589,7 +649,7 @@ def _plan_component_group(
                 owner_cls,
             )
         elif isinstance(raw_override, dict):
-            for leaf in _collect_default_changes(nested_cls, raw_override, prefix=path, resolved_py=None):
+            for leaf in _collect_default_changes(nested_cls, raw_override, prefix=path, base=default_val):
                 plan.refuse_external(leaf["path"], leaf["owner_cls"])
         return
 
@@ -600,7 +660,8 @@ def _plan_component_group(
         plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
         return
 
-    if ch["field_obj"].metadata.get("auto_preset") is not None:
+    metadata = ch["field_obj"].metadata
+    if metadata.get("auto_preset") is not None:
         # Auto's default is None and the preset comes from the model's function, so only code can change it.
         if raw_override is not None:
             plan.refuse(
@@ -611,75 +672,40 @@ def _plan_component_group(
             )
         return
 
-    cur_enabled = default_val is not None
-    nested_is_spec = is_spec(nested_cls)
-    declared_preset = str(ch["field_obj"].metadata.get("component_preset") or "").strip()
-    cur_preset = declared_preset if (cur_enabled or nested_is_spec) else ""
-    cur_serialized = schema.serialize_default(default_val) if cur_enabled else None
-
-    new_enabled = raw_override is not None
-    req_preset = str(component_presets.get(path, "") or "").strip()
-    new_preset = "" if (not new_enabled or req_preset in ("", "base")) else req_preset
-
-    if new_enabled:
-        if nested_is_spec and not new_preset:
-            # A spec has no Base to fall back to: an unchanged selection keeps the group's own preset.
-            new_preset = declared_preset
-        preset_base_inst = load_preset(nested_cls, new_preset or "base")
-        raw_dict = raw_override if isinstance(raw_override, dict) else {}
-        field_meta = ch["field_obj"].metadata
-        comp_link = schema.resolve_component_link(nested_cls, plan.py_path, component_index)
-        hidden_fields = schema.hidden_child_names(nested_cls, field_meta, comp_link)
-        new_params_dict, comp_unsup = _collect_sparse_component_overrides(
-            nested_cls,
-            raw_dict,
-            preset_base_inst,
-            skip_fields=hidden_fields or None,
-        )
-        if hidden_fields and not nested_is_spec:
-            preserved_hidden: dict[str, Any] = {}
-            raw_group_params = field_meta.get("group_params")
-            if isinstance(raw_group_params, dict):
-                for k, v in raw_group_params.items():
-                    if k in hidden_fields:
-                        preserved_hidden[k] = schema.serialize_default(v)
-            elif cur_enabled and cur_preset == new_preset:
-                cur_default_dict = schema.serialize_default(default_val)
-                if isinstance(cur_default_dict, dict):
-                    hidden_only = {k: v for k, v in cur_default_dict.items() if k in hidden_fields}
-                    if hidden_only:
-                        preserved_hidden, _ = _collect_sparse_component_overrides(
-                            nested_cls,
-                            hidden_only,
-                            preset_base_inst,
-                        )
-            if preserved_hidden:
-                merged = dict(preserved_hidden)
-                merged.update(new_params_dict)
-                new_params_dict = merged
-        for u in comp_unsup:
-            plan.refuse(f"{path}.{u['path']}", u["reason"], u["reason_code"], u["owner_class"])
-        new_inst = _apply_component_preset_to_instance(preset_base_inst, new_params_dict)
-        new_serialized = schema.serialize_default(new_inst)
-    else:
-        preset_base_inst = None
-        new_params_dict = {}
-        new_serialized = None
-        if nested_is_spec:
-            new_preset = declared_preset
-
-    if not cur_enabled and not new_enabled:
+    was_enabled = default_val is not None
+    if raw_override is None:
+        if was_enabled:
+            _plan_group_toggle(plan, ch, field_stmt, enable=False)
         return
-    if cur_enabled and new_enabled and cur_preset == new_preset and _values_equal(cur_serialized, new_serialized):
+
+    # What the source gives the group when it is on, and what it should give instead.
+    start = default_val if was_enabled else group_start(nested_cls, metadata)
+    cur_serialized = schema.serialize_default(start)
+    cur_preset = str(metadata.get("component_preset") or "").strip()
+    new_preset = _picked_preset(component_presets.get(path), cur_preset, is_spec(nested_cls))
+    preset_inst = load_preset(nested_cls, new_preset or "base")
+    new_params_dict: dict[str, Any] = {}
+    if not is_spec(nested_cls):  # a spec's values are edited only in the spec
+        new_params_dict = _component_params(
+            plan, ch, preset_inst, new_preset, component_presets, component_index, raw_override
+        )
+
+    # What bind= sets is not the group's to change, so it is the same on both sides.
+    bound = {target: getattr(start, target) for target in metadata.get("bind") or ()}
+    preset_inst = dataclasses.replace(preset_inst, **bound)
+    new_serialized = schema.serialize_default(_apply_component_preset_to_instance(preset_inst, new_params_dict))
+
+    if cur_preset == new_preset and _values_equal(cur_serialized, new_serialized):
+        if not was_enabled:
+            _plan_group_toggle(plan, ch, field_stmt, enable=True)
         return
 
     has_enabled_kw = any(kw.arg == "enabled" for kw in call_node.keywords)
-    include_enabled: bool | None = False if not new_enabled else (True if has_enabled_kw else None)
     new_call_src = _rewrite_group_call_source(
         call_node,
         plan.src,
         plan.src.indent_of(field_stmt.lineno),
-        include_enabled=include_enabled,
+        include_enabled=True if has_enabled_kw else None,
         preset_key=new_preset,
         params_dict=new_params_dict,
     )
@@ -690,9 +716,9 @@ def _plan_component_group(
     plan.edit(span, new_call_src)
     # One call is rewritten, but the preview lists each value that changes within it.
     call_line = call_node.lineno or field_stmt.lineno
-    if cur_enabled != new_enabled:
-        plan.enabled_change(path, call_line, cur_enabled, new_enabled)
-    if cur_preset != new_preset and (new_enabled or cur_preset != ""):
+    if not was_enabled:
+        plan.enabled_change(path, call_line, False, True)
+    if cur_preset != new_preset:
         plan.change(
             f"{path} (preset)",
             call_line,
@@ -701,16 +727,10 @@ def _plan_component_group(
             json.dumps(cur_preset, ensure_ascii=False) if cur_preset else "base",
             json.dumps(new_preset, ensure_ascii=False) if new_preset else "base",
         )
-    if not (new_enabled and isinstance(new_serialized, dict)):
-        return
-    if cur_enabled and isinstance(cur_serialized, dict):
-        before = cur_serialized
-    elif not cur_enabled and new_params_dict and preset_base_inst is not None:
-        before = schema.serialize_default(preset_base_inst)
-        if not isinstance(before, dict):
-            return
-    else:
-        return
+    # A group that was off had no values on screen to compare with, so another preset says it all.
+    before = cur_serialized
+    if not was_enabled and cur_preset != new_preset:
+        before = schema.serialize_default(preset_inst)
     for sub_path, old_v, new_v in _collect_leaf_diffs(before, new_serialized, ""):
         plan.change(
             f"{path}.{sub_path}",
@@ -720,6 +740,49 @@ def _plan_component_group(
             source_edit.format_python_literal(old_v),
             source_edit.format_python_literal(new_v),
         )
+
+
+def _picked_preset(picked: Any, declared: str, nested_is_spec: bool) -> str:
+    """The preset key to write for a group, "" for Base: the user's pick, else the one it declares."""
+    key = str(picked or "").strip() or declared
+    if key == "base":
+        return declared if nested_is_spec else ""  # a spec has no Base to go to
+    return key
+
+
+def _component_params(
+    plan: DefaultsPlan,
+    ch: dict[str, Any],
+    preset_inst: Any,
+    preset_key: str,
+    component_presets: dict[str, Any],
+    component_index: dict[Path, dict[str, Any]] | None,
+    raw_override: dict[str, Any],
+) -> dict[str, Any]:
+    """The `params=` that turns the component's preset into the UI's values, refusing what it cannot say."""
+    path, nested_cls, metadata = ch["path"], ch["nested_cls"], ch["field_obj"].metadata
+    written = metadata.get("group_params") or {}
+    hidden = schema.hidden_child_names(
+        nested_cls, metadata, schema.resolve_component_link(nested_cls, plan.py_path, component_index)
+    )
+    chosen = {p.removeprefix(f"{path}."): key for p, key in component_presets.items() if p.startswith(f"{path}.")}
+    sparse, refused = _collect_sparse_component_overrides(
+        nested_cls,
+        raw_override,
+        preset_inst,
+        skip_fields=hidden,
+        repicked={
+            p
+            for p, key in preset_picks(nested_cls, preset_key or "base").items()
+            if str(chosen.get(p) or "").strip() not in ("", key)
+        },
+        written=written,
+    )
+    for item in refused:
+        plan.refuse(f"{path}.{item['path']}", item["reason"], item["reason_code"], item["owner_class"])
+    # The author's pins on hidden fields are not on screen, and stay.
+    pinned = {name: schema.serialize_default(value) for name, value in written.items() if name in hidden}
+    return {**pinned, **sparse}
 
 
 _NO_PARAMS_CLASS = "Model does not define a Params @dataclass; defaults cannot be updated automatically."
