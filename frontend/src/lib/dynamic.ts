@@ -77,12 +77,7 @@ function formatLimit(value: number, unit?: string): string {
 }
 
 /** A warning when the value is past a limit the model set, since values are never rewritten. */
-export function limitNotice(
-	field: ParamField,
-	bounds: Bounds,
-	state: DynamicFieldState | undefined,
-	value: number | null,
-): string | null {
+export function limitNotice(field: ParamField, bounds: Bounds, value: number | null): string | null {
 	if (value === null || !Number.isFinite(value)) return null;
 	if (declaresDynamic(field, 'max') && bounds.max !== undefined && value > bounds.max) {
 		return `Limited to ${formatLimit(bounds.max, field.unit)}`;

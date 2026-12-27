@@ -2,7 +2,6 @@ import {
 	arrangementFits,
 	arrangementOnScreen,
 	collapsePanes,
-	hasPane,
 	leastWidth,
 	moveFromScreen,
 	sameArrangement,

@@ -77,7 +77,7 @@
 	// Values are never rewritten: typing clamps to static bounds only, and the slider and stepper
 	// widen the model's limits to include a value already past them.
 	let bounds = $derived(effectiveBounds(field, fieldDynamic));
-	let notice = $derived(limitNotice(field, bounds, fieldDynamic, number));
+	let notice = $derived(limitNotice(field, bounds, number));
 
 	function toNumber(raw: unknown): number | null {
 		if (raw === null || raw === '') return null;
