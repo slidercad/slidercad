@@ -60,6 +60,9 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         check_parser, "Check the model that is open in SliderCAD, with only the preset and values on screen"
     )
     check_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    check_parser.add_argument(
+        "-q", "--quiet", action="store_true", help="Show only the files with warnings or errors, and the summary"
+    )
     check_parser.add_argument("--preset", default=None, help="Check only Base or the named preset key")
     _add_with_argument(
         check_parser,
@@ -76,6 +79,32 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "--sliders",
         action="store_true",
         help="Also move every slider, switch and choice to its ends, one at a time, and build (slower)",
+    )
+    check_parser.add_argument(
+        "--only",
+        dest="only_paths",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="With --sliders, try only this parameter, or what is in this group (repeatable)",
+    )
+    check_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        metavar="SECONDS",
+        help="With --sliders, stop a build that takes longer than this and report it (default: 30)",
+    )
+    check_parser.add_argument(
+        "--preview",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="FILE.png",
+        help=(
+            "Also draw what is built, as `preview` does, for one model and preset "
+            "(default file: <temp>/slidercad-preview/<stem>.png)"
+        ),
     )
     check_parser.add_argument(
         "--library",

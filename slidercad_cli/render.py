@@ -53,6 +53,8 @@ _REFERENCE_SHRINK = 1.6
 # How far past the plane a section is cut, in mm, so that a face lying on the plane does not count either way.
 _PAST_PLANE = 1e-4
 
+# The sheet's width, in pixels.
+DEFAULT_WIDTH = 1536
 # The tiles of the whole sheet, row by row.
 VIEWS = (("iso", "front", "right"), ("below", "top", "section"))
 VIEW_NAMES = tuple(itertools.chain(*VIEWS))
@@ -544,7 +546,7 @@ def render_contact_sheet(
     parts: Sequence[MeshPart],
     bounds: Bounds,
     sections: Section | Sequence[Section],
-    width: int = 1536,
+    width: int = DEFAULT_WIDTH,
     *,
     views: Sequence[str] = VIEW_NAMES,
     focus: Focus | None = None,

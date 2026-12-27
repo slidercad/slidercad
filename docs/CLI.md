@@ -10,8 +10,8 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
-slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--sliders] [--strict] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
+slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
@@ -126,27 +126,40 @@ built, so one that fails does not hide the next:
    preset (or `--preset KEY`) through `resolve_preset`, requiring `is_valid`, at
    least one solid, positive volume (when exposed), and a non-zero bounding box.
    Each built line gives the size, volume, number of solids or parts, and build
-   time, followed by where each part is when there are several. Two things are
-   warnings (failing only with `--strict`): a part made of several solids that
-   do not join (`multiple-solids`), and a model, not a component, whose lowest
-   point is not on the print bed at Z = 0 (`off-the-bed`).
+   time, followed by where each part is when there are several. These are
+   warnings, which fail only with `--strict`:
+    - `multiple-solids`: a part made of several solids that do not join.
+    - `loose-geometry`: shells, faces or wires that belong to none of a part's
+      solids, such as a sketch returned along with the part made from it.
+    - `off-the-bed`: a model, not a component, whose lowest point is not on the
+      print bed at Z = 0.
+    - `no-bed-contact`: a part of a model that touches the bed with no flat
+      area, only at a point or along an edge, as a ball does.
 5. **Preview** (skipped with `--no-build`): when `preview_<stem>` is defined,
-   checks that Base preview geometry builds cleanly and has a non-zero bounding
-   box.
+   checks for every preset that built that its reference geometry builds cleanly
+   and has a non-zero bounding box.
 6. **Dynamic limits**: when a model gives `min`, `max`, `when`, `compatible` or
    an Auto spec's `preset` a function, runs each one on the values of Base and
    every preset (also with `--no-build`). A function that raises, or a
    `min`/`max` that returns something other than a number, is a warning naming
-   the preset, field and keyword.
-7. **`export_filename`**: when defined, verifies that `export_filename(params)`
+   the preset, field and keyword (`dynamic-error`).
+7. **Limits**: warns about values of Base and every preset that the app's
+   controls cannot reach (also with `--no-build`, and for a preset that fails to
+   build). Fields that do not show do not count.
+    - `past-limit`: a value below its `min` or above its `max`, whether fixed or
+      worked out by the model.
+    - `inverted-limits`: a `min` above its `max`, so that no value fits.
+    - `incompatible-spec-preset`: a spec on a preset that its `compatible=`
+      rules out, with the reason it gives.
+8. **`export_filename`**: when defined, verifies that `export_filename(params)`
    returns a lowercase `snake_case` stem without whitespace, path separators, or
    `.stl`/`.step`/`.stp`/`.3mf` extensions for every checked preset.
-8. **Specs**: checks that `--preset base` is rejected, every preset coerces into
+9. **Specs**: checks that `--preset base` is rejected, every preset coerces into
    `<Stem>Params`, and no geometry is built.
-9. **Plain scripts**: executes captured `show()` / `show_reference()` or
-   top-level geometry and checks validity, bounding box, and solids
-   (`script (no sliders)`).
-10. **User presets**: checks the user's own presets, and their changes to the
+10. **Plain scripts**: executes captured `show()` / `show_reference()` or
+    top-level geometry and checks validity, bounding box, and solids
+    (`script (no sliders)`).
+11. **User presets**: checks the user's own presets, and their changes to the
     library's, in the same way. Their lines start with `user presets:`. The
     steps above check the library as it ships, without anything of the user's.
 
@@ -154,13 +167,23 @@ Problems in user presets are only warnings, and `--strict` does not count them,
 so what a user has saved never fails a library's check. With `--preset KEY`,
 that preset is what is being checked, and its problems count like any other.
 
+A mistake in `presets.json` stops the check before anything is built. With
+`--preset` or `--with`, only one that keeps the requested preset from being read
+does: a mistake in another preset, or in `preferred`, is still reported and
+still fails the check, but the requested one is built too.
+
+`--quiet` (`-q`) leaves out what is fine, for a run over a whole library: it
+shows only files with warnings or errors, only those lines, and the summary. It
+does not change `--json`.
+
 #### Trying values
 
 **`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
 holds: `--preset KEY`, or Base without it, with each value changed as
 [`show --with`](#show-id-or-file) takes it. It runs the steps that
 `--preset KEY` runs, on those values only, and nothing is saved. A value past
-the parameter's `min` or `max` is built, with a warning (`past-limit`).
+the parameter's `min` or `max` is built, with a warning (`past-limit`), even
+when the parameter does not show.
 
 ```text
   FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
@@ -181,6 +204,27 @@ user's presets count here, and their problems are errors and warnings like any
 other. For a spec, it checks the values of the open preset. `--sliders` starts
 from the values on screen. When they cannot be used, the error is
 `current-error`.
+
+#### Checking and drawing at once
+
+**`--preview [FILE.png]`** also draws what was built, as
+[`preview`](#preview-id-or-file) does, without starting up or building again:
+
+```bash
+slidercad-cli check my-lib/hook --preset wide --preview
+```
+
+```text
+  ok    [wide] preview image: /tmp/slidercad-preview/hook_wide.png (8.31 px/mm)
+```
+
+The reference geometry is drawn too. Without `FILE.png`, the picture goes where
+`preview` would put it. It needs one model, component or script, and one set of
+values: when the library gives the model presets besides Base, add
+`--preset KEY`, `--with` or `--current`. Anything else exits `2`, as do
+`--no-build`, a file that does not end in `.png` and a missing `numpy`. Nothing
+is drawn when the build fails. `--quiet` hides the line above, so name the file
+or use `--json` with it.
 
 #### Where an error happened
 
@@ -209,7 +253,21 @@ that is quicker, so run it once a model is ready. It cannot go with
 
 ```bash
 slidercad-cli check my-lib/hook --sliders
+slidercad-cli check my-lib/hook --sliders --only hook.reach --only lip
 ```
+
+- **`--only PATH`** (repeatable) tries only that parameter, or everything in
+  that group, such as after changing what it does. A path that the model does
+  not have exits `2`. Of several models, only those that have one of the paths
+  are swept.
+- **`--timeout SECONDS`** (default 30) is how long each build may take. One that
+  takes longer is stopped and reported (`slider-timeout`), and the others go on.
+  Give a model whose presets take nearly that long more time. The presets
+  themselves have no time limit.
+
+While it runs, a line on `stderr` says how far it is, such as
+`sliders: Hook: 12/40 builds (31s)`: every 3 seconds on a terminal, and every 15
+elsewhere.
 
 | Control                     | What is tried                                                                    |
 | --------------------------- | -------------------------------------------------------------------------------- |
@@ -232,6 +290,7 @@ same, so `preview my-lib/hook --preset wide --with hook.reach=12.0` draws it.
 | Code                 | Severity | Meaning                                                                                                              |
 | -------------------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
 | `slider-build-error` | error    | It fails to build or gives invalid geometry                                                                          |
+| `slider-timeout`     | error    | It takes longer than `--timeout` to build                                                                            |
 | `slider-refused`     | warning  | The model's own code raises `ValueError` for the value                                                               |
 | `slider-splits-part` | warning  | A part of a model becomes several solids that do not join                                                            |
 | `slider-off-the-bed` | warning  | A model that was on the print bed no longer is                                                                       |
@@ -247,7 +306,7 @@ change.
 
 The components a model builds in have their own controls tried as part of the
 model. On its own, a component may come in pieces that the model joins, or have
-a value that only the model reads, so it gets only the first two codes.
+a value that only the model reads, so it gets only the first three codes.
 
 Text output gives one line to tries that went wrong the same way, such as
 `[sizing.a=0.0, sizing.a=50.0]`, and the last line says how much was tried and
@@ -259,7 +318,8 @@ which controls no preset shows. `--json` keeps an item for each try.
 - `1`: one or more check errors (or, with `--strict`, warnings that are not
   about user presets).
 - `2`: invalid arguments, a target that is neither a path nor an ID, a missing
-  `--library` folder, no models found, or missing `build123d` when building.
+  `--library` folder, no models found, missing `build123d` when building, or
+  missing `numpy` with `--preview`.
 
 #### `check --json` Schema
 
@@ -328,6 +388,9 @@ otherwise. Each preset keeps its own item.
   whether it is `on_bed`, its `build_seconds`, and `parts`, each with its
   `name`, box, `volume` and `solids`. A part of several solids also has
   `pieces`, the box of each.
+- `preview`, on a file that `--preview` drew, is the `path` of the PNG and its
+  `scale` in px/mm. The `preview-image` item says the same in words, or why it
+  could not be drawn.
 - `details` are the further lines that text output shows under the message.
 - `trace`, on an error raised by a model's code, is where: a list of `file`
   (absolute), `line`, `function` and `code`, innermost first.

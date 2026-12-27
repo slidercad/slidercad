@@ -7,20 +7,22 @@ by moving it is found here.
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import itertools
 import json
 import math
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, geometry, items
-from .try_builds import Builder, Failed, Outcome, Values
+from . import evaluate, geometry
+from .try_builds import Builder, Failed, Outcome, Progress, Values, ending_on_sigterm
 
 Field = Mapping[str, Any]
 
@@ -30,6 +32,9 @@ MAX_PICKS = 8
 _MAX_NEIGHBOURS = 4
 # How many tries one line of text output names before it only counts the rest.
 _MAX_LABELS = 6
+# How often to say how far it is, in seconds: on a terminal, and where each line is kept, as in a log.
+_TTY_HEARTBEAT_SECONDS = 3.0
+_HEARTBEAT_SECONDS = 15.0
 _TRIED_TYPES = ("int", "float", "bool", "enum")
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 
@@ -57,12 +62,25 @@ class _At(NamedTuple):
 
 
 class Sweep:
-    """The tries for one model. `keep` takes what the preset checks build, so none of it is built twice."""
+    """The tries for one model. `keep` takes what the preset checks build, so none of it is built twice.
 
-    def __init__(self, state: WorkerState, meta: Mapping[str, Any], lib_root: Path) -> None:
+    A build that takes longer than `timeout` seconds is stopped. `only` limits the controls that are tried to
+    those paths and what is under them.
+    """
+
+    def __init__(
+        self,
+        state: WorkerState,
+        meta: Mapping[str, Any],
+        lib_root: Path,
+        *,
+        timeout: float | None = None,
+        only: Sequence[str] = (),
+    ) -> None:
         self._state = state
         self._meta = meta
-        self._builder = Builder(state, meta, lib_root)
+        self._only = only
+        self._builder = Builder(state, meta, lib_root, timeout)
         self._fields: Sequence[Field] = ()
         self._components: Mapping[str, Mapping[str, Any]] = {}
         self._built: dict[str, Outcome] = {}
@@ -70,6 +88,7 @@ class Sweep:
         self._preset_seconds: list[float] = []  # how long each preset took to build
         self._spread: dict[str, str] = {}  # pickers of which only some presets were tried
         self._builds = 0
+        self._began = self._said_at = time.monotonic()
 
     def keep(self, params: Values, result: Any, file_stem: str, seconds: float) -> None:
         self._built[_cache_key(params)] = self._builder.measure(result, file_stem)
@@ -83,16 +102,24 @@ class Sweep:
         add: Callable[..., None],
     ) -> None:
         """Try every control from the first of `starts` that shows it, and report what goes wrong."""
-        began = time.monotonic()
+        self._began = self._said_at = time.monotonic()
         self._fields, self._components = fields, components
+        with ending_on_sigterm(), contextlib.closing(self._builder):
+            self._sweep(starts, add)
+
+    def _sweep(self, starts: Sequence[Start], add: Callable[..., None]) -> None:
         found = self._controls(starts)
         # A component is built into a model, which may join its pieces, move it, or read a value it does not.
         is_model = (self._meta.get("role") or "model") == "model"
-        tries = {control: self._tries(control, places[0]) for control, places in found.items()}
+        tries = {
+            control: self._tries(control, places[0])
+            for control, places in found.items()
+            if self._is_wanted(control.path)
+        }
         self._build_ahead([params for each in tries.values() for _, params in each])
         effective: list[_Control] = []
         idle: list[_Control] = []
-        for control in filter(tries.get, found):
+        for control in filter(tries.get, tries):
             changed = self._try(control, found[control][0].start, tries[control], add, is_model=is_model)
             (effective if changed else idle).append(control)
 
@@ -102,9 +129,10 @@ class Sweep:
 
         tried = len(effective) + len(idle)
         counts = f"{tried} control{'' if tried == 1 else 's'} tried, {self._builds} builds"
-        message = f"sliders: {counts} in {time.monotonic() - began:.1f} s"
-        details = [f"{path}: tried {spread} presets" for path, spread in self._spread.items()]
-        if untried := sorted(set(_control_paths(fields)) - {control.path for control in found}):
+        message = f"sliders: {counts} in {time.monotonic() - self._began:.1f} s"
+        details = [f"{path}: tried {spread} presets" for path, spread in self._spread.items() if self._is_wanted(path)]
+        untried = set(_control_paths(self._fields)) - {control.path for control in found}
+        if untried := sorted(filter(self._is_wanted, untried)):
             details.append(f"not reached from any preset, so not tried: {_some(untried)}")
         add("sliders", "ok", message, details=details)
 
@@ -127,9 +155,11 @@ class Sweep:
             label = f"[{_label(start.key, settings)}]"
             if isinstance(outcome, Failed):
                 changed = True
-                code, severity = (
-                    ("slider-refused", "warning") if outcome.is_refusal else ("slider-build-error", "error")
-                )
+                code, severity = "slider-build-error", "error"
+                if outcome.is_timeout:
+                    code = "slider-timeout"
+                elif outcome.is_refusal:
+                    code, severity = "slider-refused", "warning"
                 message = f"{label} {outcome.message}"
                 add(code, severity, message, details=outcome.lines, trace=outcome.trace, **where)
                 continue
@@ -159,7 +189,8 @@ class Sweep:
         """Whether a control that did nothing where it was first tried has something to do after all."""
         # A switch may do no more than open a section.
         section = control.path.removesuffix(".enabled")
-        if control.kind == "switch" and any(other.path.startswith(f"{section}.") for other in effective):
+        inside = [o for o in found if o.path != control.path and o.path.startswith(f"{section}.")]
+        if control.kind == "switch" and any(self._does_something(other, found, effective) for other in inside):
             return True
         # Another preset may give it something to work on.
         first, *others = found[control]
@@ -167,16 +198,32 @@ class Sweep:
             return True
         # So may a control beside it, as an overhang gives its chamfer angle.
         group = control.path.rpartition(".")[0]
-        neighbours = [o for o in effective if o.path != control.path and o.path.rpartition(".")[0] == group]
-        for other in neighbours[:_MAX_NEIGHBOURS]:
+        beside = (o for o in found if o.path != control.path and o.path.rpartition(".")[0] == group)
+        neighbours = (other for other in beside if self._does_something(other, found, effective))
+        for other in itertools.islice(neighbours, _MAX_NEIGHBOURS):
             moved = self._tries(other, found[other][0])[-1][0]
             params, picks = self._changed(first.start, moved)
             if isinstance(self._build(params), Failed):
                 continue
-            beside = first._replace(start=first.start._replace(params=params, picks=picks))
-            if any(not self._same(params, after) for _, after in self._tries(control, beside)):
+            there = first._replace(start=first.start._replace(params=params, picks=picks))
+            if any(not self._same(params, after) for _, after in self._tries(control, there)):
                 return True
         return False
+
+    def _does_something(
+        self, control: _Control, found: Mapping[_Control, Sequence[_At]], effective: Sequence[_Control]
+    ) -> bool:
+        """Whether a control changes what is built. One that `only` leaves out has not been tried yet."""
+        if control in effective or self._is_wanted(control.path):
+            return control in effective
+        at = found[control][0]
+        return any(not self._same(at.start.params, params) for _, params in self._tries(control, at))
+
+    def _is_wanted(self, path: str) -> bool:
+        return not self._only or any(_is_under(path, wanted) for wanted in self._only)
+
+    def _may_hold_wanted(self, section: str) -> bool:
+        return self._is_wanted(section) or any(_is_under(wanted, section) for wanted in self._only)
 
     def _controls(self, starts: Sequence[Start]) -> dict[_Control, list[_At]]:
         """Every control that shows and does something, with each start where it does."""
@@ -187,7 +234,10 @@ class Sweep:
             self._walk(start, "", found, opened, closed)
 
         # What is in a section no preset has on can only be tried with the section switched on.
-        pending = [path for path in closed if path not in opened]
+        def to_open(paths: Iterable[str]) -> list[str]:
+            return [path for path in paths if path not in opened and self._may_hold_wanted(path)]
+
+        pending = to_open(closed)
         while pending:
             path = pending.pop(0)
             for start, field in closed[path]:
@@ -195,7 +245,7 @@ class Sweep:
                     continue
                 known = set(closed)
                 self._walk(inside, path, found, opened, closed)
-                pending += [p for p in closed if p not in known and p not in opened]
+                pending += to_open(path for path in closed if path not in known)
                 break
         return found
 
@@ -257,7 +307,7 @@ class Sweep:
                     continue
 
                 value = values.get(name)
-                enabled = items.enabled_field(field)
+                enabled = evaluate.enabled_field(field)
                 is_auto = evaluate.is_spec_group(field) and _is_auto(field)
                 if field.get("nullable") and not is_auto:
                     add(path, "switch", field)
@@ -318,24 +368,35 @@ class Sweep:
         return params, picks
 
     def _build(self, params: Values) -> Outcome:
-        key = _cache_key(params)
-        if key not in self._built:
-            self._builds += 1
-            self._built[key] = self._builder.build(params)
-        return self._built[key]
+        self._build_ahead([params])
+        return self._built[_cache_key(params)]
 
     def _build_ahead(self, cases: Sequence[Values]) -> None:
         """Have the outcome of each case ready for `_build`, several at a time when that saves waiting."""
         missing = {key: params for params in cases if (key := _cache_key(params)) not in self._built}
-        seconds_each = sum(self._preset_seconds) / max(len(self._preset_seconds), 1)
-        shown_at = time.monotonic()
-        outcomes = self._builder.build_each(list(missing.values()), seconds_each)
-        for number, (key, outcome) in enumerate(zip(missing, outcomes, strict=True), 1):
+        if not missing:
+            return
+        outcomes = self._builder.build_each(list(missing.values()), self._seconds_each(), self._progress())
+        for key, outcome in zip(missing, outcomes, strict=True):
             self._built[key] = outcome
             self._builds += 1
-            if sys.stderr.isatty() and time.monotonic() - shown_at > 3:
-                shown_at = time.monotonic()
-                print(f"sliders: {self._meta['name']}: {number} of {len(missing)} builds", file=sys.stderr, flush=True)
+
+    def _seconds_each(self) -> float:
+        return sum(self._preset_seconds) / max(len(self._preset_seconds), 1)
+
+    def _progress(self) -> Progress:
+        """Says on stderr, every so often, how many builds are done, on top of those done so far."""
+        before = self._builds
+
+        def say(done: int, total: int) -> None:
+            now = time.monotonic()
+            if now - self._said_at < (_TTY_HEARTBEAT_SECONDS if sys.stderr.isatty() else _HEARTBEAT_SECONDS):
+                return
+            self._said_at = now
+            counts = f"{before + done}/{before + total} builds ({now - self._began:.0f}s)"
+            print(f"sliders: {self._meta['name']}: {counts}", file=sys.stderr, flush=True)
+
+        return say
 
     def _same(self, before: Values, after: Values) -> bool:
         """Whether two sets of values give the same parts, export file name and reference geometry."""
@@ -354,12 +415,29 @@ class Sweep:
     def _reference_of(self, params: Values) -> tuple[geometry.Fingerprint, ...] | None:
         key = _cache_key(params)
         if key not in self._reference:
-            self._reference[key] = self._builder.reference(params)
+            self._reference[key] = self._builder.reference_of(params, self._seconds_each(), self._progress())
         return self._reference[key]
 
 
 def _cache_key(params: Values) -> str:
     return json.dumps(params, sort_keys=True, default=str)
+
+
+def _is_under(path: str, group: str) -> bool:
+    """Whether `path` is `group` itself or something in it."""
+    return path == group or path.startswith(f"{group}.")
+
+
+def unknown_paths(fields: Sequence[Field], paths: Iterable[str]) -> list[str]:
+    """Those of `paths` that name no parameter or group of a model."""
+
+    def every_path(level: Sequence[Field]) -> Iterator[str]:
+        for field in level:
+            yield field["path"]
+            yield from every_path(field.get("children") or ())
+
+    known = set(every_path(fields))
+    return [path for path in paths if path not in known]
 
 
 def _is_auto(group: Field) -> bool:

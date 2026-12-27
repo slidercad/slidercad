@@ -531,7 +531,6 @@ def resolve_model_cases(
     *,
     preset_key: str | None = None,
     all_presets: bool = False,
-    with_user: bool = True,
 ) -> list[Case]:
     """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
     require_geometry(meta)
@@ -541,7 +540,7 @@ def resolve_model_cases(
         return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
 
     schema_payload = state.get_schema(str(meta["id"]))
-    listing = model_presets(state, meta, with_user=with_user).listing
+    listing = model_presets(state, meta).listing
     if not all_presets:
         wanted = preset_key or presets.BASE
         chosen = [preset for preset in listing if preset["key"] == wanted]
@@ -551,7 +550,7 @@ def resolve_model_cases(
 
     defaults = schema_payload.get("defaults") or {}
     fields = schema_payload.get("fields") or []
-    components = collect_component_bundles(state, fields, with_user=with_user)
+    components = collect_component_bundles(state, fields)
     return [Case(preset["key"], resolve_preset(defaults, fields, preset, components), preset) for preset in listing]
 
 

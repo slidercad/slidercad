@@ -9,7 +9,7 @@ import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker import export as worker_export
@@ -18,6 +18,16 @@ from . import current, evaluate, geometry, items, presets, render, workspace
 
 if TYPE_CHECKING:
     import numpy as np
+
+
+class Picture(NamedTuple):
+    """A picture that was written, and what it shows."""
+
+    path: Path
+    scale: float  # px/mm
+    bounds: geometry.Bounds
+    sections: list[render.Section]
+    mesh_parts: list[render.MeshPart]
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
@@ -321,6 +331,53 @@ class _Report:
             yield f"preset: {self.preset_key}"
 
 
+def _default_path(
+    raw_stem: str, meta: Mapping[str, Any], preset: str | None, settings: Sequence[str], suffix: str
+) -> Path:
+    """A file of its own for each preset, setting and option, so that one can be compared with another."""
+    stem = worker_export.sanitize_filename_stem(raw_stem, Path(str(meta["path"])).stem)
+    if preset and preset != presets.BASE:
+        preset_slug = worker_export.sanitize_filename_stem(preset, "preset")
+        if preset_slug not in stem:
+            stem = f"{stem}_{preset_slug}"
+    stem += evaluate.file_name_suffix(settings) + suffix
+    return (Path(tempfile.gettempdir()) / "slidercad-preview" / f"{stem}.png").resolve()
+
+
+def write_picture(
+    result: Any,
+    meta: Mapping[str, Any],
+    raw_stem: str,
+    *,
+    reference: Any = None,
+    preset: str | None = None,
+    settings: Sequence[str] = (),
+    out: str | None = None,
+    size: int = render.DEFAULT_WIDTH,
+    sections: Sequence[str] | None = None,
+    views: Sequence[str] = render.VIEW_NAMES,
+    focus: render.Focus | None = None,
+    no_reference: bool = False,
+) -> Picture:
+    """Draw what a model built, with its `reference` geometry, into the PNG `out`.
+
+    Without `out`, it goes to a temporary file named after the export file name `raw_stem`, the preset, the
+    settings, and the options that change the picture.
+    """
+    mesh_parts, boxes = tessellate_shapes(result, str(meta["name"]), preview_result=reference)
+    bounds = geometry.Bounds.around(boxes)
+    asked_sections = [_section(value, boxes) for value in sections or ()]
+    planes = asked_sections or ([_section(None, boxes)] if "section" in views else [])
+    sheet, scale = render.render_contact_sheet(mesh_parts, bounds, planes, size, views=views, focus=focus)
+    if out:
+        path = Path(out).expanduser().resolve()
+    else:
+        suffix = _options_suffix(asked_sections, views, focus, no_reference=no_reference)
+        path = _default_path(raw_stem, meta, preset, settings, suffix)
+    render.write_png(path, sheet)
+    return Picture(path, scale, bounds, planes, mesh_parts)
+
+
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli preview` and return an exit code."""
     if args.size < 192 or args.size > 4096:
@@ -338,7 +395,6 @@ def run(args: argparse.Namespace) -> int:
         state, resolved_targets = items.open_targets([args.target], args.library)
         meta, lib_root = workspace.resolve_single_model(state, resolved_targets[0])
     model_id = str(meta["id"])
-    fallback_stem = Path(str(meta["path"])).stem
 
     try:
         with workspace.model_output_to_stderr():
@@ -363,43 +419,39 @@ def run(args: argparse.Namespace) -> int:
                     params_dict,
                     params_obj=state.last_build.get("params_obj"),
                 )
-            mesh_parts, boxes = tessellate_shapes(result, str(meta["name"]), preview_result=preview_result)
+            picture = write_picture(
+                result,
+                meta,
+                raw_stem,
+                reference=preview_result,
+                preset=case_key,
+                settings=settings,
+                out=args.out,
+                size=args.size,
+                sections=args.sections,
+                views=views,
+                focus=focus,
+                no_reference=args.no_reference,
+            )
+    except workspace.SetupError:  # a --section outside the part
+        raise
     except Exception as exc:
         if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc
         workspace.print_failure(workspace.failure(state, exc, lib_root), f"[{case_key}{evaluate.with_note(settings)}] ")
         return 1
 
-    bounds = geometry.Bounds.around(boxes)
-    asked_sections = [_section(value, boxes) for value in args.sections or []]
-    sections = asked_sections or ([_section(None, boxes)] if "section" in views else [])
-    sheet, scale = render.render_contact_sheet(mesh_parts, bounds, sections, args.size, views=views, focus=focus)
-
-    if args.out:
-        out_path = Path(args.out).expanduser().resolve()
-    else:
-        stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
-        if case_key != presets.BASE:
-            preset_slug = worker_export.sanitize_filename_stem(case_key, "preset")
-            if preset_slug not in stem:
-                stem = f"{stem}_{preset_slug}"
-        # A file of its own, so that it can be compared with the one without these settings or options.
-        stem += evaluate.file_name_suffix(settings)
-        stem += _options_suffix(asked_sections, views, focus, no_reference=args.no_reference)
-        out_path = (Path(tempfile.gettempdir()) / "slidercad-preview" / f"{stem}.png").resolve()
-
-    render.write_png(out_path, sheet)
     built, problems = _check(result, meta)
     report = _Report(
-        path=out_path,
-        views=[[tile.name for tile in row] for row in render.lay_out(views, sections)],
-        scale=scale,
+        path=picture.path,
+        views=[[tile.name for tile in row] for row in render.lay_out(views, picture.sections)],
+        scale=picture.scale,
         focus=focus,
-        sections=sections,
-        bounds=bounds,
+        sections=picture.sections,
+        bounds=picture.bounds,
         built=built,
         problems=problems,
-        reference=_reference(preview_result, mesh_parts),
+        reference=_reference(preview_result, picture.mesh_parts),
         seconds=build_ms / 1000.0,
         preset_key=case_key,
         preset_origin=presets.origin(preset),

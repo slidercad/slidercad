@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 from slidercad_worker import discovery, folder_imports, schema
 from slidercad_worker.state import WorkerState
 
-from . import presets, workspace
+from . import evaluate, presets, workspace
 
 
 class Kind(NamedTuple):
@@ -161,14 +161,6 @@ def used_by(state: WorkerState, item: Mapping[str, Any]) -> list[str]:
     return sorted(ids)
 
 
-def enabled_field(group: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """The `enabled: bool` that switches a section on and off, as the app finds it."""
-    if group.get("nullable"):
-        return None
-    children = group.get("children") or ()
-    return next((c for c in children if c["name"] == "enabled" and c["type"] == "bool" and not c.get("nullable")), None)
-
-
 def _model_default(
     group: Mapping[str, Any], group_path: str, fields: Sequence[Mapping[str, Any]], defaults: Mapping[str, Any]
 ) -> Any:
@@ -192,7 +184,7 @@ def _is_off_by_default(group: Mapping[str, Any], default: Any) -> bool:
     if group.get("nullable"):
         # For a spec with an Auto, None means Auto.
         return default is None and "preset" not in (group.get("dynamic") or ())
-    switch = enabled_field(group)
+    switch = evaluate.enabled_field(group)
     if switch is None:
         return False
     values = default if isinstance(default, Mapping) else {}

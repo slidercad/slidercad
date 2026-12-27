@@ -205,12 +205,13 @@ opening the app. Use it on every model, component and spec you write or change.
 
 While you work:
 
-1. **After each edit**, `slidercad-cli check <model> --preset base`. A failure
-   names the file, line and code that raised it. A pass prints the size, volume,
-   number of parts and build time: compare them with the request.
-2. **Look at it** with `slidercad-cli preview <model>`, and open the PNG it
-   names. `check` proves that it builds; only the picture shows that it is the
-   right part.
+1. **After each edit**, `slidercad-cli check <model> --preset base --preview`. A
+   failure names the file, line and code that raised it. A pass prints the size,
+   volume, number of parts and build time: compare them with the request. It
+   also draws the part and names the PNG, from the same build.
+2. **Look at it**: open that PNG. `slidercad-cli preview <model>` draws it with
+   more options, such as where to cut. `check` proves that it builds; only the
+   picture shows that it is the right part.
     - `iso`, `front`, `right`, `top`: is this what was asked for, the right way
       up? Do the sizes in the labels match the numbers asked for?
     - `below`: what touches the bed, and what hangs over it?
@@ -244,12 +245,22 @@ Once it is what you meant to build:
     - _separate solids that do not join_: pieces do not touch. Overlap them. A
       model that means to print several pieces returns them as labelled
       `Compound(children=[...])`.
+    - _loose faces, wires or shells outside its solids_: return only the
+      finished solid, not the sketches or paths it was made from.
     - _above / below the bed_: move the part so its lowest point is at `Z = 0`.
+    - _touches the bed with no flat area_: turn the part, or cut a flat on it,
+      so that it has something to stand on.
+    - _past its min / max_, _min above its max_, _compatible= rules out_: the
+      preset holds a value that no control offers. Fix the preset or the limit.
     - `user presets:` lines are about what the user saved. If you renamed or
       removed a parameter that one sets, carry its value over in their file.
 5. **`slidercad-cli check <model> --sliders`**, when the model is otherwise
    done. It moves every control to its ends and builds. That can take minutes,
-   so run it in the background or with a long timeout.
+   so run it in the background or with a long timeout. `--only <path>`
+   (repeatable) tries one parameter or group again after a fix.
+    - _Still building after 30 s_: usually geometry the CAD kernel cannot solve
+      at that value, so fix it as below. Give `--timeout <seconds>` only when
+      the presets are slow too.
     - _Fails to build, is refused, splits a part or leaves the bed_: fix the
       geometry or clamp first. Where a value makes no sense beside others, give
       `min` or `max` a function, hide the field with `when`, or filter spec
@@ -257,6 +268,8 @@ Once it is what you meant to build:
       that takes away values that work at other settings.
     - _Changes nothing_: hide it with `when` where it cannot act, or fix the
       geometry that ignores it.
+
+To check a whole library, add `--quiet`: it shows only what needs attention.
 
 For slow print-in-place models, measure gaps on a few representative joints, not
 every pair of every preset.
