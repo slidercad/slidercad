@@ -13,6 +13,8 @@ import pytest
 from slidercad_cli import check, presets, show, workspace
 from slidercad_cli.__main__ import main as cli_main
 
+from .conftest import BOX, SCREW, Library, on_screen, preset_entry
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SHARED_CASES = json.loads((REPO_ROOT / "internal/presets/testdata/listing.json").read_text(encoding="utf-8"))
 
@@ -43,115 +45,6 @@ def test_what_the_app_refuses_to_read_is_refused_here_too(case: dict[str, Any], 
         presets.load(path)
 
 
-SCREW = '''
-"""Screw sizes."""
-__role__ = "spec"
-from dataclasses import dataclass
-from slidercad import param
-
-@dataclass
-class ScrewParams:
-    d: float = param(unit="mm")
-'''
-
-TAB = '''
-"""A pull tab."""
-__role__ = "component"
-from dataclasses import dataclass
-from slidercad import group, param
-from specs.screw.screw import ScrewParams
-
-@dataclass
-class TabParams:
-    size: float = param(5.0)
-    screw: ScrewParams = group(ScrewParams, preset="m3")
-
-def create_tab(p: TabParams):
-    return p
-'''
-
-BOX = '''
-"""A box."""
-from dataclasses import dataclass
-from typing import Literal
-from slidercad import group, param, param_list
-from components.tab.tab import TabParams
-
-@dataclass
-class LidParams:
-    lip: float = param(1.0)
-
-@dataclass
-class BoxParams:
-    width: float = param(40.0, unit="mm")
-    style: Literal["plain", "ribbed"] = param("plain")
-    holes: list[float] = param_list(lambda: [1.0, 2.0])
-    lid: LidParams | None = group(LidParams, enabled=False)
-    tab: TabParams = group(TabParams)
-    spare: TabParams | None = group(TabParams, enabled=False)
-
-class Shape:
-    is_valid = True
-    volume = 1.0
-    def __init__(self, p):
-        if p.width < 0:
-            raise ValueError("width is negative")
-        self.p = p
-    def solids(self):
-        return [self]
-    def bounding_box(self):
-        from types import SimpleNamespace as N
-        return N(min=N(X=0, Y=0, Z=0), max=N(X=self.p.width, Y=1, Z=1))
-
-def create_box(p: BoxParams):
-    return Shape(p)
-'''
-
-
-class Library:
-    """A library in SliderCAD with a model, a component and a spec, and somewhere for the user's presets."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = root / "lib"
-        self.config = root / "config" / "config.json"
-        self.config.parent.mkdir()
-        self.configure()
-        self.root.mkdir()
-        (self.root / "library.json").write_text('{"id": "lib"}', encoding="utf-8")
-        self.add("specs/screw", SCREW, {"preferred": "m3", "presets": {"m3": _entry(d=3.0), "m4": _entry(d=4.0)}})
-        self.add("components/tab", TAB, {"base": {"label": "Small"}, "presets": {"wide": _entry(size=9.0)}})
-        self.add("box", BOX, {"base": {"label": "Standard"}, "presets": {"big": _entry(width=80.0)}})
-
-    def configure(self, **settings: Any) -> None:
-        library = {"id": "lib", "path": str(self.root), "read_only": settings.pop("read_only", False)}
-        self.config.write_text(json.dumps({"libraries": [library], **settings}), encoding="utf-8")
-
-    def add(self, folder: str, source: str, library_presets: dict[str, Any]) -> None:
-        path = self.root / folder
-        path.mkdir(parents=True)
-        (path / f"{path.name}.py").write_text(source, encoding="utf-8")
-        (path / "presets.json").write_text(json.dumps(library_presets), encoding="utf-8")
-
-    def user_file(self, model: str) -> Path:
-        return presets.user_file(self.config.parent / "presets", f"lib/{model}")
-
-    def save(self, model: str, **doc: Any) -> None:
-        path = self.user_file(model)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"model": f"lib/{model}", **doc}), encoding="utf-8")
-
-
-def _entry(**params: Any) -> dict[str, Any]:
-    return {"label": "A preset", "params": params}
-
-
-@pytest.fixture
-def lib(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> Library:
-    library = Library(tmp_path)
-    monkeypatch.setenv("SLIDERCAD_CONFIG_PATH", str(library.config))
-    return library
-
-
 def _values(payload: dict[str, Any]) -> dict[str, Any]:
     return {f["path"]: f.get("value", f.get("preset")) for f in payload["evaluated"]["fields"]}
 
@@ -172,7 +65,7 @@ def test_show_has_the_users_presets_and_says_where_new_ones_go(lib: Library) -> 
         ("mine", "user", True),
     ]
     text = show.format_text(payload)
-    assert "  big (with user changes)  A preset\n      User changes: lid.lip = 2.0" in text
+    assert "  big (with user changes)  A preset\n      width = 80.0\n      User changes: lid.lip = 2.0" in text
     assert "  mine (opens first, user preset)  Mine" in text
     assert "(none yet)" not in text
 
@@ -188,7 +81,7 @@ def test_new_presets_go_where_the_app_would_save_them(lib: Library, tmp_path: Pa
     assert new_file(preset_save_scope="library", read_only=True) == str(lib.user_file("box"))
 
     # A library that is not in SliderCAD has no user presets: nothing says which ID it would get there.
-    lib.save("box", presets={"mine": _entry(width=1)})
+    lib.save("box", presets={"mine": preset_entry(width=1)})
     lib.config.write_text("{}", encoding="utf-8")
     payload = show.run_show(str(lib.root / "box" / "box.py"))
     assert (payload["user_presets_file"], payload["new_presets_file"]) == ("", in_library)
@@ -202,7 +95,7 @@ def test_presets_give_the_values_the_app_opens_them_with(lib: Library) -> None:
         presets={"big": {"component_presets": {"tab": "wide"}}, "mine": {"component_presets": {"tab": "own"}}},
     )
     # A component's preset too can be the user's, or have their changes.
-    lib.save("components/tab", presets={"own": _entry(size=1.0), "wide": {"component_presets": {"screw": "m4"}}})
+    lib.save("components/tab", presets={"own": preset_entry(size=1.0), "wide": {"component_presets": {"screw": "m4"}}})
 
     def values(preset: str) -> dict[str, Any]:
         return _values(show.run_show("lib/box", preset=preset))
@@ -233,7 +126,14 @@ def _checks(lib: Library, **options: Any) -> tuple[int, list[tuple[str, str]]]:
 def test_check_warns_about_user_presets_and_never_fails_the_library(lib: Library) -> None:
     assert _checks(lib, strict=True) == (0, [])
 
-    lib.save("box", presets={"old": _entry(depth=3, style="wavy"), "broken": _entry(width=-1.0), "fine": _entry()})
+    lib.save(
+        "box",
+        presets={
+            "old": preset_entry(depth=3, style="wavy"),
+            "broken": preset_entry(width=-1.0),
+            "fine": preset_entry(),
+        },
+    )
     code, checks = _checks(lib, strict=True)
     assert code == 0
     assert ("warning", "user presets: Preset 'old' sets unknown parameter 'depth'") in checks
@@ -257,7 +157,7 @@ def test_check_warns_about_user_presets_and_never_fails_the_library(lib: Library
 
 def test_check_holds_a_library_to_what_it_ships(lib: Library) -> None:
     """A library preset cannot rest on a component preset that only this user has."""
-    lib.save("components/tab", presets={"own": _entry(size=1.0)})
+    lib.save("components/tab", presets={"own": preset_entry(size=1.0)})
     presets_file = lib.root / "box" / "presets.json"
     doc = json.loads(presets_file.read_text(encoding="utf-8"))
     doc["presets"]["big"]["component_presets"] = {"tab": "own"}
@@ -268,24 +168,18 @@ def test_check_holds_a_library_to_what_it_ships(lib: Library) -> None:
 
 
 def test_check_wants_a_users_spec_preset_complete(lib: Library) -> None:
-    lib.save("specs/screw", presets={"m5": _entry(), "m3": {"params": {"d": 3.1}}})
+    lib.save("specs/screw", presets={"m5": preset_entry(), "m3": {"params": {"d": 3.1}}})
     _, report = check.run_check([lib.root / "specs"])
     messages = [c["message"] for c in report["files"][0]["checks"] if c.get("scope")]
     assert "user presets: Preset 'm5' is missing required field 'd'" in messages
     assert not any("'m3'" in message for message in messages)
 
 
-def _on_screen(**changes: Any) -> dict[str, Any]:
-    """The values of the box's `big` preset, as the page reports them, with `changes`."""
-    tab = {"size": 5.0, "screw": {"d": 3.0}}
-    return {"width": 80, "style": "plain", "holes": [1, 2], "lid": None, "tab": tab, "spare": None, **changes}
-
-
 def test_show_current_is_the_open_model_with_what_is_on_screen(
     lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
 ) -> None:
     picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
-    open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets=picks)
+    open_in_app(model="lib/box", preset="big", params=on_screen(), component_presets=picks)
     assert cli_main(["show", "--current"]) == 0
     text = capsys.readouterr().out
     assert text.startswith(
@@ -300,7 +194,7 @@ def test_show_current_is_the_open_model_with_what_is_on_screen(
         "PARAMETERS AND THEIR DEFAULTS\n  width = 40.0"
     )
 
-    changed = _on_screen(
+    changed = on_screen(
         width=81.5,
         style="ribbed",
         holes=[1, 3],
@@ -320,7 +214,7 @@ def test_show_current_is_the_open_model_with_what_is_on_screen(
     assert (values["width"], values["tab.size"], values["tab.screw"], values["spare.size"]) == (81.5, 9.0, "m4", 6.0)
 
     # The code and presets may have moved on before the app has reloaded: `lid` was a number, `gone` a preset.
-    stale = _on_screen(lid=3, tab={"size": 9.0, "screw": {"d": 4.0}})
+    stale = on_screen(lid=3, tab={"size": 9.0, "screw": {"d": 4.0}})
     open_in_app(model="lib/box", preset="big", params=stale, component_presets=picks | {"tab": "gone"})
     assert cli_main(["show", "--current"]) == 1
     text = capsys.readouterr().out
@@ -360,7 +254,7 @@ def test_show_current_quotes_text_but_not_in_json(
     assert field in code
     source.write_text(code.replace(field, f'    label: str = param("Box")\n{field}'), encoding="utf-8")
     picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
-    params = _on_screen(label="hello, world", holes=[1, 3])
+    params = on_screen(label="hello, world", holes=[1, 3])
     open_in_app(model="lib/box", preset="big", params=params, component_presets=picks)
     assert cli_main(["show", "--current"]) == 0
     assert 'Changed values: label="hello, world", holes=[1, 3]\n' in capsys.readouterr().out
@@ -400,7 +294,7 @@ def test_show_current_says_what_failed_on_screen_and_where(
     )
     error = {"stage": "build", "message": "no fillet", "summary": "Too big.", "traceback": traceback}
     picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
-    open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets=picks, error=error)
+    open_in_app(model="lib/box", preset="big", params=on_screen(), component_presets=picks, error=error)
     assert cli_main(["show", "--current"]) == 0
     assert (
         "Changed values: none\n"
@@ -448,7 +342,7 @@ def test_show_current_reports_a_component_preset_file_it_cannot_read(
 ) -> None:
     lib.save("components/tab")
     lib.user_file("components/tab").write_text("{", encoding="utf-8")
-    open_in_app(model="lib/box", preset="big", params=_on_screen(), component_presets={})
+    open_in_app(model="lib/box", preset="big", params=on_screen(), component_presets={})
     assert cli_main(["show", "--current"]) == 1
     assert "lib/components/tab: Invalid JSON" in capsys.readouterr().out
 
@@ -457,7 +351,7 @@ def test_show_current_blames_a_bad_setting_on_the_command_line(
     lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
 ) -> None:
     picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
-    open_in_app(model="lib/box", preset="big", params=_on_screen(width=81.5), component_presets=picks)
+    open_in_app(model="lib/box", preset="big", params=on_screen(width=81.5), component_presets=picks)
     assert cli_main(["show", "--current", "--with", "widht=10"]) == 2
     assert "--with widht: no such parameter" in capsys.readouterr().err
 
@@ -495,7 +389,7 @@ def _user_checks(lib: Library, folder: str, **options: Any) -> tuple[int, list[d
 
 
 def test_check_names_what_the_app_ignores_in_a_users_file(lib: Library) -> None:
-    lib.save("box", presets={"base": _entry(width=1.0)})
+    lib.save("box", presets={"base": preset_entry(width=1.0)})
     code, checks = _user_checks(lib, "box", strict=True)
     assert code == 0
     assert [(c["code"], c["severity"]) for c in checks] == [("reserved-preset-key", "warning")]
@@ -511,7 +405,7 @@ def test_check_reports_every_spec_preset_that_fails(lib: Library) -> None:
         SCREW + "\n    def __post_init__(self):\n        if self.d < 0:\n            raise ValueError('negative')\n"
     )
     (lib.root / "specs" / "screw" / "screw.py").write_text(source, encoding="utf-8")
-    lib.save("specs/screw", presets={"a": _entry(d=-1.0), "b": _entry(d=-2.0)})
+    lib.save("specs/screw", presets={"a": preset_entry(d=-1.0), "b": preset_entry(d=-2.0)})
     _, checks = _user_checks(lib, "specs")
     assert [c["key"] for c in checks if c["code"] == "spec-preset-error"] == ["a", "b"]
 

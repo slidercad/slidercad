@@ -27,6 +27,10 @@ def _add_with_argument(parser: argparse.ArgumentParser, help: str) -> None:
     parser.add_argument("--with", dest="settings", action="append", default=[], metavar="PATH=VALUE", help=help)
 
 
+def _add_current_argument(parser: argparse.ArgumentParser, help: str) -> None:
+    parser.add_argument("--current", action="store_true", help=help)
+
+
 def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slidercad-cli",
@@ -50,13 +54,20 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         ),
     )
     check_parser.add_argument(
-        "targets", nargs="+", metavar="ID_OR_PATH", help="IDs from `list`, model files or folders to check"
+        "targets", nargs="*", metavar="ID_OR_PATH", help="IDs from `list`, model files or folders to check"
+    )
+    _add_current_argument(
+        check_parser, "Check the model that is open in SliderCAD, with only the preset and values on screen"
     )
     check_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    check_parser.add_argument(
+        "-q", "--quiet", action="store_true", help="Show only the files with warnings or errors, and the summary"
+    )
     check_parser.add_argument("--preset", default=None, help="Check only Base or the named preset key")
     _add_with_argument(
         check_parser,
-        "Check one model with this value changed, on top of --preset or Base, instead of every preset (repeatable)",
+        "Check one model with this value changed, on top of --preset, --current or Base, "
+        "instead of every preset (repeatable)",
     )
     check_parser.add_argument(
         "--no-build",
@@ -68,6 +79,32 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "--sliders",
         action="store_true",
         help="Also move every slider, switch and choice to its ends, one at a time, and build (slower)",
+    )
+    check_parser.add_argument(
+        "--only",
+        dest="only_paths",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="With --sliders, try only this parameter, or what is in this group (repeatable)",
+    )
+    check_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=30.0,
+        metavar="SECONDS",
+        help="With --sliders, stop a build that takes longer than this and report it (default: 30)",
+    )
+    check_parser.add_argument(
+        "--preview",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="FILE.png",
+        help=(
+            "Also draw what is built, as `preview` does, for one model and preset "
+            "(default file: <temp>/slidercad-preview/<stem>.png)"
+        ),
     )
     check_parser.add_argument(
         "--library",
@@ -105,11 +142,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         help="Show one item in full: its parameters, presets and links, or what a helper defines",
     )
     show_parser.add_argument("target", nargs="?", help="An ID from `list`, or a file")
-    show_parser.add_argument(
-        "--current",
-        action="store_true",
-        help="Show the model that is open in SliderCAD, with the preset and values on screen",
-    )
+    _add_current_argument(show_parser, "Show the model that is open in SliderCAD, with the preset and values on screen")
     show_parser.add_argument(
         "--preset", default=None, help="Also show the limits, visibility and spec presets this preset gives"
     )
@@ -130,12 +163,16 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "export",
         help="Export a model to STL, STEP, or 3MF",
     )
-    export_parser.add_argument("target", metavar="ID_OR_FILE", help=model_target)
+    export_parser.add_argument("target", nargs="?", metavar="ID_OR_FILE", help=model_target)
+    _add_current_argument(
+        export_parser, "Export the model that is open in SliderCAD, with the preset and values on screen"
+    )
     export_preset = export_parser.add_mutually_exclusive_group()
     export_preset.add_argument("--preset", default=None, help="Preset key to export (default: base)")
     export_preset.add_argument("--all-presets", action="store_true", help="Export Base and every other preset")
     _add_with_argument(
-        export_parser, "Export with this value changed, on top of --preset or Base; saves nothing (repeatable)"
+        export_parser,
+        "Export with this value changed, on top of --preset, --current or Base; saves nothing (repeatable)",
     )
     export_parser.add_argument(
         "--format",
@@ -170,10 +207,8 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         help="Measure a model exactly: sizes, bed contact, clearances, overlaps and hole diameters",
     )
     measure_parser.add_argument("target", nargs="?", metavar="ID_OR_FILE", help=model_target)
-    measure_parser.add_argument(
-        "--current",
-        action="store_true",
-        help="Measure the model that is open in SliderCAD, with the preset and values on screen",
+    _add_current_argument(
+        measure_parser, "Measure the model that is open in SliderCAD, with the preset and values on screen"
     )
     measure_parser.add_argument("--preset", default=None, help="Preset key to measure (default: base)")
     _add_with_argument(
@@ -197,9 +232,14 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         "preview",
         help="Render a PNG of a model: six views, with one from below and a section",
     )
-    preview_parser.add_argument("target", metavar="ID_OR_FILE", help=model_target)
+    preview_parser.add_argument("target", nargs="?", metavar="ID_OR_FILE", help=model_target)
+    _add_current_argument(
+        preview_parser, "Draw the model that is open in SliderCAD, with the preset and values on screen"
+    )
     preview_parser.add_argument("--preset", default=None, help="Preset key to preview (default: base)")
-    _add_with_argument(preview_parser, "Draw it with this value changed, on top of --preset or Base (repeatable)")
+    _add_with_argument(
+        preview_parser, "Draw it with this value changed, on top of --preset, --current or Base (repeatable)"
+    )
     preview_parser.add_argument(
         "--out",
         default=None,
@@ -211,19 +251,40 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         type=int,
         default=1536,
         metavar="PX",
-        help="Image width in pixels; its height is two thirds of it (default: 1536)",
+        help="Image width in pixels, which the views share; all six make it two thirds as high (default: 1536)",
     )
     preview_parser.add_argument(
         "--section",
+        dest="sections",
+        action="append",
         default=None,
         metavar="AXIS[=MM]",
-        help="Where the section view cuts: across x, y or z, at a position in mm (default: y, through the middle)",
+        help=(
+            "Where the section view cuts: across x, y or z, at a position in mm "
+            "(repeatable, for a view of each; default: y, through the middle)"
+        ),
+    )
+    preview_parser.add_argument(
+        "--views",
+        default=None,
+        metavar="VIEWS",
+        help="Draw only these, larger: some of iso,front,right,below,top,section, separated by commas",
+    )
+    preview_parser.add_argument(
+        "--focus",
+        default=None,
+        metavar="X,Y,Z",
+        help="Zoom in on this point, in mm, with --radius (write --focus=-5,0,2 when X is negative)",
+    )
+    preview_parser.add_argument(
+        "--radius", default=None, metavar="MM", help="How far around --focus each view shows, in mm"
     )
     preview_parser.add_argument(
         "--no-reference",
         action="store_true",
         help="Exclude preview_<stem> / show_reference() context geometry",
     )
+    preview_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     preview_parser.add_argument(
         "--library",
         action="append",
@@ -231,6 +292,15 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         metavar="DIR",
         help="Additional library directory for cross-library imports (repeatable)",
     )
+
+    doc_parser = subparsers.add_parser(
+        "doc",
+        help="Show the signature and docstring of a build123d or slidercad name, as installed",
+    )
+    doc_parser.add_argument(
+        "symbol", metavar="SYMBOL", help="A public name, such as Box, Part.split, param or build123d.Box"
+    )
+    doc_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
 
     return parser
 
@@ -242,7 +312,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import check, export, items, listing, measure, preview, show, workspace
+    from . import check, current, doc, export, items, listing, measure, preview, show, workspace
 
     parser = _build_parser([kind.plural for kind in items.KINDS])
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -269,8 +339,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             return measure.run(args)
         if args.command == "preview":
             return preview.run(args)
+        if args.command == "doc":
+            return doc.run(args)
     except workspace.SetupError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except current.NothingOpen as exc:
+        print(exc, file=sys.stderr)
         return 2
 
     parser.print_help(sys.stderr)

@@ -376,16 +376,6 @@ def _bounds(box: Mapping[str, Sequence[float]]) -> geometry.Bounds:
     return geometry.Bounds((x0, y0, z0), (x1, y1, z1))
 
 
-def _open(args: argparse.Namespace, open_model: current.OpenModel | None) -> tuple[WorkerState, dict[str, Any], Path]:
-    if open_model is None:
-        state, [target] = items.open_targets([args.target], args.library)
-    else:
-        # Its ID can only be an ID, even if there is a folder here that reads the same.
-        state, _ = workspace.build_workspace([], args.library)
-        target = Path(items.find_item(state, open_model.id, None)["path"]).resolve()
-    return state, *workspace.resolve_single_model(state, target)
-
-
 def _reference(state: WorkerState, model_id: str, params: dict[str, Any], lib_root: Path) -> tuple[Any, dict[str, str]]:
     """The reference geometry, or None and a `reference_error`: the part can be measured without it."""
     try:
@@ -397,27 +387,20 @@ def _reference(state: WorkerState, model_id: str, params: dict[str, Any], lib_ro
 
 def run(args: argparse.Namespace) -> int:
     """Execute `slidercad-cli measure` and return an exit code."""
-    if args.current == bool(args.target):
-        raise workspace.SetupError("measure takes an ID or a file, or --current for the model open in SliderCAD")
-    if args.current and args.preset is not None:
-        raise workspace.SetupError("--current already has the preset that is open; change its values using --with")
-    open_model = None
-    if args.current:
-        try:
-            open_model = current.read()
-        except current.NothingOpen as exc:
-            print(exc, file=sys.stderr)
-            return 2
-    state, meta, lib_root = _open(args, open_model)
+    open_model = current.resolve_flag(args, args.target, "an ID, or a model's file or folder")
+    if open_model is not None:
+        state, meta, lib_root = current.find_model(open_model, args.library)
+    else:
+        state, [target] = items.open_targets([args.target], args.library)
+        meta, lib_root = workspace.resolve_single_model(state, target)
     model_id = str(meta["id"])
 
     with workspace.model_output_to_stderr():
         try:
-            changed = current.unsaved_changes(state, meta, open_model) if open_model else []
-            preset_key = (open_model.preset or None) if open_model else args.preset
-            (case_key, params, preset), _ = evaluate.case_with(
-                state, meta, preset_key, args.settings, on_screen=changed
-            )
+            if open_model is not None:
+                case, settings = current.resolve_case(state, meta, open_model, args.settings)
+            else:
+                case, settings = evaluate.case_with(state, meta, args.preset, args.settings).case, args.settings
         except workspace.SetupError:  # a --with the model does not take
             raise
         except Exception as exc:
@@ -426,7 +409,7 @@ def run(args: argparse.Namespace) -> int:
             workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
 
-        settings = [*changed, *args.settings]
+        case_key, params, preset = case
         try:
             _, result, _, _ = state.build_shape(model_id, params)
             reference, reference_error = _reference(state, model_id, params, lib_root)

@@ -205,20 +205,27 @@ opening the app. Use it on every model, component and spec you write or change.
 
 While you work:
 
-1. **After each edit**, `slidercad-cli check <model> --preset base`. A failure
-   names the file, line and code that raised it. A pass prints the size, volume,
-   number of parts and build time: compare them with the request.
-2. **Look at it** with `slidercad-cli preview <model>`, and open the PNG it
-   names. `check` proves that it builds; only the picture shows that it is the
-   right part.
+1. **After each edit**, `slidercad-cli check <model> --preset base --preview`. A
+   failure names the file, line and code that raised it. A pass prints the size,
+   volume, number of parts and build time: compare them with the request. It
+   also draws the part and names the PNG, from the same build.
+2. **Look at it**: open that PNG. `slidercad-cli preview <model>` draws it with
+   more options, such as where to cut. `check` proves that it builds; only the
+   picture shows that it is the right part.
     - `iso`, `front`, `right`, `top`: is this what was asked for, the right way
       up? Do the sizes in the labels match the numbers asked for?
     - `below`: what touches the bed, and what hangs over it?
     - `section`: are walls and floors as thick as meant? Cut through each hole,
       pocket or snap with `--section x|y|z[=mm]`, such as `--section z=3`.
+      Repeat it for several cuts in one picture; dashed red lines in the other
+      views show where they are.
+    - The grey line in the side views is the print bed (`Z = 0`).
 
-    Reference geometry should show without hiding the part (`--no-reference`
-    leaves it out).
+    For a small feature, zoom in with `--focus X,Y,Z --radius MM`
+    (`--focus=-5,0,2` when X is negative), and draw fewer, larger views with
+    `--views front,section`. The `bounds:` line helps to find coordinates.
+    `--json` prints the same facts as JSON. Reference geometry should show
+    without hiding the part (`--no-reference` leaves it out).
 
 3. **Measure what has to fit** with `slidercad-cli measure <model>`; never judge
    a distance from the PNG. It gives the exact gap or overlap between parts, and
@@ -230,6 +237,12 @@ While you work:
    throwaway scripts for this. `show` with it also lists the limits, hidden
    fields, Auto choices and unfit spec presets that result.
 
+    `check`, `preview`, `measure` and `export` take `--current` in place of
+    `<model>`, as `show` does, to build exactly what the user has on screen:
+    their preset and unsaved values, with any `--with` on top. Use it to
+    reproduce what they see or to export it. It checks only those values, so it
+    does not replace step 5.
+
 Once it is what you meant to build:
 
 5. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
@@ -238,12 +251,22 @@ Once it is what you meant to build:
     - _separate solids that do not join_: pieces do not touch. Overlap them. A
       model that means to print several pieces returns them as labelled
       `Compound(children=[...])`.
+    - _loose faces, wires or shells outside its solids_: return only the
+      finished solid, not the sketches or paths it was made from.
     - _above / below the bed_: move the part so its lowest point is at `Z = 0`.
+    - _touches the bed with no flat area_: turn the part, or cut a flat on it,
+      so that it has something to stand on.
+    - _past its min / max_, _min above its max_, _compatible= rules out_: the
+      preset holds a value that no control offers. Fix the preset or the limit.
     - `user presets:` lines are about what the user saved. If you renamed or
       removed a parameter that one sets, carry its value over in their file.
 6. **`slidercad-cli check <model> --sliders`**, when the model is otherwise
    done. It moves every control to its ends and builds. That can take minutes,
-   so run it in the background or with a long timeout.
+   so run it in the background or with a long timeout. `--only <path>`
+   (repeatable) tries one parameter or group again after a fix.
+    - _Still building after 30 s_: usually geometry the CAD kernel cannot solve
+      at that value, so fix it as below. Give `--timeout <seconds>` only when
+      the presets are slow too.
     - _Fails to build, is refused, splits a part or leaves the bed_: fix the
       geometry or clamp first. Where a value makes no sense beside others, give
       `min` or `max` a function, hide the field with `when`, or filter spec
@@ -251,6 +274,8 @@ Once it is what you meant to build:
       that takes away values that work at other settings.
     - _Changes nothing_: hide it with `when` where it cannot act, or fix the
       geometry that ignores it.
+
+To check a whole library, add `--quiet`: it shows only what needs attention.
 
 For slow print-in-place models, run `measure` on one or two representative
 presets, not on every one.
@@ -291,9 +316,10 @@ code, and tell the user the model was checked without SliderCAD.
 
 `slidercad-cli export <model> [--preset <key>] --format stl|step|3mf` writes to
 the export folder the user set in SliderCAD. Pass `--out <dir>` only when they
-ask for another folder; if you think one is needed, ask first. Without
-SliderCAD, export to `exports/` at the root of the library. Tell the user the
-full path of each file you wrote.
+ask for another folder; if you think one is needed, ask first. To export what is
+on screen, unsaved values included, use `--current` in place of `<model>`.
+Without SliderCAD, export to `exports/` at the root of the library. Tell the
+user the full path of each file you wrote.
 
 ## When SliderCAD itself is at fault
 
@@ -350,21 +376,19 @@ disagree.
 | [`api_import_export_joints.md`](references/api_import_export_joints.md) | Import, export, joints                    |
 | [`cheatsheet_and_faq.md`](references/cheatsheet_and_faq.md)             | Best practices, design tips, FAQ          |
 
-For anything still unclear, inspect the installed library rather than guessing.
-Primitives are classes, so inspect `__init__`; operations such as `extrude` are
-functions:
+For anything still unclear, ask the installed library rather than guessing.
+`slidercad-cli doc <symbol>` prints the signature, overloads and docstring of
+any public `build123d` or `slidercad` name, from the Python that SliderCAD uses:
 
 ```bash
-<python> -c "import inspect, build123d as b; print(inspect.signature(b.Box.__init__)); print(b.Box.__doc__)"
+slidercad-cli doc Box
+slidercad-cli doc Part.split
+slidercad-cli doc param
 ```
 
-`<python>` is the one SliderCAD uses: `python_path` in its `config.json` if that
-is not empty, otherwise its managed Python. Without SliderCAD, use the library's
-`.venv` or `venv`, else `python3` (`python` on Windows). Do not install packages
-into the managed environment unless the user asks.
+A misspelt name gets suggestions, and `slidercad-cli doc build123d --json` lists
+what `build123d` exports. Do not install packages into SliderCAD's managed
+environment unless the user asks.
 
-| System  | `config.json`                                         | Managed Python                                               |
-| :------ | :---------------------------------------------------- | :----------------------------------------------------------- |
-| Windows | `%APPDATA%\slidercad\config.json`                     | `%LOCALAPPDATA%\slidercad\venv\Scripts\python.exe`           |
-| macOS   | `~/Library/Application Support/slidercad/config.json` | `~/Library/Caches/slidercad/venv/bin/python`                 |
-| Linux   | `${XDG_CONFIG_HOME:-~/.config}/slidercad/config.json` | `${XDG_DATA_HOME:-~/.local/share}/slidercad/venv/bin/python` |
+Without SliderCAD, run `<python> -c "help('build123d.Box')"`. `<python>` is the
+one in the library's `.venv` or `venv`, else `python3` (`python` on Windows).
