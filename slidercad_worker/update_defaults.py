@@ -273,13 +273,13 @@ def _collect_default_changes(
             continue
         field_path = f"{prefix}.{f.name}" if prefix else f.name
         target_type = hints.get(f.name, f.type)
-        unwrapped, is_nullable = schema.unwrap_optional(target_type)
+        unwrapped, _ = schema.unwrap_optional(target_type)
         default_val = getattr(default_instance, f.name)
         raw_override = overrides[f.name]
 
         if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(default_val):
             nested_cls = unwrapped if dataclasses.is_dataclass(unwrapped) else type(default_val)
-            if resolved_py is not None and not _cls_is_in_file(nested_cls, resolved_py):
+            if not _cls_is_in_file(nested_cls, resolved_py):
                 changes.append(
                     {
                         "path": field_path,
@@ -289,7 +289,6 @@ def _collect_default_changes(
                         "nested_cls": nested_cls,
                         "default_val": default_val,
                         "raw_override": raw_override,
-                        "is_nullable": is_nullable,
                         "external_group": True,
                     }
                 )
@@ -537,7 +536,7 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
             plan.refuse(path, "source span unavailable", "source_span_unavailable", owner_cls)
             return
         plan.edit(span, "True" if target_enabled else "False")
-        plan.enabled_change(path, enabled_kw.value.lineno or field_stmt.lineno, old_enabled, target_enabled)
+        plan.enabled_change(path, enabled_kw.value.lineno, old_enabled, target_enabled)
         return
 
     # No enabled= yet: rewrite the call with one.
@@ -557,7 +556,7 @@ def _plan_group_toggle(plan: DefaultsPlan, ch: dict[str, Any], field_stmt: ast.A
         plan.refuse(path, "uses a non-standard group() call", "non_literal_expression", owner_cls)
         return
     plan.edit(span, new_call_src)
-    plan.enabled_change(path, call_node.lineno or field_stmt.lineno, old_enabled, target_enabled)
+    plan.enabled_change(path, call_node.lineno, old_enabled, target_enabled)
 
 
 def _plan_component_group(
@@ -689,7 +688,7 @@ def _plan_component_group(
 
     plan.edit(span, new_call_src)
     # One call is rewritten, but the preview lists each value that changes within it.
-    call_line = call_node.lineno or field_stmt.lineno
+    call_line = call_node.lineno
     if cur_enabled != new_enabled:
         plan.enabled_change(path, call_line, cur_enabled, new_enabled)
     if cur_preset != new_preset and (new_enabled or cur_preset != ""):

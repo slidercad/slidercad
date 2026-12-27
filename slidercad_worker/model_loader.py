@@ -291,8 +291,6 @@ def _exec_capturing_show(spec: Any, module: Any) -> tuple[list[Any], list[Any]]:
         for obj in objs:
             _flatten_into(obj)
         for idx, obj in enumerate(items):
-            if obj is None:
-                continue
             lbl = (
                 str(name_list[idx])
                 if name_list is not None and idx < len(name_list) and name_list[idx] is not None

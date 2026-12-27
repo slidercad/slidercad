@@ -43,6 +43,8 @@ def main() -> None:
         except Exception:
             libraries = []
 
+    # Started without a token, the worker makes one nobody knows: it refuses every request rather
+    # than accepting all.
     auth_token = os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
     state = WorkerState(libraries)
     server = http_api.LoopbackThreadingHTTPServer(

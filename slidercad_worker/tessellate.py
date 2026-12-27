@@ -300,7 +300,6 @@ def tessellate_result(
     g_xmax = g_ymax = g_zmax = float("-inf")
     p_xmin = p_ymin = p_zmin = float("inf")
     p_xmax = p_ymax = p_zmax = float("-inf")
-    has_printable = False
 
     seen_names: dict[str, int] = {}
     for name, shp, hex_color, alpha, is_ref in named_parts:
@@ -325,7 +324,6 @@ def tessellate_result(
         g_zmax = max(g_zmax, bb["zmax"])
 
         if not is_ref:
-            has_printable = True
             p_xmin = min(p_xmin, bb["xmin"])
             p_xmax = max(p_xmax, bb["xmax"])
             p_ymin = min(p_ymin, bb["ymin"])
@@ -364,18 +362,14 @@ def tessellate_result(
         "bb": overall_bb,
         "parts": viewer_parts,
     }
-    summary_bb = (
-        {
-            "xmin": _finite_float(p_xmin),
-            "xmax": _finite_float(p_xmax),
-            "ymin": _finite_float(p_ymin),
-            "ymax": _finite_float(p_ymax),
-            "zmin": _finite_float(p_zmin),
-            "zmax": _finite_float(p_zmax),
-        }
-        if has_printable
-        else overall_bb
-    )
+    summary_bb = {
+        "xmin": _finite_float(p_xmin),
+        "xmax": _finite_float(p_xmax),
+        "ymin": _finite_float(p_ymin),
+        "ymax": _finite_float(p_ymax),
+        "zmin": _finite_float(p_zmin),
+        "zmax": _finite_float(p_zmax),
+    }
     bbox_summary = {
         **summary_bb,
         "dx": round(summary_bb["xmax"] - summary_bb["xmin"], 3),
