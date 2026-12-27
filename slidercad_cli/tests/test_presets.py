@@ -65,7 +65,7 @@ def test_show_has_the_users_presets_and_says_where_new_ones_go(lib: Library) -> 
         ("mine", "user", True),
     ]
     text = show.format_text(payload)
-    assert "  big (with user changes)  A preset\n      User changes: lid.lip = 2.0" in text
+    assert "  big (with user changes)  A preset\n      width = 80.0\n      User changes: lid.lip = 2.0" in text
     assert "  mine (opens first, user preset)  Mine" in text
     assert "(none yet)" not in text
 

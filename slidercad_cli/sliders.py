@@ -19,7 +19,7 @@ from typing import Any, NamedTuple
 
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, geometry
+from . import evaluate, geometry, items
 from .try_builds import Builder, Failed, Outcome, Values
 
 Field = Mapping[str, Any]
@@ -257,7 +257,7 @@ class Sweep:
                     continue
 
                 value = values.get(name)
-                enabled = _enabled_field(field)
+                enabled = items.enabled_field(field)
                 is_auto = evaluate.is_spec_group(field) and _is_auto(field)
                 if field.get("nullable") and not is_auto:
                     add(path, "switch", field)
@@ -360,14 +360,6 @@ class Sweep:
 
 def _cache_key(params: Values) -> str:
     return json.dumps(params, sort_keys=True, default=str)
-
-
-def _enabled_field(group: Field) -> Field | None:
-    """The `enabled: bool` that switches a section on and off, as the app finds it."""
-    if group.get("nullable"):
-        return None
-    children = group.get("children") or ()
-    return next((c for c in children if c["name"] == "enabled" and c["type"] == "bool" and not c.get("nullable")), None)
 
 
 def _is_auto(group: Field) -> bool:
