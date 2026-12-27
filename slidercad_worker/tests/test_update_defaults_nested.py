@@ -154,6 +154,7 @@ def _changed(result: dict[str, Any]) -> list[str]:
     [
         ({"latch.screw": M5}, {"latch.screw": "m5"}, "latch.screw"),
         ({"latch.screw": M5}, {}, "latch.screw"),
+        ({"latch.screw": {"diameter": "not-a-number"}}, {}, "latch.screw"),
         ({}, {"latch.screw": "m3_twin"}, "latch.screw"),  # another preset that holds the same values
         ({"latch.spare_screw": M3}, {"latch.spare_screw": "m3"}, "latch.spare_screw"),
         ({"arm.latch.screw": M5}, {"arm.latch.screw": "m5"}, "arm.latch.screw"),

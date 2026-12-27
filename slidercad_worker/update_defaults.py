@@ -136,7 +136,10 @@ def _apply_component_preset_to_instance(instance: Any, overrides: dict[str, Any]
 
 def _spec_holds(spec: Any, values: dict[str, Any]) -> bool:
     """Whether the UI's `values` for a spec group are those of the instance `spec`."""
-    return coercion.instantiate_dataclass(type(spec), {**schema.serialize_default(spec), **values}, spec) == spec
+    try:
+        return coercion.instantiate_dataclass(type(spec), {**schema.serialize_default(spec), **values}, spec) == spec
+    except (TypeError, ValueError):
+        return False
 
 
 def _nested_spec_refusal(path: str, owner_cls: type, spec_cls: type) -> dict[str, Any]:
