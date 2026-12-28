@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -167,6 +168,41 @@ def create(params: DemoBoxParams):
 	}
 	if dialogs.lastSave != "demo_box_round.step" {
 		t.Fatalf("expected SaveFile filename 'demo_box_round.step', got %q", dialogs.lastSave)
+	}
+}
+
+func TestModelDetailListsExportLayouts(t *testing.T) {
+	projectDir := t.TempDir()
+	writeTestFile(t, filepath.Join(projectDir, "plain.py"), "def create(size: float = 1.0):\n    return None\n")
+	writeTestFile(t, filepath.Join(projectDir, "clamp.py"), `from slidercad import export_layout
+
+def create(size: float = 1.0):
+    return None
+
+@export_layout("3D print")
+def print_flat(parts):
+    """On their strongest side."""
+    return parts
+
+@export_layout("Mill, side 2", arrange=False)
+def mill_back(parts):
+    return parts
+`)
+	srv := newTestServer(t, nil)
+	serveLibraries(t, srv, config.Library{ID: "lib", Name: "Lib", Path: projectDir})
+
+	for id, want := range map[string]string{
+		"lib/plain": `[]`,
+		"lib/clamp": `[{"key":"print_flat","label":"3D print","description":"On their strongest side.","arrange":true},` +
+			`{"key":"mill_back","label":"Mill, side 2","description":"","arrange":false}]`,
+	} {
+		var detail struct {
+			Layouts json.RawMessage `json:"layouts"`
+		}
+		decode(t, mustServe(t, srv, http.MethodGet, modelPath(id), nil), &detail)
+		if string(detail.Layouts) != want {
+			t.Errorf("%s layouts = %s, want %s", id, detail.Layouts, want)
+		}
 	}
 }
 

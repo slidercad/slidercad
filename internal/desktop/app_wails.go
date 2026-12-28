@@ -11,8 +11,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// wailsDialogs bridges Wails3 native OS dialogs into internal/server.DesktopDialogs. Each returns ""
-// when the user cancels.
+// wailsDialogs bridges Wails3 native OS dialogs into internal/server.DesktopDialogs. Those that choose a
+// path return "" when the user cancels.
 type wailsDialogs struct {
 	app *application.App
 }
@@ -44,6 +44,16 @@ func (d *wailsDialogs) SaveFile(title, defaultDir, defaultFilename, filterName, 
 		dlg.SetMessage(title)
 	}
 	return emptyIfCancelled(dlg.PromptForSingleSelection())
+}
+
+func (d *wailsDialogs) Confirm(title, message, action string) bool {
+	answer := make(chan bool, 1)
+	dlg := d.app.Dialog.Question().SetTitle(title).SetMessage(message)
+	// Closing the dialog answers with the cancel button, and with nothing at all if there is none.
+	dlg.AddButton("Cancel").SetAsCancel().OnClick(func() { answer <- false })
+	dlg.AddButton(action).OnClick(func() { answer <- true })
+	dlg.Show()
+	return <-answer
 }
 
 func emptyIfCancelled(path string, err error) (string, error) {

@@ -620,7 +620,8 @@ defined:
   prints those it has. A `Compound` is one part here, with its children in it.
 - **`--separate`**: write one file for each part, named after the export and the
   part (`clamp_jaw.stl`). Parts whose names give the same file name are numbered
-  (`clamp_clip.stl`, `clamp_clip_2.stl`).
+  (`clamp_clip.stl`, `clamp_clip_2.stl`). Like any other export, they replace
+  files of the same name.
 - **`--format stl|step|3mf`** (repeatable, default `stl`): formats to write; the
   model is built once per preset and reused across formats.
 - **`--quality draft|standard|fine`** (default `standard`): tessellation quality

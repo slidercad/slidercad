@@ -34,11 +34,13 @@ const (
 
 // DesktopDialogs abstracts native OS file/folder dialogs so internal/server
 // has zero dependency on Wails and can run identically as a standalone web server.
-// Each returns "" when the user cancels.
+// Those that choose a path return "" when the user cancels.
 type DesktopDialogs interface {
 	ChooseDirectory(title, startDir string) (string, error)
 	ChooseFile(title, startDir string) (string, error)
 	SaveFile(title, defaultDir, defaultFilename, filterName, filterPattern string) (string, error)
+	// Confirm asks whether to go ahead, with a button called action beside Cancel. Closing it is a no.
+	Confirm(title, message, action string) bool
 }
 
 // DesktopWindow abstracts native frameless window controls so internal/server
@@ -542,10 +544,10 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeWorkerError(w, status, code, message, worker.ErrorDetail{})
 }
 
-// writeWorkerError is writeError for a failure the worker reported, passing its traceback
-// and plain-words summary through to the UI.
+// writeWorkerError is writeError for a failure the worker reported, passing its traceback,
+// plain-words summary and stage through to the UI.
 func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
-	payload := errorResponse{Code: code, Error: message}
+	payload := errorResponse{Code: code, Error: message, Stage: detail.Stage}
 	if strings.TrimSpace(detail.Traceback) != "" {
 		payload.Traceback = detail.Traceback
 	}

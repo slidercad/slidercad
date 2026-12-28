@@ -3,9 +3,13 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -359,6 +363,207 @@ class Handler(StubHandler):
 	}{}
 	if recRenderNoPrev.Code != http.StatusOK || json.Unmarshal(recRenderNoPrev.Body.Bytes(), &renderResp) != nil || renderResp.EchoIncludePreview != false {
 		t.Fatalf("include_preview=false render forwarding failed: %d %s", recRenderNoPrev.Code, recRenderNoPrev.Body.String())
+	}
+}
+
+// newLayoutServer serves lib/clamp from a stub worker that answers with the request it got, except for
+// the layout "broken", which fails, and "again", whose files are there already.
+func newLayoutServer(t *testing.T, dialogs DesktopDialogs, exportDir string) *Server {
+	t.Helper()
+	pyExe := findTestPython(t)
+	setIsolatedTestEnv(t)
+	cfgStore, err := config.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubWorker := `
+class Handler(StubHandler):
+    def do_POST(self):
+        if not self.authorized(): return
+        body = self.read_json()
+        action = self.path.rsplit("/", 1)[-1]
+        if action == "configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
+        if action == "export-name":
+            return self.send_json({"ok": True, "export_filename": "clamp_" + body.get("layout", "assembled")})
+        if body.get("layout") == "broken":
+            return self.send_json({"ok": False, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum"}, 500)
+        if "Nut" in body.get("parts", []):
+            return self.send_json({"ok": False, "error": "No part named 'Nut'"}, 400)
+        if body.get("layout") == "again" and not body.get("replace_existing"):
+            return self.send_json({"ok": False, "error": "already there", "existing": ["clamp_jaw.stl"]}, 409)
+        if action == "export" and "output_dir" in body:
+            files = [{"part": p, "path": json.dumps(body), "size": 7} for p in body.get("parts", ["Jaw", "Lug"])]
+            return self.send_json({"ok": True, "output_dir": body["output_dir"], "files": files})
+        self.send_json({"ok": True, "echo": body})
+`
+	srv := New(cfgStore, worker.NewManager(workertest.HandlerFS(stubWorker)), dialogs)
+	t.Cleanup(func() { srv.Shutdown() })
+	libDir := t.TempDir()
+	if _, err := cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+		c.PythonPath = pyExe
+		c.ExportDir = exportDir
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return srv
+}
+
+// wantLayoutFailure checks that a request for the layout "broken" says which stage failed, and how.
+func wantLayoutFailure(t *testing.T, srv *Server, action, body, code string) {
+	t.Helper()
+	got := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", action), body, http.StatusUnprocessableEntity)
+	want := map[string]any{
+		"ok": false, "code": code, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s of a broken layout = %v, want %v", action, got, want)
+	}
+}
+
+func TestRenderForwardsLayout(t *testing.T) {
+	srv := newLayoutServer(t, nil, "")
+	for body, want := range map[string]any{
+		`{"params":{}}`:                           nil,
+		`{"params":{},"layout":""}`:               nil,
+		`{"params":{},"layout":"assembled"}`:      "assembled",
+		`{"params":{},"layout":"print_flat"}`:     "print_flat",
+		`{"params":{},"layout":"no such layout"}`: "no such layout",
+	} {
+		echo := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/render"), body, http.StatusOK)["echo"]
+		if got := echo.(map[string]any)["layout"]; got != want {
+			t.Errorf("render of %s sent the worker layout %v, want %v", body, got, want)
+		}
+	}
+	wantLayoutFailure(t, srv, "/render", `{"params":{},"layout":"broken"}`, "model_build_error")
+}
+
+func TestExportLayoutToTheDesktop(t *testing.T) {
+	exportDir := filepath.Join(t.TempDir(), "exports")
+	outDir := t.TempDir()
+	dialogs := &stubDialogs{dirPath: outDir}
+	srv := newLayoutServer(t, dialogs, exportDir)
+	export := func(body string, status int) map[string]any {
+		t.Helper()
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body, status)
+	}
+
+	got := export(`{"format":"stl","params":{},"layout":"print_flat","parts":["Lug"],"separate_files":true}`, http.StatusOK)
+	if dialogs.lastDirStart != exportDir {
+		t.Fatalf("the folder dialog started in %q, want %q", dialogs.lastDirStart, exportDir)
+	}
+	if _, err := os.Stat(exportDir); err != nil {
+		t.Fatalf("the export folder should be there to start in: %v", err)
+	}
+	files, _ := got["files"].([]any)
+	if got["output_dir"] != outDir || len(files) != 1 || got["path"] != nil {
+		t.Fatalf("one file per part answered %v", got)
+	}
+	file := files[0].(map[string]any)
+	if file["part"] != "Lug" || file["size"] != 7.0 {
+		t.Fatalf("exported file = %v", file)
+	}
+	var sent worker.ExportOptions
+	if err := json.Unmarshal([]byte(file["path"].(string)), &sent); err != nil {
+		t.Fatal(err)
+	}
+	want := worker.ExportOptions{
+		Format: "stl", Quality: "standard", Layout: "print_flat", Parts: []string{"Lug"},
+		SeparateFiles: true, OutputDir: outDir, StemOverride: "clamp_print_flat",
+	}
+	if !reflect.DeepEqual(sent, want) {
+		t.Fatalf("the worker was asked for %+v, want %+v", sent, want)
+	}
+
+	wantLayoutFailure(t, srv, "/export", `{"format":"stl","params":{},"layout":"broken","separate_files":true}`, "export_failed")
+	if got := export(`{"format":"stl","params":{},"parts":["Nut"],"separate_files":true}`, http.StatusBadRequest); got["code"] != "bad_request" {
+		t.Fatalf("a part that is not there answered %v", got)
+	}
+
+	dialogs.dirPath = ""
+	if got := export(`{"format":"stl","params":{},"separate_files":true}`, http.StatusOK); got["cancelled"] != true || got["files"] != nil {
+		t.Fatalf("a cancelled folder dialog answered %v", got)
+	}
+	dialogs.dirErr = errors.New("no portal")
+	if got := export(`{"format":"stl","params":{},"separate_files":true}`, http.StatusInternalServerError); got["code"] != "dialog_error" {
+		t.Fatalf("a failed folder dialog answered %v", got)
+	}
+
+	// A single file is still saved under the name of its layout.
+	export(`{"format":"stl","params":{},"layout":"mill_back"}`, http.StatusOK)
+	if dialogs.lastSave != "clamp_mill_back.stl" {
+		t.Fatalf("a layout was saved as %q", dialogs.lastSave)
+	}
+}
+
+func TestExportAsksBeforeReplacingFiles(t *testing.T) {
+	dialogs := &stubDialogs{dirPath: filepath.Join(t.TempDir(), "prints")}
+	srv := newLayoutServer(t, dialogs, t.TempDir())
+	export := func() map[string]any {
+		t.Helper()
+		body := `{"format":"stl","params":{},"layout":"again","separate_files":true}`
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body, http.StatusOK)
+	}
+
+	if got := export(); got["cancelled"] != true || got["files"] != nil {
+		t.Fatalf("keeping the files answered %v", got)
+	}
+	dialogs.confirm = true
+	if got := export(); got["cancelled"] != false || len(got["files"].([]any)) != 2 {
+		t.Fatalf("replacing the files answered %v", got)
+	}
+	question := "This file is already in prints:\n\nclamp_jaw.stl"
+	if want := []string{question, question}; !slices.Equal(dialogs.questions, want) {
+		t.Fatalf("asked %q, want %q", dialogs.questions, want)
+	}
+}
+
+func TestReplaceQuestionNamesTheFirstFiles(t *testing.T) {
+	files := []string{"a.stl", "b.stl", "c.stl", "d.stl", "e.stl", "f.stl", "g.stl"}
+	want := "These files are already in out:\n\na.stl\nb.stl\nc.stl\nd.stl\ne.stl\nand 2 more"
+	if got := replaceQuestion(files, filepath.Join("some", "out")); got != want {
+		t.Fatalf("replaceQuestion = %q, want %q", got, want)
+	}
+}
+
+func TestExportLayoutDownload(t *testing.T) {
+	srv := newLayoutServer(t, nil, "")
+	export := func(body string) (*httptest.ResponseRecorder, worker.ExportOptions) {
+		t.Helper()
+		rec := mustServe(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body)
+		var sent struct {
+			Echo worker.ExportOptions `json:"echo"`
+		}
+		decode(t, rec, &sent)
+		return rec, sent.Echo
+	}
+
+	rec, sent := export(`{"format":"3mf","params":{},"layout":"print_flat","separate_files":true,"filename":"my clamp.3mf"}`)
+	if got := rec.Header().Get("Content-Type"); got != "application/zip" {
+		t.Errorf("one file per part has Content-Type %q", got)
+	}
+	if got := rec.Header().Get("Content-Disposition"); got != "attachment; filename=my_clamp.zip" {
+		t.Errorf("one file per part has Content-Disposition %q", got)
+	}
+	if !sent.SeparateFiles || sent.StemOverride != "my_clamp" || sent.Layout != "print_flat" || sent.OutputDir != "" {
+		t.Errorf("the worker was asked for %+v", sent)
+	}
+
+	rec, sent = export(`{"format":"3mf","params":{},"parts":["Jaw","Lug"]}`)
+	if got := rec.Header().Get("Content-Disposition"); got != "attachment; filename=clamp_assembled.3mf" {
+		t.Errorf("a single file has Content-Disposition %q", got)
+	}
+	if sent.SeparateFiles || sent.StemOverride != "" || sent.Layout != "" || len(sent.Parts) != 2 {
+		t.Errorf("the worker was asked for %+v", sent)
+	}
+
+	wantLayoutFailure(t, srv, "/export", `{"format":"stl","params":{},"layout":"broken"}`, "export_failed")
+	for _, parts := range []string{`[]`, `[""]`, `["Jaw"," "]`} {
+		got := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"),
+			`{"format":"stl","params":{},"parts":`+parts+`}`, http.StatusBadRequest)
+		if got["code"] != "invalid_export_parts" {
+			t.Errorf("parts %s answered %v", parts, got)
+		}
 	}
 }
 

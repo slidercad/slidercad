@@ -78,6 +78,18 @@ describe('modelFailure', () => {
 		expect(failure).toEqual({ stage: 'action', title: 'Export failed', message: 'disk full', traceback: 'tb' });
 	});
 
+	it('tells a failed export layout from a failed build', () => {
+		const status = { kind: 'error' as const, error: 'no such side', traceback: 'tb', stage: 'layout' };
+		expect(modelFailure({ ...healthy, status })).toEqual({
+			stage: 'layout',
+			title: 'Export layout failed',
+			message: 'no such side',
+			traceback: 'tb',
+		});
+		// An export that failed in a layout says nothing about what is on screen.
+		expect(modelFailure({ ...healthy, status: { ...status, action: 'Export failed' } })?.stage).toBe('action');
+	});
+
 	it('words the parameters hint by stage', () => {
 		const failure = modelFailure({ ...healthy, activeModel: null, modelLoadError: 'x' });
 		expect(noParametersHint(failure!)).toBe(

@@ -58,6 +58,7 @@ import type {
 	UpdateCheck,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
+	LayoutInfo,
 	LibraryAdoptResponse,
 	LibraryUpdateResponse,
 	OkResponse,
@@ -130,21 +131,23 @@ function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | n
 	return changedModel.role === 'component' || changedModel.role === 'spec';
 }
 
-/** What went wrong, as the status bar shows it. */
-interface Failure {
+/** What went wrong, as the status bar and the export dialog show it. */
+export interface Failure {
 	error: string;
 	traceback?: string;
 	summary?: string;
+	stage?: string;
 }
 
 /** The failure in an answer, with `fallback` for one that does not say what it was. */
-function failureIn({ error, traceback, summary }: ModelResult, fallback: string): Failure {
-	return { error: error || fallback, traceback, summary };
+function failureIn({ error, traceback, summary, stage }: ModelResult, fallback: string): Failure {
+	return { error: error || fallback, traceback, summary, stage };
 }
 
-function failureOf(err: unknown): Failure {
+export function failureOf(err: unknown): Failure {
 	const error = errorMessage(err);
-	return err instanceof ApiRequestError ? { error, traceback: err.traceback, summary: err.summary } : { error };
+	if (!(err instanceof ApiRequestError)) return { error };
+	return { error, traceback: err.traceback, summary: err.summary, stage: err.stage };
 }
 
 /** Throws what the server said when it refused, or `fallback` when it did not say why. */
@@ -177,6 +180,12 @@ export interface FolderDeletion {
 	/** Inside the library, with forward slashes. */
 	path: string;
 	contents: FolderContents;
+}
+
+/** What the export dialog has to know of an export layout: its separate parts, and what to call the file. */
+export interface LayoutExportInfo {
+	parts: string[];
+	exportFilename: string;
 }
 
 /** Where an update to a preset can go: its library's presets file (or code), or this device. */
@@ -314,9 +323,20 @@ export class StudioState {
 
 	set params(values: ParamsRecord) {
 		this.#params = applyBindings(values, this.fields);
+		this.layoutExportInfo = new Map();
 		this.dynamic.request();
 	}
 	presets = $state<Preset[]>([]);
+
+	/** The active model's export layouts, in the order it defines them. */
+	layouts = $state<LayoutInfo[]>([]);
+	/** The key of the export layout on screen, '' for the assembled parts. Not saved, and not one of the values. */
+	activeLayout = $state('');
+	/** The names of the separate parts in the last build shown. */
+	renderParts = $state<string[]>([]);
+	/** What is known of the layouts, by render key. Replaced when the values change or the model is built anew. */
+	private layoutExportInfo = new Map<string, LayoutExportInfo>();
+
 	#components = $state<Record<string, ComponentPresetBundle>>({});
 
 	/** The spec and component bundles the open model uses. A change re-asks which spec presets fit. */
@@ -344,7 +364,9 @@ export class StudioState {
 	exportFilename = $state('');
 	exportFilenameEdited = $state(false);
 	exportQuality = $state<ExportQuality>('standard');
+	/** The last exported file, or the folder that one file per part went in. */
 	lastExportPath = $state('');
+	lastExportIsDir = $state(false);
 
 	/**
 	 * The active model cannot be built right now: either its source does not
@@ -411,7 +433,8 @@ export class StudioState {
 		// A failed export or the like says nothing about the model.
 		if (status.action) return undefined;
 		const { error, summary, traceback } = status;
-		return { stage: status.buildKey ? 'build' : 'load', message: error, summary, traceback };
+		const stage = status.stage === 'layout' ? 'layout' : status.buildKey ? 'build' : 'load';
+		return { stage, message: error, summary, traceback };
 	});
 
 	/**
@@ -429,6 +452,7 @@ export class StudioState {
 			preset: this.selectedPresetKey,
 			params: $state.snapshot(this.params),
 			component_presets: $state.snapshot(this.selectedComponentPresets),
+			...(this.activeLayout ? { layout: this.activeLayout } : {}),
 		};
 	});
 
@@ -542,6 +566,8 @@ export class StudioState {
 	canUndo = $state(false);
 	canRedo = $state(false);
 	private latestRenderSeq = 0;
+	/** Settles when the build on its way does, however it ends. */
+	private currentBuild: Promise<void> = Promise.resolve();
 	private renderAbort: AbortController | null = null;
 	/** The values on screen, as makeRenderKey has them, and whether reference geometry was built with them. */
 	private lastRendered: { key: string; withPreview: boolean } | null = null;
@@ -1072,8 +1098,9 @@ export class StudioState {
 		this.exportFilenameEdited = true;
 	}
 
-	resetExportFilename(): void {
-		this.exportFilename = this.defaultExportFilename;
+	/** Goes back to the suggested name: the one for what is on screen, or `suggested` for another layout's. */
+	resetExportFilename(suggested = this.defaultExportFilename): void {
+		this.exportFilename = suggested;
 		this.exportFilenameEdited = false;
 	}
 
@@ -1176,7 +1203,7 @@ export class StudioState {
 		this.selectedComponentPresets = {};
 		this.nullableGroupMemory.clear();
 		this.selectedPresetKey = BASE_PRESET_KEY;
-		this.lastExportPath = '';
+		this.setLastExport('');
 		this.nameExport('');
 		this.lastRendered = null;
 		this.status = { kind: 'idle' };
@@ -1190,11 +1217,27 @@ export class StudioState {
 		this.fields = [];
 		this.defaults = {};
 		this.params = {};
+		this.setLayouts([]);
 		this.presets = [];
 		this.preferredKey = '';
 		this.observedHasPreview = false;
 		this.clearGeometry();
 		this.setModelLoadFailure(failure);
+	}
+
+	/** Takes in a model's layouts. The assembled parts take the place of a layout that is not there any more. */
+	private setLayouts(layouts: LayoutInfo[]): void {
+		this.layouts = layouts;
+		if (!this.isLayout(this.activeLayout)) this.activeLayout = '';
+	}
+
+	private isLayout(key: string): boolean {
+		return key === '' || this.layouts.some((layout) => layout.key === key);
+	}
+
+	private setLastExport(path: string, isDir = false): void {
+		this.lastExportPath = path;
+		this.lastExportIsDir = isDir;
 	}
 
 	private setModelLoadFailure(failure?: Failure): void {
@@ -1207,6 +1250,7 @@ export class StudioState {
 	private clearGeometry(): void {
 		this.hasMesh = false;
 		this.modelReferenceOpacities = {};
+		this.renderParts = [];
 		this.pendingRender = null;
 		this.viewport?.clear();
 	}
@@ -1316,13 +1360,15 @@ export class StudioState {
 			this.nullableGroupMemory.clear();
 			this.modelReferenceOpacities = {};
 			this.observedHasPreview = false;
+			this.setLayouts([]);
+			this.renderParts = [];
 			this.lastRendered = null;
 			this.readmeModelId = null;
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
 		this.setModelLoadFailure();
-		this.lastExportPath = '';
+		this.setLastExport('');
 		this.nameExport('');
 		this.pendingRender = null;
 		this.cancelPendingRender();
@@ -1366,6 +1412,7 @@ export class StudioState {
 		this.activeModel = model;
 		this.fields = detail.fields ?? [];
 		this.defaults = deepClone(detail.defaults ?? {});
+		this.setLayouts(detail.layouts ?? []);
 		this.components = detail.components ?? {};
 		this.presets = detail.presets ?? [];
 		this.applyPreferredKey(detail.preferred_key ?? '');
@@ -1532,8 +1579,53 @@ export class StudioState {
 		return true;
 	}
 
-	private makeRenderKey(modelId: string, params: ParamsRecord): string {
-		return `${modelId}:${JSON.stringify(params)}`;
+	private makeRenderKey(modelId: string, params: ParamsRecord, layout = this.activeLayout): string {
+		return `${modelId}:${layout}:${JSON.stringify(params)}`;
+	}
+
+	/** Shows the parts as an export layout has them, or assembled (''). The values stay as they are. */
+	selectLayout(layoutKey: string): void {
+		if (!this.isLayout(layoutKey)) return;
+		this.activeLayout = layoutKey;
+		this.resetExportFilename();
+		void this.triggerRender(false);
+	}
+
+	/**
+	 * The parts and the file name of an export layout with the current values, shown or not. The 3D view and the
+	 * status stay as they are, also when the layout fails, which throws.
+	 */
+	async resolveLayoutExportInfo(layoutKey: string, signal?: AbortSignal): Promise<LayoutExportInfo> {
+		const modelId = this.activeModelId;
+		while (modelId && this.isCurrentModel(modelId)) {
+			signal?.throwIfAborted();
+			// The worker drops a build when it is asked for another, so the one for the 3D view goes first.
+			if (this.rendering) {
+				await this.currentBuild;
+				continue;
+			}
+			const params = deepClone(this.params);
+			const key = this.makeRenderKey(modelId, params, layoutKey);
+			const cache = this.layoutExportInfo;
+			const known = cache.get(key);
+			if (known) return known;
+
+			const build = await api.renderModel(modelId, params, signal, false, layoutKey);
+			// Superseded, or of the model or values before a change.
+			if (build.superseded || cache !== this.layoutExportInfo) continue;
+			if (!build.ok) {
+				const { error, traceback, summary, stage } = failureIn(build, 'Export layout failed');
+				throw new ApiRequestError(error, 200, undefined, traceback, summary, stage);
+			}
+			return this.keepLayoutExportInfo(key, build);
+		}
+		throw new Error('The model is no longer open');
+	}
+
+	private keepLayoutExportInfo(key: string, build: RenderResponse): LayoutExportInfo {
+		const info = { parts: build.parts ?? [], exportFilename: build.export_filename ?? '' };
+		this.layoutExportInfo.set(key, info);
+		return info;
 	}
 
 	updateParam(path: string, value: unknown, mode: ParamUpdateMode = 'debounced'): void {
@@ -1603,7 +1695,10 @@ export class StudioState {
 
 		const params = deepClone(this.params);
 		const key = this.makeRenderKey(modelId, params);
-		const withPreview = this.showReference;
+		const layout = this.activeLayout;
+		// Reference geometry is where the parts go, which is where they are only when assembled.
+		const withPreview = this.showReference && !layout;
+		if (force) this.layoutExportInfo = new Map();
 		if (!force && !resetCamera && this.isBuilt(key, withPreview)) {
 			this.abandonBuild();
 			return;
@@ -1618,30 +1713,34 @@ export class StudioState {
 		this.renderAbort = abort;
 		this.inFlightRenderWithPreview = withPreview;
 		this.buildStartedAt = Date.now();
-		// Newer params (e.g., slider drag) make a result stale even before their own build starts.
+		// Newer params (e.g., slider drag) or another layout make a result stale even before their own build starts.
 		const isStale = () =>
 			seq !== this.latestRenderSeq
 			|| !this.isCurrentModel(modelId)
 			|| this.makeRenderKey(modelId, this.params) !== key;
 
-		try {
-			const resp = await api.renderModel(modelId, params, abort.signal, withPreview);
-			if (resp.superseded || isStale()) return;
-			if (resp.ok) {
-				this.lastRendered = { key, withPreview };
-				this.showBuild(modelId, resp, resetCamera, key);
-			} else {
-				this.showBuildFailure(failureIn(resp, 'Model build failed'), key);
+		const build = async () => {
+			try {
+				const resp = await api.renderModel(modelId, params, abort.signal, withPreview, layout);
+				if (resp.superseded || isStale()) return;
+				if (resp.ok) {
+					this.lastRendered = { key, withPreview };
+					this.showBuild(modelId, resp, resetCamera, key);
+				} else {
+					this.showBuildFailure(failureIn(resp, 'Model build failed'), key);
+				}
+			} catch (err) {
+				if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
+			} finally {
+				if (seq === this.latestRenderSeq) {
+					this.renderAbort = null;
+					this.inFlightRenderWithPreview = null;
+					this.buildStartedAt = null;
+				}
 			}
-		} catch (err) {
-			if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
-		} finally {
-			if (seq === this.latestRenderSeq) {
-				this.renderAbort = null;
-				this.inFlightRenderWithPreview = null;
-				this.buildStartedAt = null;
-			}
-		}
+		};
+		this.currentBuild = build();
+		await this.currentBuild;
 	}
 
 	/** Whether the last build is of these values, and has the reference geometry if that is wanted. */
@@ -1655,6 +1754,7 @@ export class StudioState {
 			this.defaultExportFilename = build.export_filename;
 			if (!this.exportFilenameEdited) this.exportFilename = build.export_filename;
 		}
+		this.renderParts = this.keepLayoutExportInfo(buildKey, build).parts;
 
 		const referenceIds = build.reference_part_ids ?? [];
 		this.modelReferenceOpacities = modelReferenceOpacities(build.shapes, referenceIds);
@@ -2047,7 +2147,17 @@ export class StudioState {
 			});
 			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'));
 			if (resp.cancelled) return resp;
-			this.lastExportPath = (this.hasDesktop && resp.path) || '';
+			if (resp.output_dir) {
+				this.setLastExport(resp.output_dir, true);
+				const count = resp.files?.length ?? 0;
+				const folder = pathBasename(resp.output_dir) || resp.output_dir;
+				this.status = {
+					kind: 'message',
+					message: `Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`,
+				};
+				return resp;
+			}
+			this.setLastExport((this.hasDesktop && resp.path) || '');
 			const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
 			const kb = Math.ceil((resp.size ?? 0) / 1024);
 			this.status = { kind: 'message', message: `Exported ${name} (${kb} KB)` };
@@ -2060,7 +2170,7 @@ export class StudioState {
 	}
 
 	private showExportFailure(failure: Failure): ExportResult {
-		this.lastExportPath = '';
+		this.setLastExport('');
 		this.status = { kind: 'error', action: 'Export failed', ...failure };
 		return { ok: false, ...failure };
 	}
@@ -2189,7 +2299,7 @@ export class StudioState {
 	}
 
 	async openLastExportInSlicer(): Promise<void> {
-		if (!this.hasDesktop || !this.lastExportPath) return;
+		if (!this.hasDesktop || !this.lastExportPath || this.lastExportIsDir) return;
 		await this.reportFailure(
 			"Couldn't open the slicer",
 			api.openInSlicer(this.lastExportPath),

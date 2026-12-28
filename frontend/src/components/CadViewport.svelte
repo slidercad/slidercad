@@ -4,6 +4,7 @@
 	import { missingSdkName } from '../lib/modelFailure';
 	import { studio } from '../lib/studioState.svelte';
 	import BrandLogo from './BrandLogo.svelte';
+	import ExportLayoutSwitcher from './ExportLayoutSwitcher.svelte';
 	import MissingSdkNameNotice from './MissingSdkNameNotice.svelte';
 	import ViewportStatusBar from './ViewportStatusBar.svelte';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
@@ -147,6 +148,8 @@
 				{/if}
 			</div>
 		{/if}
+
+		<ExportLayoutSwitcher />
 	</div>
 
 	<ViewportStatusBar />

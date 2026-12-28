@@ -21,6 +21,8 @@ type errorResponse struct {
 	Traceback string `json:"traceback,omitempty"`
 	// Summary is one plain sentence for a recognised geometry failure.
 	Summary string `json:"summary,omitempty"`
+	// Stage is "layout" when an export layout failed on parts that built.
+	Stage string `json:"stage,omitempty"`
 }
 
 // cancelledResponse answers work the user stopped, in place of what it would have reported.

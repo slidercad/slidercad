@@ -36,6 +36,8 @@ type State struct {
 	// Preset is the key of the selected preset, "base" for Base. Empty while the model is loading or
 	// when it could not be loaded.
 	Preset string `json:"preset,omitempty"`
+	// Layout is the key of the export layout on screen, empty for the assembled parts.
+	Layout string `json:"layout,omitempty"`
 	// Params are the current values, whole rather than only the changed ones.
 	Params json.RawMessage `json:"params,omitempty"`
 	// ComponentPresets is the preset each linked component or spec group is on, by the group's path.
@@ -52,6 +54,8 @@ const (
 	StageLoad ScreenErrorStage = "load"
 	// StageBuild is a build of the values on screen that failed.
 	StageBuild ScreenErrorStage = "build"
+	// StageLayout is an export layout that failed on parts that built.
+	StageLayout ScreenErrorStage = "layout"
 	// StageReference is reference geometry that failed beside a part that built.
 	StageReference ScreenErrorStage = "reference"
 )

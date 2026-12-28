@@ -18,6 +18,8 @@ export interface ModelResult extends Result {
 	traceback?: string;
 	/** One plain sentence for a recognised geometry failure; the error and traceback stay below it. */
 	summary?: string;
+	/** `layout` when an export layout failed on parts that built. */
+	stage?: string;
 }
 
 /** The answer to work the user can stop. Stopped, it is a `CancelledResponse` with none of the rest. */
@@ -67,6 +69,8 @@ export interface RenderResponse extends ModelResult {
 	preview_warning?: string;
 	preview_traceback?: string;
 	export_filename?: string;
+	/** The names of the separate parts, in the model's order. */
+	parts?: string[];
 }
 
 /** The formats the page offers to export. */
@@ -95,8 +99,17 @@ export type StatusState =
 	/**
 	 * `action` names a failed side action (export, open in editor, ...); a build or reload failure leaves it
 	 * unset. `buildKey` says which values a failed build was of; a failure to read the model again has none.
+	 * `stage` is `layout` when it was the export layout that failed.
 	 */
-	| { kind: 'error'; error: string; traceback?: string; summary?: string; action?: string; buildKey?: string };
+	| {
+			kind: 'error';
+			error: string;
+			traceback?: string;
+			summary?: string;
+			stage?: string;
+			action?: string;
+			buildKey?: string;
+	  };
 
 /**
  * How far an update status request may go. `auto` is the check made when the
