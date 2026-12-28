@@ -19,7 +19,7 @@ from dataclasses import is_dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from ._shapes import _apply_location, _compose_location, _shape_location, fields_as_dict
+from ._shapes import _apply_location, _bake_compound_locations, _compose_location, _shape_location, fields_as_dict
 from ._typing import safe_get_type_hints, safe_signature
 from .class_presets import load_preset
 from .layouts import (
@@ -243,7 +243,7 @@ def run_model(
 
                 threemf_file = exports_path / f"{stem}.3mf"
                 mesher = Mesher()
-                mesher.add_shape(to_export)
+                mesher.add_shape(_bake_compound_locations(to_export))
                 mesher.write(str(threemf_file))
                 exported.append(threemf_file)
                 print(f"Exported 3MF:  {threemf_file}")

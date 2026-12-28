@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from slidercad._shapes import _apply_location, _shape_location, unique_name
+from slidercad._shapes import _bake_compound_locations, unique_name
 from slidercad.layouts import LayoutSpec, layout_filename_stem
 
 from . import coercion, errors, tessellate
@@ -134,14 +134,9 @@ def export_shape_to_file(
             angular_tolerance=angular_deflection,
         )
     elif fmt_lower == "3mf":
-        loc = _shape_location(export_obj)
-        children = getattr(export_obj, "children", None)
-        if children and loc is not None:
-            # build123d 0.12 writes a Compound's children without the Compound's own move, so move each instead.
-            export_obj = b3d.Compound(children=[_apply_location(child, loc) for child in children])
         mesher = b3d.Mesher()
         mesher.add_shape(
-            export_obj,
+            _bake_compound_locations(export_obj),
             linear_deflection=linear_deflection,
             angular_deflection=angular_deflection,
         )

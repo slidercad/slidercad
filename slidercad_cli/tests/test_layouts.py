@@ -120,14 +120,12 @@ def test_show_lists_the_layouts(lib: Path, capsys: pytest.CaptureFixture[str]) -
         {"key": "mill_back", "label": "Mill, side 2", "description": "", "arrange": False},
     ]
     cli_main(["show", "lib/clamp"])
-    listed = (
-        "\nLayouts:\n  print_flat  3D print\n      On its strongest side.\n  mill_back  Mill, side 2  [not arranged]\n"
-    )
+    listed = "\nEXPORT LAYOUTS\n  print_flat  3D print\n      On its strongest side.\n  mill_back  Mill, side 2  [not arranged]\n"
     assert listed in capsys.readouterr().out
 
     _write_model(lib, "plain", _NO_LAYOUTS)
     cli_main(["show", "lib/plain"])
-    assert "Layout" not in capsys.readouterr().out
+    assert "LAYOUTS" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

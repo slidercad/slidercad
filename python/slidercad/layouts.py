@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 
 from ._shapes import (
     CapturedShape,
-    _apply_location,
+    _moved_copy,
     fields_as_dict,
     is_namedtuple,
     shape_label,
@@ -234,7 +234,7 @@ def arrange_items(result: Any, root_name: str = "model", *, gap: float = DEFAULT
     arranged: dict[str, Any] = {}
     for name, shape, box in boxes:
         to_place = Location((left - box.min.X, -(box.min.Y + box.max.Y) / 2, -box.min.Z))
-        arranged[name] = _apply_location(shape, to_place)
+        arranged[name] = _moved_copy(shape, to_place)
         left += box.max.X - box.min.X + gap
     is_container = isinstance(result, (dict, list, tuple))
     return arranged if is_container else next(iter(arranged.values()))

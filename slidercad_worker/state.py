@@ -934,7 +934,7 @@ class WorkerState:
         if fmt_lower not in export.ALLOWED_EXPORT_FORMATS:
             raise errors.HttpError(400, f"Unsupported export format: {fmt}")
         lin_defl, ang_defl = export.resolve_export_deflection(quality, linear_deflection, angular_deflection)
-        if separate_files and output_path and not output_dir:
+        if separate_files and output_path:
             raise errors.HttpError(400, "One file per part goes in a folder: give output_dir, not output_path")
         if output_dir and not separate_files:
             raise errors.HttpError(400, "output_dir is for one file per part: give output_path for a single file")

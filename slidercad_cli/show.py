@@ -439,7 +439,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     title = "PARAMETERS" if is_spec else "PARAMETERS AND THEIR DEFAULTS"
     section(title, [line for p in payload.get("parameters") or () for line in _parameter_lines(p, is_spec)])
     section("PRESETS", [line for p in payload.get("presets") or () for line in _preset_lines(p, is_spec)])
-    section("Layouts:", [line for layout in payload.get("layouts") or () for line in _layout_lines(layout)])
+    section("EXPORT LAYOUTS", [line for layout in payload.get("layouts") or () for line in _layout_lines(layout)])
     section("USES", [line for link in payload.get("links") or () for line in _link_lines(link)])
     section(
         "DEFINES",

@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 from conftest import REPO_ROOT, http_request, running_worker_server
-
 from slidercad_worker import http_api
 from slidercad_worker.state import WorkerState
 

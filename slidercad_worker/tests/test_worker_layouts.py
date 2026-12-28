@@ -314,7 +314,9 @@ def test_one_file_per_part(state: WorkerState, written: None, tmp_path: Path) ->
         assert {entry.compress_type for entry in archive.infolist()} == {zipfile.ZIP_DEFLATED}
     assert contents == {"clamp_20_assembled_jaw.stl": b"jaw@0", "clamp_20_assembled_lug.stl": b"lug@0"}
 
-    _refused(400, lambda: state.export(ID, VALUES, "stl", str(out / "x.stl"), separate_files=True))
+    one_file = str(out / "x.stl")
+    _refused(400, lambda: state.export(ID, VALUES, "stl", one_file, separate_files=True))
+    _refused(400, lambda: state.export(ID, VALUES, "stl", one_file, separate_files=True, output_dir=str(out)))
     _refused(400, lambda: state.export(ID, VALUES, "stl", output_dir=str(out)))
 
 

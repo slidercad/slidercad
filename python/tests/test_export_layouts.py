@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from slidercad import export_layout, main
-from slidercad._shapes import CapturedShape
+from slidercad._shapes import CapturedShape, _bake_compound_locations
 from slidercad.layouts import (
     LayoutSpec,
     arrange_items,
@@ -427,6 +427,120 @@ def test_the_same_shape_twice_becomes_two() -> None:
     assert _box(clip)[0] == pytest.approx(-1, abs=1e-4)
 
 
+def test_a_move_that_gives_back_the_shape_itself_still_makes_a_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clip(_Shape):
+        def bounding_box(self) -> Any:
+            corner = types.SimpleNamespace(X=0, Y=0, Z=0)
+            return types.SimpleNamespace(min=corner, max=corner)
+
+        def moved(self, loc: Any) -> Any:
+            return self
+
+    monkeypatch.setitem(sys.modules, "build123d", types.SimpleNamespace(Location=lambda position: position))
+    clip = Clip("clip", "red")
+    first, second = arrange_items([clip, clip]).values()
+    assert len({id(clip), id(first), id(second)}) == 3
+    assert (first.label, second.color) == ("clip", "red")
+
+
+# --- Moves of Compounds, for 3MF ---
+
+
+class _At:
+    """A location along one axis, as far as `_shape_location` and `_compose_location` look at one."""
+
+    def __init__(self, x: float) -> None:
+        self.x = x
+        self.wrapped = types.SimpleNamespace(IsIdentity=lambda: x == 0)
+
+    def __mul__(self, other: _At) -> _At:
+        return _At(self.x + other.x)
+
+
+class _Placed(_Shape):
+    """A shape that has one parent, as in build123d."""
+
+    def __init__(self, label: str = "", color: Any = None, children: tuple[Any, ...] = (), x: float = 0) -> None:
+        super().__init__(label, color, tuple(children))
+        self.location, self.parent = _At(x), None
+        for child in self.children:
+            assert child.parent is None, "it would be taken out of its own Compound"
+            child.parent = self
+
+    def __copy__(self) -> _Placed:
+        return _Placed(self.label, self.color, tuple(map(copy.copy, self.children)), self.location.x)
+
+    def moved(self, loc: _At) -> _Placed:
+        moved = copy.copy(self)
+        moved.location = loc * self.location
+        return moved
+
+
+def _tree(shape: Any) -> tuple[Any, ...]:
+    return (shape.label, shape.color, shape.location.x, [_tree(child) for child in shape.children])
+
+
+def _nodes(shape: Any) -> list[Any]:
+    return [shape, *(node for child in shape.children for node in _nodes(child))]
+
+
+@pytest.fixture
+def placed_compounds(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = types.SimpleNamespace(Compound=lambda children: _Placed(children=children))
+    monkeypatch.setitem(sys.modules, "build123d", fake)
+
+
+def test_only_a_compound_that_moved_is_rebuilt() -> None:
+    inner = _Placed("inner", children=(_Placed("pin", x=3),))
+    for shape in (_Placed("lone", x=5), _Placed("still", children=(inner, _Placed(x=1))), object()):
+        assert _bake_compound_locations(shape) is shape
+
+
+@pytest.mark.parametrize(
+    ("outer_x", "inner_x", "baked"),
+    [
+        (100, 0, {"lid": 101, "pin": 102}),
+        (0, 10, {"lid": 1, "pin": 12}),
+        (100, 10, {"lid": 101, "pin": 112}),
+        (0, 0.5, {"lid": 1, "pin": 2.5}),
+    ],
+)
+def test_the_moves_of_compounds_go_to_what_is_in_them(
+    placed_compounds: None, outer_x: float, inner_x: float, baked: dict[str, float]
+) -> None:
+    inner = _Placed("inner", "blue", (_Placed("pin", "red", x=2),), x=inner_x)
+    outer = _Placed("outer", "green", (_Placed("lid", x=1), inner), x=outer_x)
+    before, nodes = _tree(outer), _nodes(outer)
+    parents = [node.parent for node in nodes]
+
+    lid, pin = ("lid", None, baked["lid"], []), ("pin", "red", baked["pin"], [])
+    made = _bake_compound_locations(outer)
+    assert _tree(made) == ("outer", "green", 0, [lid, ("inner", "blue", 0, [pin])])
+
+    assert _tree(outer) == before
+    assert [node.parent for node in nodes] == parents
+    assert not {id(node) for node in nodes} & {id(node) for node in _nodes(made)}
+
+
+@pytest.mark.cad
+def test_real_compounds_are_baked_where_they_were() -> None:
+    from build123d import Box, Compound, Pos, Rot
+
+    whole = Pos(100, 0, 1) * Compound(children=[Rot(0, 0, 90) * _chain(), Box(1, 2, 3)])
+    whole.label = "whole"
+    children, corners = whole.children, _box(whole)
+
+    baked = _bake_compound_locations(whole)
+    assert _box(baked) == pytest.approx(corners, abs=1e-4)
+    chain, _ = baked.children
+    for compound in (baked, chain):
+        assert tuple(compound.location.position) == pytest.approx((0, 0, 0))
+        assert tuple(compound.location.orientation) == pytest.approx((0, 0, 0))
+    assert (baked.label, chain.label, [link.label for link in chain.children]) == ("whole", "chain", ["big", "small"])
+    assert [tuple(shape.color)[:3] for shape in (chain, *chain.children)] == [(0, 0, 1), (1, 0, 0), (0, 1, 0)]
+    assert whole.children == children and _box(whole) == corners
+
+
 # --- `python model.py --layout` ---
 
 _PEG = """
@@ -573,3 +687,28 @@ def test_the_same_shape_twice_is_exported_twice(load: _Load, tmp_path: Path) -> 
     row = import_step(str(tmp_path / "peg.step"))
     assert len(row.solids()) == 2
     assert _box(row) == pytest.approx((-8, -1, 0, 8, 1, 2), abs=1e-3)
+
+
+@pytest.mark.cad
+@pytest.mark.parametrize("held", ["whole", "{'whole': whole, 'lone': Box(2, 2, 2)}"])
+def test_a_moved_compound_is_in_the_3mf_where_it_is(
+    load: _Load, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    from build123d import Mesher
+
+    given: list[Any] = []
+    add_shape = Mesher.add_shape
+    monkeypatch.setattr(Mesher, "add_shape", lambda self, shape: (given.append(shape), add_shape(self, shape)))
+    source = (
+        "from build123d import Box, Compound, Pos\n"
+        "def create():\n"
+        "    whole = Pos(100, 0, 0) * Compound(children=[Pos(10, 0, 0) * Compound(children=[Box(2, 2, 2)])])\n"
+        f"    return {held}\n"
+    )
+    main(["--export", "3mf", "--no-show", "--out", str(tmp_path)], module=load(source))
+    boxes = [_box(shape) for shape in Mesher().read(str(tmp_path / "peg.3mf"))]
+    assert max(box[3] for box in boxes) == pytest.approx(111, abs=1e-3)
+
+    # build123d 0.12 would leave out a move of the Compound it is given, so none may be left.
+    [shape] = given
+    assert all(node.location.position.X == 0 for node in _nodes(shape) if node.children)

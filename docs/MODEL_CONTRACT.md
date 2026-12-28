@@ -1167,7 +1167,8 @@ the request is refused for one
 - **`parts`**: a list of the pieces to export, by the names that `render` gives
   in its own `parts`. An empty list or an unknown name returns HTTP `400`.
 - **`separate_files`**: `true` for one file per piece. They are written to
-  `output_dir`, or returned as a zip without one.
+  `output_dir`, or returned as a zip without one. `output_path`, which names a
+  single file, returns HTTP `400` with it.
 
 A layout that fails returns HTTP `500` with `"stage": "layout"`. The assembled
 parts can still be rendered and exported.

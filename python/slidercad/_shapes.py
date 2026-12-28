@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from typing import Any
 
@@ -81,6 +82,44 @@ def _apply_location(shape: Any, loc: Any) -> Any:
     if moved is not shape:
         _keep_look(moved, shape)
     return moved
+
+
+def _moved_copy(shape: Any, loc: Any) -> Any:
+    """A copy of ``shape`` moved by ``loc``, and still a copy when there is nothing to do."""
+    moved = _apply_location(shape, loc)
+    if moved is shape:
+        moved = copy.copy(shape)
+        _keep_look(moved, shape)
+    return moved
+
+
+def _bake_compound_locations(shape: Any) -> Any:
+    """``shape`` with the moves of its Compounds made by their children instead, for a 3MF.
+
+    build123d 0.12 writes a Compound's children without the Compound's own move. ``shape`` is left as it is,
+    and is returned itself when none of its Compounds has moved.
+    """
+    return _baked(shape, None) if _has_moved_compound(shape) else shape
+
+
+def _has_moved_compound(shape: Any) -> bool:
+    children = getattr(shape, "children", None) or ()
+    return bool(children) and (_shape_location(shape) is not None or any(map(_has_moved_compound, children)))
+
+
+def _baked(shape: Any, parent_loc: Any) -> Any:
+    """A copy of ``shape`` moved by ``parent_loc``, in which only what has no children has a location."""
+    children = getattr(shape, "children", None)
+    if not children:
+        # Always a copy, as a shape has one parent and is to stay in the Compound it came from.
+        return _moved_copy(shape, parent_loc)
+
+    from build123d import Compound  # type: ignore[import-not-found]
+
+    loc = _compose_location(parent_loc, _shape_location(shape))
+    baked = Compound(children=[_baked(child, loc) for child in children])
+    _keep_look(baked, shape)
+    return baked
 
 
 def _keep_look(copied: Any, original: Any) -> None:
