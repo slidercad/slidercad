@@ -111,8 +111,10 @@ Commit as `chore: release vX.Y.Z`.
    and the panel warns about any version above it.
 3. Run the local-only checks CI does not cover:
     - `python tools/sync_demo_library.py` with `slidercad-models` checked out
-      beside `slidercad` at its `main`: it syncs the demo library and pins that
-      commit for CI. Commit any change, so CI tests the release against the
+      beside `slidercad`: it syncs the demo library and pins that commit for CI.
+      Check out the library's `main`, or the branch of a change that is held
+      back for this release (step 5), as `main` would bring back what that
+      change replaces. Commit any change, so CI tests the release against the
       library people will download.
     - `python -m slidercad_cli check ../slidercad-models` against a
       [`slidercad/models`](https://github.com/slidercad/models) checkout beside
@@ -165,7 +167,10 @@ again.
 6. Push any `slidercad/models` change that needs this release's SDK. Such a
    change waits on a branch until now: the library is downloaded from its
    `main`, so pushing it earlier hands people on the current release models that
-   fail to import. Its CI already tested it against the app's `main`.
+   fail to import. Its CI already tested it against the app's `main`. Merge it
+   without squashing, because `tools/slidercad-models.lock` pins a commit of
+   that branch. Until then, the daily `demo-mirror.yml` reports a difference
+   from the library's `main`, which is expected.
 
 **Published releases are permanent.** Never move or delete the tag of one; if it
 is broken, fix it and release the next patch.
