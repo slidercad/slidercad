@@ -1,16 +1,20 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/worker"
+	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
 
 func TestWorkerSchemaNullableWhenAndExportFilename(t *testing.T) {
@@ -600,5 +604,48 @@ def create(p: RoBoxParams):
 	decode(t, mustServe(t, srv, http.MethodPatch, modelPath("lib/tagged_box", "/presets/extra_wide"), `{"scope":"library","label":"Extra Wide","tags":[]}`), &clearResp)
 	if len(clearResp.Presets[1].Tags) != 0 {
 		t.Fatalf("expected cleared tags, got %v", clearResp.Presets[1].Tags)
+	}
+}
+
+// A stub worker that adds a model as it starts stands in for anything else that writes to a library
+// between the worker's first look at it and the start of the watch.
+func TestModelAddedWhileTheWorkerStartsIsNoticed(t *testing.T) {
+	for name, start := range map[string]func(*Server){
+		"at launch":                      (*Server).StartServices,
+		"after the library list changed": func(s *Server) { s.applyLibraries(context.Background(), s.cfgStore.Get()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			pyExe := findTestPython(t)
+			setIsolatedTestEnv(t)
+			libDir := t.TempDir()
+			cfgStore, err := config.NewStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stubWorker := fmt.Sprintf(`
+class Handler(StubHandler):
+    def do_GET(self):
+        if self.authorized(): self.send_json({"ok": True, "models": [], "library_errors": {}})
+    def do_POST(self):
+        self.do_GET()
+
+with open(os.path.join(%q, "late.py"), "w") as f:
+    f.write("from build123d import *\n")
+`, libDir)
+			srv := New(cfgStore, worker.NewManager(workertest.HandlerFS(stubWorker)), nil)
+			t.Cleanup(srv.Shutdown)
+			changeConfig(t, srv, func(c *config.Config) {
+				c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+				c.PythonPath = pyExe
+				c.OnboardingCompleted = true
+			})
+			events, _ := readEvents(t, srv)
+			waitConnected(t, events)
+
+			start(srv)
+			if got := waitForEvent(t, events, "file-changed"); !strings.Contains(got.data, "late.py") {
+				t.Fatalf("file-changed carried %s", got.data)
+			}
+		})
 	}
 }

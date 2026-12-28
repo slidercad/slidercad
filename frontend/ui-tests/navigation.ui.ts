@@ -8,6 +8,8 @@ test("a component's README opens beside the model, and back returns to the same 
 	const write = (dir: string, text: string) => writeFileSync(path.join(app.libraryDir, dir, 'README.md'), text);
 	write('gridfinity_bin', `# Bin\n\n${filler}[The magnets](../specs/magnet_disc/)\n\n${filler}`);
 	write('specs/magnet_disc', `# Disc\n\n${filler}`);
+	// The spec had no README. A link to it opens the spec itself until the app has noticed the new file.
+	await app.page.reload();
 	await app.open('Gridfinity Bin');
 	const { page } = app;
 	const back = page.getByRole('button', { name: 'Back', exact: true });

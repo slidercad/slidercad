@@ -37,6 +37,7 @@ Update downloaded libraries, such as SliderCAD Models, under **Manage Libraries*
 
 ### Fixed
 
+- **A model added while SliderCAD starts shows up in the Explorer.** One that an AI agent, a sync tool or an editor saved in the first moments, or just as a library was being added, could stay hidden until another file changed.
 - **Models with type hints imported only under `TYPE_CHECKING` open on Python 3.14** without `from __future__ import annotations`, and `slidercad-cli doc` shows the signature of such functions.
 - **A `Compound` that is moved or rotated as a whole is now where the model puts it.** `Pos(100, 0, 1) * Compound(children=[a, b])` was drawn, measured and checked as if it had not moved, and so was its export when it was in a dict or list. The same goes for reference geometry and for `show_reference` in your own scripts.
 - **Exporting a model that returns a `Compound` in a dict or list no longer takes the `Compound` apart**, which could leave the next export of the same model without its parts.

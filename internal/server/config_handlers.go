@@ -176,9 +176,9 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 // result. The caller holds libraryOpMu.
 func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configResponse {
 	var workerErr error
-	if roots := cfg.LibraryRoots(); len(roots) > 0 {
+	if len(cfg.LibraryRoots()) > 0 {
+		s.watchLibraries()
 		workerErr = s.worker.ConfigureOrRestart(ctx, cfg.ResolvePython(), librarySpecs(cfg))
-		_ = s.watcher.Watch(roots)
 	} else {
 		if running, _ := s.worker.Status(); running {
 			_, _ = s.worker.Configure(ctx, nil)
