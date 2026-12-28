@@ -25,8 +25,14 @@ For magnets, turn on **Base Magnet Pockets** and pick a size under **Magnet**. I
 
 The shelf is normally only as wide as the label, which leaves the rest of the bin open. Turn on **Shelf Full Width** to run it across the whole compartment.
 
+### Scoop
+
+Each radius stops where the compartment has no more room. Scoops on opposite walls share the floor, so turning one off (0) leaves more room for the other.
+
+With an overhang, a **bowl** is made of a ramp against each of the four walls, so its corners have a crease instead of a round.
+
 ### Overhang
 
 A baseplate rarely fills a drawer exactly. Overhang widens the upper part of the bin on the sides you choose, so it fills the leftover gap while the feet stay on the grid. Measure the gap from the edge of the baseplate to the side of the drawer, and leave a little room for the bin to lift out.
 
-The widening happens along a slope under the bin. A short bin with a large overhang has no room for the angle you set, so the slope gets flatter and may need supports.
+The widening happens along a slope under the bin. **Chamfer Angle** stops at the steepest slope the bin has room for. A short bin with a large overhang has no room even for 30°, so the setting is hidden, and the slope is flatter and may need supports.

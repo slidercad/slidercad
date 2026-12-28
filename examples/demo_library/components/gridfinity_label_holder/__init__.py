@@ -3,6 +3,7 @@
 from .gridfinity_label_holder import (
     LABEL_ROOF_THICKNESS,
     GridfinityLabelHolderParams,
+    LabelRoom,
     compute_label_pocket_specs,
     compute_label_shelf_intervals,
     create,
@@ -12,6 +13,7 @@ from .gridfinity_label_holder import (
 __all__ = [
     "LABEL_ROOF_THICKNESS",
     "GridfinityLabelHolderParams",
+    "LabelRoom",
     "compute_label_pocket_specs",
     "compute_label_shelf_intervals",
     "create",

@@ -18,10 +18,26 @@ from specs.magnet_disc import MagnetDiscParams
 __role__ = "component"
 
 
+def _floor_step(value: float, step: float) -> float:
+    """``value`` rounded down to a multiple of ``step``, kept local so this file mirrors standalone."""
+    return round(math.floor(value / step + 1e-9) * step, 6)
+
+
 GRIDFINITY_UNIT_XY: float = 42.0
 GRIDFINITY_CLEARANCE: float = 0.5
 GRIDFINITY_FOOT_HEIGHT: float = 4.75
 GRIDFINITY_CORNER_RADIUS: float = 3.75
+
+_HOLE_OFFSET: float = 13.0  # from the center of a foot to each magnet or screw
+_BOTTOM_INSET: float = 2.95  # how much narrower the bottom of a foot is, on each side
+_POCKET_WALL: float = 0.6  # least material beside and above a magnet pocket
+_POCKET_LEDGE: float = 0.4  # least width of the rim a screw hole leaves for the magnet
+
+_MAX_SCREW_DIAMETER: float = 6.0
+_MAX_POCKET_DIAMETER: float = 2.0 * (
+    (GRIDFINITY_UNIT_XY - GRIDFINITY_CLEARANCE) / 2.0 - _BOTTOM_INSET - _HOLE_OFFSET - _POCKET_WALL
+)
+_MAX_POCKET_DEPTH: float = GRIDFINITY_FOOT_HEIGHT - _POCKET_WALL
 
 
 @dataclass
@@ -54,6 +70,7 @@ class GridfinityBaseParams:
         preset="disc_6x2",
         description="The magnets you are using: pick a size, or add your own measured size to the Magnet Disc spec",
         when={"magnets": True},
+        compatible=lambda s, p: _magnet_problem(s, p),
     )
     magnet_clearance: float = param(
         0.1,
@@ -61,7 +78,7 @@ class GridfinityBaseParams:
         description="Extra pocket diameter over the magnet (lower for a press fit, higher for glue)",
         unit="mm",
         min=-0.2,
-        max=0.6,
+        max=lambda p: max(-0.2, min(0.6, _floor_step(_MAX_POCKET_DIAMETER - p.magnet.diameter, 0.05))),
         step=0.05,
         when={"magnets": True},
     )
@@ -70,7 +87,7 @@ class GridfinityBaseParams:
         description="Extra pocket depth so magnets sit just below the bottom of the foot",
         unit="mm",
         min=0.0,
-        max=1.0,
+        max=lambda p: max(0.0, min(1.0, _floor_step(_MAX_POCKET_DEPTH - p.magnet.thickness, 0.05))),
         step=0.05,
         when={"magnets": True},
     )
@@ -84,7 +101,7 @@ class GridfinityBaseParams:
         description="Size of the hole the screw passes through",
         unit="mm",
         min=2.0,
-        max=6.0,
+        max=lambda p: max(2.0, min(_MAX_SCREW_DIAMETER, _floor_step(_max_screw_diameter(p.magnet, p), 0.1))),
         step=0.1,
         when={"screws": True},
     )
@@ -121,6 +138,29 @@ def magnet_pocket_size(params: GridfinityBaseParams) -> tuple[float, float]:
     return (diameter, depth)
 
 
+def _max_screw_diameter(magnet: MagnetDiscParams, params: GridfinityBaseParams) -> float:
+    """The widest screw hole that leaves a rim at the end of the pocket for ``magnet`` to rest on."""
+    if not params.magnets:
+        return _MAX_SCREW_DIAMETER
+    return magnet.diameter + params.magnet_clearance - 2.0 * _POCKET_LEDGE
+
+
+def _pocket_problem(magnet: MagnetDiscParams, params: GridfinityBaseParams) -> str | None:
+    """Why the pocket for ``magnet`` would break out of the foot, or None."""
+    if magnet.diameter + params.magnet_clearance > _MAX_POCKET_DIAMETER + 1e-6:
+        return f"Too wide: a foot has room for a {_MAX_POCKET_DIAMETER:g} mm pocket"
+    if magnet.thickness + params.magnet_recess > _MAX_POCKET_DEPTH + 1e-6:
+        return f"Too thick: a foot has room for a {_MAX_POCKET_DEPTH:g} mm deep pocket"
+    return None
+
+
+def _magnet_problem(magnet: MagnetDiscParams, params: GridfinityBaseParams) -> str | None:
+    """Why ``magnet`` does not fit these feet, or None."""
+    if params.screws and params.screw_diameter > _max_screw_diameter(magnet, params) + 1e-6:
+        return "Too small to rest on the rim around the screw hole"
+    return _pocket_problem(magnet, params)
+
+
 def create(
     params: GridfinityBaseParams,
     *,
@@ -129,9 +169,11 @@ def create(
     unit_size: float = GRIDFINITY_UNIT_XY,
     clearance: float = GRIDFINITY_CLEARANCE,
     corner_radius: float = GRIDFINITY_CORNER_RADIUS,
-    magnet_offset: float = 13.0,
+    magnet_offset: float = _HOLE_OFFSET,
 ) -> Part:
     """Build the grid of Gridfinity feet, standing on z = 0."""
+    if params.magnets and (problem := _pocket_problem(params.magnet, params)):
+        raise ValueError(f"The magnet does not fit. {problem}")
     gx = grid_x if grid_x is not None else (params.grid_x if params.grid_x is not None else 1)
     gy = grid_y if grid_y is not None else (params.grid_y if params.grid_y is not None else 1)
     gx = max(1, gx)
@@ -140,7 +182,7 @@ def create(
     unit_w = unit_size - clearance  # 41.5 mm standard
     r_top = corner_radius
     r_mid = max(0.3, r_top - 2.15)
-    r_bot = max(0.2, r_top - 2.95)
+    r_bot = max(0.2, r_top - _BOTTOM_INSET)
 
     with BuildPart(mode=Mode.PRIVATE) as single_foot:
         # Standard 3-stage ruled loft:
@@ -148,7 +190,7 @@ def create(
         #   z=0.80 -> z=2.60: vertical step (inset 2.15 mm, height 1.80 mm)
         #   z=2.60 -> z=4.75: 45° upper chamfer (inset 2.15 mm -> 0.00 mm)
         with BuildSketch(Plane.XY):
-            RectangleRounded(unit_w - 2.0 * 2.95, unit_w - 2.0 * 2.95, r_bot)
+            RectangleRounded(unit_w - 2.0 * _BOTTOM_INSET, unit_w - 2.0 * _BOTTOM_INSET, r_bot)
         with BuildSketch(Plane.XY.offset(0.8)):
             RectangleRounded(unit_w - 2.0 * 2.15, unit_w - 2.0 * 2.15, r_mid)
         with BuildSketch(Plane.XY.offset(2.6)):

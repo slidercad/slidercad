@@ -6,11 +6,10 @@ The base feet, stacking lip and label holder come from `components/`.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from build123d import *
-from OCP.StdFail import StdFail_NotDone
 from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
@@ -18,10 +17,24 @@ register_libraries(__file__)
 from components.gridfinity_base import GRIDFINITY_FOOT_HEIGHT, GridfinityBaseParams, create as create_gridfinity_base
 from components.gridfinity_label_holder import (
     GridfinityLabelHolderParams,
+    LabelRoom,
     create as create_gridfinity_label_holder,
     create_label_slot_cutouts,
 )
 from components.gridfinity_stacking_lip import GridfinityStackingLipParams, create as create_gridfinity_stacking_lip
+
+
+def _floor_step(value: float, step: float) -> float:
+    """``value`` rounded down to a multiple of ``step``, kept local so this file mirrors standalone."""
+    return round(math.floor(value / step + 1e-9) * step, 6)
+
+
+_MAX_SCOOP_RADIUS = 25.0
+_MIN_SCOOP_RADIUS = 0.5  # a smaller scoop is left out
+_MIN_CHAMFER_ANGLE = 30.0
+_MAX_CHAMFER_ANGLE = 65.0
+_SCOOP_BITE = 0.3  # how far scoops run into the walls of a bin with an overhang
+_MIN_RIM_HEIGHT = 0.5  # least straight wall above an overhang's slope
 
 
 @dataclass
@@ -35,7 +48,7 @@ class CoreParams:
         label="Grid Z (Height)",
         description="Bin height in Gridfinity height units, not counting the stacking lip",
         min=2,
-        max=12,
+        max=24,
         step=1,
     )
     unit_size: float = param(
@@ -52,7 +65,12 @@ class CoreParams:
         2.0, description="Solid floor above the base feet", unit="mm", min=1.0, max=6.0, step=0.2
     )
     corner_radius: float = param(
-        3.75, description="Rounds the outside vertical corners", unit="mm", min=1.0, max=8.0, step=0.25
+        3.75,
+        description="Rounds the outside vertical corners and the feet; standard Gridfinity is 3.75",
+        unit="mm",
+        min=1.0,
+        max=8.0,
+        step=0.25,
     )
 
 
@@ -69,7 +87,7 @@ class ScoopParams:
         description="How far the floor curves up the walls",
         unit="mm",
         min=0.0,
-        max=25.0,
+        max=lambda p: _max_bowl_radius(p),
         step=0.5,
         when={"style": "bowl"},
     )
@@ -78,7 +96,7 @@ class ScoopParams:
         description="Size of the ramp at the front wall (0 = off)",
         unit="mm",
         min=0.0,
-        max=25.0,
+        max=lambda p: _max_scoop_radius(p, "front"),
         step=0.5,
         when={"style": "directional"},
     )
@@ -87,7 +105,7 @@ class ScoopParams:
         description="Size of the ramp at the back wall (0 = off)",
         unit="mm",
         min=0.0,
-        max=25.0,
+        max=lambda p: _max_scoop_radius(p, "back"),
         step=0.5,
         when={"style": "directional"},
     )
@@ -96,7 +114,7 @@ class ScoopParams:
         description="Size of the ramp at the left wall (0 = off)",
         unit="mm",
         min=0.0,
-        max=25.0,
+        max=lambda p: _max_scoop_radius(p, "left"),
         step=0.5,
         when={"style": "directional"},
     )
@@ -105,7 +123,7 @@ class ScoopParams:
         description="Size of the ramp at the right wall (0 = off)",
         unit="mm",
         min=0.0,
-        max=25.0,
+        max=lambda p: _max_scoop_radius(p, "right"),
         step=0.5,
         when={"style": "directional"},
     )
@@ -132,7 +150,15 @@ class DividersParams:
         max=6,
         step=1,
     )
-    thickness: float = param(1.2, description="Thickness of each dividing wall", unit="mm", min=0.8, max=3.0, step=0.2)
+    thickness: float = param(
+        1.2,
+        description="Thickness of each dividing wall",
+        unit="mm",
+        min=0.8,
+        max=3.0,
+        step=0.2,
+        when=lambda p: p.dividers.x + p.dividers.y > 0,
+    )
 
 
 @dataclass
@@ -156,9 +182,10 @@ class OverhangParams:
         45.0,
         description="Slope of the underside where the bin widens; it flattens if the bin is too short",
         unit="°",
-        min=30.0,
-        max=65.0,
+        min=_MIN_CHAMFER_ANGLE,
+        max=lambda p: max(_MIN_CHAMFER_ANGLE, min(_MAX_CHAMFER_ANGLE, _floor_step(_steepest_chamfer(p), 1.0))),
         step=1.0,
+        when=lambda p: _largest_overhang(p) > 0.0 and _steepest_chamfer(p) > _MIN_CHAMFER_ANGLE,
     )
 
 
@@ -174,6 +201,11 @@ class GridfinityBinParams:
     scoop: ScoopParams = group(ScoopParams)
     dividers: DividersParams = group(DividersParams)
     overhang: OverhangParams = group(OverhangParams)
+
+    def __post_init__(self) -> None:
+        # A linked component's limits see only its own params, so tell the label holder about the bin.
+        if self.label is not None:
+            self.label = replace(self.label, _room=_label_room(self, _compute_envelope(self)))
 
 
 # ==============================================================================
@@ -228,6 +260,21 @@ class _BinEnvelope:
     cy_count: int
 
 
+def _largest_overhang(params: GridfinityBinParams) -> float:
+    ov = params.overhang
+    return max(0.0, ov.front, ov.back, ov.left, ov.right) if ov.enabled else 0.0
+
+
+def _foot_height(params: GridfinityBinParams) -> float:
+    return GRIDFINITY_FOOT_HEIGHT if params.base is not None else 0.0
+
+
+def _steepest_chamfer(params: GridfinityBinParams) -> float:
+    """The slope under the largest overhang that takes up the whole height of the bin."""
+    rise = params.core.grid_z * params.core.unit_z - _MIN_RIM_HEIGHT - _foot_height(params)
+    return math.degrees(math.atan2(rise, _largest_overhang(params)))
+
+
 def _compute_envelope(params: GridfinityBinParams) -> _BinEnvelope:
     """Work out the dimensions that the build stages share."""
     c = params.core
@@ -241,7 +288,7 @@ def _compute_envelope(params: GridfinityBinParams) -> _BinEnvelope:
     pitch_z = c.unit_z
     clr = c.grid_clearance
 
-    foot_h = GRIDFINITY_FOOT_HEIGHT if params.base is not None else 0.0
+    foot_h = _foot_height(params)
     body_h = gz * pitch_z
     floor_z = foot_h + c.floor_thickness
 
@@ -255,13 +302,13 @@ def _compute_envelope(params: GridfinityBinParams) -> _BinEnvelope:
         ov_r = max(0.0, ov.right)
     else:
         ov_f = ov_b = ov_l = ov_r = 0.0
-    max_ov = max(ov_f, ov_b, ov_l, ov_r)
+    max_ov = _largest_overhang(params)
     has_overhang = max_ov > 0.0
 
     if has_overhang:
         angle_rad = math.radians(max(15.0, min(75.0, ov.chamfer_angle)))
         chamfer_rise = max_ov * math.tan(angle_rad)
-        z_trans = min(body_h - 0.5, foot_h + chamfer_rise)
+        z_trans = min(body_h - _MIN_RIM_HEIGHT, foot_h + chamfer_rise)
     else:
         z_trans = foot_h
 
@@ -377,6 +424,36 @@ def _compute_envelope(params: GridfinityBinParams) -> _BinEnvelope:
     )
 
 
+# A rounded rectangle: center x, center y, width, length, corner radius.
+_Outline = tuple[float, float, float, float, float]
+
+
+def _tapered_block(bottom: _Outline, top: _Outline, z_bottom: float, z_top: float) -> Part:
+    """Loft straight from ``bottom`` to ``top``.
+
+    At a few corner radii OCCT returns a loft that is broken but passes as valid, and cutting or
+    joining it then fills or empties the bin. Its volume gives it away, and a corner a hair rounder
+    gets past the radius that fails.
+    """
+
+    def area(outline: _Outline) -> float:
+        _, _, w, l, r = outline
+        return w * l - (4.0 - math.pi) * r * r
+
+    middle = tuple((a + b) / 2.0 for a, b in zip(bottom, top, strict=True))
+    volume = (z_top - z_bottom) / 6.0 * (area(bottom) + 4.0 * area(middle) + area(top))
+    for extra_radius in (0.0, 0.01, 0.02, 0.05):
+        with BuildPart() as block:
+            for (cx, cy, w, l, r), z in ((bottom, z_bottom), (top, z_top)):
+                with BuildSketch(Plane.XY.offset(z)):
+                    with Locations([(cx, cy)]):
+                        RectangleRounded(w, l, r + extra_radius)
+            loft(ruled=True)
+        if abs(block.part.volume - volume) < 1e-3 * volume:
+            return block.part
+    raise ValueError("The slope under the overhang cannot be built. Change the Corner Radius a little.")
+
+
 def _create_tapered_inner_envelope(env: _BinEnvelope) -> Part:
     """Build the solid that becomes the bin's whole interior.
 
@@ -386,13 +463,9 @@ def _create_tapered_inner_envelope(env: _BinEnvelope) -> Part:
 
     with BuildPart() as cav_builder:
         if env.has_overhang and env.z_trans > env.floor_z:
-            with BuildSketch(Plane.XY.offset(env.floor_z)):
-                with Locations([(env.floor_inner_cx, env.floor_inner_cy)]):
-                    RectangleRounded(env.floor_inner_w, env.floor_inner_l, r_fl)
-            with BuildSketch(Plane.XY.offset(env.z_trans)):
-                with Locations([(env.top_cx, env.top_cy)]):
-                    RectangleRounded(env.inner_w, env.inner_l, env.r_inner)
-            loft(ruled=True)
+            floor = (env.floor_inner_cx, env.floor_inner_cy, env.floor_inner_w, env.floor_inner_l, r_fl)
+            top = (env.top_cx, env.top_cy, env.inner_w, env.inner_l, env.r_inner)
+            insert(_tapered_block(floor, top, env.floor_z, env.z_trans))
 
             if env.body_h > env.z_trans:
                 with BuildSketch(Plane.XY.offset(env.z_trans)):
@@ -440,12 +513,9 @@ def create_bin_body(params: GridfinityBinParams) -> Part:
                 RectangleRounded(env.base_w, env.base_l, env.r_corner)
             extrude(amount=env.body_h - env.foot_h)
         else:
-            with BuildSketch(Plane.XY.offset(env.foot_h)):
-                RectangleRounded(env.base_w, env.base_l, env.r_corner)
-            with BuildSketch(Plane.XY.offset(env.z_trans)):
-                with Locations([(env.top_cx, env.top_cy)]):
-                    RectangleRounded(env.top_w, env.top_l, env.r_corner)
-            loft(ruled=True)
+            base = (0.0, 0.0, env.base_w, env.base_l, env.r_corner)
+            top = (env.top_cx, env.top_cy, env.top_w, env.top_l, env.r_corner)
+            insert(_tapered_block(base, top, env.foot_h, env.z_trans))
 
             if env.body_h > env.z_trans:
                 with BuildSketch(Plane.XY.offset(env.z_trans)):
@@ -453,29 +523,9 @@ def create_bin_body(params: GridfinityBinParams) -> Part:
                         RectangleRounded(env.top_w, env.top_l, env.r_corner)
                 extrude(amount=env.body_h - env.z_trans)
 
-        # 2. Subtract subdivided interior compartments (clipped to the tapered inner envelope)
-        t_div = params.dividers.thickness
-        cavity_h = env.body_h - env.floor_z
-        if cavity_h > 0:
-            inner_env_part = _create_tapered_inner_envelope(env)
-
-            if env.cx_count == 1 and env.cy_count == 1:
-                insert(inner_env_part, mode=Mode.SUBTRACT)
-            else:
-                with BuildPart() as prisms_builder:
-                    with BuildSketch(Plane.XY.offset(env.floor_z)):
-                        locs = []
-                        for icx in range(env.cx_count):
-                            for icy in range(env.cy_count):
-                                ccx = env.top_cx - env.inner_w / 2.0 + env.comp_w / 2.0 + icx * (env.comp_w + t_div)
-                                ccy = env.top_cy - env.inner_l / 2.0 + env.comp_l / 2.0 + icy * (env.comp_l + t_div)
-                                locs.append((ccx, ccy))
-                        with Locations(locs):
-                            RectangleRounded(env.comp_w, env.comp_l, env.r_inner)
-                    extrude(amount=cavity_h)
-                    insert(inner_env_part, mode=Mode.INTERSECT)
-
-                insert(prisms_builder.part, mode=Mode.SUBTRACT)
+        # 2. Subtract the compartments, whose floors a bowl scoop has already rounded
+        for cavity in _compartment_cavities(params, env):
+            insert(cavity, mode=Mode.SUBTRACT)
 
         # 3. If a label pocket spans across an interior X-divider (e.g. full_width or center_1u),
         #    recess the top of the X-divider for the label socket while keeping the divider
@@ -549,95 +599,178 @@ def _compartment_floor_bounds(
     )
 
 
-def _build_bowl_scoop(
-    env: _BinEnvelope,
-    ccx: float,
-    ccy: float,
-    req_bowl_r: float,
-    comp_fl_w: float,
-    comp_fl_l: float,
-    cavity_h: float,
-    inner_env_part: Part,
-) -> Part | None:
-    """Return the fill that turns one compartment's floor into a 360° dish."""
-    r_bowl = min(req_bowl_r, min(comp_fl_w, comp_fl_l) * 0.42, cavity_h * 0.75)
-    if r_bowl <= 0.5:
-        return None
+def _bowl_radius_cap(env: _BinEnvelope) -> float:
+    """The largest bowl radius a compartment with upright walls has room for, or 0 when it has none."""
+    size = min(env.comp_w, env.comp_l)
+    return min(size * 0.42, (env.body_h - env.floor_z) * 0.75) if size > 2.5 else 0.0
 
-    # Build the unfilleted lower compartment prism (clipped to tapered inner envelope)
-    prism_h = min(cavity_h, r_bowl + 2.0)
-    with BuildPart() as unfilleted_cav:
-        with BuildSketch(Plane.XY.offset(env.floor_z)):
-            with Locations([(ccx, ccy)]):
-                RectangleRounded(env.comp_w, env.comp_l, env.r_inner)
-        extrude(amount=prism_h)
-        insert(inner_env_part, mode=Mode.INTERSECT)
 
-    # Clipping against the tapered envelope can leave a floor that will not carry the radius
-    # the compartment was sized for, so ask the solid itself what it will take rather than
-    # letting the fillet fail. The common untapered case answers on the first try.
-    bot_edges = unfilleted_cav.part.faces().sort_by(Axis.Z)[0].edges()
-    try:
-        with BuildPart() as filleted_cav:
-            insert(unfilleted_cav.part)
-            fillet(filleted_cav.faces().sort_by(Axis.Z)[0].edges(), radius=r_bowl)
-    except (ValueError, StdFail_NotDone):
-        try:
-            safe_r = unfilleted_cav.part.max_fillet(bot_edges, tolerance=0.05) * 0.95
-        except RuntimeError:
-            return None
-        if safe_r <= 0.5:
-            return None
-        with BuildPart() as filleted_cav:
-            insert(unfilleted_cav.part)
-            fillet(filleted_cav.faces().sort_by(Axis.Z)[0].edges(), radius=safe_r)
+def _max_bowl_radius(params: GridfinityBinParams) -> float:
+    """The bowl radius from which no compartment's floor changes any more."""
+    env = _compute_envelope(params)
+    if env.has_overhang:
+        ramps = replace(params, scoop=_overhang_scoops(params.scoop))
+        return max(_max_scoop_radius(ramps, wall) for wall in _OPPOSITE)
+    return max(0.0, min(_MAX_SCOOP_RADIUS, _floor_step(_bowl_radius_cap(env), 0.5)))
 
-    with BuildPart() as bowl_scoop:
-        insert(unfilleted_cav.part)
-        insert(filleted_cav.part, mode=Mode.SUBTRACT)
 
-    return bowl_scoop.part
+def _overhang_scoops(scoop: ScoopParams) -> ScoopParams:
+    """Return the scoops to build in a bin with an overhang, where a bowl is a ramp against each wall.
+
+    A fillet beside a sloped wall cannot get much larger than the corner radius. Ramps of the same
+    size meet at the corners in a way that OCCT cannot always cut, so the sides are a hair larger.
+    """
+    if scoop.style == "directional":
+        return scoop
+    # Never 0, so that the slider's limit counts all four.
+    radius = max(scoop.bowl_radius, 1e-6)
+    side = radius + 0.01
+    return replace(
+        scoop, style="directional", front_radius=radius, back_radius=radius, left_radius=side, right_radius=side
+    )
+
+
+def _compartment_cavities(params: GridfinityBinParams, env: _BinEnvelope) -> list[Part]:
+    """Return the empty space of every compartment.
+
+    It leaves out what a bowl fills, and with an overhang every scoop: OCCT often fails to join a scoop
+    to a sloped wall it lies exactly on, or to the next scoop, but it cuts one that runs into the wall.
+    """
+    cavity_h = env.body_h - env.floor_z
+    if cavity_h <= 0.0:
+        return []
+    inner_env_part = _create_tapered_inner_envelope(env)
+    centres = _compartment_centres(env, params.dividers.thickness)
+    has_bowl = params.scoop.enabled and params.scoop.style == "bowl" and not env.has_overhang
+    ramps = _overhang_scoops(params.scoop) if env.has_overhang and params.scoop.enabled else None
+    clip = _grow_cavity(env, _SCOOP_BITE)
+    clip_part = _create_tapered_inner_envelope(clip) if ramps is not None else None
+
+    def cavity_at(icx: int, icy: int, ccx: float, ccy: float) -> Part:
+        if len(centres) == 1:
+            cavity = inner_env_part
+        else:
+            with BuildPart() as prism:
+                with BuildSketch(Plane.XY.offset(env.floor_z)):
+                    with Locations([(ccx, ccy)]):
+                        RectangleRounded(env.comp_w, env.comp_l, env.r_inner)
+                extrude(amount=cavity_h)
+                if env.has_overhang:
+                    insert(inner_env_part, mode=Mode.INTERSECT)
+            cavity = prism.part
+        if ramps is not None:
+            with BuildPart() as ramped:
+                insert(cavity)
+                for wall, side in _scoop_sides(env, icx, icy, ccx, ccy).items():
+                    ramp = _build_directional_scoop(clip, ccx, ccy, ramps, wall, side, clip_part)
+                    if ramp is not None:
+                        insert(ramp, mode=Mode.SUBTRACT)
+            return ramped.part
+        radius = min(params.scoop.bowl_radius, _bowl_radius_cap(env)) if has_bowl else 0.0
+        if radius < _MIN_SCOOP_RADIUS:
+            return cavity
+        with BuildPart() as bowl:
+            insert(cavity)
+            fillet(bowl.faces().sort_by(Axis.Z)[0].edges(), radius=radius)
+        return bowl.part
+
+    if env.has_overhang:  # which tapers each outer wall by its own amount
+        return [cavity_at(*centre) for centre in centres]
+    first = cavity_at(*centres[0])
+    _, _, x0, y0 = centres[0]
+    return [first.moved(Location((ccx - x0, ccy - y0, 0.0))) for _, _, ccx, ccy in centres]
+
+
+@dataclass(frozen=True)
+class _ScoopSide:
+    """One wall of a compartment, as a scoop against it sees it."""
+
+    axis: Literal["y", "x"]
+    s: float  # +1 when the inside of the compartment is toward + on the axis
+    corner: float  # where the wall meets the floor
+    slope: float  # how far the wall leans out by the top
+    span: float  # floor from this wall to the opposite one
+
+
+_OPPOSITE = {"front": "back", "back": "front", "left": "right", "right": "left"}
+
+
+def _scoop_sides(env: _BinEnvelope, icx: int, icy: int, ccx: float, ccy: float) -> dict[str, _ScoopSide]:
+    """Return the four walls of a compartment, or none when its floor is too small for a scoop."""
+    x_left, x_right, y_front, y_back = _compartment_floor_bounds(env, icx, icy, ccx, ccy)
+    w, l = x_right - x_left, y_back - y_front
+    if w <= 2.0 or l <= 2.0:
+        return {}
+    return {
+        "front": _ScoopSide("y", 1.0, y_front, max(0.0, y_front - (ccy - env.comp_l / 2.0)), l),
+        "back": _ScoopSide("y", -1.0, y_back, max(0.0, (ccy + env.comp_l / 2.0) - y_back), l),
+        "left": _ScoopSide("x", 1.0, x_left, max(0.0, x_left - (ccx - env.comp_w / 2.0)), w),
+        "right": _ScoopSide("x", -1.0, x_right, max(0.0, (ccx + env.comp_w / 2.0) - x_right), w),
+    }
+
+
+def _scoop_radius_cap(env: _BinEnvelope, scoop: ScoopParams, wall: str, side: _ScoopSide) -> tuple[float, float]:
+    """Return the largest radius that fits against ``side``, and the angle between its wall and the floor."""
+    if side.slope > 1e-4 and env.z_trans > env.floor_z:
+        rise = env.z_trans - env.floor_z
+        alpha = math.atan2(rise, side.slope)
+        wall_length = math.hypot(side.slope, rise)
+    else:
+        alpha = math.pi / 2.0
+        wall_length = env.body_h - env.floor_z - 1.0
+    # Two scoops that face each other share the floor.
+    share = 0.45 if getattr(scoop, f"{_OPPOSITE[wall]}_radius") > 0.0 else 0.65
+    return min(side.span * share, wall_length * 0.95) / math.tan(alpha / 2.0), alpha
+
+
+def _max_scoop_radius(params: GridfinityBinParams, wall: str) -> float:
+    """The radius from which the scoop at ``wall`` grows in no compartment any more."""
+    env = _compute_envelope(params)
+    caps = [0.0]
+    for centre in _compartment_centres(env, params.dividers.thickness):
+        side = _scoop_sides(env, *centre).get(wall)
+        if side is not None:
+            caps.append(_scoop_radius_cap(env, params.scoop, wall, side)[0])
+    return min(_MAX_SCOOP_RADIUS, _floor_step(max(caps), 0.5))
+
+
+def _grow_cavity(env: _BinEnvelope, by: float) -> _BinEnvelope:
+    """Return ``env`` with the cavity and its compartments larger by ``by`` on every side."""
+    return replace(
+        env,
+        inner_w=env.inner_w + 2.0 * by,
+        inner_l=env.inner_l + 2.0 * by,
+        floor_inner_w=env.floor_inner_w + 2.0 * by,
+        floor_inner_l=env.floor_inner_l + 2.0 * by,
+        comp_w=env.comp_w + 2.0 * by,
+        comp_l=env.comp_l + 2.0 * by,
+        r_inner=env.r_inner + by,
+    )
 
 
 def _build_directional_scoop(
     env: _BinEnvelope,
     ccx: float,
     ccy: float,
-    axis: Literal["y", "x"],
-    s: float,
-    wall_corner: float,
-    d_slope: float,
-    comp_floor_span: float,
-    max_frac: float,
-    req_radius: float,
-    cavity_h: float,
-    inner_env_part: Part,
+    scoop: ScoopParams,
+    wall: str,
+    side: _ScoopSide,
+    clip_part: Part | None = None,
 ) -> Part | None:
     """Return the fill that ramps one compartment wall down to its floor."""
-    if d_slope > 1e-4 and env.z_trans > env.floor_z:
-        dz_slope = env.z_trans - env.floor_z
-        alpha = math.atan2(dz_slope, d_slope)
-        wall_seg_len = math.hypot(d_slope, dz_slope)
-    else:
-        alpha = math.pi / 2.0
-        wall_seg_len = cavity_h - 1.0
+    cap, alpha = _scoop_radius_cap(env, scoop, wall, side)
+    sr = min(getattr(scoop, f"{wall}_radius"), cap)
+    if sr < _MIN_SCOOP_RADIUS:
+        return None
 
+    axis, s, wall_corner = side.axis, side.s, side.corner
     tan_half = math.tan(alpha / 2.0)
-    if tan_half <= 1e-4:
-        return None
-
-    max_tan_len = min(comp_floor_span * max_frac, wall_seg_len * 0.95)
-    sr = min(req_radius, max_tan_len / tan_half)
-    if sr <= 0.5:
-        return None
 
     # Avoid exact equal-radius Steinmetz singularity where the horizontal
     # scoop cylinder meets the vertical compartment corner cylinder (r_inner).
     l_tan = sr * tan_half
     if abs(sr - env.r_inner) < 1e-3 or abs(l_tan - env.r_inner) < 1e-3:
         sr -= 1e-3
-        if sr <= 0.5:
-            return None
         l_tan = sr * tan_half
 
     scoop_h = l_tan * math.sin(alpha)
@@ -649,6 +782,8 @@ def _build_directional_scoop(
     wall_top = wall_corner - s * l_tan * math.cos(alpha)
     z_top = env.floor_z + scoop_h
     pad = 1.0
+    # A curve that only touches a sloped wall is easily missed by OCCT, so there it just crosses it.
+    shift = 0.0 if clip_part is None else 0.01
 
     if axis == "y":
         prof_plane = Plane(origin=(ccx, 0.0, 0.0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
@@ -677,160 +812,38 @@ def _build_directional_scoop(
         extrude(amount=half_ext, both=True, mode=Mode.INTERSECT)
 
         with BuildSketch(prof_plane):
-            with Locations([(c_arc, cz_arc)]):
+            with Locations([(c_arc - s * shift, cz_arc - shift)]):
                 Circle(sr)
         extrude(amount=half_ext, both=True, mode=Mode.SUBTRACT)
 
-        if env.has_overhang and env.z_trans > env.floor_z:
-            insert(inner_env_part, mode=Mode.INTERSECT)
+        if clip_part is not None:
+            insert(clip_part, mode=Mode.INTERSECT)
 
     return comp_scoop.part
 
 
 def create_compartment_scoops(params: GridfinityBinParams) -> Part | None:
-    """Build the finger scoops for every compartment, in the chosen style.
+    """Build the finger scoops at the walls of every compartment.
 
-    Matching compartments share one solid that is built once and moved into place, so adding
-    dividers does not add booleans. With an overhang every compartment differs and is built in full.
+    A bowl, and every scoop in a bin with an overhang, is left out of the cavity instead. Otherwise
+    all compartments are the same, so their scoops are built once and moved into place.
     """
-    if not params.scoop.enabled:
-        return None
-
     env = _compute_envelope(params)
-    cavity_h = env.body_h - env.floor_z
-    if cavity_h <= 1.0:
+    if not params.scoop.enabled or params.scoop.style != "directional" or env.has_overhang:
+        return None
+    if env.body_h - env.floor_z <= 1.0:
         return None
 
-    t_div = params.dividers.thickness
-    inner_env_part = _create_tapered_inner_envelope(env)
-    centres = _compartment_centres(env, t_div)
-    scoop_solids: list[Part] = []
-
-    def _reuse_key(icx: int, icy: int) -> tuple[bool, bool] | None:
-        """Return the class of compartments whose scoop is this one's, moved.
-
-        A compartment on the outside of the grid is clipped by the cavity wall, so it is a
-        different solid from an interior one even when the two measure the same; the class
-        records which axes it sits on the edge of. An overhang tapers each outer wall by its
-        own amount, so nothing is shared there and the caller builds every compartment.
-        """
-        if env.has_overhang:
-            return None
-        return (icx in (0, env.cx_count - 1), icy in (0, env.cy_count - 1))
-
-    def _place(proto: Part, at: tuple[float, float], ccx: float, ccy: float) -> Part:
-        """Return ``proto`` moved from its own compartment centre to this one."""
-        return proto.moved(Location((ccx - at[0], ccy - at[1], 0.0)))
-
-    if params.scoop.style == "bowl":
-        req_bowl_r = max(0.0, params.scoop.bowl_radius)
-        if req_bowl_r <= 0.5:
-            return None
-
-        bowl_cache: dict[tuple[bool, bool], tuple[Part, tuple[float, float]]] = {}
-        for icx, icy, ccx, ccy in centres:
-            x_left, x_right, y_front, y_back = _compartment_floor_bounds(env, icx, icy, ccx, ccy)
-            comp_fl_w = x_right - x_left
-            comp_fl_l = y_back - y_front
-            if min(comp_fl_w, comp_fl_l) <= 2.5:
-                continue
-
-            key = _reuse_key(icx, icy)
-            cached = bowl_cache.get(key) if key is not None else None
-            if cached is not None:
-                scoop_solids.append(_place(cached[0], cached[1], ccx, ccy))
-                continue
-
-            part = _build_bowl_scoop(env, ccx, ccy, req_bowl_r, comp_fl_w, comp_fl_l, cavity_h, inner_env_part)
-            if part is None:
-                continue
-            if key is not None:
-                bowl_cache[key] = (part, (ccx, ccy))
-            scoop_solids.append(part)
-
-        if not scoop_solids:
-            return None
-        with BuildPart() as all_bowl_scoops:
-            insert(scoop_solids)
-        return all_bowl_scoops.part
-
-    # Directional mode: independent front (-Y), back (+Y), left (-X), right (+X) scoops
-    r_front = max(0.0, params.scoop.front_radius)
-    r_back = max(0.0, params.scoop.back_radius)
-    r_left = max(0.0, params.scoop.left_radius)
-    r_right = max(0.0, params.scoop.right_radius)
-    if r_front <= 0.0 and r_back <= 0.0 and r_left <= 0.0 and r_right <= 0.0:
-        return None
-
-    active_y_scoops: list[tuple[Literal["front", "back"], float]] = []
-    if r_front > 0.0:
-        active_y_scoops.append(("front", r_front))
-    if r_back > 0.0:
-        active_y_scoops.append(("back", r_back))
-
-    active_x_scoops: list[tuple[Literal["left", "right"], float]] = []
-    if r_left > 0.0:
-        active_x_scoops.append(("left", r_left))
-    if r_right > 0.0:
-        active_x_scoops.append(("right", r_right))
-
-    max_y_frac = 0.45 if len(active_y_scoops) == 2 else 0.65
-    max_x_frac = 0.45 if len(active_x_scoops) == 2 else 0.65
-
-    # One prototype per (compartment class, wall side).
-    protos: dict[tuple[tuple[bool, bool], str], tuple[Part, tuple[float, float]]] = {}
-
-    for icx, icy, ccx, ccy in centres:
-        x_left, x_right, y_front, y_back = _compartment_floor_bounds(env, icx, icy, ccx, ccy)
-        comp_floor_w = x_right - x_left
-        comp_floor_l = y_back - y_front
-        if comp_floor_w <= 2.0 or comp_floor_l <= 2.0:
-            continue
-
-        sides: list[tuple[str, Literal["y", "x"], float, float, float, float, float, float]] = []
-        for wall_side, req_radius in active_y_scoops:
-            if wall_side == "front":
-                s = 1.0  # Interior is in +Y direction from front wall
-                corner = y_front
-                slope = max(0.0, y_front - (ccy - env.comp_l / 2.0))
-            else:
-                s = -1.0  # Interior is in -Y direction from back wall
-                corner = y_back
-                slope = max(0.0, (ccy + env.comp_l / 2.0) - y_back)
-            sides.append((wall_side, "y", s, corner, slope, comp_floor_l, max_y_frac, req_radius))
-        for wall_side, req_radius in active_x_scoops:
-            if wall_side == "left":
-                s = 1.0  # Interior is in +X direction from left wall
-                corner = x_left
-                slope = max(0.0, x_left - (ccx - env.comp_w / 2.0))
-            else:
-                s = -1.0  # Interior is in -X direction from right wall
-                corner = x_right
-                slope = max(0.0, (ccx + env.comp_w / 2.0) - x_right)
-            sides.append((wall_side, "x", s, corner, slope, comp_floor_w, max_x_frac, req_radius))
-
-        cls = _reuse_key(icx, icy)
-        for wall_side, axis, s, corner, slope, span, max_frac, req_radius in sides:
-            cached = protos.get((cls, wall_side)) if cls is not None else None
-            if cached is not None:
-                scoop_solids.append(_place(cached[0], cached[1], ccx, ccy))
-                continue
-
-            part = _build_directional_scoop(
-                env, ccx, ccy, axis, s, corner, slope, span, max_frac, req_radius, cavity_h, inner_env_part
-            )
-            if part is None:
-                continue
-            if cls is not None:
-                protos[(cls, wall_side)] = (part, (ccx, ccy))
-            scoop_solids.append(part)
-
-    if not scoop_solids:
+    centres = _compartment_centres(env, params.dividers.thickness)
+    icx, icy, x0, y0 = centres[0]
+    sides = _scoop_sides(env, icx, icy, x0, y0).items()
+    built = [_build_directional_scoop(env, x0, y0, params.scoop, wall, side) for wall, side in sides]
+    scoops = [scoop for scoop in built if scoop is not None]
+    if not scoops:
         return None
 
     with BuildPart() as all_scoops:
-        insert(scoop_solids)
-
+        insert([scoop.moved(Location((ccx - x0, ccy - y0, 0.0))) for _, _, ccx, ccy in centres for scoop in scoops])
     return all_scoops.part
 
 
@@ -846,6 +859,25 @@ def _compartment_y_spans(params: GridfinityBinParams, env: _BinEnvelope) -> list
         y_front = y0 + icy * (env.comp_l + t_div)
         spans.append((y_front, y_front + env.comp_l))
     return spans
+
+
+def _label_room(params: GridfinityBinParams, env: _BinEnvelope) -> LabelRoom:
+    """Describe the inside of the bin to the label holder."""
+    t_div = params.dividers.thickness
+    row_x_min = env.top_cx - env.inner_w / 2.0
+    return LabelRoom(
+        grid_x=env.gx,
+        unit_size=env.pitch_xy,
+        wall_thickness=params.core.wall_thickness,
+        z_top=env.body_h,
+        floor_z=env.floor_z,
+        row_x_min=row_x_min,
+        row_x_max=env.top_cx + env.inner_w / 2.0,
+        top_cx=env.top_cx,
+        compartment_y_spans=_compartment_y_spans(params, env),
+        divider_x_locs=[row_x_min + i * env.comp_w + (i - 0.5) * t_div for i in range(1, env.cx_count)],
+        divider_thickness=t_div,
+    )
 
 
 def _bin_label_slot_cutouts(params: GridfinityBinParams, env: _BinEnvelope) -> Part | None:
@@ -868,29 +900,8 @@ def create_label_holders(params: GridfinityBinParams) -> Part | None:
         return None
 
     env = _compute_envelope(params)
-    t_div = params.dividers.thickness
-    row_x_min = env.top_cx - env.inner_w / 2.0
-    row_x_max = env.top_cx + env.inner_w / 2.0
-
-    divider_x_locs: list[float] = []
-    if env.cx_count > 1:
-        for icx in range(1, env.cx_count):
-            divider_x_locs.append(row_x_min + icx * env.comp_w + (icx - 0.5) * t_div)
-
     return create_gridfinity_label_holder(
-        params.label,
-        grid_x=env.gx,
-        unit_size=env.pitch_xy,
-        wall_thickness=params.core.wall_thickness,
-        z_top=env.body_h,
-        floor_z=env.floor_z,
-        row_x_min=row_x_min,
-        row_x_max=row_x_max,
-        top_cx=env.top_cx,
-        compartment_y_spans=_compartment_y_spans(params, env),
-        divider_x_locs=divider_x_locs,
-        divider_thickness=t_div,
-        inner_envelope=_create_tapered_inner_envelope(env),
+        params.label, **vars(_label_room(params, env)), inner_envelope=_create_tapered_inner_envelope(env)
     )
 
 
