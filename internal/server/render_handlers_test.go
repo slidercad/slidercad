@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -366,7 +367,7 @@ class Handler(StubHandler):
 }
 
 // newLayoutServer serves lib/clamp from a stub worker that answers with the request it got, except for
-// the layout "broken", which fails.
+// the layout "broken", which fails, and "again", whose files are there already.
 func newLayoutServer(t *testing.T, dialogs DesktopDialogs, exportDir string) *Server {
 	t.Helper()
 	pyExe := findTestPython(t)
@@ -388,6 +389,8 @@ class Handler(StubHandler):
             return self.send_json({"ok": False, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum"}, 500)
         if "Nut" in body.get("parts", []):
             return self.send_json({"ok": False, "error": "No part named 'Nut'"}, 400)
+        if body.get("layout") == "again" and not body.get("replace_existing"):
+            return self.send_json({"ok": False, "error": "already there", "existing": ["clamp_jaw.stl"]}, 409)
         if action == "export" and "output_dir" in body:
             files = [{"part": p, "path": json.dumps(body), "size": 7} for p in body.get("parts", ["Jaw", "Lug"])]
             return self.send_json({"ok": True, "output_dir": body["output_dir"], "files": files})
@@ -490,6 +493,36 @@ func TestExportLayoutToTheDesktop(t *testing.T) {
 	export(`{"format":"stl","params":{},"layout":"mill_back"}`, http.StatusOK)
 	if dialogs.lastSave != "clamp_mill_back.stl" {
 		t.Fatalf("a layout was saved as %q", dialogs.lastSave)
+	}
+}
+
+func TestExportAsksBeforeReplacingFiles(t *testing.T) {
+	dialogs := &stubDialogs{dirPath: filepath.Join(t.TempDir(), "prints")}
+	srv := newLayoutServer(t, dialogs, t.TempDir())
+	export := func() map[string]any {
+		t.Helper()
+		body := `{"format":"stl","params":{},"layout":"again","separate_files":true}`
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body, http.StatusOK)
+	}
+
+	if got := export(); got["cancelled"] != true || got["files"] != nil {
+		t.Fatalf("keeping the files answered %v", got)
+	}
+	dialogs.confirm = true
+	if got := export(); got["cancelled"] != false || len(got["files"].([]any)) != 2 {
+		t.Fatalf("replacing the files answered %v", got)
+	}
+	question := "This file is already in prints:\n\nclamp_jaw.stl"
+	if want := []string{question, question}; !slices.Equal(dialogs.questions, want) {
+		t.Fatalf("asked %q, want %q", dialogs.questions, want)
+	}
+}
+
+func TestReplaceQuestionNamesTheFirstFiles(t *testing.T) {
+	files := []string{"a.stl", "b.stl", "c.stl", "d.stl", "e.stl", "f.stl", "g.stl"}
+	want := "These files are already in out:\n\na.stl\nb.stl\nc.stl\nd.stl\ne.stl\nand 2 more"
+	if got := replaceQuestion(files, filepath.Join("some", "out")); got != want {
+		t.Fatalf("replaceQuestion = %q, want %q", got, want)
 	}
 }
 

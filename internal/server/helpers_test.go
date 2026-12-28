@@ -346,6 +346,8 @@ type stubDialogs struct {
 	savePath     string
 	lastSaveDir  string
 	lastSave     string
+	confirm      bool
+	questions    []string
 }
 
 func (d *stubDialogs) ChooseDirectory(title, startDir string) (string, error) {
@@ -367,6 +369,11 @@ func (d *stubDialogs) SaveFile(title, defaultDir, defaultFilename, filterName, f
 	d.lastSaveDir = defaultDir
 	d.lastSave = defaultFilename
 	return d.savePath, d.saveErr
+}
+
+func (d *stubDialogs) Confirm(title, message, action string) bool {
+	d.questions = append(d.questions, message)
+	return d.confirm
 }
 
 type stubWindow struct {

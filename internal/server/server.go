@@ -34,11 +34,13 @@ const (
 
 // DesktopDialogs abstracts native OS file/folder dialogs so internal/server
 // has zero dependency on Wails and can run identically as a standalone web server.
-// Each returns "" when the user cancels.
+// Those that choose a path return "" when the user cancels.
 type DesktopDialogs interface {
 	ChooseDirectory(title, startDir string) (string, error)
 	ChooseFile(title, startDir string) (string, error)
 	SaveFile(title, defaultDir, defaultFilename, filterName, filterPattern string) (string, error)
+	// Confirm asks whether to go ahead, with a button called action beside Cancel. Closing it is a no.
+	Confirm(title, message, action string) bool
 }
 
 // DesktopWindow abstracts native frameless window controls so internal/server

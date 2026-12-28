@@ -320,6 +320,22 @@ def test_one_file_per_part(state: WorkerState, written: None, tmp_path: Path) ->
     _refused(400, lambda: state.export(ID, VALUES, "stl", output_dir=str(out)))
 
 
+def test_part_files_replace_others_only_when_told_to(state: WorkerState, written: None, tmp_path: Path) -> None:
+    lug = tmp_path / "clamp_20_lug.stl"
+    lug.write_text("mine", encoding="utf-8")
+    options: dict[str, Any] = {"layout": "print_flat", "separate_files": True, "output_dir": str(tmp_path)}
+    with pytest.raises(errors.HttpError) as refused:
+        state.export(ID, VALUES, "stl", **options)
+    assert (refused.value.status, refused.value.extra) == (409, {"existing": ["clamp_20_lug.stl"]})
+    assert lug.read_text(encoding="utf-8") == "mine" and list(tmp_path.glob("*.stl")) == [lug]
+
+    # Only the parts that are exported count.
+    state.export(ID, VALUES, "stl", parts=["Jaw"], **options)
+    assert lug.read_text(encoding="utf-8") == "mine"
+    state.export(ID, VALUES, "stl", replace_existing=True, **options)
+    assert lug.read_bytes() == b"lug@0"
+
+
 def test_part_files_have_names_of_their_own() -> None:
     items = [(name, None) for name in ("clip", "clip_2", "Clip", "Top / Lid", "???")]
     assert list(export.part_filenames("box", items, "stl").values()) == [
@@ -370,6 +386,11 @@ def test_the_api_takes_layouts(
         assert (status, headers["content-type"], raw[:2]) == (200, "application/zip", b"PK")
         out = str(tmp_path / "out")
         assert len(answer("export", format="stl", separate_files=True, output_dir=out)["files"]) == 2
+
+        again = {"format": "stl", "separate_files": True, "output_dir": out}
+        status, _, raw = post("export", **again)
+        assert (status, len(json.loads(raw)["existing"])) == (409, 2)
+        assert len(answer("export", replace_existing=True, **again)["files"]) == 2
 
         named = {"format": "stl", "layout": "print_flat", "separate_files": True, "stem_override": "mine"}
         files = answer("export", output_dir=out, **named)["files"]

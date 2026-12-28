@@ -286,6 +286,9 @@ type ExportOptions struct {
 	// SeparateFiles gives each part a file of its own, in OutputDir or else in a zip.
 	SeparateFiles bool   `json:"separate_files,omitempty"`
 	OutputDir     string `json:"output_dir,omitempty"`
+	// ReplaceExisting lets separate files replace those already in OutputDir. Without it such an export
+	// writes nothing and fails with an ExportError that names them.
+	ReplaceExisting bool `json:"replace_existing,omitempty"`
 	// StemOverride starts the names of separate files, in place of the model's own name for the export.
 	StemOverride string `json:"stem_override,omitempty"`
 }

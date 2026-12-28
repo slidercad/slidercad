@@ -119,7 +119,12 @@ def run(args: argparse.Namespace) -> int:
                 for fmt in formats:
                     where: dict[str, Any] = {"output_path": str(out_dir / f"{stem}.{fmt}")}
                     if args.separate:
-                        where = {"separate_files": True, "output_dir": str(out_dir), "stem_override": stem}
+                        where = {
+                            "separate_files": True,
+                            "output_dir": str(out_dir),
+                            "replace_existing": True,
+                            "stem_override": stem,
+                        }
                     info, _ = state.export(model_id, params_dict, fmt, quality=args.quality, **where, **what)
                     assert info is not None  # it was told where to write
                     for written in info["files"] if args.separate else [info]:

@@ -919,6 +919,7 @@ class WorkerState:
         parts: list[str] | None = None,
         separate_files: bool = False,
         output_dir: str = "",
+        replace_existing: bool = False,
         stem_override: str = "",
     ) -> tuple[dict[str, Any] | None, bytes | None]:
         """Export the model as `fmt`: its assembled parts, or the export layout called `layout`.
@@ -927,8 +928,9 @@ class WorkerState:
         (info, None); otherwise returns (None, file bytes) for Go to stream.
 
         With `separate_files`, each part gets a file of its own, named after the export and the part. They go
-        in `output_dir`, or without one are returned as the bytes of a zip. `stem_override` replaces the name
-        of the export in theirs.
+        in `output_dir`, or without one are returned as the bytes of a zip. Files that are already in
+        `output_dir` are only replaced with `replace_existing`; without it nothing is written and the 409
+        names them as `existing`. `stem_override` replaces the name of the export in theirs.
         """
         fmt_lower = str(fmt or "").strip().lower().lstrip(".")
         if fmt_lower not in export.ALLOWED_EXPORT_FORMATS:
@@ -963,6 +965,11 @@ class WorkerState:
                     raise ValueError("No geometry to export.")
                 if output_dir:
                     folder = Path(output_dir).expanduser().resolve()
+                    existing = [filenames[name] for name, _ in selected if (folder / filenames[name]).exists()]
+                    if existing and not replace_existing:
+                        raise errors.HttpError(
+                            409, f"Already in {folder}: {', '.join(existing)}", extra={"existing": existing}
+                        )
                     folder.mkdir(parents=True, exist_ok=True)
                     files = []
                     for name, shape in selected:

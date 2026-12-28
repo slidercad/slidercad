@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -406,9 +407,33 @@ func (s *Server) exportToChosen(
 		return nil, false
 	}
 	resp, err := s.worker.ExportToPath(r.Context(), modelID, params, opts)
+	var refused *worker.ExportError
+	if errors.As(err, &refused) && len(refused.Existing) > 0 {
+		// The save dialog asks this itself, but one that picks a folder cannot know what goes in it.
+		if !s.dialogs.Confirm("Replace Files?", replaceQuestion(refused.Existing, chosen), "Replace") {
+			writeJSON(w, http.StatusOK, exportResponse{OK: true, Cancelled: true})
+			return nil, false
+		}
+		opts.ReplaceExisting = true
+		resp, err = s.worker.ExportToPath(r.Context(), modelID, params, opts)
+	}
 	if err != nil {
 		writeExportError(w, err)
 		return nil, false
 	}
 	return resp, true
+}
+
+// replaceQuestion asks whether an export may replace files, which are in folder. It names the first few.
+func replaceQuestion(files []string, folder string) string {
+	const most = 5
+	named := strings.Join(files[:min(len(files), most)], "\n")
+	if more := len(files) - most; more > 0 {
+		named += fmt.Sprintf("\nand %d more", more)
+	}
+	are := "These files are"
+	if len(files) == 1 {
+		are = "This file is"
+	}
+	return fmt.Sprintf("%s already in %s:\n\n%s", are, filepath.Base(folder), named)
 }

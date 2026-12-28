@@ -352,6 +352,8 @@ type ExportError struct {
 	// Status is the worker's HTTP status.
 	Status  int
 	Message string
+	// Existing are the names of the files the export would replace, when that is why it was refused.
+	Existing []string
 	ErrorDetail
 }
 
@@ -367,14 +369,17 @@ func (m *Manager) export(ctx context.Context, modelID string, params map[string]
 		return raw, nil
 	}
 	var failure struct {
-		Error string `json:"error"`
+		Error    string   `json:"error"`
+		Existing []string `json:"existing"`
 		ErrorDetail
 	}
 	_ = json.Unmarshal(raw, &failure)
 	if failure.Error == "" {
 		failure.Error = fmt.Sprintf("export failed (HTTP %d)", status)
 	}
-	return nil, &ExportError{Status: status, Message: failure.Error, ErrorDetail: failure.ErrorDetail}
+	return nil, &ExportError{
+		Status: status, Message: failure.Error, Existing: failure.Existing, ErrorDetail: failure.ErrorDetail,
+	}
 }
 
 // ExportToPath exports a model to opts.OutputPath, or to opts.OutputDir with a file for each part.
