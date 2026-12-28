@@ -97,14 +97,16 @@ export class ApiRequestError extends Error {
 	code?: string;
 	traceback?: string;
 	summary?: string;
+	stage?: string;
 
-	constructor(message: string, status: number, code?: string, traceback?: string, summary?: string) {
+	constructor(message: string, status: number, code?: string, traceback?: string, summary?: string, stage?: string) {
 		super(message);
 		this.name = 'ApiRequestError';
 		this.status = status;
 		this.code = code;
 		this.traceback = traceback;
 		this.summary = summary;
+		this.stage = stage;
 	}
 }
 
@@ -129,6 +131,7 @@ function readFailure(text: string): Partial<Omit<ErrorResponse, 'ok'>> {
 		code: textOf('code'),
 		traceback: textOf('traceback'),
 		summary: textOf('summary'),
+		stage: textOf('stage'),
 	};
 }
 
@@ -137,9 +140,9 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
 	const res = await send(method, url, body, signal);
 	const text = await res.text();
 	if (!res.ok) {
-		const { error, code, traceback, summary } = readFailure(text);
+		const { error, code, traceback, summary, stage } = readFailure(text);
 		const message = error || (text ? `HTTP ${res.status}: ${text}` : `Request failed (${res.status})`);
-		throw new ApiRequestError(message, res.status, code, traceback, summary);
+		throw new ApiRequestError(message, res.status, code, traceback, summary, stage);
 	}
 	if (!text) return undefined as T;
 	try {
@@ -302,15 +305,19 @@ export function getModel(modelId: string): Promise<ModelDetailResponse & Result>
 	return get(modelUrl(modelId));
 }
 
-/** Builds a model, along with its reference geometry unless `includePreview` is false. */
+/**
+ * Builds a model, along with its reference geometry unless `includePreview` is false. `layout` is the key of
+ * the export layout to draw, '' for the assembled parts.
+ */
 export function renderModel(
 	modelId: string,
 	params: ParamsRecord,
 	signal?: AbortSignal,
 	includePreview = true,
+	layout = '',
 ): Promise<RenderResponse> {
 	const preview = includePreview ? {} : { include_preview: false };
-	const render = { params, ...preview } satisfies RenderRequest;
+	const render = { params, ...preview, ...(layout ? { layout } : {}) } satisfies RenderRequest;
 	return post(modelUrl(modelId, '/render'), render, signal);
 }
 
@@ -356,7 +363,9 @@ export async function exportModel(
 	}
 	const blob = await res.blob();
 	const safeStem = (options.filename?.trim() || modelId).replace(/[/:\\]+/g, '_');
-	const filename = parseContentDispositionFilename(res.headers.get('Content-Disposition'), `${safeStem}.${format}`);
+	const extension = options.separate_files ? 'zip' : format;
+	const fallback = `${safeStem}.${extension}`;
+	const filename = parseContentDispositionFilename(res.headers.get('Content-Disposition'), fallback);
 	downloadBlob(blob, filename);
 	return { ok: true, cancelled: false, path: filename, size: blob.size };
 }

@@ -264,11 +264,15 @@ func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, err
 }
 
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
-// and JSON response body without unmarshaling or re-marshaling large geometry buffers.
-func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool) (int, []byte, error) {
+// and JSON response body without unmarshaling or re-marshaling large geometry buffers. An empty
+// layout is the assembled parts.
+func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool, layout string) (int, []byte, error) {
 	payload := map[string]any{"params": orEmpty(params)}
 	if !includePreview {
 		payload["include_preview"] = false
+	}
+	if layout != "" {
+		payload["layout"] = layout
 	}
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "render"), payload)
 }
@@ -280,10 +284,14 @@ func (m *Manager) DynamicRaw(ctx context.Context, modelID string, params map[str
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "dynamic"), payload)
 }
 
-// ExportName asks the worker what to call an export of modelID with params. stem is empty when the
+// ExportName asks the worker what to call an export of modelID's layout with params. stem is empty when the
 // worker has no name to give, as for a model that does not load.
-func (m *Manager) ExportName(ctx context.Context, modelID string, params map[string]any) (stem, libraryID string, err error) {
-	out, err := fetch[ExportNameResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export-name"), map[string]any{"params": params})
+func (m *Manager) ExportName(ctx context.Context, modelID string, params map[string]any, layout string) (stem, libraryID string, err error) {
+	payload := map[string]any{"params": params}
+	if layout != "" {
+		payload["layout"] = layout
+	}
+	out, err := fetch[ExportNameResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export-name"), payload)
 	if err != nil {
 		return "", "", err
 	}
@@ -339,20 +347,52 @@ type exportRequest struct {
 	ExportOptions
 }
 
-// ExportToPath exports a model to opts.OutputPath.
-func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) (*ExportResponse, error) {
-	return fetch[ExportResponse](ctx, m, http.MethodPost, modelRoute(modelID, "export"), exportRequest{orEmpty(params), opts})
+// ExportError is an export the worker refused, or that failed in the model's own code.
+type ExportError struct {
+	// Status is the worker's HTTP status.
+	Status  int
+	Message string
+	ErrorDetail
 }
 
-// ExportBytes exports a model and returns the file's contents.
-func (m *Manager) ExportBytes(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
-	opts.OutputPath = ""
+func (e *ExportError) Error() string { return e.Message }
+
+// export asks the worker for an export and returns its answer, or an *ExportError when that is a failure.
+func (m *Manager) export(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
 	status, raw, err := m.request(ctx, http.MethodPost, modelRoute(modelID, "export"), exportRequest{orEmpty(params), opts})
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("export failed (HTTP %d): %s", status, raw)
+	if status == http.StatusOK {
+		return raw, nil
 	}
-	return raw, nil
+	var failure struct {
+		Error string `json:"error"`
+		ErrorDetail
+	}
+	_ = json.Unmarshal(raw, &failure)
+	if failure.Error == "" {
+		failure.Error = fmt.Sprintf("export failed (HTTP %d)", status)
+	}
+	return nil, &ExportError{Status: status, Message: failure.Error, ErrorDetail: failure.ErrorDetail}
+}
+
+// ExportToPath exports a model to opts.OutputPath, or to opts.OutputDir with a file for each part.
+func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) (*ExportResponse, error) {
+	raw, err := m.export(ctx, modelID, params, opts)
+	if err != nil {
+		return nil, err
+	}
+	out := new(ExportResponse)
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, fmt.Errorf("read the worker's answer to an export: %w", err)
+	}
+	return out, nil
+}
+
+// ExportBytes exports a model and returns the contents of the file, or of a zip when each part gets
+// its own.
+func (m *Manager) ExportBytes(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
+	opts.OutputPath, opts.OutputDir = "", ""
+	return m.export(ctx, modelID, params, opts)
 }

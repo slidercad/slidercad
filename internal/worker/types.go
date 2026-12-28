@@ -216,9 +216,22 @@ type ParamField struct {
 	Dynamic []DynamicKey `json:"dynamic,omitempty"`
 }
 
+// LayoutInfo is one of a model's export layouts: its parts as one machine wants them.
+//
+//ts:export
+type LayoutInfo struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	// Arrange says whether SliderCAD sets the parts on the bed, or leaves them where the layout does.
+	Arrange bool `json:"arrange"`
+}
+
 // ErrorDetail is what the worker adds to a failure beyond its message: the Python
-// traceback, and a plain-words summary when the failure is a recognised geometry error.
+// traceback, a plain-words summary when the failure is a recognised geometry error, and
+// the stage that failed when it was not the build itself ("layout" for an export layout).
 type ErrorDetail struct {
+	Stage     string `json:"stage,omitempty"`
 	Traceback string `json:"traceback,omitempty"`
 	Summary   string `json:"summary,omitempty"`
 }
@@ -228,7 +241,9 @@ type SchemaResponse struct {
 	Model    ModelInfo      `json:"model"`
 	Fields   []ParamField   `json:"fields"`
 	Defaults map[string]any `json:"defaults"`
-	Error    string         `json:"error,omitempty"`
+	// Layouts are the model's export layouts, in the order it defines them.
+	Layouts []LayoutInfo `json:"layouts,omitempty"`
+	Error   string       `json:"error,omitempty"`
 	ErrorDetail
 }
 
@@ -238,21 +253,41 @@ type ExportNameResponse struct {
 	LibraryID      string `json:"library_id,omitempty"`
 }
 
+// ExportResponse says where an export went: Path and Size for a single file, OutputDir and Files
+// when each part got its own.
 type ExportResponse struct {
-	OK    bool   `json:"ok"`
-	Path  string `json:"path,omitempty"`
-	Size  int64  `json:"size,omitempty"`
-	Error string `json:"error,omitempty"`
-	ErrorDetail
+	OK        bool           `json:"ok"`
+	Path      string         `json:"path,omitempty"`
+	Size      int64          `json:"size,omitempty"`
+	OutputDir string         `json:"output_dir,omitempty"`
+	Files     []ExportedFile `json:"files,omitempty"`
 }
 
-// ExportOptions configures CAD export format, destination, and tessellation quality.
+// ExportedFile is the file one part was exported to.
+//
+//ts:export
+type ExportedFile struct {
+	Part string `json:"part"`
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+// ExportOptions configures what an export holds, its format, destination, and tessellation quality.
 type ExportOptions struct {
 	Format            string   `json:"format"`
 	OutputPath        string   `json:"output_path,omitempty"`
 	Quality           string   `json:"quality,omitempty"`
 	LinearDeflection  *float64 `json:"linear_deflection,omitempty"`
 	AngularDeflection *float64 `json:"angular_deflection,omitempty"`
+	// Layout is the key of the export layout, empty for the assembled parts.
+	Layout string `json:"layout,omitempty"`
+	// Parts are the names of the parts to export, nil for all of them.
+	Parts []string `json:"parts,omitempty"`
+	// SeparateFiles gives each part a file of its own, in OutputDir or else in a zip.
+	SeparateFiles bool   `json:"separate_files,omitempty"`
+	OutputDir     string `json:"output_dir,omitempty"`
+	// StemOverride starts the names of separate files, in place of the model's own name for the export.
+	StemOverride string `json:"stem_override,omitempty"`
 }
 
 //ts:export

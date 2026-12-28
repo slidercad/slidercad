@@ -236,6 +236,7 @@ describe('StudioState', () => {
 				model: spec,
 				fields: [field('diameter'), field('thickness')],
 				defaults: {},
+				layouts: [],
 				presets: [
 					{
 						key: 'disc_6x2',
@@ -914,6 +915,7 @@ describe('StudioState', () => {
 			{ width: 25 },
 			expect.any(AbortSignal),
 			true,
+			'',
 		);
 	});
 });
@@ -1010,7 +1012,13 @@ describe('StudioState agent skill update badge', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
 		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/lug' } });
 		await state.selectModel('lib/lug');
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 20 }, expect.any(AbortSignal), false);
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+			'lib/lug',
+			{ width: 20 },
+			expect.any(AbortSignal),
+			false,
+			'',
+		);
 
 		mockApi.renderModel.mockResolvedValueOnce({
 			ok: true,
@@ -1020,7 +1028,13 @@ describe('StudioState agent skill update badge', () => {
 		state.toggleShowReference();
 		await vi.waitFor(() => expect(state.referencePartIds).toEqual(['/lug/Reference']));
 		expect(state.showReference).toBe(true);
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 20 }, expect.any(AbortSignal), true);
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+			'lib/lug',
+			{ width: 20 },
+			expect.any(AbortSignal),
+			true,
+			'',
+		);
 
 		// Subsequent toggle off/on stays GPU-side with no extra render call.
 		state.toggleShowReference();
@@ -1071,7 +1085,13 @@ describe('StudioState agent skill update badge', () => {
 		resolveInFlight({ ok: true, shapes: { id: '/lug' } });
 		await vi.waitFor(() => expect(state.rendering).toBe(false));
 		expect(state.referencePartIds).toEqual(['/lug/Ref']);
-		expect(mockApi.renderModel).toHaveBeenLastCalledWith('lib/lug', { width: 30 }, expect.any(AbortSignal), true);
+		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
+			'lib/lug',
+			{ width: 30 },
+			expect.any(AbortSignal),
+			true,
+			'',
+		);
 	});
 
 	it('clears stale referencePartIds when a render returns ok: false', async () => {
@@ -2187,6 +2207,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		const detail: ModelDetailResponse = {
 			ok: true,
 			model: modelWithComp,
+			layouts: [],
 			fields: [
 				{
 					name: 'tab',
@@ -2317,6 +2338,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 					],
 				},
 			},
+			layouts: [],
 			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 			preferred_key: '',
 		} satisfies ModelDetailResponse);
@@ -2507,6 +2529,199 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 			await flush();
 			expect(state.dynamicState).toEqual({});
 		});
+	});
+});
+
+describe('StudioState export layouts', () => {
+	const PRINT = { key: 'print_flat', label: '3D print', description: 'On the bed.', arrange: true };
+	const MILL = { key: 'mill_back', label: 'Mill, side 2', description: '', arrange: false };
+	const clamp = makeModel('lib/clamp', { has_preview: true });
+	const box = makeModel('lib/box');
+	const withLayouts = (layouts = [PRINT, MILL], width = 20) => ({ ...makeDetail(clamp, width), layouts });
+	let state: StudioState;
+
+	/** Builds as the worker does: the first layout has the plain file name, and `failing` ones raise. */
+	const failing = new Set<string>();
+	function answerRender(_id: string, _params: unknown, _signal: unknown, _preview: boolean, layout: string) {
+		if (failing.has(layout)) {
+			return Promise.reject(new ApiRequestError('no such side', 422, 'model_build_error', 'tb', 'sum', 'layout'));
+		}
+		const suffix = { '': '_assembled', print_flat: '' }[layout] ?? `_${layout}`;
+		return Promise.resolve({
+			ok: true,
+			shapes: { id: `/clamp/${layout}` },
+			has_preview: true,
+			export_filename: `clamp${suffix}`,
+			parts: layout === 'mill_back' ? ['Jaw'] : ['Jaw', 'Lug'],
+		});
+	}
+	const lastRender = () => mockApi.renderModel.mock.lastCall!.slice(3);
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		failing.clear();
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [clamp, box] });
+		mockApi.getModel.mockImplementation(async (id: string) =>
+			id === clamp.id ? withLayouts() : makeDetail(box, 10),
+		);
+		mockApi.renderModel.mockImplementation(answerRender);
+		state = new StudioState();
+		state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }] };
+		state.attachViewport(makeViewport());
+		await state.selectModel(clamp.id);
+	});
+
+	afterEach(() => {
+		state.destroy();
+		mockApi.listModels.mockReset();
+		mockApi.getModel.mockReset();
+		mockApi.renderModel.mockReset();
+	});
+
+	it('opens assembled, and shows a layout without its reference geometry or a change to the values', async () => {
+		expect(state.layouts).toEqual([PRINT, MILL]);
+		expect(state.activeLayout).toBe('');
+		expect(lastRender()).toEqual([true, '']);
+		expect(state.renderParts).toEqual(['Jaw', 'Lug']);
+		expect(state.openModelReport).not.toHaveProperty('layout');
+
+		state.setExportFilename('mine');
+		state.selectLayout('mill_back');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(lastRender()).toEqual([false, 'mill_back']);
+		expect(state.renderParts).toEqual(['Jaw']);
+		expect(state.exportFilename).toBe('clamp_mill_back');
+		expect(state.openModelReport.layout).toBe('mill_back');
+		expect([state.paramsModified, state.canUndo]).toEqual([false, false]);
+
+		state.selectLayout('no_such_layout');
+		expect(state.activeLayout).toBe('mill_back');
+		state.selectLayout('');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(lastRender()).toEqual([true, '']);
+	});
+
+	it('keeps the error of a layout to that layout', async () => {
+		failing.add('mill_back');
+		state.selectLayout('mill_back');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.hasMesh).toBe(false);
+		expect(state.modelFailure).toMatchObject({ stage: 'layout', message: 'no such side', summary: 'sum' });
+		expect(state.openModelReport).toMatchObject({
+			layout: 'mill_back',
+			error: { stage: 'layout', message: 'no such side', summary: 'sum', traceback: 'tb' },
+		});
+		expect(state.activeModelBroken).toBe(false);
+
+		state.selectLayout('');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.modelFailure).toBeNull();
+		expect(state.hasMesh).toBe(true);
+		expect(state.openModelReport).not.toHaveProperty('error');
+	});
+
+	it('drops a build of the layout that was on screen before', async () => {
+		let finish!: (build: RenderResponse) => void;
+		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+		state.selectLayout('mill_back');
+		state.selectLayout('print_flat');
+		finish({ ok: true, export_filename: 'late', parts: ['Late'] });
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.exportFilename).toBe('clamp');
+		expect(state.renderParts).toEqual(['Jaw', 'Lug']);
+	});
+
+	it('goes back to assembled for another model', async () => {
+		state.selectLayout('print_flat');
+		await state.selectModel(box.id);
+		expect([state.activeLayout, state.layouts]).toEqual(['', []]);
+		expect(lastRender()).toEqual([true, '']);
+
+		await state.selectModel(clamp.id);
+		state.selectLayout('print_flat');
+		state.clearActiveModel();
+		expect([state.activeLayout, state.layouts]).toEqual(['', []]);
+	});
+
+	it('stays on a layout through a reload of its file, until the file has lost it', async () => {
+		state.selectLayout('mill_back');
+		await state.handleFileChanged('/lib/clamp/clamp.py');
+		expect(state.activeLayout).toBe('mill_back');
+		expect(lastRender()).toEqual([false, 'mill_back']);
+
+		mockApi.getModel.mockResolvedValueOnce(withLayouts([PRINT]));
+		await state.handleFileChanged('/lib/clamp/clamp.py');
+		expect(state.activeLayout).toBe('');
+		expect(state.layouts).toEqual([PRINT]);
+		expect(lastRender()).toEqual([true, '']);
+	});
+
+	it('looks up a layout for an export once, and leaves the 3D view alone', async () => {
+		const { status } = state;
+		expect(await state.resolveLayoutExportInfo('')).toEqual({
+			parts: ['Jaw', 'Lug'],
+			exportFilename: 'clamp_assembled',
+		});
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(1);
+
+		const mill = { parts: ['Jaw'], exportFilename: 'clamp_mill_back' };
+		expect(await state.resolveLayoutExportInfo('mill_back')).toEqual(mill);
+		expect(await state.resolveLayoutExportInfo('mill_back')).toEqual(mill);
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(2);
+		expect(lastRender()).toEqual([false, 'mill_back']);
+		expect(state.status).toEqual(status);
+		expect([state.activeLayout, state.exportFilename]).toEqual(['', 'clamp_assembled']);
+
+		failing.add('print_flat');
+		await expect(state.resolveLayoutExportInfo('print_flat')).rejects.toMatchObject({ stage: 'layout' });
+		expect(state.status).toEqual(status);
+
+		// Other values can have other parts, and so can a changed file.
+		state.updateParam('width', 30, 'immediate');
+		await state.resolveLayoutExportInfo('mill_back');
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(5);
+		await state.handleFileChanged('/lib/clamp/clamp.py');
+		await state.resolveLayoutExportInfo('mill_back');
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(7);
+	});
+
+	it('looks up a layout after the build on its way, which the worker would drop for it', async () => {
+		let finish!: () => void;
+		mockApi.renderModel.mockImplementationOnce((...args: Parameters<typeof answerRender>) =>
+			new Promise<void>((resolve) => (finish = resolve)).then(() => answerRender(...args)),
+		);
+		void state.triggerRender(false, true);
+		const info = state.resolveLayoutExportInfo('mill_back');
+		await Promise.resolve();
+		expect(lastRender()).toEqual([true, '']);
+		// A newer build can still come in between.
+		mockApi.renderModel.mockImplementationOnce(answerRender);
+		mockApi.renderModel.mockResolvedValueOnce({ ok: false, superseded: true });
+		finish();
+		expect((await info).parts).toEqual(['Jaw']);
+
+		const abort = new AbortController();
+		abort.abort();
+		await expect(state.resolveLayoutExportInfo('mill_back', abort.signal)).rejects.toThrow();
+	});
+
+	it('exports one file per part to a folder, which can be revealed but not sliced', async () => {
+		state.hasDesktop = true;
+		mockApi.revealFile.mockResolvedValue({ ok: true });
+		const files = ['jaw', 'lug'].map((part) => ({ part, path: `/out/clamp_${part}.stl`, size: 10 }));
+		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: false, output_dir: '/out', files });
+		await state.exportActiveModel('stl', { layout: 'print_flat', separate_files: true });
+		expect(mockApi.exportModel.mock.lastCall![4]).toMatchObject({ layout: 'print_flat', separate_files: true });
+		expect(state.status).toEqual({ kind: 'message', message: 'Exported 2 files to out' });
+		expect([state.lastExportPath, state.lastExportIsDir]).toEqual(['/out', true]);
+		await state.revealLastExport();
+		await state.openLastExportInSlicer();
+		expect(mockApi.revealFile).toHaveBeenCalledWith('/out');
+		expect(mockApi.openInSlicer).not.toHaveBeenCalled();
+
+		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: false, path: '/out/clamp.stl', size: 10 });
+		await state.exportActiveModel('stl');
+		expect([state.lastExportPath, state.lastExportIsDir]).toEqual(['/out/clamp.stl', false]);
 	});
 });
 

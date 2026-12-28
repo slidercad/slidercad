@@ -542,10 +542,10 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeWorkerError(w, status, code, message, worker.ErrorDetail{})
 }
 
-// writeWorkerError is writeError for a failure the worker reported, passing its traceback
-// and plain-words summary through to the UI.
+// writeWorkerError is writeError for a failure the worker reported, passing its traceback,
+// plain-words summary and stage through to the UI.
 func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
-	payload := errorResponse{Code: code, Error: message}
+	payload := errorResponse{Code: code, Error: message, Stage: detail.Stage}
 	if strings.TrimSpace(detail.Traceback) != "" {
 		payload.Traceback = detail.Traceback
 	}

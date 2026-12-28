@@ -281,6 +281,9 @@ def print_flat(parts):
 - **Assembled** is always there as well, and is the only one that shows
   reference geometry.
 
+In the app, the **Export Layout** switcher in the 3D view shows each of them,
+and the Export dialog asks which one to export.
+
 The first layout is the usual export, so it has the plain file name. The details
 are in the [contract](MODEL_CONTRACT.md#51-export-layouts-export_layout).
 

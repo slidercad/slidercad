@@ -1,7 +1,7 @@
 import type { ModelInfo, StatusState } from './types';
 
 /** The stage at which the active model stopped working, or `action` for a failed side action such as an export. */
-type ModelFailureStage = 'load' | 'parse' | 'build' | 'action';
+type ModelFailureStage = 'load' | 'parse' | 'build' | 'layout' | 'action';
 
 export interface ModelFailure {
 	stage: ModelFailureStage;
@@ -21,17 +21,18 @@ export interface ModelFailureInput {
 	status: StatusState;
 }
 
-const TITLES: Record<Exclude<ModelFailureStage, 'action'>, string> = {
+export const FAILURE_TITLES: Record<Exclude<ModelFailureStage, 'action'>, string> = {
 	load: 'Model failed to load',
 	parse: 'Model failed to parse',
 	build: 'Model failed to build',
+	layout: 'Export layout failed',
 };
 
 /**
  * Which stage of the active model failed, with its message and traceback, or
  * null when nothing has. Load and parse failures come from loading the model's
  * schema; a status error is a build failure unless it names the side action
- * that failed.
+ * that failed, or was in the export layout on screen.
  * Every component that shows a whole-model failure reads this one answer.
  */
 export function modelFailure({
@@ -44,7 +45,7 @@ export function modelFailure({
 	if (activeModel?.parse_error) {
 		return {
 			stage: 'parse',
-			title: TITLES.parse,
+			title: FAILURE_TITLES.parse,
 			summary: modelLoadSummary,
 			message: modelLoadError || activeModel.parse_error,
 			traceback: modelLoadTraceback,
@@ -53,7 +54,7 @@ export function modelFailure({
 	if (modelLoadError) {
 		return {
 			stage: 'load',
-			title: TITLES.load,
+			title: FAILURE_TITLES.load,
 			summary: modelLoadSummary,
 			message: modelLoadError,
 			traceback: modelLoadTraceback,
@@ -69,9 +70,10 @@ export function modelFailure({
 		};
 	}
 	if (status.kind === 'error') {
+		const stage = status.stage === 'layout' ? 'layout' : 'build';
 		return {
-			stage: 'build',
-			title: TITLES.build,
+			stage,
+			title: FAILURE_TITLES[stage],
 			summary: status.summary,
 			message: status.error,
 			traceback: status.traceback ?? '',

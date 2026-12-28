@@ -27,7 +27,7 @@
 </script>
 
 <div
-	class="absolute right-2 bottom-full left-2 z-20 mb-2 overflow-y-auto rounded-box border bg-base-100 shadow-lg {DRAWER_CLASS[
+	class="status-drawer absolute right-2 bottom-full left-2 z-20 overflow-y-auto rounded-box border bg-base-100 shadow-lg {DRAWER_CLASS[
 		variant
 	]}"
 >

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"mime"
@@ -117,6 +118,8 @@ type renderRequest struct {
 	Params map[string]any `json:"params"`
 	// IncludePreview also builds the model's reference geometry; left out, it does.
 	IncludePreview bool `json:"include_preview,omitempty"`
+	// Layout is the key of the export layout to draw; left out, the assembled parts are.
+	Layout string `json:"layout,omitempty"`
 }
 
 // dynamicRequest is the body of an evaluation of a model's dynamic limits.
@@ -145,7 +148,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, req.IncludePreview)
+	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, req.IncludePreview, req.Layout)
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_build_error", "render")
 }
 
@@ -218,10 +221,18 @@ type exportRequest struct {
 	LinearDeflection  *float64 `json:"linear_deflection,omitempty"`
 	AngularDeflection *float64 `json:"angular_deflection,omitempty"`
 	Filename          string   `json:"filename,omitempty"`
+	// Layout is the key of the export layout to export; left out, the assembled parts are.
+	Layout string `json:"layout,omitempty"`
+	// Parts are the names of the parts to export; left out, all of them are.
+	Parts []string `json:"parts,omitempty"`
+	// SeparateFiles gives each part a file of its own: in a folder the user picks in the desktop app,
+	// or in a zip.
+	SeparateFiles bool `json:"separate_files,omitempty"`
 }
 
-// exportResponse answers an export to a file in the desktop app, which the user may cancel in the
-// save dialog; path and size are then absent.
+// exportResponse answers an export in the desktop app, which the user may cancel in the dialog; only
+// ok and cancelled are then there. A single file has its path and size, and one file per part the
+// folder they went in and each file.
 //
 //ts:export
 type exportResponse struct {
@@ -229,6 +240,9 @@ type exportResponse struct {
 	Cancelled bool    `json:"cancelled"`
 	Path      *string `json:"path,omitempty"`
 	Size      *int64  `json:"size,omitempty"`
+
+	OutputDir *string               `json:"output_dir,omitempty"`
+	Files     []worker.ExportedFile `json:"files,omitempty"`
 }
 
 // options validates what the export is asked to be. A blank quality takes defaultQuality.
@@ -247,16 +261,23 @@ func (req exportRequest) options(defaultQuality config.ExportQuality) (worker.Ex
 	if err != nil {
 		return worker.ExportOptions{}, refuse(http.StatusBadRequest, "invalid_export_quality", "%v", err)
 	}
+	isBlank := func(part string) bool { return strings.TrimSpace(part) == "" }
+	if req.Parts != nil && (len(req.Parts) == 0 || slices.ContainsFunc(req.Parts, isBlank)) {
+		return worker.ExportOptions{}, refuse(http.StatusBadRequest, "invalid_export_parts", "Choose at least one part to export, by name")
+	}
 	return worker.ExportOptions{
 		Format:            format,
 		Quality:           string(quality),
 		LinearDeflection:  req.LinearDeflection,
 		AngularDeflection: req.AngularDeflection,
+		Layout:            req.Layout,
+		Parts:             req.Parts,
+		SeparateFiles:     req.SeparateFiles,
 	}, nil
 }
 
-// handleExportModel exports a model to a file the user picks in the desktop app, or as a browser
-// download in a server build.
+// handleExportModel exports a model to a file or folder the user picks in the desktop app, or as a
+// browser download in a server build.
 func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -277,11 +298,17 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	if !s.requireWorker(w) {
 		return
 	}
-	filename := s.exportStem(r.Context(), modelID, req) + "." + opts.Format
-	if s.hasDesktop() {
-		s.exportToFile(w, r, modelID, req.Params, opts, filename)
-	} else {
-		s.exportDownload(w, r, modelID, req.Params, opts, filename)
+	stem := s.exportStem(r.Context(), modelID, req)
+	if opts.SeparateFiles {
+		opts.StemOverride = stem
+	}
+	switch {
+	case !s.hasDesktop():
+		s.exportDownload(w, r, modelID, req.Params, opts, stem)
+	case opts.SeparateFiles:
+		s.exportToFolder(w, r, modelID, req.Params, opts)
+	default:
+		s.exportToFile(w, r, modelID, req.Params, opts, stem+"."+opts.Format)
 	}
 }
 
@@ -290,63 +317,98 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 func (s *Server) exportStem(ctx context.Context, modelID string, req exportRequest) string {
 	stem := req.Filename
 	if strings.TrimSpace(stem) == "" {
-		if name, _, err := s.worker.ExportName(ctx, modelID, req.Params); err == nil {
+		if name, _, err := s.worker.ExportName(ctx, modelID, req.Params, req.Layout); err == nil {
 			stem = name
 		}
 	}
 	return sanitizeExportStem(stem, sanitizeExportStem(modelID, "model"))
 }
 
-func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
-	raw, err := s.worker.ExportBytes(r.Context(), modelID, params, opts)
-	if err != nil {
-		msg := err.Error()
-		switch {
-		case strings.Contains(msg, "export failed (HTTP 404)"), strings.Contains(msg, "Unknown model:"):
-			writeError(w, http.StatusNotFound, "model_not_found", msg)
-		case strings.Contains(msg, "export failed (HTTP 400)"):
-			writeError(w, http.StatusBadRequest, "bad_request", msg)
-		case strings.Contains(msg, "export failed (HTTP "):
-			writeError(w, http.StatusUnprocessableEntity, "export_failed", msg)
-		default:
-			writeError(w, http.StatusBadGateway, "worker_error", msg)
-		}
+// writeExportError answers for an export the worker did not make.
+func writeExportError(w http.ResponseWriter, err error) {
+	var failure *worker.ExportError
+	if !errors.As(err, &failure) {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
+	status, code := http.StatusUnprocessableEntity, "export_failed"
+	switch {
+	case failure.Status == http.StatusNotFound, isUnknownModel(failure.Message):
+		status, code = http.StatusNotFound, "model_not_found"
+	case failure.Status == http.StatusBadRequest:
+		status, code = http.StatusBadRequest, "bad_request"
+	}
+	writeWorkerError(w, status, code, failure.Message, failure.ErrorDetail)
+}
+
+// exportDownload sends an export to the browser as a file called stem: a zip when each part gets its own.
+func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, stem string) {
+	raw, err := s.worker.ExportBytes(r.Context(), modelID, params, opts)
+	if err != nil {
+		writeExportError(w, err)
+		return
+	}
+	contentType, filename := "application/octet-stream", stem+"."+opts.Format
+	if opts.SeparateFiles {
+		contentType, filename = "application/zip", stem+".zip"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	_, _ = w.Write(raw)
 }
 
-func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
+// ensureExportDir returns the default export folder for a dialog to start in, made if it is not there yet.
+func (s *Server) ensureExportDir() string {
 	exportDir := s.cfgStore.Get().ExportDir
 	if exportDir != "" {
 		_ = os.MkdirAll(exportDir, 0o755)
 	}
-	format := strings.ToUpper(opts.Format)
-	outPath, err := s.dialogs.SaveFile("Export "+format, exportDir, filename, format+" Files", "*."+opts.Format)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "dialog_error", err.Error())
-		return
-	}
-	if outPath == "" {
-		writeJSON(w, http.StatusOK, exportResponse{OK: true, Cancelled: true})
-		return
-	}
+	return exportDir
+}
 
+func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
+	format := strings.ToUpper(opts.Format)
+	outPath, err := s.dialogs.SaveFile("Export "+format, s.ensureExportDir(), filename, format+" Files", "*."+opts.Format)
 	opts.OutputPath = outPath
+	resp, ok := s.exportToChosen(w, r, modelID, params, opts, outPath, err)
+	if ok {
+		writeJSON(w, http.StatusOK, exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size})
+	}
+}
+
+// exportToFolder gives each part a file of its own, in a folder the user picks.
+func (s *Server) exportToFolder(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions) {
+	outDir, err := s.dialogs.ChooseDirectory("Export "+strings.ToUpper(opts.Format), s.ensureExportDir())
+	opts.OutputDir = outDir
+	resp, ok := s.exportToChosen(w, r, modelID, params, opts, outDir, err)
+	if ok {
+		writeJSON(w, http.StatusOK, exportResponse{OK: true, OutputDir: &resp.OutputDir, Files: resp.Files})
+	}
+}
+
+// exportToChosen exports to what a dialog answered with, chosen or dialogErr. When the user cancelled
+// or something failed, it writes the answer itself and reports false.
+func (s *Server) exportToChosen(
+	w http.ResponseWriter,
+	r *http.Request,
+	modelID string,
+	params map[string]any,
+	opts worker.ExportOptions,
+	chosen string,
+	dialogErr error,
+) (*worker.ExportResponse, bool) {
+	if dialogErr != nil {
+		writeError(w, http.StatusInternalServerError, "dialog_error", dialogErr.Error())
+		return nil, false
+	}
+	if chosen == "" {
+		writeJSON(w, http.StatusOK, exportResponse{OK: true, Cancelled: true})
+		return nil, false
+	}
 	resp, err := s.worker.ExportToPath(r.Context(), modelID, params, opts)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return
+		writeExportError(w, err)
+		return nil, false
 	}
-	if !resp.OK {
-		if isUnknownModel(resp.Error) {
-			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)
-			return
-		}
-		writeWorkerError(w, http.StatusUnprocessableEntity, "export_failed", resp.Error, resp.ErrorDetail)
-		return
-	}
-	writeJSON(w, http.StatusOK, exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size})
+	return resp, true
 }

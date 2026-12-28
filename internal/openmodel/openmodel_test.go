@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -53,6 +54,27 @@ func TestLatestFollowsARunningAppUntilItQuits(t *testing.T) {
 	}
 	if got := readState(t, Latest(dir)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("state = %+v, want %+v", got, want)
+	}
+
+	want = State{
+		Model: "lib/box", Preset: "wide", Layout: "print_flat",
+		Error: &ScreenError{Stage: StageLayout, Message: "no such side"},
+	}
+	if err := p.Set(want); err != nil {
+		t.Fatal(err)
+	}
+	if got := readState(t, Latest(dir)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("state with a layout = %+v, want %+v", got, want)
+	}
+	data, err := os.ReadFile(p.statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The names slidercad-cli reads.
+	for _, field := range []string{`"layout":"print_flat"`, `"stage":"layout"`} {
+		if !strings.Contains(string(data), field) {
+			t.Fatalf("state file has no %s: %s", field, data)
+		}
 	}
 
 	p.Close()

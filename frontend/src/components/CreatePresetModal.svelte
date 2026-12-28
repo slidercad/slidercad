@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
+	import { withoutLayoutSuffix } from '../lib/exportLayouts';
 	import { normalizePresetLabel, slugifyPresetLabel, suggestNewPresetName } from '../lib/presetNaming';
 	import { pathBasename } from '../lib/paths';
 	import { READ_ONLY_LIBRARY_HINT, studio, type PresetScope } from '../lib/studioState.svelte';
@@ -44,7 +45,7 @@
 		formError = '';
 		setAsPreferred = false;
 		label = suggestNewPresetName({
-			exportFilename: studio.defaultExportFilename,
+			exportFilename: withoutLayoutSuffix(studio.defaultExportFilename, studio.layouts),
 			modelName: studio.activeModel?.name,
 			modelRelPath: studio.activeModel?.rel_path,
 			basePresetLabel: studio.selectedPreset?.label,

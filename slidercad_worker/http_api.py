@@ -331,6 +331,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                 parts=_optional(body, "parts", list),
                 separate_files=separate_files,
                 output_dir=_optional(body, "output_dir", str) or "",
+                stem_override=_optional(body, "stem_override", str) or "",
             )
             if meta_resp is not None:
                 self._send_json(meta_resp)

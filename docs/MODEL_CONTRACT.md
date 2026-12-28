@@ -951,8 +951,9 @@ lie on the bed: only its arranged layouts are checked for that (see
 | One file per part                     | `clamp_jaw.stl`, then `clamp_clip_2.stl` for a same name |
 
 `slidercad-cli export` and `main()` export the first layout unless told
-otherwise, and say so. The worker has no such default (see
-[§8](#8-export-formats--quality-presets)).
+otherwise, and say so. So does the app's Export dialog when the parts on screen
+are assembled; on a layout, it starts on that one. The worker has no such
+default (see [§8](#8-export-formats--quality-presets)).
 
 ---
 
@@ -1168,7 +1169,8 @@ the request is refused for one
   in its own `parts`. An empty list or an unknown name returns HTTP `400`.
 - **`separate_files`**: `true` for one file per piece. They are written to
   `output_dir`, or returned as a zip without one. `output_path`, which names a
-  single file, returns HTTP `400` with it.
+  single file, returns HTTP `400` with it. `stem_override` replaces the stem in
+  their names, in lowercase as the model's own is.
 
 A layout that fails returns HTTP `500` with `"stage": "layout"`. The assembled
 parts can still be rendered and exported.

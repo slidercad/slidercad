@@ -197,13 +197,15 @@
 					>
 						Reveal
 					</button>
-					<button
-						type="button"
-						class="btn h-6 min-h-0 shrink-0 border border-base-300 btn-ghost px-1.5 btn-xs"
-						onclick={() => void studio.openLastExportInSlicer()}
-					>
-						Open in Slicer
-					</button>
+					{#if !studio.lastExportIsDir}
+						<button
+							type="button"
+							class="btn h-6 min-h-0 shrink-0 border border-base-300 btn-ghost px-1.5 btn-xs"
+							onclick={() => void studio.openLastExportInSlicer()}
+						>
+							Open in Slicer
+						</button>
+					{/if}
 				{/if}
 			{:else if studio.status.kind === 'ok'}
 				<div class="path-text hidden min-w-0 items-center gap-1.5 select-text @[460px]:flex">
@@ -246,7 +248,7 @@
 
 		<!-- Right cluster: reference display menu & primary Export modal trigger -->
 		<div class="flex items-center gap-1.5 justify-self-end">
-			{#if studio.activeModelHasPreview && !hasModelError}
+			{#if studio.activeModelHasPreview && !hasModelError && !studio.activeLayout}
 				<ReferenceMenu />
 			{/if}
 			<button

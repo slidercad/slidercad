@@ -371,6 +371,12 @@ def test_the_api_takes_layouts(
         out = str(tmp_path / "out")
         assert len(answer("export", format="stl", separate_files=True, output_dir=out)["files"]) == 2
 
+        named = {"format": "stl", "layout": "print_flat", "separate_files": True, "stem_override": "mine"}
+        files = answer("export", output_dir=out, **named)["files"]
+        assert [Path(file["path"]).name for file in files] == ["mine_jaw.stl", "mine_lug.stl"]
+        with zipfile.ZipFile(io.BytesIO(post("export", **named)[2])) as archive:
+            assert archive.namelist() == ["mine_jaw.stl", "mine_lug.stl"]
+
         for action, wrong in [
             ("render", {"layout": "nope"}),
             ("render", {"layout": 3}),
@@ -381,6 +387,7 @@ def test_the_api_takes_layouts(
             ("export", {"format": "stl", "parts": ["Nut"]}),
             ("export", {"format": "stl", "separate_files": "yes"}),
             ("export", {"format": "stl", "separate_files": True, "output_path": out}),
+            ("export", {"format": "stl", "separate_files": True, "stem_override": 3}),
         ]:
             assert post(action, **wrong)[0] == 400, wrong
 

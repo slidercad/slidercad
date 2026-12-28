@@ -150,6 +150,11 @@ describe('api client', () => {
 			code: 'BAD_INPUT',
 			traceback: 'tb',
 		});
+
+		// One file per part is a zip, also when the answer does not name it.
+		globalThis.fetch = vi.fn(async () => new Response(new Blob(['PK']))) as unknown as typeof fetch;
+		const zipped = await exportModel('lib/box', {}, 'stl', false, { filename: 'box', separate_files: true });
+		expect(zipped).toMatchObject({ ok: true, path: 'box.zip' });
 	});
 
 	it('subscribeEvents reports a reconnection once, after a disconnect and retry', () => {
@@ -313,5 +318,13 @@ describe('agent skill & library context api', () => {
 			params: { width: 10 },
 			include_preview: false,
 		});
+	});
+
+	it('names an export layout in renderModel, and says when it is what failed', async () => {
+		const mock = jsonMock({ ok: false, error: 'no such side', stage: 'layout' }, 422);
+		const failed = renderModel('lib/clamp', {}, undefined, false, 'mill_back');
+		await expect(failed).rejects.toMatchObject({ message: 'no such side', status: 422, stage: 'layout' });
+		const [, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
+		expect(JSON.parse(init.body as string)).toEqual({ params: {}, include_preview: false, layout: 'mill_back' });
 	});
 });

@@ -85,6 +85,7 @@ export function makeDetail(model: ModelInfo, width: number, preferredKey = ''): 
 		model,
 		fields: [{ name: 'width', path: 'width', label: 'Width', type: 'float', default: width, description: '' }],
 		defaults: { width },
+		layouts: [],
 		presets: [basePreset({ width })],
 		components: {},
 		preferred_key: preferredKey,

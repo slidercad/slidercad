@@ -38,6 +38,8 @@ type modelDetailResponse struct {
 	Model    worker.ModelInfo    `json:"model"`
 	Fields   []worker.ParamField `json:"fields"`
 	Defaults map[string]any      `json:"defaults"`
+	// Layouts are the model's export layouts, in the order it defines them.
+	Layouts []worker.LayoutInfo `json:"layouts"`
 }
 
 // modelTagsRequest replaces a model's tags of one scope.
@@ -220,12 +222,21 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attachModelSummary(&schema.Model)
-	detail := modelDetailResponse{presetsResponse: *answer, Model: schema.Model, Fields: schema.Fields, Defaults: schema.Defaults}
+	detail := modelDetailResponse{
+		presetsResponse: *answer,
+		Model:           schema.Model,
+		Fields:          schema.Fields,
+		Defaults:        schema.Defaults,
+		Layouts:         schema.Layouts,
+	}
 	if detail.Fields == nil {
 		detail.Fields = []worker.ParamField{}
 	}
 	if detail.Defaults == nil {
 		detail.Defaults = map[string]any{}
+	}
+	if detail.Layouts == nil {
+		detail.Layouts = []worker.LayoutInfo{}
 	}
 	writeJSON(w, http.StatusOK, detail)
 }

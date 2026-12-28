@@ -294,6 +294,8 @@ export interface ErrorResponse {
 	traceback?: string;
 	/** summary is one plain sentence for a recognised geometry failure. */
 	summary?: string;
+	/** stage is "layout" when an export layout failed on parts that built. */
+	stage?: string;
 }
 
 /** ExportQuality names how finely an export is tessellated; "custom" takes its own deflections. */
@@ -308,17 +310,36 @@ export interface ExportRequest {
 	linear_deflection?: number;
 	angular_deflection?: number;
 	filename?: string;
+	/** layout is the key of the export layout to export; left out, the assembled parts are. */
+	layout?: string;
+	/** parts are the names of the parts to export; left out, all of them are. */
+	parts?: string[];
+	/**
+	 * separate_files gives each part a file of its own: in a folder the user picks in the desktop app,
+	 * or in a zip.
+	 */
+	separate_files?: boolean;
 }
 
 /**
- * ExportResponse answers an export to a file in the desktop app, which the user may cancel in the
- * save dialog; path and size are then absent.
+ * ExportResponse answers an export in the desktop app, which the user may cancel in the dialog; only
+ * ok and cancelled are then there. A single file has its path and size, and one file per part the
+ * folder they went in and each file.
  */
 export interface ExportResponse {
 	ok: boolean;
 	cancelled: boolean;
 	path?: string;
 	size?: number;
+	output_dir?: string;
+	files?: ExportedFile[];
+}
+
+/** ExportedFile is the file one part was exported to. */
+export interface ExportedFile {
+	part: string;
+	path: string;
+	size: number;
 }
 
 /** FolderContents is what deleting a folder would take with it. */
@@ -404,6 +425,15 @@ export interface InstallLibraryResponse {
 	library: Library;
 	config: ConfigResponse;
 	statuses: LibraryStatus[];
+}
+
+/** LayoutInfo is one of a model's export layouts: its parts as one machine wants them. */
+export interface LayoutInfo {
+	key: string;
+	label: string;
+	description: string;
+	/** arrange says whether SliderCAD sets the parts on the bed, or leaves them where the layout does. */
+	arrange: boolean;
 }
 
 /** LayoutsUpdate is the body of POST /api/config/layouts: all the user's layouts. */
@@ -521,6 +551,8 @@ export interface ModelDetailResponse {
 	model: ModelInfo;
 	fields: ParamField[];
 	defaults: Record<string, unknown>;
+	/** layouts are the model's export layouts, in the order it defines them. */
+	layouts: LayoutInfo[];
 }
 
 /**
@@ -629,6 +661,8 @@ export interface OpenModelReport {
 	 * when it could not be loaded.
 	 */
 	preset?: string;
+	/** layout is the key of the export layout on screen, empty for the assembled parts. */
+	layout?: string;
 	/** params are the current values, whole rather than only the changed ones. */
 	params?: unknown;
 	/** component_presets is the preset each linked component or spec group is on, by the group's path. */
@@ -890,6 +924,7 @@ export interface RenameModelResponse {
 	path?: string;
 	changed: boolean;
 	error?: string;
+	stage?: string;
 	traceback?: string;
 	summary?: string;
 }
@@ -918,6 +953,8 @@ export interface RenderRequest {
 	params: Record<string, unknown>;
 	/** include_preview also builds the model's reference geometry; left out, it does. */
 	include_preview?: boolean;
+	/** layout is the key of the export layout to draw; left out, the assembled parts are. */
+	layout?: string;
 }
 
 /** ResolvedLibrarySource is the commit an install from GitHub would download. */
@@ -984,7 +1021,7 @@ export interface ScreenError {
 }
 
 /** ScreenErrorStage is what failed. */
-export type ScreenErrorStage = 'load' | 'build' | 'reference';
+export type ScreenErrorStage = 'load' | 'build' | 'layout' | 'reference';
 
 /** SectionStyle is how panes draw their sections: the Explorer's libraries and the parameter groups. */
 export type SectionStyle = 'full-width' | 'cards';
@@ -1200,6 +1237,7 @@ export interface UpdateDefaultsResponse {
 	changes: DefaultChange[];
 	unsupported: UnsupportedDefaultChange[];
 	error?: string;
+	stage?: string;
 	traceback?: string;
 	summary?: string;
 }
