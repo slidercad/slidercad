@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-28
+
 **Upgrading from 0.15.** Model files change in this release. Your settings, libraries and presets carry over, but a model, component or spec of your own needs a few names changed before its sliders come back. SliderCAD shows what to write above the parameters of each file, `slidercad-cli check <folder>` lists it for a whole library, and your AI agent can do it for you once its skill is up to date. In each file:
 
 - **Rename `create_<file name>` to `create`, and `preview_<file name>` to `reference`.** They are called the same in every file now, so renaming a file no longer changes its code.
@@ -624,7 +626,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/slidercad/slidercad/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/slidercad/slidercad/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/slidercad/slidercad/compare/v0.14.2...v0.14.3
 [0.14.2]: https://github.com/slidercad/slidercad/compare/v0.14.1...v0.14.2
