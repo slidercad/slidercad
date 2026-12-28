@@ -804,9 +804,10 @@ automatically installs it into its managed Python environment:
   which suits one that surrounds the part. A shape with a `build123d` `Color` is
   drawn in it, with its alpha as the opacity; a colour without an alpha is
   solid, which suits one that sits in a pocket. The viewport's **Reference**
-  menu can override the opacity for the open model until the app closes. When
-  `create` and `reference` share placement coordinates, extract a small
-  `_layout(params)` helper.
+  menu can override the opacity for the open model until the app closes. A
+  `reference` that a model only imports belongs to the component it came from
+  and is not shown. When `create` and `reference` share placement coordinates,
+  extract a small `_layout(params)` helper.
 - **`register_libraries(caller_file=None, *, aliases=None)`**: Appends the
   active library root to `sys.path` and binds cross-library namespaces declared
   in `library.json` for standalone CLI runs.
