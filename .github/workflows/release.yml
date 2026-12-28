@@ -64,10 +64,11 @@ jobs:
               with:
                   python-version: '3.12'
 
-            - name: Check the version can be stamped
+            - name: Check the version, and that the Python package has it
               env:
                   APP_VERSION: ${{ steps.meta.outputs.version }}
-              # Fails fast on a tag that is not vX.Y.Z, before three runners spend time building.
+              # Fails fast on a tag that is not vX.Y.Z or a package left at another version, before
+              # three runners spend time building.
               run: python tools/stamp_version.py --check "$APP_VERSION"
 
             - name: Build frontend

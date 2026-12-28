@@ -65,5 +65,5 @@ jobs:
             - name: Publish to PyPI via Trusted Publishing
               uses: pypa/gh-action-pypi-publish@release/v1
               with:
-                  # A release that didn't change the package finds its version on PyPI already.
+                  # Lets a re-run finish an upload that failed halfway.
                   skip-existing: true
