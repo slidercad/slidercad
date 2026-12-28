@@ -324,7 +324,7 @@ func (s *Server) removeFolder(
 	// As for a library update: fsnotify holds a handle on every watched folder, and a worker
 	// whose Python lives in the folder holds that open too.
 	s.watcher.Stop()
-	defer s.rewatchLibraries()
+	defer s.watchLibraries()
 	if description.Empty {
 		return removed, removeEmptyFolder(removed.dir, description.Leftovers)
 	}

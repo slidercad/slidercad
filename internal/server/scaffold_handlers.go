@@ -450,6 +450,8 @@ func (s *Server) scaffoldDemo(w http.ResponseWriter, r *http.Request, req scaffo
 	}
 	ensureWorkspaceContext(targetDir)
 
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	cfg, ok := s.updateConfig(w, func(c *config.Config) {
 		if _, listed := libraryAt(c.Libraries, targetDir); !listed {
 			c.Libraries = append(c.Libraries, config.Library{Name: filepath.Base(targetDir), Path: targetDir})
@@ -459,8 +461,8 @@ func (s *Server) scaffoldDemo(w http.ResponseWriter, r *http.Request, req scaffo
 	if !ok {
 		return
 	}
+	s.watchLibraries()
 	workerErr := s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
-	_ = s.watcher.Watch(cfg.LibraryRoots())
 
 	lib, _ := libraryAt(cfg.Libraries, targetDir)
 	modelID, err := modelIDForPath(lib.ID, targetDir, filepath.Join(targetDir, filepath.FromSlash(demoEntryModelRel)))

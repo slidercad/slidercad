@@ -330,15 +330,20 @@ func librarySpecs(cfg config.Config) []worker.LibrarySpec {
 
 // StartServices boots the Python worker and library watcher using persisted config.
 func (s *Server) StartServices() {
-	s.syncCLIFiles()
-	s.startOpenModel()
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
 	cfg := s.cfgStore.Get()
-	if cfg.NeedsOnboarding() {
+	needsOnboarding := cfg.NeedsOnboarding()
+	if !needsOnboarding {
+		s.sweepLibraryLeftovers(cfg)
+		// Ahead of anything slow: the page is open already, and its first request starts the worker too.
+		s.watchLibraries()
+	}
+	s.syncCLIFiles()
+	s.startOpenModel()
+	if needsOnboarding {
 		return
 	}
-	s.sweepLibraryLeftovers(cfg)
 	pyPath := cfg.ResolvePython()
 	log.Printf("Using Python interpreter %s", pyPath)
 	if s.sdkFS != nil {
@@ -352,11 +357,6 @@ func (s *Server) StartServices() {
 	}
 	if err := s.worker.EnsureStarted(pyPath, librarySpecs(cfg)); err != nil {
 		log.Printf("Worker startup warning: %v", err)
-	}
-	if roots := cfg.LibraryRoots(); len(roots) > 0 {
-		if err := s.watcher.Watch(roots); err != nil {
-			log.Printf("Watcher startup warning: %v", err)
-		}
 	}
 }
 
@@ -669,12 +669,13 @@ func (s *Server) broadcastFoldersChanged(path string) {
 	s.broadcastSSE("folders-changed", pathEvent{Path: path})
 }
 
-// rewatchLibraries puts the watcher back after it was stopped to move a library's folders. The
+// watchLibraries has the watcher report changes to the configured libraries. Call it before the worker
+// reads them: nothing would report a file that was added after that and before the watch began. The
 // caller holds libraryOpMu.
-func (s *Server) rewatchLibraries() {
+func (s *Server) watchLibraries() {
 	if roots := s.cfgStore.Get().LibraryRoots(); len(roots) > 0 {
 		if err := s.watcher.Watch(roots); err != nil {
-			log.Printf("Watcher restart: %v", err)
+			log.Printf("Not watching libraries: %v", err)
 		}
 	}
 }

@@ -493,7 +493,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 		},
 		AfterSwap: func() {
 			defer s.libraryOpMu.Unlock()
-			s.rewatchLibraries()
+			s.watchLibraries()
 		},
 		Persist: func(origin config.LibraryOrigin) error { return s.setLibraryOrigin(lib.ID, root, origin) },
 	}, progress)
