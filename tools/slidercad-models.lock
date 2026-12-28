@@ -1,3 +1,3 @@
 # The slidercad-models commit CI tests this repository against: the source of the mirrored demo
 # library and the reference library the e2e suite uses. tools/sync_demo_library.py writes it.
-3ffcc34e0ac30882bd57e87b66efd2ec566ea060
+ab40b75cebf4b1312a306ee27a527d5f82ae0316
