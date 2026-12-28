@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -288,9 +289,17 @@ def test_entrypoints_are_the_ones_discovery_found(tmp_path: Path) -> None:
         spec.loader.exec_module(module)
         meta = {**info, "path": str(tmp_path / "hook.py")}
         assert model_loader.resolve_entrypoints(meta, module) == (module.HookParams, module.create)
-        assert model_loader.resolve_preview_entrypoint(module) is module.reference
+        assert model_loader.resolve_preview_entrypoint(meta, module) is module.reference
     finally:
         del sys.modules[spec.name]
+
+
+def test_an_imported_reference_is_not_the_models_own(tmp_path: Path) -> None:
+    source = f"{HOOK_PARAMS}from components.peg import reference\ndef create(params: HookParams): return None\n"
+    info = found(tmp_path, source)
+    module = SimpleNamespace(reference=lambda params: params.peg_height)
+    assert info["has_preview"] is False
+    assert model_loader.resolve_preview_entrypoint(info, module) is None
 
 
 def test_diagnostics_reach_the_models_listing(tmp_path: Path) -> None:

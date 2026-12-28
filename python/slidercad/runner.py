@@ -349,6 +349,9 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
     params_cls = _params_class(create_fn, ns.get("__name__"))
     export_filename_fn = ns.get("export_filename")
     reference_fn = ns.get("reference")
+    # One it only imported belongs to a component and takes that component's params.
+    if getattr(reference_fn, "__module__", None) != ns.get("__name__"):
+        reference_fn = None
 
     parser = argparse.ArgumentParser(prog=caller_file.name)
     parser.add_argument(

@@ -208,9 +208,12 @@ def load(
     return module, captured
 
 
-def resolve_preview_entrypoint(module: Any) -> Any:
-    """Return the optional `reference(params)` callable on `module`, or None."""
-    fn = getattr(module, discovery.REFERENCE, None)
+def resolve_preview_entrypoint(meta: dict[str, Any], module: Any) -> Any:
+    """Return the model's own optional `reference(params)`, or None.
+
+    One it only imported belongs to a component and takes that component's params.
+    """
+    fn = getattr(module, discovery.REFERENCE, None) if meta.get("has_preview") else None
     return fn if callable(fn) else None
 
 
