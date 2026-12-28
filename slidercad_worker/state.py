@@ -769,7 +769,7 @@ class WorkerState:
                 raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
             meta, module = self.load_model_module(model_id)
-            preview_fn = model_loader.resolve_preview_entrypoint(module)
+            preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
             if preview_fn is None:
                 return None
             with model_loader.running(meta, self.libraries):

@@ -142,6 +142,23 @@ def _write_sample_library(tmp_path: Path) -> tuple[Path, Path]:
     return lib_root, model_file
 
 
+def test_main_does_not_show_an_imported_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, shown = _install_fake_cad(monkeypatch)
+    (tmp_path / "imported_peg.py").write_text(
+        "def reference(params):\n    return params.peg_height\n", encoding="utf-8"
+    )
+    model_file = tmp_path / "board.py"
+    model_file.write_text(
+        "from imported_peg import reference\ndef create(width: float = 1.0):\n    return width\n", encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        assert main([], module=_load_module(model_file, "test_board_mod", monkeypatch)) == []
+    finally:
+        sys.modules.pop("imported_peg", None)
+    assert [objs for objs, _ in shown] == [(1.0,)]
+
+
 def test_main_defaults_presets_export_and_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
