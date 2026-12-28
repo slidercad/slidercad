@@ -255,6 +255,37 @@ see that mating hardware in the 3D viewport:
 
 ---
 
+## 6. Export Layouts
+
+A first model does not need these: `create` returns the part the way it prints,
+and that is what you export. They help once the finished object and what goes on
+the machine differ, such as a clamp whose parts print side by side.
+
+`create` then returns the parts assembled, and a function marked
+`@export_layout` prepares them for one machine:
+
+```python
+@export_layout("3D print")
+def print_flat(parts):
+    return {**parts, "Screw": Rot(X=90) * parts["Screw"]}
+```
+
+- **Parameter or layout?** If it changes the finished object, it is a parameter;
+  if it only prepares that object for a machine, it is an export layout.
+- **Separate or together?** A `dict`, `list`, `tuple` or `NamedTuple` holds
+  separate pieces, which are laid out, picked and saved to files one by one. A
+  `Part` or `Compound` is one rigid unit that stays together.
+- **Placed for you:** the pieces are set on the bed in a row, 8 mm apart. With
+  `arrange=False` they stay exactly where the function puts them, as a CNC setup
+  needs.
+- **Assembled** is always there as well, and is the only one that shows
+  reference geometry.
+
+The first layout is the usual export, so it has the plain file name. The details
+are in the [contract](MODEL_CONTRACT.md#51-export-layouts-export_layout).
+
+---
+
 ## Where to Go Next
 
 - [**Model & Library Contract**](MODEL_CONTRACT.md) — Exact specification for

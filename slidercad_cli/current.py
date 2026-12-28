@@ -15,6 +15,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from slidercad.layouts import LayoutSpec, find_layout
 from slidercad.presets import resolve_preset
 
 from slidercad_worker import errors as worker_errors
@@ -25,8 +26,11 @@ from . import picks as preset_picks
 
 OPEN_MODEL_ENV = "SLIDERCAD_OPEN_MODEL_FILE"
 
-# Reference geometry is a warning in the app, which has no plain words for what it means.
-_REFERENCE_SUMMARY = "The part built, but its reference geometry did not."
+# What it means that one of these failed, for which the app has no plain words.
+_STAGE_SUMMARIES = {
+    "reference": "The part built, but its reference geometry did not.",
+    "layout": "The part built, but its export layout did not.",
+}
 
 
 class NothingOpen(Exception):
@@ -39,6 +43,7 @@ class OpenModel(NamedTuple):
     params: dict[str, Any]
     component_presets: dict[str, str]
     error: dict[str, str] | None  # what failed on screen: stage, message, and maybe summary and traceback
+    layout: str = ""  # the export layout on screen, "" for the assembled parts
 
 
 def read() -> OpenModel:
@@ -62,6 +67,7 @@ def read() -> OpenModel:
         dict(state.get("params") or {}),
         dict(state.get("component_presets") or {}),
         dict(state["error"]) if state.get("error") else None,
+        str(state.get("layout") or ""),
     )
 
 
@@ -145,6 +151,24 @@ def resolve_case(
     return case, [*changed, *settings]
 
 
+def resolve_layout(
+    state: WorkerState, meta: Mapping[str, Any], open_model: OpenModel | None, asked: str | None
+) -> LayoutSpec | None:
+    """The export layout that `--layout` asks for, else the one on screen. None is for the assembled parts.
+
+    Raises SetupError for one that the model does not have.
+    """
+    layouts = state.get_layouts(str(meta["id"]))
+    if asked is None:
+        # One that has just left the code is no longer on screen either.
+        on_screen = open_model.layout if open_model else ""
+        return next((layout for layout in layouts if layout.key == on_screen), None)
+    try:
+        return find_layout(layouts, asked)
+    except ValueError as exc:
+        raise workspace.SetupError(f"--layout: {exc}") from exc
+
+
 def screen_error(error: Mapping[str, str], state: WorkerState) -> dict[str, Any]:
     """The error on screen, with `trace`, the library lines that raised it, when its traceback names any."""
     trace = worker_errors.printed_library_frames(error.get("traceback") or "", workspace.library_roots(state))
@@ -158,9 +182,8 @@ def error_lines(error: Mapping[str, Any], lib_root: Path) -> list[str]:
     named = re.findall(rf"^([A-Za-z_][\w.]*): {re.escape(message)}", error.get("traceback") or "", re.MULTILINE)
     if named:
         message = f"{named[-1]}: {message}"
-    label = "Error on screen: "
-    if error["stage"] == "reference":
-        label, summary = "Warning on screen: ", _REFERENCE_SUMMARY
+    summary = _STAGE_SUMMARIES.get(error["stage"], summary)
+    label = "Warning on screen: " if error["stage"] == "reference" else "Error on screen: "
     first, *rest = (f"{summary} ({message})" if summary else message).splitlines()
     indent = " " * len(label)
     places = workspace.trace_lines(error.get("trace") or (), lib_root)

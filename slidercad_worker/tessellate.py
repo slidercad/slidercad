@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import array
 import base64
-import dataclasses
 import math
 import re
 import sys
 from typing import Any
 
-from slidercad.runner import _apply_location, _compose_location, _shape_location
+from slidercad._shapes import (
+    CapturedShape,
+    _apply_location,
+    _compose_location,
+    _shape_location,
+    fields_as_dict,
+    shape_label,
+    unique_name,
+    unwrap_builder,
+)
 
 from . import cad_warmup
 
@@ -33,13 +41,6 @@ DEFAULT_COLORS = [
 def _finite_float(val: Any) -> float:
     f = float(val)
     return f if math.isfinite(f) else 0.0
-
-
-@dataclasses.dataclass
-class CapturedShape:
-    shape: Any
-    label: str = ""
-    color: Any = None
 
 
 def _color_to_hex(color: Any, fallback: str, fallback_alpha: float = 1.0) -> tuple[str, float]:
@@ -77,15 +78,7 @@ def _color_to_hex(color: Any, fallback: str, fallback_alpha: float = 1.0) -> tup
 
 def unwrap_shape(obj: Any) -> Any:
     """Unwrap CapturedShape / BuildPart / BuildSketch / BuildLine or Shape wrappers."""
-    if isinstance(obj, CapturedShape):
-        obj = obj.shape
-    if hasattr(obj, "part") and obj.part is not None:
-        return obj.part
-    if hasattr(obj, "sketch") and obj.sketch is not None:
-        return obj.sketch
-    if hasattr(obj, "line") and obj.line is not None:
-        return obj.line
-    return obj
+    return unwrap_builder(obj.shape if isinstance(obj, CapturedShape) else obj)
 
 
 def collect_named_parts(
@@ -94,7 +87,7 @@ def collect_named_parts(
     *,
     is_reference: bool = False,
 ) -> list[tuple[str, Any, str, float, bool]]:
-    """Flatten Part / Compound / dict / list into (name, shape, hex_color, alpha, is_reference).
+    """Flatten Part / Compound / dict / NamedTuple / list into (name, shape, hex_color, alpha, is_reference).
 
     Each shape is where the model put it: one inside a moved Compound is a moved copy.
     """
@@ -107,6 +100,7 @@ def collect_named_parts(
                 name = item.label
             explicit_color = item.color
             item = item.shape
+        item = fields_as_dict(item)
         if isinstance(item, dict):
             for sub_idx, (k, v) in enumerate(item.items()):
                 sub_lbl = str(k)
@@ -116,14 +110,12 @@ def collect_named_parts(
             return
         if isinstance(item, (list, tuple)):
             for sub_idx, sub_item in enumerate(item):
-                if isinstance(sub_item, CapturedShape):
-                    sub_lbl = sub_item.label or getattr(sub_item.shape, "label", "") or f"{name}_{sub_idx + 1}"
-                    if explicit_color is not None and sub_item.color is None:
-                        sub_item = CapturedShape(sub_item.shape, label=sub_lbl, color=explicit_color)
-                else:
-                    sub_lbl = getattr(sub_item, "label", "") or f"{name}_{sub_idx + 1}"
-                    if explicit_color is not None:
+                sub_lbl = shape_label(sub_item) or f"{name}_{sub_idx + 1}"
+                if explicit_color is not None:
+                    if not isinstance(sub_item, CapturedShape):
                         sub_item = CapturedShape(sub_item, label=sub_lbl, color=explicit_color)
+                    elif sub_item.color is None:
+                        sub_item = CapturedShape(sub_item.shape, label=sub_lbl, color=explicit_color)
                 add_item(sub_lbl, sub_item, idx + sub_idx, parent_loc)
             return
         item = unwrap_shape(item)
@@ -163,22 +155,15 @@ def collect_named_parts(
             hex_col, alpha = _color_to_hex(color_attr, fallback_color)
         parts.append((name, _apply_location(item, parent_loc), hex_col, alpha, is_reference))
 
+    result = fields_as_dict(result)
     if isinstance(result, dict):
         for i, (k, v) in enumerate(result.items()):
             add_item(str(k), v, i)
     elif isinstance(result, (list, tuple)):
         for i, v in enumerate(result):
-            if isinstance(v, CapturedShape):
-                lbl = v.label or getattr(v.shape, "label", "") or f"Part_{i + 1}"
-            else:
-                lbl = getattr(v, "label", "") or f"Part_{i + 1}"
-            add_item(lbl, v, i)
+            add_item(shape_label(v) or f"Part_{i + 1}", v, i)
     else:
-        if isinstance(result, CapturedShape):
-            lbl = result.label or getattr(result.shape, "label", "") or root_name
-        else:
-            lbl = getattr(result, "label", "") or root_name
-        add_item(lbl, result, 0)
+        add_item(shape_label(result) or root_name, result, 0)
 
     return parts
 
@@ -308,13 +293,9 @@ def tessellate_result(
     p_xmin = p_ymin = p_zmin = float("inf")
     p_xmax = p_ymax = p_zmax = float("-inf")
 
-    seen_names: dict[str, int] = {}
+    taken: set[str] = set()
     for name, shp, hex_color, alpha, is_ref in named_parts:
-        clean_name = _sanitize_viewer_node_name(name, "Part")
-        count = seen_names.get(clean_name, 0)
-        seen_names[clean_name] = count + 1
-        if count > 0:
-            clean_name = f"{clean_name}_{count + 1}"
+        clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
 
         part_id = f"{root_id}/{clean_name}"
         if is_ref:

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from .class_presets import load_preset
+from .layouts import export_layout
 from .libraries import register_libraries
 from .params import group, param, param_list
 from .runner import (
@@ -25,6 +26,7 @@ __all__ = [
     "EXPORT_FORMATS",
     "ExportFormat",
     "__version__",
+    "export_layout",
     "get_exports_dir",
     "group",
     "load_preset",

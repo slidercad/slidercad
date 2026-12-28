@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 
 import pytest
-from conftest import http_request, running_worker_server
 
+from conftest import http_request, running_worker_server
 from slidercad_worker import errors, folders
 from slidercad_worker.state import WorkerState
 

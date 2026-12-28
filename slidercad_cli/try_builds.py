@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from slidercad_worker import cad_warmup, tessellate
+from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
 from . import geometry, workspace
@@ -42,10 +43,21 @@ _POLL_SECONDS = 0.5
 
 
 @dataclass(frozen=True)
+class BuiltLayout:
+    """What one export layout made of the parts."""
+
+    key: str
+    arrange: bool
+    geometry: geometry.Geometry
+    shape: tuple[geometry.Fingerprint, ...]
+
+
+@dataclass(frozen=True)
 class Built:
     geometry: geometry.Geometry
     shape: tuple[geometry.Fingerprint, ...]
     file_stem: str
+    layouts: tuple[BuiltLayout, ...] = ()
 
 
 class Failed(NamedTuple):
@@ -111,21 +123,41 @@ class Builder:
     def build(self, params: Values) -> Outcome:
         # What the model prints was shown when its presets were built.
         with contextlib.redirect_stdout(io.StringIO()):
+            model_id = str(self._meta["id"])
             try:
-                _, result, _, file_stem = self._state.build_shape(str(self._meta["id"]), params)
+                _, result, _, file_stem = self._state.build_shape(model_id, params)
+                params_obj = self._state.last_build.get("params_obj")
+                laid_out = {
+                    layout.key: self._state.apply_layout(model_id, layout.key, result, params_obj)
+                    for layout in self._state.get_layouts(model_id)
+                }
             except Exception as exc:
                 return self._failure(exc)
-            return self.measure(result, file_stem)
+            return self.measure(result, file_stem, laid_out)
 
-    def measure(self, result: Any, file_stem: str) -> Outcome:
+    def measure(self, result: Any, file_stem: str, laid_out: Mapping[str, Any]) -> Outcome:
+        """The outcome of a build, given what each export layout made of it, by key. One that failed is left out."""
         name = str(self._meta["name"])
         self._uses_cad = self._uses_cad or any(
             getattr(shape, "wrapped", None) is not None for _, shape, *_ in tessellate.collect_named_parts(result, name)
         )
+        where = ""
         try:
-            return Built(geometry.describe(result, name), geometry.fingerprint(result, name), file_stem)
+            built, shape = geometry.describe(result, name), geometry.fingerprint(result, name)
+            layouts = []
+            for layout in self._state.get_layouts(str(self._meta["id"])):
+                where = _in_layout(layout.key)
+                if layout.key not in laid_out:
+                    return Failed(False, f"{where}it did not build", [], [])
+                made = laid_out[layout.key]
+                layouts.append(
+                    BuiltLayout(
+                        layout.key, layout.arrange, geometry.describe(made, name), geometry.fingerprint(made, name)
+                    )
+                )
+            return Built(built, shape, file_stem, tuple(layouts))
         except geometry.GeometryError as exc:
-            return Failed(False, f"invalid geometry: {exc}", [], [])
+            return Failed(False, f"{where}invalid geometry: {exc}", [], [])
 
     def reference(self, params: Values) -> tuple[geometry.Fingerprint, ...] | None:
         """The reference geometry's fingerprint, or None when it cannot be built."""
@@ -240,9 +272,17 @@ class Builder:
 
     def _failure(self, exc: Exception) -> Failed:
         found = workspace.failure(self._state, exc, self._lib_root)
+        where = ""
+        if isinstance(exc, worker_errors.LayoutError):
+            where, exc = _in_layout(exc.layout), exc.original
         if isinstance(exc, ValueError) and _is_raised_by_a_library(exc, found.trace):
-            return Failed(True, f"the model refuses it: {exc}", found.lines, found.trace)
-        return Failed(False, found.message, found.lines, found.trace)
+            return Failed(True, f"{where}the model refuses it: {exc}", found.lines, found.trace)
+        return Failed(False, f"{where}{found.message}", found.lines, found.trace)
+
+
+def _in_layout(key: str) -> str:
+    """What a message about an export layout starts with."""
+    return f"export layout {key!r}: "
 
 
 def _is_raised_by_a_library(exc: BaseException, trace: Sequence[Mapping[str, Any]]) -> bool:

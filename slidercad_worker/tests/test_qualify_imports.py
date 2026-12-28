@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import http_request, running_worker_server
 
+from conftest import http_request, running_worker_server
 from slidercad_worker import errors, qualify_imports
 
 NS = "shop"
