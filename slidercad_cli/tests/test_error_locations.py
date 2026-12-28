@@ -22,7 +22,7 @@ _BOX = (
     "boom(\n"
     "    3,\n"
     ")\n\n"
-    "def create_box(p: BoxParams):\n"
+    "def create(p: BoxParams):\n"
     "    return p\n"
 )
 

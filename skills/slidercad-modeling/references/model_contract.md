@@ -62,24 +62,26 @@ it for a regular model — no directory name changes a file's role.
 __role__ = "component"  # or "spec"; omit for "model", the default
 ```
 
+Any value but `"model"`, `"component"`, `"spec"` and `"helper"` is an error.
+
 - `__role__ = "component"` marks a printable part meant to be embedded in other
   models.
 - `__role__ = "spec"` marks a catalog of values describing something real: a
   physical standard, a part you bought. It holds values and nothing else:
-    - Only its `<Stem>Params` `@dataclass` counts as the spec, so plain helper
-      dataclasses for nested groups may live beside it in the same file.
-      **Required fields have no default** (`param(unit="mm")`). Optional plain
-      fields (`T | None = param(None)`) and optional variant groups
-      (`group(Sub, enabled=False)`) default to `None`; required groups
-      (`group(Sub)`) have no default. Non-`None` defaults are errors. Its
-      `presets.json` holds every preset **complete**, setting every required
-      field (including inside any present group), with `preferred` naming the
-      one to open on. There is no Base preset; unset optional fields show
-      `Not set` in the spec view.
-    - It must not import `build123d` or define `create_<name>` or
-      `preview_<name>`, and it never renders or exports. Computed values such as
-      an `@property` are fine. Geometry the values describe goes in a component
-      that takes the spec as a group.
+    - It defines exactly one `@dataclass` whose name ends in `Params`. Plain
+      helper dataclasses for nested groups may live beside it, named without
+      that suffix (`ScrewHead`). **Required fields have no default**
+      (`param(unit="mm")`). Optional plain fields (`T | None = param(None)`) and
+      optional variant groups (`group(Sub, enabled=False)`) default to `None`;
+      required groups (`group(Sub)`) have no default. Non-`None` defaults are
+      errors. Its `presets.json` holds every preset **complete**, setting every
+      required field (including inside any present group), with `preferred`
+      naming the one to open on. There is no Base preset; unset optional fields
+      show `Not set` in the spec view.
+    - It must not import `build123d` or define `create` or `reference`, and it
+      never renders or exports. Computed values such as an `@property` are fine.
+      Geometry the values describe goes in a component that takes the spec as a
+      group.
     - A model links it with `group(SpecParams, preset="<key>")`. `preset=` is
       required: it names the spec preset the model was designed around. The
       parent shows one field, a preset picker; `show=`, `hide=`, `params=` and
@@ -91,12 +93,12 @@ __role__ = "component"  # or "spec"; omit for "model", the default
     Whether something should be a spec at all is covered in
     [`components.md`](components.md#spec-helper-or-plain-parameters).
 
-| Kind          | `__role__`               | Holds     | Fields and presets                                                           | `create_<name>` / `build123d` |
-| :------------ | :----------------------- | :-------- | :--------------------------------------------------------------------------- | :---------------------------- |
-| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets                                      | Required                      |
-| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets                                      | Required                      |
-| **Spec**      | `"spec"`                 | Values    | Required fields without defaults, optional `None`; complete presets, no Base | Neither                       |
-| **Helper**    | `"helper"`               | Functions | Shared code; never discovered                                                | Any                           |
+| Kind          | `__role__`               | Holds     | Fields and presets                                                           | `create` / `build123d` |
+| :------------ | :----------------------- | :-------- | :--------------------------------------------------------------------------- | :--------------------- |
+| **Model**     | _(omitted)_ or `"model"` | Geometry  | Fields have defaults; Base plus presets                                      | Required               |
+| **Component** | `"component"`            | Geometry  | Fields have defaults; Base plus presets                                      | Required               |
+| **Spec**      | `"spec"`                 | Values    | Required fields without defaults, optional `None`; complete presets, no Base | Neither                |
+| **Helper**    | `"helper"`               | Functions | Shared code; never discovered                                                | Any                    |
 
 `__role__` sets the sidebar's row icon, sort order (models → components → specs)
 and `is:component` / `is:spec` searches. It does not change whether the file can
@@ -121,25 +123,22 @@ Models and presets can declare tags in `presets.json` for _Browse by: Tag_ and
 
 ## Required shape
 
-- Names are the contract and nothing is guessed. For `my_bracket.py` the
-  entrypoint is exactly `create_my_bracket` and the parameters class is
-  `MyBracketParams`, matched case-insensitively with underscores dropped, so
-  `tslot_profile.py` may define `TSlotProfileParams` and `usbc_mount.py` may
-  define `USBCMountParams`. A differently named function (`build`, `generate`,
-  `create`, or another `create_*`) is not an entrypoint, and a differently named
-  class is not the parameters class; the file shows as a plain script with a
-  banner naming the rename that fixes it. Extra `create_*` helper functions are
-  fine. A character a Python name cannot hold becomes an underscore
-  (`cable-clip.py` takes `create_cable_clip`). Renaming a file in SliderCAD
-  renames these for you.
+- The function that builds the part is called `create` in every file, whatever
+  the file is called, and its `params` is annotated with a `@dataclass` defined
+  in the same file: `def create(params: MyBracketParams) -> Part:`. The
+  annotation is how SliderCAD finds the class, so never leave it out. Any other
+  argument needs a default.
+- Any other name (`build`, `create_my_bracket`) is not the model. The file then
+  shows as a plain script, with a banner saying what to write instead. Extra
+  `create_*` helper functions are fine.
 - A `<Model>Params` `@dataclass` is the single source of truth for parameters.
 - A syntax error never hides a model: SliderCAD keeps the row, shows the error,
   and restores the parameter form once the file parses again. Do not work around
   a broken file by renaming or moving it.
 - No command-line argument parsing: no `argparse`, no `click`, no `sys.argv`.
   Parameters live solely in the `<Model>Params` dataclass.
-- `create_<model>(params: <Model>Params) -> Part | Compound | Solid` returns
-  geometry with no side effects.
+- `create(params: <Model>Params) -> Part | Compound | Solid` returns geometry
+  with no side effects.
 - Importing the file does nothing else: no top-level geometry, file writes or
   viewer imports. Standalone code goes under `if __name__ == "__main__":`.
 - Optional `export_filename(params) -> str` returns a lowercase `snake_case`
@@ -170,7 +169,7 @@ class BlockParams:
     size: float = param(20.0, unit="mm", min=5.0, step=0.1)
 
 
-def create_block(params: BlockParams) -> Part:
+def create(params: BlockParams) -> Part:
     with BuildPart() as block:
         Box(params.size, params.size, params.size)
     return block.part
@@ -235,16 +234,16 @@ SliderCAD reads types and field metadata, never `#` comments.
 - `when={"<field_or_path>": <value_or_list>}` shows a field conditionally. See
   [`when` paths](#when-paths).
 
-## Reference geometry (`preview_<stem>`)
+## Reference geometry (`reference`)
 
 To show what the part fits against (an extrusion, a wall, a magnet in its
-pocket, the object it holds), define an optional `preview_<stem>(params)` beside
-`create_<stem>`. A plain script passes the same shapes to `show_reference(...)`.
+pocket, the object it holds), define an optional `reference(params)` beside
+`create`. A plain script passes the same shapes to `show_reference(...)`.
 
-- **Never return it from `create_<stem>`**, not even in a component opened on
-  its own. Whatever `create_<stem>` returns is exported, counted in the part's
-  size, and picked up by any model that inserts it; a see-through colour does
-  not change that. SliderCAD leaves `preview_<stem>` out of all three.
+- **Never return it from `create`**, not even in a component opened on its own.
+  Whatever `create` returns is exported, counted in the part's size, and picked
+  up by any model that inserts it; a see-through colour does not change that.
+  SliderCAD leaves `reference` out of all three.
 - It returns only the reference shapes, in the same coordinate frame. Share
   placement math through a small `_layout(params)` helper.
 - Give each shape a `label` starting with `Reference`, such as
@@ -263,7 +262,7 @@ is its opacity, and a colour without one is solid, so a coloured reference that
 covers the part needs an alpha: `Color(0.35, 0.62, 0.85, 0.25)`.
 
 ```python
-def preview_label(params: LabelParams) -> Compound:
+def reference(params: LabelParams) -> Compound:
     """Show the magnets in their pockets."""
     magnet = Solid.make_cylinder(params.magnet.diameter / 2, params.magnet.thickness)
     magnet.label = "Reference Magnet"
@@ -281,7 +280,7 @@ These apply to the `slidercad` helpers.
 | `label`       | Overrides the automatic field label. Use it only when the automatic one reads badly.  |
 | `unit`        | Shown as a badge.                                                                     |
 | `step`        | `0.1` for mm lengths.                                                                 |
-| Auto values   | `Optional[float] = param(None, ...)`, computed in `create_<model>` when `None`.       |
+| Auto values   | `Optional[float] = param(None, ...)`, computed in `create` when `None`.               |
 | Lists         | `param_list(...)`.                                                                    |
 | Long calls    | Put `param(...)` on multiple lines when it has more than about 3 keywords.            |
 
@@ -401,7 +400,7 @@ class LatchParams:
         )
 
 
-    def create_gusset(params: GussetParams) -> Part:
+    def create(params: GussetParams) -> Part:
         # SliderCAD never fills in None: the model resolves Auto itself,
         # with the same function the app shows.
         screw = params.screw or load_preset(MachineScrewParams, auto_screw(params))
@@ -445,7 +444,7 @@ class SpacerParams:
     hole: float = field(default=4.2, metadata={"unit": "mm", "min": 0.0, "step": 0.1, "description": "0 for no hole"})
 
 
-def create_spacer(params: SpacerParams) -> Part:
+def create(params: SpacerParams) -> Part:
     with BuildPart() as spacer:
         Cylinder(radius=params.diameter / 2, height=params.height)
         if params.hole > 0:
@@ -459,7 +458,7 @@ def export_filename(params: SpacerParams) -> str:
 
 if __name__ == "__main__":
     params = SpacerParams()
-    export_stl(create_spacer(params), f"{export_filename(params)}.stl")
+    export_stl(create(params), f"{export_filename(params)}.stl")
 ```
 
 ## Presets

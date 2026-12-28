@@ -45,7 +45,7 @@ class CoreParams:
 class ClipDemoParams:
     core: CoreParams = field(default_factory=CoreParams)
 
-def create_clip_demo(params: ClipDemoParams):
+def create(params: ClipDemoParams):
     return None
 `
 	modelFile := filepath.Join(modelDir, "clip_demo.py")
@@ -217,7 +217,7 @@ class CoreParams:
 class VerDemoParams:
     core: CoreParams = field(default_factory=CoreParams)
 
-def create_ver_demo(params: VerDemoParams):
+def create(params: VerDemoParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "ver_demo.py"), modelSrc)
@@ -339,7 +339,7 @@ class CoreParams:
 class LidDemoParams:
     core: CoreParams = field(default_factory=CoreParams)
 
-def create_lid_demo(params: LidDemoParams):
+def create(params: LidDemoParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "lid_demo.py"), modelSrc)

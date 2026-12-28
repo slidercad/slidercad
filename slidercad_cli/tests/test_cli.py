@@ -95,7 +95,7 @@ def test_workspace_reads_config_env_and_ad_hoc_library_roots(
     _write_model(
         lib_a,
         "box",
-        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create_box(p: BoxParams):\n    return p\n",
+        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create(p: BoxParams):\n    return p\n",
     )
 
     cfg_file = tmp_path / "config.json"
@@ -115,7 +115,7 @@ def test_workspace_reads_config_env_and_ad_hoc_library_roots(
     model_file = _write_model(
         nested,
         "peg",
-        "from dataclasses import dataclass\n@dataclass\nclass PegParams:\n    d: float = 5.0\ndef create_peg(p: PegParams):\n    return p\n",
+        "from dataclasses import dataclass\n@dataclass\nclass PegParams:\n    d: float = 5.0\ndef create(p: PegParams):\n    return p\n",
     )
     assert workspace.find_ad_hoc_library_root(model_file) == ad_hoc
 
@@ -162,27 +162,27 @@ def test_check_no_build_validates_classification_imports_presets_and_specs(
     (lib / "helpers.py").write_text('__role__ = "helper"\nimport build123d\n', encoding="utf-8")
 
     # Parse error
-    _write_model(lib, "broken_syntax", "def create_broken_syntax(:\n")
+    _write_model(lib, "broken_syntax", "def create(:\n")
 
     # Near-miss diagnostics
     _write_model(
         lib,
         "near_miss",
-        "import build123d\nfrom dataclasses import dataclass\n@dataclass\nclass NearMisParams:\n    x: float = 1.0\ndef build(p):\n    return p\n",
+        "import build123d\nfrom dataclasses import dataclass\n@dataclass\nclass NearMisParams:\n    x: float = 1.0\ndef build(p):\n    return p\ndef previw(p):\n    return p\n",
     )
 
     # Import stdout side effect
     _write_model(
         lib,
         "noisy",
-        "from dataclasses import dataclass\nprint('oops')\n@dataclass\nclass NoisyParams:\n    w: float = 10.0\ndef create_noisy(p: NoisyParams):\n    return p\n",
+        "from dataclasses import dataclass\nprint('oops')\n@dataclass\nclass NoisyParams:\n    w: float = 10.0\ndef create(p: NoisyParams):\n    return p\n",
     )
 
     # Import file-creation side effect
     _write_model(
         lib,
         "writes_file",
-        f"from dataclasses import dataclass\nfrom pathlib import Path\nPath({str(lib / 'junk.txt')!r}).write_text('hi')\n@dataclass\nclass WritesFileParams:\n    w: float = 10.0\ndef create_writes_file(p: WritesFileParams):\n    return p\n",
+        f"from dataclasses import dataclass\nfrom pathlib import Path\nPath({str(lib / 'junk.txt')!r}).write_text('hi')\n@dataclass\nclass WritesFileParams:\n    w: float = 10.0\ndef create(p: WritesFileParams):\n    return p\n",
     )
 
     # Clean spec + broken spec
@@ -204,14 +204,14 @@ def test_check_no_build_validates_classification_imports_presets_and_specs(
     _write_model(
         lib / "components",
         "lug",
-        "__role__ = 'component'\nfrom dataclasses import dataclass\nfrom slidercad import group\nfrom specs.bolt import BoltParams\n@dataclass\nclass LugParams:\n    bolt: BoltParams = group(BoltParams, preset='m3')\n    width: float = 10.0\ndef create_lug(p: LugParams):\n    return p\n",
+        "__role__ = 'component'\nfrom dataclasses import dataclass\nfrom slidercad import group\nfrom specs.bolt import BoltParams\n@dataclass\nclass LugParams:\n    bolt: BoltParams = group(BoltParams, preset='m3')\n    width: float = 10.0\ndef create(p: LugParams):\n    return p\n",
         presets={"presets": {"wide": {"label": "Wide", "params": {"width": 20.0}}}},
         init_reexport=True,
     )
     _write_model(
         lib,
         "bracket",
-        "from dataclasses import dataclass\nfrom slidercad import group\nfrom specs.bolt import BoltParams\nfrom components.lug import LugParams\n@dataclass\nclass BracketParams:\n    bolt: BoltParams = group(BoltParams, preset='m3')\n    lug: LugParams = group(LugParams, bind={'bolt': 'bolt'})\n    length: float = 30.0\ndef create_bracket(p: BracketParams):\n    return p\n",
+        "from dataclasses import dataclass\nfrom slidercad import group\nfrom specs.bolt import BoltParams\nfrom components.lug import LugParams\n@dataclass\nclass BracketParams:\n    bolt: BoltParams = group(BoltParams, preset='m3')\n    lug: LugParams = group(LugParams, bind={'bolt': 'bolt'})\n    length: float = 30.0\ndef create(p: BracketParams):\n    return p\n",
         presets={
             "presets": {
                 "stale": {"label": "Stale", "params": {"old_len": 40.0}, "component_presets": {"lug": "gone"}},
@@ -227,7 +227,7 @@ def test_check_no_build_validates_classification_imports_presets_and_specs(
 
     assert any(f["kind"] == "helper" and f["ok"] for f in report["files"])
     assert by_id["test-lib/broken_syntax"]["checks"][0]["code"] == "parse-error"
-    assert {c["code"] for c in by_id["test-lib/near_miss"]["checks"]} >= {"entrypoint-misnamed", "params-misnamed"}
+    assert {c["code"] for c in by_id["test-lib/near_miss"]["checks"]} == {"entrypoint-misnamed", "reference-misnamed"}
     assert by_id["test-lib/noisy"]["checks"][0]["code"] == "import-side-effect"
     assert by_id["test-lib/writes_file"]["checks"][0]["code"] == "import-side-effect"
     assert by_id["test-lib/specs/bolt"]["ok"] is True
@@ -273,10 +273,10 @@ class _Shape:
     def solids(self):
         return [object()]
 
-def create_hook(p: HookParams):
+def create(p: HookParams):
     return _Shape()
 
-def preview_hook(p: HookParams):
+def reference(p: HookParams):
     return _Shape()
 
 def export_filename(p: HookParams) -> str:
@@ -321,9 +321,9 @@ from dataclasses import dataclass
 @dataclass
 class MultiParams:
     count: int = 2
-def create_multi(p: MultiParams):
+def create(p: MultiParams):
     return ("multi", p.count)
-def preview_multi(p: MultiParams):
+def reference(p: MultiParams):
     return ("preview", 1)
 """,
     )
@@ -336,7 +336,7 @@ from dataclasses import dataclass
 @dataclass
 class InvalidGeomParams:
     x: float = 1.0
-def create_invalid_geom(p: InvalidGeomParams):
+def create(p: InvalidGeomParams):
     return ("invalid", 1)
 """,
     )
@@ -349,7 +349,7 @@ from dataclasses import dataclass
 @dataclass
 class FilletFailParams:
     r: float = 99.0
-def create_fillet_fail(p: FilletFailParams):
+def create(p: FilletFailParams):
     raise ValueError("StdFail_NotDone")
 """,
     )
@@ -434,7 +434,7 @@ from specs.pin.pin import PinParams
 class BaseParams:
     pin: PinParams = group(PinParams, preset="thin")
 
-def create_base(p: BaseParams):
+def create(p: BaseParams):
     return p
 """,
     )
@@ -453,7 +453,7 @@ from shared_lib.components.base.base import BaseParams
 class BoxParams:
     base: BaseParams = group(BaseParams)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     return p
 
 def export_filename(p: BoxParams) -> str:
@@ -482,7 +482,7 @@ from dataclasses import dataclass
 class PegParams:
     d: float = 5.0
 
-def create_peg(p: PegParams):
+def create(p: PegParams):
     return p
 """,
         presets={"tags": ["Peg"]},
@@ -541,7 +541,7 @@ class BoxParams:
     lid: LidParams = field(default_factory=LidParams)
     tray: TrayParams = field(default_factory=TrayParams)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     return p
 """,
     )
@@ -583,7 +583,7 @@ def shared_lib(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _write_model(
         lib,
         "tray",
-        '"""Parametric tray, 90° corners.\n\nMore about it."""\nfrom dataclasses import dataclass\nfrom slidercad import group, param\nfrom specs.disc import DiscParams\n@dataclass\nclass TrayParams:\n    disc: DiscParams = group(DiscParams, preset="d6")\n    width: float = param(40.0, description="Outside width", unit="mm", min=5.0, max=90.0)\ndef create_tray(p: TrayParams):\n    return p\n',
+        '"""Parametric tray, 90° corners.\n\nMore about it."""\nfrom dataclasses import dataclass\nfrom slidercad import group, param\nfrom specs.disc import DiscParams\n@dataclass\nclass TrayParams:\n    disc: DiscParams = group(DiscParams, preset="d6")\n    width: float = param(40.0, description="Outside width", unit="mm", min=5.0, max=90.0)\ndef create(p: TrayParams):\n    return p\n',
         presets={"tags": ["Storage"], "presets": {"wide": {"label": "Wide", "tags": ["Desk"]}}},
     )
     (lib / "helpers").mkdir()
@@ -704,7 +704,7 @@ from build123d import Box, Part
 @dataclass
 class BrokenPresetParams:
     size: float = 10.0
-def create_broken_preset(p: BrokenPresetParams) -> Part:
+def create(p: BrokenPresetParams) -> Part:
     if p.size <= 0:
         raise ValueError("size must be positive")
     return Box(p.size, p.size, p.size)
@@ -726,7 +726,7 @@ from build123d import Compound
 @dataclass
 class EmptyPartParams:
     w: float = 10.0
-def create_empty_part(p: EmptyPartParams) -> Compound:
+def create(p: EmptyPartParams) -> Compound:
     return Compound()
 """,
     )
@@ -781,7 +781,7 @@ def test_shared_worker_helpers_stem_links_evict_discovery_and_tags(tmp_path: Pat
     model_py = _write_model(
         lib,
         "box",
-        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create_box(p: BoxParams):\n    return p\n",
+        "from dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\ndef create(p: BoxParams):\n    return p\n",
     )
     assert list(discovery.iter_model_files(lib)) == [model_py, nested_helper]
     assert list(discovery.iter_model_files(lib / "sub", library_root=lib)) == [nested_helper]
@@ -810,7 +810,7 @@ def test_show_nested_library_picks_inner_and_flat_model_skips_root_readme(
         "@dataclass\n"
         "class FlatModelParams:\n"
         "    w: float = 10.0\n"
-        "def create_flat_model(p: FlatModelParams):\n"
+        "def create(p: FlatModelParams):\n"
         "    return p\n",
         encoding="utf-8",
     )
@@ -821,7 +821,7 @@ def test_show_nested_library_picks_inner_and_flat_model_skips_root_readme(
         "@dataclass\n"
         "class KnobParams:\n"
         "    d: float = 12.0\n"
-        "def create_knob(p: KnobParams):\n"
+        "def create(p: KnobParams):\n"
         "    return p\n",
     )
     monkeypatch.setenv(
@@ -870,7 +870,7 @@ def test_list_markdown_skips_non_model_imports_shows_errors_and_groups_libraries
         f'"""A peg."""\n__role__ = "component"\nfrom pathlib import Path\n'
         f"Path({str(marker_comp)!r}).write_text('imported')\n"
         "from dataclasses import dataclass\n@dataclass\nclass PegParams:\n    d: float = 4.0\n"
-        "def create_peg(p: PegParams):\n    return p\n",
+        "def create(p: PegParams):\n    return p\n",
     )
     _write_model(
         lib_a / "specs",
@@ -879,14 +879,14 @@ def test_list_markdown_skips_non_model_imports_shows_errors_and_groups_libraries
         f"Path({str(marker_spec)!r}).write_text('imported')\n"
         "from dataclasses import dataclass\n@dataclass\nclass BoltParams:\n    d: float = 3.0\n",
     )
-    _write_model(lib_a, "broken", "def create_broken(:\n")
+    _write_model(lib_a, "broken", "def create(:\n")
 
     lib_b = tmp_path / "lib_b"
     _write_model(
         lib_b,
         "box",
         '"""Simple box."""\nfrom dataclasses import dataclass\n@dataclass\nclass BoxParams:\n    w: float = 10.0\n'
-        "def create_box(p: BoxParams):\n    return p\n",
+        "def create(p: BoxParams):\n    return p\n",
     )
 
     monkeypatch.setenv("SLIDERCAD_LIBRARIES_JSON", json.dumps([{"id": "a", "name": "Lib A", "path": str(lib_a)}]))
@@ -977,7 +977,7 @@ class PegParams:
     pin: PinParams = group(PinParams, preset="thin", compatible=lambda s, p: s.d < 5 or "too thick")
     auto_pin: PinParams | None = group(PinParams, preset=lambda p: "thick" if p.width > 5 else "thin", enabled=False)
 
-def create_peg(p: PegParams):
+def create(p: PegParams):
     return p
 """,
     )
@@ -1066,7 +1066,7 @@ class ClipParams:
     wall: float = param(2.0)
     teeth: int = param(4, max=lambda p: p.wall * 2.75)
 
-def create_clip(p: ClipParams):
+def create(p: ClipParams):
     return p
 """,
         presets={"presets": {"heavy": {"label": "Heavy", "params": {"wall": 4.0}}}},
@@ -1093,7 +1093,7 @@ class CaseParams:
     clip: ClipParams = group(ClipParams, bind={"wall": "wall"})
     spare: ClipParams | None = group(ClipParams, enabled=False)
 
-def create_case(p: CaseParams):
+def create(p: CaseParams):
     return p
 """,
     )

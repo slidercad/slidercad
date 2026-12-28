@@ -18,9 +18,9 @@ func TestWorkerSchemaNullableWhenAndExportFilename(t *testing.T) {
 	utilsDir := filepath.Join(projectDir, "utils")
 	mkdir(t, modelDir)
 	mkdir(t, utilsDir)
-	// A helper with a create_* function opts out by declaring the role, not by living in
+	// A helper with a create function opts out by declaring the role, not by living in
 	// utils/: no directory name of the library's own excludes a file from discovery.
-	writeTestFile(t, filepath.Join(utilsDir, "helper.py"), "__role__ = \"helper\"\ndef create_helper():\n    return None\n")
+	writeTestFile(t, filepath.Join(utilsDir, "helper.py"), "__role__ = \"helper\"\ndef create():\n    return None\n")
 
 	modelSrc := `from dataclasses import dataclass, field
 from typing import Literal, Optional
@@ -56,7 +56,7 @@ class DemoBoxParams:
 def export_filename(params: DemoBoxParams) -> str:
     return f"demo_box_{params.core.mode}"
 
-def create_demo_box(params: DemoBoxParams):
+def create(params: DemoBoxParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "demo_box.py"), modelSrc)
@@ -206,7 +206,7 @@ def export_filename(params: CutoutDemoParams) -> str:
     legs = "_".join(f"{c.leg}{int(c.length)}" for c in params.cutouts.items)
     return f"cutout_demo_{len(params.cutouts.items)}_{legs or 'none'}"
 
-def create_cutout_demo(params: CutoutDemoParams):
+def create(params: CutoutDemoParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "cutout_demo.py"), modelSrc)
@@ -296,13 +296,13 @@ class CClipParams:
 def export_filename(params: CClipParams) -> str:
     return f"c_clip_{TAG}_{int(params.width)}"
 
-def create_c_clip(params: CClipParams):
+def create(params: CClipParams):
     return None
 `
 	writeTestFile(t, filepath.Join(libA, "models", "c_clip", "c_clip.py"), clipSrc)
-	writeTestFile(t, filepath.Join(libA, "root_part.py"), "def create_root_part(): return None\n")
-	writeTestFile(t, filepath.Join(libA, "models", "gridfinity", "bin", "bin.py"), "def create_bin(): return None\n")
-	writeTestFile(t, filepath.Join(libA, "models", "gridfinity", "spacers", "corner.py"), "def create_corner(): return None\n")
+	writeTestFile(t, filepath.Join(libA, "root_part.py"), "def create(): return None\n")
+	writeTestFile(t, filepath.Join(libA, "models", "gridfinity", "bin", "bin.py"), "def create(): return None\n")
+	writeTestFile(t, filepath.Join(libA, "models", "gridfinity", "spacers", "corner.py"), "def create(): return None\n")
 
 	for _, dir := range []string{
 		filepath.Join(libB, "components"),
@@ -386,7 +386,7 @@ func TestModelIDValidationAndStrictPresetsError(t *testing.T) {
 	projectDir := t.TempDir()
 	modelDir := filepath.Join(projectDir, "models", "bad_presets")
 	mkdir(t, modelDir)
-	writeTestFile(t, filepath.Join(modelDir, "bad_presets.py"), "def create_bad_presets(): return None\n")
+	writeTestFile(t, filepath.Join(modelDir, "bad_presets.py"), "def create(): return None\n")
 	corruptJSON := "{not valid json"
 	presetsFile := filepath.Join(modelDir, "presets.json")
 	writeTestFile(t, presetsFile, corruptJSON)
@@ -425,7 +425,7 @@ func TestModelTagsAndPresetTagsHandlers(t *testing.T) {
 class TaggedBoxParams:
     width: float = 20.0
 
-def create_tagged_box(p: TaggedBoxParams):
+def create(p: TaggedBoxParams):
     return None
 `
 	writeTestFile(t, filepath.Join(modelDir, "tagged_box.py"), pySrc)
@@ -439,7 +439,7 @@ def create_tagged_box(p: TaggedBoxParams):
 class RoBoxParams:
     width: float = 20.0
 
-def create_ro_box(p: RoBoxParams):
+def create(p: RoBoxParams):
     return None
 `
 	writeTestFile(t, filepath.Join(roModelDir, "ro_box.py"), roPySrc)

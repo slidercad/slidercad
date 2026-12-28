@@ -25,7 +25,7 @@ from specs.screw import ScrewParams
 class MountParams:
     screw: ScrewParams = group(ScrewParams, preset="m3")
     width: float = param(20.0)
-def create_mount(p: MountParams):
+def create(p: MountParams):
     return p
 """
 
@@ -41,7 +41,7 @@ class LugParams:
     screw: ScrewParams | None = group(ScrewParams, preset="m3")
     tip: TipParams = group(TipParams, bind={"screw": "screw"})
     mount: MountParams = group(MountParams)
-def create_lug(p: LugParams):
+def create(p: LugParams):
     return p
 """
 
@@ -61,7 +61,7 @@ class BoxParams:
     auto_lug: LugParams = group(LugParams, bind={"screw": "auto"})
     off: MountParams | None = group(MountParams, preset="m5_mount", enabled=False, params={"width": 33.0})
     shelf: list[MountParams] = param_list(lambda: [MountParams()])
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     return p
 """
 

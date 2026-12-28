@@ -91,7 +91,7 @@ class TabParams:
     size: float = param(5.0)
     screw: ScrewParams = group(ScrewParams, preset="m3")
 
-def create_tab(p: TabParams):
+def create(p: TabParams):
     return p
 '''
 
@@ -128,7 +128,7 @@ class Shape:
         from types import SimpleNamespace as N
         return N(min=N(X=0, Y=0, Z=0), max=N(X=self.p.width, Y=1, Z=1))
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     return Shape(p)
 '''
 

@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
-from slidercad._typing import is_union_type, safe_get_type_hints, unwrap_optional
+from slidercad._typing import is_union_type, safe_get_type_hints, safe_signature, unwrap_optional
 from slidercad.dynamic import is_dynamic
 from slidercad.params import group_start, is_spec, validate_spec_class
 
@@ -463,8 +463,8 @@ def introspect_dataclass(
 
 
 def introspect_function_signature(func: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Fallback introspection for scripts with build(a: float = 10.0, ...) functions."""
-    sig = inspect.signature(func)
+    """The schema of a model without a Params class, from `create(a: float = 10.0, ...)` itself."""
+    sig = safe_signature(func)
     hints = safe_get_type_hints(func)
 
     fields_schema: list[dict[str, Any]] = []

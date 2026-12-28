@@ -252,10 +252,10 @@ class FullMetaParams:
     sub: SubGroup = group(SubGroup)
     holes: list[float] = param_list(lambda: [3.0, 5.0], description="Hole diameters", unit="mm")
 
-def create_full_meta(params: FullMetaParams):
+def create(params: FullMetaParams):
     return b3d.Box(10, 10, 10)
 `,
-	"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create_sample_comp(): pass\n",
+	"components/sample_comp/sample_comp.py": "__role__ = \"component\"\ndef create(): pass\n",
 	"specs/sample_spec/sample_spec.py":      "__role__ = \"spec\"\nfrom dataclasses import dataclass\nfrom slidercad import param\n@dataclass\nclass SampleSpecParams:\n    width: float = param()\n    depth: float = param()\n",
 	"specs/sample_spec/presets.json":        `{"presets": {"standard": {"params": {"width": 10.0, "depth": 5.0}}}}`,
 	"spec_consumer.py": `from dataclasses import dataclass
@@ -267,18 +267,18 @@ import build123d as b3d
 class SpecConsumerParams:
     spec: SampleSpecParams = group(SampleSpecParams, preset="standard")
 
-def create_spec_consumer(params: SpecConsumerParams):
+def create(params: SpecConsumerParams):
     return b3d.Box(params.spec.width, params.spec.depth, 5)
 
-def preview_spec_consumer(params: SpecConsumerParams):
+def reference(params: SpecConsumerParams):
     return b3d.Box(params.spec.width + 10, params.spec.depth + 10, 2)
 `,
 	"utils/helper_not_model.py":         "def helper(): return 1\n",
 	"components/comp_helper_not_cad.py": "CONST = 123\n",
-	"exports/exported_not_model.py":     "def create_x(): pass\n",
-	"__pycache__/cached_not_model.py":   "def create_y(): pass\n",
-	".venv/venv_not_model.py":           "def create_z(): pass\n",
-	"tests/test_not_model.py":           "def create_w(): pass\n",
+	"exports/exported_not_model.py":     "def create(): pass\n",
+	"__pycache__/cached_not_model.py":   "def create(): pass\n",
+	".venv/venv_not_model.py":           "def create(): pass\n",
+	"tests/test_not_model.py":           "def create(): pass\n",
 }
 
 func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
@@ -346,7 +346,7 @@ func TestT1_F5_01_to_06_ProgressiveDiscoveryAndASTCache(t *testing.T) {
 		}
 	})
 
-	// A linked spec shows only its picker, its fields hidden, and preview_<stem> adds reference parts.
+	// A linked spec shows only its picker, its fields hidden, and reference() adds reference parts.
 	t.Run("model linking a spec, with a preview", func(t *testing.T) {
 		if model := models["mylib/spec_consumer"]; model["has_preview"] != true {
 			t.Fatalf("spec_consumer should be discovered with has_preview=true, got %v", model)

@@ -5,7 +5,7 @@ from .gridfinity_label_holder import (
     GridfinityLabelHolderParams,
     compute_label_pocket_specs,
     compute_label_shelf_intervals,
-    create_gridfinity_label_holder,
+    create,
     create_label_slot_cutouts,
 )
 
@@ -14,6 +14,6 @@ __all__ = [
     "GridfinityLabelHolderParams",
     "compute_label_pocket_specs",
     "compute_label_shelf_intervals",
-    "create_gridfinity_label_holder",
+    "create",
     "create_label_slot_cutouts",
 ]

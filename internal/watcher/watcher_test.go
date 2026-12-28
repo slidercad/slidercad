@@ -76,7 +76,7 @@ func TestWatcherMultiRootAndNestedDirCreation(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 
 	pyPath := filepath.Join(nestedDir, "bin.py")
-	testutil.WriteFile(t, pyPath, "def create_bin(): return None\n")
+	testutil.WriteFile(t, pyPath, "def create(): return None\n")
 
 	select {
 	case <-pyEvents:
@@ -605,7 +605,7 @@ func TestWatcherReportsNewFolderWithoutModels(t *testing.T) {
 
 	// One moved in with a model is reported as that model arriving, not as a folder.
 	moved := filepath.Join(t.TempDir(), "parts")
-	testutil.WriteFile(t, filepath.Join(moved, "bin.py"), "def create_bin(): return None\n")
+	testutil.WriteFile(t, filepath.Join(moved, "bin.py"), "def create(): return None\n")
 	if err := os.Rename(moved, filepath.Join(root, "parts")); err != nil {
 		t.Skipf("cannot move across volumes: %v", err)
 	}

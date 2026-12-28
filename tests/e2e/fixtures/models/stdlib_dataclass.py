@@ -24,7 +24,7 @@ def export_filename(params: StdlibDataclassParams) -> str:
     return f"stdlib_box_{int(round(params.width))}x{int(round(params.depth))}mm"
 
 
-def create_stdlib_dataclass(params: StdlibDataclassParams):
+def create(params: StdlibDataclassParams):
     part = b3d.Box(params.width, params.depth, params.height)
     part.label = "StdlibBox"
     return part

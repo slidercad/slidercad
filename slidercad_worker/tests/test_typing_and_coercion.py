@@ -9,7 +9,7 @@ from typing import Optional, get_args
 import pytest
 from slidercad import group, param, param_list
 
-from slidercad_worker import coercion, schema
+from slidercad_worker import coercion, model_loader, schema
 
 
 def test_unwrap_optional_supports_pep604_types_union_type() -> None:
@@ -344,3 +344,21 @@ def test_only_a_spec_may_omit_a_default() -> None:
 
     with pytest.raises(ValueError, match="WidgetParams has no default for field 'width'"):
         schema.introspect_dataclass(WidgetParams)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="older versions evaluate annotations at definition")
+def test_a_function_with_hints_for_type_checkers_only_has_a_schema_and_runs() -> None:
+    source = """
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from build123d import Color, Part
+def create(width: float = 10.0, count: int = 2, color: Color | None = None) -> Part:
+    return width, count, color
+"""
+    namespace: dict[str, object] = {}
+    exec(compile(source, "<model>", "exec", dont_inherit=True), namespace)  # noqa: S102 -- without this file's `annotations`
+    fields, defaults = schema.introspect_function_signature(namespace["create"])
+    assert [(f["name"], f["type"]) for f in fields][:2] == [("width", "float"), ("count", "int")]
+    assert defaults == {"width": 10.0, "count": 2, "color": None}
+    result, params_obj = model_loader.call_entrypoint(namespace["create"], None, {"width": "12.5", "count": 3})
+    assert (result, params_obj) == ((12.5, 3, None), None)

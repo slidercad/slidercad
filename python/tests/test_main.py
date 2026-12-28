@@ -106,11 +106,11 @@ def _write_sample_library(tmp_path: Path) -> tuple[Path, Path]:
         "def export_filename(params: WidgetParams) -> str:\n"
         "    return f'widget_{int(params.width)}x{int(params.lip.height)}'\n"
         "\n"
-        "def create_widget(params: WidgetParams):\n"
+        "def create(params: WidgetParams):\n"
         "    BUILD_CALLS.append(params)\n"
         "    return (params.width, params.lip.height)\n"
         "\n"
-        "def preview_widget(params: WidgetParams):\n"
+        "def reference(params: WidgetParams):\n"
         "    PREVIEW_CALLS.append(params)\n"
         "    return {'Ref': 'ref_shape'}\n"
         "\n"
@@ -137,6 +137,23 @@ def _write_sample_library(tmp_path: Path) -> tuple[Path, Path]:
     return lib_root, model_file
 
 
+def test_main_does_not_show_an_imported_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, shown = _install_fake_cad(monkeypatch)
+    (tmp_path / "imported_peg.py").write_text(
+        "def reference(params):\n    return params.peg_height\n", encoding="utf-8"
+    )
+    model_file = tmp_path / "board.py"
+    model_file.write_text(
+        "from imported_peg import reference\ndef create(width: float = 1.0):\n    return width\n", encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        assert main([], module=_load_module(model_file, "test_board_mod", monkeypatch)) == []
+    finally:
+        sys.modules.pop("imported_peg", None)
+    assert [objs for objs, _ in shown] == [(1.0,)]
+
+
 def test_main_defaults_presets_export_and_flags(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -147,7 +164,7 @@ def test_main_defaults_presets_export_and_flags(
     try:
         mod = _load_module(model_file, "test_widget_mod_1", monkeypatch)
 
-        # Default run uses base defaults, builds part, calls preview_widget, and shows in viewer
+        # Default run uses base defaults, builds part, calls reference(), and shows in viewer
         out = main([], module=mod)
         assert out == []
         assert exported == []
@@ -174,7 +191,7 @@ def test_main_defaults_presets_export_and_flags(
             lib_root.resolve() / "exports" / "widget_25x5.step",
         ]
         assert all(p.is_file() for p in out)
-        # --no-show skips viewer AND skips preview_widget
+        # --no-show skips viewer AND skips reference()
         assert shown == []
         assert mod.PREVIEW_CALLS == []
 
@@ -220,7 +237,7 @@ def test_main_errors_and_edge_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             "@dataclass\n"
             "class FallbackParams:\n"
             "    size: int = param(4)\n"
-            "def create_fallback(params: FallbackParams):\n"
+            "def create(params: FallbackParams):\n"
             "    return params.size\n",
             encoding="utf-8",
         )
@@ -234,14 +251,14 @@ def test_main_errors_and_edge_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPa
             ["--preset", "large", "--export", "3mf", "--output-dir", str(out_dir), "--no-show"], module=fallback_mod
         ) == [out_dir / "fallback_large.3mf"]
 
-        # create_<stem> returning None exits cleanly with []
+        # create() returning None exits cleanly with []
         none_file = tmp_path / "empty_part.py"
         none_file.write_text(
             "from dataclasses import dataclass\n"
             "@dataclass\n"
             "class EmptyPartParams:\n"
             "    x: int = 1\n"
-            "def create_empty_part(params: EmptyPartParams):\n"
+            "def create(params: EmptyPartParams):\n"
             "    return None\n",
             encoding="utf-8",
         )
@@ -250,7 +267,7 @@ def test_main_errors_and_edge_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
         # Tier 2 function with no Params dataclass
         tier2_file = tmp_path / "plain_fn.py"
-        tier2_file.write_text("def create_plain_fn():\n    return 'box'\n", encoding="utf-8")
+        tier2_file.write_text("def create():\n    return 'box'\n", encoding="utf-8")
         tier2_mod = _load_module(tier2_file, "test_tier2_mod", monkeypatch)
         assert main(["--export", "stl", "--output-dir", str(out_dir), "--no-show"], module=tier2_mod) == [
             out_dir / "plain_fn.stl"
@@ -270,9 +287,83 @@ def test_main_errors_and_edge_cases(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         missing_file = tmp_path / "missing_ep.py"
         missing_file.write_text("x = 1\n", encoding="utf-8")
         missing_mod = _load_module(missing_file, "test_missing_mod", monkeypatch)
-        with pytest.raises(AttributeError, match="defines no create_missing_ep"):
+        with pytest.raises(AttributeError, match=r"defines no create\(\)"):
             main([], module=missing_mod)
     finally:
         for name in list(sys.modules):
             if name not in before_mods and (name == "components" or name.startswith("components.")):
                 sys.modules.pop(name, None)
+
+
+def test_main_takes_the_params_class_from_what_create_is_annotated_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _install_fake_cad(monkeypatch)
+    model_file = tmp_path / "cable-clip.py"
+    model_file.write_text(
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class Unrelated:\n"
+        "    w: float = 1.0\n"
+        "@dataclass\n"
+        "class Sizes:\n"
+        "    w: float = 2.0\n"
+        "BUILT = []\n"
+        "def create(sizes: 'Sizes', /, scale: float = 3.0):\n"
+        "    BUILT.append(sizes.w * scale)\n",
+        encoding="utf-8",
+    )
+    mod = _load_module(model_file, "test_annotated_mod", monkeypatch)
+    assert main(["--no-show"], module=mod) == []
+    assert mod.BUILT == [6.0]
+    assert "create() returned None" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "signature", ["*, sizes: Sizes = None", "sizes: Imported = None", "sizes: int = 1", "*sizes: Sizes", ""]
+)
+def test_main_calls_create_without_params_unless_its_first_argument_takes_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signature: str
+) -> None:
+    _install_fake_cad(monkeypatch)
+    model_file = tmp_path / "plain.py"
+    model_file.write_text(
+        "from dataclasses import dataclass\n"
+        "@dataclass\n"
+        "class Sizes:\n"
+        "    w: float = 2.0\n"
+        "@dataclass\n"
+        "class Imported:\n"
+        "    w: float = 2.0\n"
+        "Imported.__module__ = 'elsewhere'\n"
+        f"def create({signature}):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    mod = _load_module(model_file, "test_plain_mod", monkeypatch)
+    with pytest.raises(SystemExit):
+        main(["--preset", "base"], module=mod)
+    assert main(["--no-show"], module=mod) == []
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="older versions evaluate annotations at definition")
+def test_main_runs_a_model_with_a_return_hint_for_type_checkers_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fake_cad(monkeypatch)
+    model_file = tmp_path / "peg.py"
+    model_file.write_text(
+        "from dataclasses import dataclass\n"
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from build123d import Part\n"
+        "@dataclass\n"
+        "class PegParams:\n"
+        "    d: float = 4.0\n"
+        "def create(params: PegParams) -> Part:\n"
+        "    return params.d\n",
+        encoding="utf-8",
+    )
+    mod = _load_module(model_file, "test_type_checking_mod", monkeypatch)
+    out = main(["--export", "stl", "--out", str(tmp_path), "--no-show"], module=mod)
+    assert out == [tmp_path / "peg.stl"]

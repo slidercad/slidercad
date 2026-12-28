@@ -26,7 +26,7 @@ def test_printing_model_functions_leave_json_readable(
         "@dataclass\n"
         "class BoxParams:\n"
         "    width: float = param(10.0, max=limit)\n\n"
-        "def create_box(p: BoxParams):\n"
+        "def create(p: BoxParams):\n"
         "    return p\n",
     )
 
@@ -45,7 +45,7 @@ def test_a_printing_build_leaves_only_paths_and_json_on_stdout(
         tmp_path,
         "box",
         "from build123d import Box\n\n"
-        "def create_box(width: float = 10.0):\n"
+        "def create(width: float = 10.0):\n"
         "    print('building')\n"
         "    return Box(width, 10, 10)\n\n"
         "def export_filename(params):\n"

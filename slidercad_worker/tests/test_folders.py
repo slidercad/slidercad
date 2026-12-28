@@ -12,7 +12,7 @@ from conftest import http_request, running_worker_server
 from slidercad_worker import errors, folders
 from slidercad_worker.state import WorkerState
 
-MODEL = "def create_{stem}(): return None\n"
+MODEL = "def create(): return None\n"
 
 
 def write(path: Path, text: str = "") -> Path:
@@ -22,7 +22,7 @@ def write(path: Path, text: str = "") -> Path:
 
 
 def model(root: Path, rel: str) -> Path:
-    return write(root / rel, MODEL.format(stem=Path(rel).stem))
+    return write(root / rel, MODEL)
 
 
 def worker(**libraries: Path) -> WorkerState:

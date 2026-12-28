@@ -101,9 +101,7 @@ def test_mirrored_specs_hold_values_only_with_complete_presets() -> None:
             alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names
         } | {(node.module or "").split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         assert "build123d" not in imported, f"{rel} must not import build123d"
-        assert not [
-            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith(("create_", "preview_"))
-        ]
+        assert not [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("create", "reference")]
         fields = {
             stmt.target.id
             for cls in tree.body

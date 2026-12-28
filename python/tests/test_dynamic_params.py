@@ -147,3 +147,11 @@ def test_a_function_preset_means_auto_and_needs_an_optional_spec(
         group(screw, preset=lambda: "m3", enabled=False)
     with pytest.raises(TypeError, match="wrong number of arguments"):
         group(screw, preset=lambda p, q: "m3", enabled=False)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="older versions evaluate annotations at definition")
+def test_a_function_annotated_for_type_checkers_only_is_accepted() -> None:
+    namespace: dict[str, object] = {}
+    source = "def limit(p: BoxParams) -> Part: return 1.0"
+    exec(compile(source, "<limit>", "exec", dont_inherit=True), namespace)  # noqa: S102 -- without this file's `annotations`
+    assert check_function(namespace["limit"], "max", 1) is namespace["limit"]

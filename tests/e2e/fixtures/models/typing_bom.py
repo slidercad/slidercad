@@ -17,7 +17,7 @@ def export_filename(params: TypingBomParams) -> str:
     return f"bom_flag_{flag}_w{int(round(params.width))}"
 
 
-def create_typing_bom(params: TypingBomParams):
+def create(params: TypingBomParams):
     w = float(params.width)
     part = b3d.Box(w, w, 5.0)
     flag_tag = "none" if params.opt_bool is None else str(params.opt_bool).lower()

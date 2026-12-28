@@ -81,7 +81,7 @@ class BoxParams:
     named: float = param(1.0, min=0.0, max=2.0)
     shown: float = param(1.0, min=0.0, max=2.0)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     if p.depth > 15:
         raise ValueError(f"depth {p.depth} is too deep")
     if p.width > 19:
@@ -91,7 +91,7 @@ def create_box(p: BoxParams):
     ribs = p.tabs.count if p.style == "ribbed" else 0
     return Shape(p.width, p.depth + ribs, 10.0 + lip, low=-ear, solids=2 if lip > 4 else 1)
 
-def preview_box(p: BoxParams):
+def reference(p: BoxParams):
     return Shape(1.0 + p.shown)
 
 def export_filename(p: BoxParams) -> str:
@@ -176,7 +176,7 @@ from specs.pin.pin import PinParams
 class PegParams:
     pin: PinParams = group(PinParams, preset="s1", compatible=lambda s, p: s.d < 12 or "too thick")
 
-def create_peg(p: PegParams):
+def create(p: PegParams):
     if p.pin.d == 11:
         raise KeyError("pin")
     return Shape(p.pin.d)
@@ -200,7 +200,7 @@ class BoxParams:
     b: bool = param(False)
     c: bool = param(False)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     if p.a != 5:
         raise ValueError(f"a must be 5, not {p.a}")
     if p.b or p.c:
@@ -224,7 +224,7 @@ def test_sliders_exit_codes_and_json(tmp_path: Path, cad_available: None, capsys
 class BoxParams:
     idle: int = param(5, min=1, max=9)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     print("building")
     return Shape(10.0)
 """,
@@ -255,7 +255,7 @@ class PlateParams:
     spread: float = param(5.0, min=4.0, max=6.0)
     idle: float = param(1.0, min=0.0, max=2.0)
 
-def create_plate(p: PlateParams):
+def create(p: PlateParams):
     if p.hole > 25:
         raise ValueError("hole wider than the plate")
     plate = Box(20, 20, 4)
@@ -328,7 +328,7 @@ def test_builds_in_other_processes_match_builds_in_this_one(tmp_path: Path) -> N
     (tmp_path / "sizes.py").write_text("DEPTH = 10\n", encoding="utf-8")
     source = (
         "from build123d import Box\n\nfrom sizes import DEPTH\n\n"
-        "def create_box(width: float = 10.0):\n"
+        "def create(width: float = 10.0):\n"
         "    print('building')\n"
         "    if width < 0:\n"
         "        raise ValueError('too narrow')\n"
@@ -360,7 +360,7 @@ class PlateParams:
     width: float = param(5.0, min=2.0, max=9.0)
     height: float = param(3.0, min=2.0, max=4.0)
 
-def create_plate(p: PlateParams):
+def create(p: PlateParams):
     if p.width == 9:
         time.sleep(600)
     if p.width == 2:
@@ -522,7 +522,7 @@ class BoxParams:
     overhang: float = param(0.0, min=0.0, max=5.0)
     angle: float = param(1.0, min=1.0, max=3.0)
 
-def create_box(p: BoxParams):
+def create(p: BoxParams):
     return Shape(10.0 + p.overhang * p.angle)
 """
     )
@@ -556,7 +556,7 @@ def test_only_may_name_what_one_of_several_models_has(
 ) -> None:
     lib = tmp_path / "lib"
     _write_model(lib, "box", _BOX)
-    _write_model(lib, "tray", f"{_SHAPE}\n\ndef create_tray(length: float = 5.0):\n    return Shape(length)\n")
+    _write_model(lib, "tray", f"{_SHAPE}\n\ndef create(length: float = 5.0):\n    return Shape(length)\n")
 
     _, report = check.run_check([lib], with_sliders=True, only_paths=["idle"])
     swept = [f["id"] for f in report["files"] if any(c["code"] == "sliders" for c in f["checks"])]
@@ -564,7 +564,7 @@ def test_only_may_name_what_one_of_several_models_has(
     with pytest.raises(workspace.SetupError, match="--only nothing: no such"):
         check.run_check([lib], with_sliders=True, only_paths=["idle", "nothing"])
     # The model that does not load may have it, so what is wrong with that one is what counts.
-    _write_model(lib, "broken", "def create_broken(:\n")
+    _write_model(lib, "broken", "def create(:\n")
     capsys.readouterr()
     assert check.run_check([lib], with_sliders=True, only_paths=["idle", "nothing"])[0] == 1
     assert "--only nothing: no such" in capsys.readouterr().err

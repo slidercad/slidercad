@@ -285,7 +285,7 @@ def test_show_current_says_what_failed_on_screen_and_where(
     source = lib.root / "box" / "box.py"
     traceback = (
         "Traceback (most recent call last):\n"
-        f'  File "{source}", line 12, in create_box\n'
+        f'  File "{source}", line 12, in create\n'
         "    fillet(edges, radius=6)\n"
         "    ^^^^^^^^^^^^^^^^^^^^^^^\n"
         f'  File "{lib.root / ".venv" / "site-packages" / "operations.py"}", line 5, in fillet\n'
@@ -299,13 +299,13 @@ def test_show_current_says_what_failed_on_screen_and_where(
     assert (
         "Changed values: none\n"
         "Error on screen: Too big. (ValueError: no fillet)\n"
-        "                 at box/box.py:12 in create_box: fillet(edges, radius=6)\n"
+        "                 at box/box.py:12 in create: fillet(edges, radius=6)\n"
     ) in capsys.readouterr().out
     assert cli_main(["show", "--current", "--json"]) == 0
     shown = json.loads(capsys.readouterr().out)["current"]["error"]
     assert shown["traceback"] == traceback
     code = "fillet(edges, radius=6)"
-    assert shown["trace"] == [{"file": str(source), "line": 12, "function": "create_box", "code": code}]
+    assert shown["trace"] == [{"file": str(source), "line": 12, "function": "create", "code": code}]
 
     # Reference geometry is a warning, and a model that does not import still says what is open.
     open_in_app(model="lib/box", error={"stage": "reference", "message": "Preview failed: no wall"})

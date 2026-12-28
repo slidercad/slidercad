@@ -228,7 +228,7 @@ class BoxParams:
     width: float = 10.0
     height: float = 5.0
 
-def create_box(params: BoxParams):
+def create(params: BoxParams):
     return None
 `,
 		"box/presets.json": `{"presets":{"tall":{"label":"Tall","params":{"width":12.0,"height":20.0}}}}`,

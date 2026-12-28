@@ -15,13 +15,13 @@ from slidercad import group, param, register_libraries
 
 register_libraries(__file__)
 
-from components.gridfinity_base import GRIDFINITY_FOOT_HEIGHT, GridfinityBaseParams, create_gridfinity_base
+from components.gridfinity_base import GRIDFINITY_FOOT_HEIGHT, GridfinityBaseParams, create as create_gridfinity_base
 from components.gridfinity_label_holder import (
     GridfinityLabelHolderParams,
-    create_gridfinity_label_holder,
+    create as create_gridfinity_label_holder,
     create_label_slot_cutouts,
 )
-from components.gridfinity_stacking_lip import GridfinityStackingLipParams, create_gridfinity_stacking_lip
+from components.gridfinity_stacking_lip import GridfinityStackingLipParams, create as create_gridfinity_stacking_lip
 
 
 @dataclass
@@ -897,7 +897,7 @@ def create_label_holders(params: GridfinityBinParams) -> Part | None:
 # ==============================================================================
 # Top-Level Generator: Compose All Standalone Components
 # ==============================================================================
-def create_gridfinity_bin(params: GridfinityBinParams) -> Part:
+def create(params: GridfinityBinParams) -> Part:
     """Build the Gridfinity bin."""
     feet = create_base_feet(params)
     body = create_bin_body(params)

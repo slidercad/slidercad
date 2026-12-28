@@ -103,12 +103,13 @@ SliderCAD shows the change as soon as you save the file. Check it with
    none, ask where the model should go.
 3. **Reuse before you build.** `slidercad-cli list` shows the models,
    components, specs and helpers of every library, and `slidercad-cli show <ID>`
-   the parameters and presets of one, or what a helper defines. If one covers
-   part of the job, use it: `group(...)` takes a preset and overrides, so a
-   different size is not a reason to write another. If one almost fits, add an
-   option whose default leaves existing models unchanged, or ask when it is not
-   the user's to change. [Share](references/components.md#is-it-worth-sharing)
-   new work only when it earns it.
+   the parameters and presets of one and the line that imports it, or what a
+   helper defines. If one covers part of the job, use it: `group(...)` takes a
+   preset and overrides, so a different size is not a reason to write another.
+   If one almost fits, add an option whose default leaves existing models
+   unchanged, or ask when it is not the user's to change.
+   [Share](references/components.md#is-it-worth-sharing) new work only when it
+   earns it.
 
     Choose the one that fits with the fewest overrides. When several fit equally
     well, prefer what this library already uses, then the user's own libraries,
@@ -159,15 +160,15 @@ SliderCAD shows the change as soon as you save the file. Check it with
   [`printing.md`](references/printing.md#fits) has the other fits.
 - Return parts ready to print: turned for strength and as few supports as
   possible, with the lowest face flat on `Z = 0`. Apply the same transform to
-  `preview_<stem>` so the reference geometry still lines up.
+  `reference` so the reference geometry still lines up.
 - Make every value a control offers build: clamp derived sizes in the geometry,
   and keep `min` and `max` to what works. Add
   [dynamic limits](references/model_contract.md#dynamic-limits-and-compatible-presets)
   only where a static range cannot say it.
 - Show what the part fits against as
-  [reference geometry](references/model_contract.md#reference-geometry-preview_stem)
-  in `preview_<stem>`, never in what `create_<stem>` returns. Leave it uncolored
-  where it surrounds the part, and make it solid gray where it sits in a pocket.
+  [reference geometry](references/model_contract.md#reference-geometry-reference)
+  in `reference`, never in what `create` returns. Leave it uncolored where it
+  surrounds the part, and make it solid gray where it sits in a pocket.
 - Leave single-part models uncolored. When coloring the parts of an assembly to
   tell them apart, use mid-tones, which show edges in every theme.
 

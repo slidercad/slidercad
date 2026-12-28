@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import keyword
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -97,6 +98,24 @@ def _library_root(state: WorkerState, item: Mapping[str, Any]) -> Path:
     return next(Path(lib["root"]) for lib in state.libraries if lib["id"] == item["library_id"])
 
 
+def _import_statement(item: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
+    """The line that brings a component or spec into another file of its library, or "" when none can.
+
+    `create` is named the same in every file, so it is imported under a name of the component's own.
+    """
+    path = Path(item["path"])
+    segments = list(Path(item["file"]).with_suffix("").parts)
+    # The package <name>/ gives what <name>/<name>.py holds, when it has an __init__.py to do so.
+    if segments[-2:-1] == [path.stem] and (path.parent / "__init__.py").is_file():
+        segments.pop()
+    if not all(segment.isidentifier() and not keyword.iskeyword(segment) for segment in segments):
+        return ""
+    names = [meta["params_class"]] if meta.get("params_class") else []
+    if meta.get("entrypoint"):
+        names.append(f"{meta['entrypoint']} as create_{path.stem}")
+    return f"from {'.'.join(segments)} import {', '.join(names)}" if names else ""
+
+
 def run_show(
     target: str,
     *,
@@ -149,6 +168,8 @@ def run_show(
     }
     if item["kind"] in ("component", "spec"):
         result["used_by"] = items.used_by(state, item)
+        if statement := _import_statement(item, meta):
+            result["import"] = statement
     changed: list[str] = []
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
@@ -375,6 +396,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
         **_where_presets_are(payload),
         "Parameters": payload.get("params_class"),
         "Builds with": payload.get("entrypoint"),
+        "Import": payload.get("import"),
         "Tags": ", ".join(payload.get("tags") or ()),
         "Error": payload["error"],
     }

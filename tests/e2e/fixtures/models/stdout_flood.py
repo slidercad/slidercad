@@ -8,7 +8,7 @@ class StdoutFloodParams:
     size: float = 10.0
 
 
-def create_stdout_flood(params: StdoutFloodParams):
+def create(params: StdoutFloodParams):
     sys.stdout.write("X" * 262144 + "\n")
     sys.stdout.flush()
     sys.stderr.write("Y" * 262144 + "\n")

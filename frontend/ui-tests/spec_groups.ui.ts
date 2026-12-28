@@ -64,7 +64,7 @@ class LatchParams:
     )
 
 
-def create_latch(params: LatchParams):
+def create(params: LatchParams):
     return b3d.Box(20, 20, 5)
 `;
 

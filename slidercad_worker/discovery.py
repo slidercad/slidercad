@@ -8,18 +8,9 @@ from __future__ import annotations
 import ast
 import os
 import re
-import sys
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
-
-from slidercad._naming import (
-    _stem_key,
-    canonical_params_name,
-    entrypoint_name,
-    is_params_name,
-    preview_name,
-)
 
 from . import presets
 
@@ -41,12 +32,6 @@ ROOT_ONLY_SKIP_DIRS = {
     "tests",
     "test",
 }
-
-
-def _warn(message: str) -> None:
-    """Write a non-fatal discovery warning to stderr, keeping stdout clean."""
-    sys.stderr.write(f"[worker] {message}\n")
-    sys.stderr.flush()
 
 
 def humanize_name(name: str) -> str:
@@ -159,6 +144,10 @@ MODEL_ROLES = ("model", "component", "spec", "helper")
 HELPER_ROLE = "helper"
 SPEC_ROLE = "spec"
 
+# The two functions SliderCAD calls, named the same in every file.
+ENTRYPOINT = "create"
+REFERENCE = "reference"
+
 
 def read_declared_role(py_file: Path) -> str:
     """Return the module-level `__role__` string literal from `py_file`, or "" if absent/unreadable."""
@@ -175,15 +164,22 @@ def read_declared_role(py_file: Path) -> str:
     return ""
 
 
-def _has_dataclass_decorator(node: ast.ClassDef) -> bool:
-    """Return True if ClassDef carries a @dataclass / @dataclasses.dataclass decorator."""
-    for dec in node.decorator_list:
-        target = dec.func if isinstance(dec, ast.Call) else dec
-        if isinstance(target, ast.Name) and target.id == "dataclass":
-            return True
-        if isinstance(target, ast.Attribute) and target.attr == "dataclass":
-            return True
-    return False
+def _is_dataclass_function(node: ast.expr) -> bool:
+    """Whether an expression names `dataclass` or `dataclasses.dataclass`."""
+    return (isinstance(node, ast.Name) and node.id == "dataclass") or (
+        isinstance(node, ast.Attribute) and node.attr == "dataclass"
+    )
+
+
+def _dataclass_defined_by(node: ast.stmt) -> str:
+    """The name of the dataclass that a statement makes: `@dataclass class X` or `X = dataclass(X)`, else ""."""
+    if isinstance(node, ast.ClassDef):
+        decorators = (dec.func if isinstance(dec, ast.Call) else dec for dec in node.decorator_list)
+        return node.name if any(map(_is_dataclass_function, decorators)) else ""
+    if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and _is_dataclass_function(node.value.func):
+        names = [n.id for n in (*node.targets, *node.value.args) if isinstance(n, ast.Name)]
+        return names[0] if len(names) == 2 and names[0] == names[1] else ""
+    return ""
 
 
 def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, str] | tuple[None, None]:
@@ -200,7 +196,7 @@ def _module_string_declaration(node: ast.Assign | ast.AnnAssign) -> tuple[str, s
 
 
 def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
-    """Metadata for a file we could not parse: no interface, only the error.
+    """Metadata for a file we could not make sense of: no interface, only the error.
 
     `parametric` is None rather than False because nothing has been observed
     about the file yet. `discover_models` overlays this onto the last metadata
@@ -219,8 +215,9 @@ def _unparsed_ast_info(parse_error: str) -> dict[str, Any]:
     }
 
 
-_PARAMS_SUFFIX = re.compile(r"(parameters|parameter|params|param)$")
-_FALLBACK_ENTRYPOINTS = ("build", "generate", "create")
+# Names a model's author may well have meant `create` or `reference` by, besides a typo of either.
+_ENTRYPOINT_SYNONYMS = ("build", "generate")
+_REFERENCE_SYNONYMS = ("preview", "previw")
 
 
 def _edit_distance_at_most_one(a: str, b: str) -> bool:
@@ -239,91 +236,204 @@ def _edit_distance_at_most_one(a: str, b: str) -> bool:
     return a[i:] == b[i + 1 :]
 
 
-def _is_near_miss_params_name(name: str, stem: str) -> bool:
-    """True for a `*Param`/`*Params`/`*Parameters` class that is probably a mistyped `<Stem>Params`.
+def _legacy_name(prefix: str, stem: str) -> str:
+    """What `create` or `reference` was called up to 0.15: `create_<stem>` or `preview_<stem>`.
 
-    Deliberately conservative: a model file may hold several unrelated Params classes for nested
-    groups, so only a name whose body matches the stem up to underscores, a plural or one typo counts.
+    Only for telling an old file what to rename. Goes away in the beta.
     """
-    key = name.lower().replace("_", "")
-    suffix = _PARAMS_SUFFIX.search(key)
-    if suffix is None:
-        return False
-    body, want = key[: suffix.start()], _stem_key(stem)
-    if body in (want, want + "s") or body + "s" == want:
-        return True
-    return len(want) >= 5 and _edit_distance_at_most_one(body, want)
+    return f"{prefix}_{re.sub(r'[^0-9A-Za-z_]', '_', stem)}"
+
+
+def _misnamed(functions: Mapping[str, ast.FunctionDef], wanted: str, legacy: str, synonyms: tuple[str, ...]) -> str:
+    """The function that was probably meant to be `wanted`, or "": its old name, a synonym or a typo."""
+    if legacy in functions:
+        return legacy
+    for name in functions:
+        # A leading underscore is a deliberate "not this one".
+        if name in synonyms or (not name.startswith("_") and _edit_distance_at_most_one(name, wanted)):
+            return name
+    return ""
 
 
 def _diagnostic(code: str, symbol: str, suggested: str, message: str) -> dict[str, str]:
     return {"code": code, "message": message, "symbol": symbol, "suggested": suggested}
 
 
-def _entrypoint_arg_class(tree: ast.Module, entrypoint: str, class_names: list[str]) -> str:
-    """The class defined in this file that the entrypoint's first argument is annotated with, if any."""
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == entrypoint and node.args.args:
-            annotation = node.args.args[0].annotation
-            if isinstance(annotation, ast.Name) and annotation.id in class_names:
-                return annotation.id
-            if isinstance(annotation, ast.Constant) and annotation.value in class_names:
-                return str(annotation.value)
+def _annotation_name(annotation: ast.expr | None) -> str:
+    """The annotation when it is one plain name, quoted or not, else ""."""
+    if isinstance(annotation, ast.Name):
+        return annotation.id
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        return annotation.value.strip()
     return ""
 
 
-def _near_miss_diagnostics(
-    tree: ast.Module, stem: str, class_names: list[str], has_params: bool, has_entrypoint: bool
-) -> list[dict[str, str]]:
-    """Naming hints for a model or component file, empty when its names are right.
+def _required_arguments(args: ast.arguments) -> list[ast.arg]:
+    """The arguments a caller must give: those without a default."""
+    positional = [*args.posonlyargs, *args.args]
+    keyword_only = zip(args.kwonlyargs, args.kw_defaults, strict=True)
+    return [
+        *positional[: len(positional) - len(args.defaults)],
+        *(arg for arg, default in keyword_only if default is None),
+    ]
 
-    Only names that SliderCAD would otherwise silently ignore are reported; an extra
-    `create_*` helper is never one of them.
+
+def _entrypoint_params_class(create: ast.FunctionDef, dataclass_names: Sequence[str]) -> str:
+    """The `@dataclass` of this file that the first positional parameter is annotated with, or ""."""
+    first = next(iter([*create.args.posonlyargs, *create.args.args]), None)
+    name = _annotation_name(first.annotation) if first else ""
+    return name if name in dataclass_names else ""
+
+
+def _is_callable_entrypoint(create: ast.FunctionDef, params_class: str) -> bool:
+    """Whether SliderCAD can call `create`: with one `params_class`, or by keyword when there is none."""
+    required = _required_arguments(create.args)
+    if params_class:
+        first = [*create.args.posonlyargs, *create.args.args][0]
+        return all(arg is first for arg in required)
+    return not required and not create.args.posonlyargs
+
+
+def _likely_params_class(dataclass_names: Sequence[str]) -> str:
+    """The dataclass that most likely holds the model's parameters, or "".
+
+    The last one, since a group's class is defined before the class that holds the group.
+    """
+    named = [name for name in dataclass_names if name.endswith("Params")]
+    return next(reversed(named or list(dataclass_names)), "")
+
+
+_EXAMPLE_DEFAULTS = {"float": "10.0", "int": "1", "bool": "False", "str": '""'}
+
+
+def _signature_with_defaults(args: ast.arguments) -> str:
+    """`def create(...):` with every argument given by name and by default, as a Tier 2 model needs."""
+
+    def source(arg: ast.arg, default: ast.expr | None) -> str:
+        annotation = ast.unparse(arg.annotation) if arg.annotation else ""
+        if default is not None:
+            value = ast.unparse(default)
+        elif not annotation:
+            annotation, value = "float", _EXAMPLE_DEFAULTS["float"]
+        else:
+            value = _EXAMPLE_DEFAULTS.get(annotation, "...")
+        return f"{arg.arg}: {annotation} = {value}" if annotation else f"{arg.arg}={value}"
+
+    positional = [*args.posonlyargs, *args.args]
+    defaults: list[ast.expr | None] = [None] * (len(positional) - len(args.defaults))
+    parts = [source(arg, default) for arg, default in zip(positional, [*defaults, *args.defaults], strict=True)]
+    if args.vararg:
+        parts.append(f"*{args.vararg.arg}")
+    elif args.kwonlyargs:
+        parts.append("*")
+    parts.extend(source(arg, default) for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True))
+    if args.kwarg:
+        parts.append(f"**{args.kwarg.arg}")
+    return f"def {ENTRYPOINT}({', '.join(parts)}):"
+
+
+def _uncallable_diagnostic(
+    create: ast.FunctionDef, params_class: str, class_names: Sequence[str], dataclass_names: Sequence[str]
+) -> dict[str, str]:
+    """Why SliderCAD cannot call this file's `create`, and the signature to write instead."""
+    required = _required_arguments(create.args)
+    names = ", ".join(f"`{arg.arg}`" for arg in required)
+    positional = [*create.args.posonlyargs, *create.args.args]
+    first = positional[0] if positional else None
+    annotation = first.annotation if first else None
+    annotated = ast.unparse(annotation).strip("'\"") if annotation else ""
+    likely = _likely_params_class(dataclass_names)
+    first_name = first.arg if first and len(positional) == 1 else "params"
+
+    def with_params(name: str) -> str:
+        return f"def {ENTRYPOINT}({first_name}: {name}):"
+
+    if params_class:
+        extra = ", ".join(f"`{arg.arg}`" for arg in required if arg is not first)
+        suggested = f"def {ENTRYPOINT}({first.arg if first else 'params'}: {params_class}):"
+        why = f"it is called with only a `{params_class}`, so move {extra} into that class or give a default"
+    elif not positional and (
+        by_keyword := next((a for a in required if likely and _annotation_name(a.annotation) == likely), None)
+    ):
+        suggested = f"def {ENTRYPOINT}({by_keyword.arg}: {likely}):"
+        why = f"`{by_keyword.arg}` is passed by position, so it cannot come after a `*`"
+    elif annotated in class_names:
+        suggested = with_params(annotated)
+        why = f"`{annotated}` is not a `@dataclass`, so add `@dataclass` above it"
+    elif first in required and annotation is None and likely:
+        suggested = with_params(likely)
+        why = f"`{first_name}` has no annotation saying that it is a `{likely}`"
+    elif first in required and re.fullmatch(r"[\w.]*\b[A-Z]\w*", annotated):
+        suggested = with_params(likely or "Params")
+        where = f"use `{likely}`" if likely else "define one here, such as `Params`"
+        why = f"`{annotated}` is not a `@dataclass` defined in this file, so {where}"
+    elif required:
+        suggested = _signature_with_defaults(create.args)
+        why = f"every argument needs a default to become a slider, and there is none for {names}"
+    else:
+        suggested = _signature_with_defaults(create.args)
+        why = "each argument is passed by name, so it cannot have a `/`"
+    message = (
+        f"SliderCAD cannot call `{ENTRYPOINT}`: {why}. Write `{suggested}`, "
+        f"or give the function another name if it is only a helper."
+    )
+    return _diagnostic("entrypoint-uncallable", ENTRYPOINT, suggested, message)
+
+
+def _shadowed_diagnostics(tree: ast.Module) -> Iterator[dict[str, str]]:
+    """A hint for each module that `create` is imported from under its own name, in a file that defines one."""
+    seen: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        if not any(alias.name == ENTRYPOINT and alias.asname is None for alias in node.names):
+            continue
+        module = "." * node.level + (node.module or "")
+        if module in seen:
+            continue
+        seen.add(module)
+        alias = f"{ENTRYPOINT}_{(node.module or 'part').rpartition('.')[2]}"
+        suggested = f"from {module} import {ENTRYPOINT} as {alias}"
+        yield _diagnostic(
+            "create-shadowed",
+            module,
+            suggested,
+            f"This file defines its own `{ENTRYPOINT}`, so importing another under the same name makes one replace "
+            f"the other. Write `{suggested}` and call `{alias}`.",
+        )
+
+
+def _model_diagnostics(
+    tree: ast.Module,
+    stem: str,
+    functions: Mapping[str, ast.FunctionDef],
+    class_names: Sequence[str],
+    dataclass_names: Sequence[str],
+    params_class: str,
+    is_callable: bool,
+) -> list[dict[str, str]]:
+    """Hints for a model or component file whose names or signatures SliderCAD would silently pass over.
+
+    An extra `create_*` helper is never one of them.
     """
     diagnostics: list[dict[str, str]] = []
-    entrypoint = entrypoint_name(stem)
-    if not has_entrypoint:
-        fallback = next(
-            (
-                node.name
-                for node in tree.body
-                if isinstance(node, ast.FunctionDef) and node.name in _FALLBACK_ENTRYPOINTS
-            ),
-            "",
-        )
-        if fallback:
-            diagnostics.append(
-                _diagnostic(
-                    "entrypoint-misnamed",
-                    fallback,
-                    entrypoint,
-                    f"Rename `{fallback}` to `{entrypoint}` to enable sliders.",
-                )
-            )
-        elif has_params:
-            diagnostics.append(
-                _diagnostic(
-                    "entrypoint-missing",
-                    canonical_params_name(stem),
-                    entrypoint,
-                    f"Add `{entrypoint}(params)` to enable sliders: the file defines "
-                    f"`{canonical_params_name(stem)}` but no function with that name.",
-                )
-            )
-    if not has_params:
-        # The class the entrypoint's argument is annotated with is the author's Params class
-        # under another name; without this hint the file builds as a plain function and fails.
-        near = _entrypoint_arg_class(tree, entrypoint, class_names) if has_entrypoint else ""
-        near = near or next((name for name in class_names if _is_near_miss_params_name(name, stem)), "")
-        if near:
-            expected = canonical_params_name(stem)
-            diagnostics.append(
-                _diagnostic(
-                    "params-misnamed",
-                    near,
-                    expected,
-                    f"Rename `{near}` to `{expected}` so its fields become sliders.",
-                )
-            )
+    if create := functions.get(ENTRYPOINT):
+        if not is_callable:
+            diagnostics.append(_uncallable_diagnostic(create, params_class, class_names, dataclass_names))
+        diagnostics.extend(_shadowed_diagnostics(tree))
+    elif wrong := _misnamed(functions, ENTRYPOINT, _legacy_name("create", stem), _ENTRYPOINT_SYNONYMS):
+        message = f"Rename `{wrong}` to `{ENTRYPOINT}` to enable sliders."
+        diagnostics.append(_diagnostic("entrypoint-misnamed", wrong, ENTRYPOINT, message))
+    elif (likely := _likely_params_class(dataclass_names)).endswith("Params"):
+        suggested = f"def {ENTRYPOINT}(params: {likely}):"
+        message = f"The file defines `{likely}` but no `{ENTRYPOINT}` function: add `{suggested}` to enable sliders."
+        diagnostics.append(_diagnostic("entrypoint-missing", likely, suggested, message))
+
+    if REFERENCE not in functions:
+        wrong = _misnamed(functions, REFERENCE, _legacy_name("preview", stem), _REFERENCE_SYNONYMS)
+        if wrong:
+            message = f"Rename `{wrong}` to `{REFERENCE}` to show what it returns as reference geometry."
+            diagnostics.append(_diagnostic("reference-misnamed", wrong, REFERENCE, message))
     return diagnostics
 
 
@@ -337,37 +447,44 @@ def _imports_build123d(tree: ast.AST) -> bool:
     return False
 
 
-def _classify_spec(
-    tree: ast.AST,
+def _is_meant_as_model(
+    tree: ast.Module,
     stem: str,
-    description: str,
-    model_name: str,
-    dataclass_class_names: list[str],
-    create_funcs: list[str],
-    preview_funcs: list[str],
-) -> dict[str, Any]:
-    """Classify a `__role__ = "spec"` file: values only, so no geometry may be defined in it."""
-    params_class = next((name for name in dataclass_class_names if is_params_name(name, stem)), "")
-    problem = ""
-    if not params_class:
-        problem = f'__role__ = "spec" requires a @dataclass named {canonical_params_name(stem)}'
-    elif _imports_build123d(tree) or entrypoint_name(stem) in create_funcs or preview_name(stem) in preview_funcs:
-        problem = (
-            f"A spec holds values and never defines geometry, so it must not import build123d or define "
-            f"{entrypoint_name(stem)} or {preview_name(stem)}: move the geometry into a component that takes "
-            f"the spec as a group"
+    functions: Mapping[str, ast.FunctionDef],
+    class_names: Sequence[str],
+    dataclass_names: Sequence[str],
+    diagnostics: Sequence[Mapping[str, str]],
+) -> bool:
+    """Whether a file that builds nothing on import is still a model, only one SliderCAD cannot use yet.
+
+    It then stays in the Explorer, where its banner can say why. Other Python code is left alone.
+    """
+    if all(d["code"] == "reference-misnamed" for d in diagnostics):
+        return False
+    has_params = bool(dataclass_names) or any(name.endswith("Params") for name in class_names)
+    return (
+        _imports_build123d(tree)
+        or _legacy_name("create", stem) in functions
+        or (ENTRYPOINT in functions and has_params)
+    )
+
+
+def _spec_problem(tree: ast.Module, stem: str, functions: Collection[str], params_classes: Sequence[str]) -> str:
+    """What keeps a `__role__ = "spec"` file from being one, or "". It holds the values of one class, no geometry."""
+    if not params_classes:
+        return '__role__ = "spec" requires a @dataclass whose name ends in Params'
+    if len(params_classes) > 1:
+        return (
+            f"A spec has exactly one @dataclass whose name ends in Params, and this one has {', '.join(params_classes)}: "
+            f"drop Params from the names of its groups, or move each spec to its own file"
         )
-    return {
-        "parametric": True,
-        "parse_error": problem,
-        "description": description,
-        "model_name": model_name,
-        "params_class": "" if problem else params_class,
-        "entrypoint": "",
-        "role": SPEC_ROLE,
-        "has_preview": False,
-        "diagnostics": [],
-    }
+    geometry = {ENTRYPOINT, REFERENCE, _legacy_name("create", stem), _legacy_name("preview", stem)}
+    if _imports_build123d(tree) or not geometry.isdisjoint(functions):
+        return (
+            f"A spec holds values and never defines geometry, so it must not import build123d or define "
+            f"{ENTRYPOINT} or {REFERENCE}: move the geometry into a component that takes the spec as a group"
+        )
+    return ""
 
 
 def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
@@ -385,28 +502,24 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
         return _unparsed_ast_info(f"SyntaxError (line {exc.lineno or '?'}): {exc.msg}")
 
     class_names: list[str] = []
-    dataclass_class_names: list[str] = []
-    create_funcs: list[str] = []
-    preview_funcs: list[str] = []
+    dataclass_names: list[str] = []
+    functions: dict[str, ast.FunctionDef] = {}
     model_name = ""
-    declared_role = ""
+    role = "model"
 
     for node in tree.body:
+        if dataclass_name := _dataclass_defined_by(node):
+            dataclass_names.append(dataclass_name)
         if isinstance(node, ast.ClassDef):
             class_names.append(node.name)
-            if _has_dataclass_decorator(node):
-                dataclass_class_names.append(node.name)
         elif isinstance(node, ast.FunctionDef):
-            if node.name.startswith("create_"):
-                create_funcs.append(node.name)
-            elif node.name.startswith("preview_"):
-                preview_funcs.append(node.name)
+            functions[node.name] = node
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             declared_name, declared_value = _module_string_declaration(node)
             if declared_name == "MODEL_NAME":
                 model_name = declared_value
             elif declared_name == "__role__":
-                declared_role = declared_value
+                role = declared_value
 
     # Skip actual Python test suites named test_*.py (imports pytest/unittest or defines def test_*/class Test*),
     # while still discovering maker CAD models like test_bracket.py or test_parametric_model.py.
@@ -438,57 +551,47 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     first_line = docstring.splitlines()[0].strip() if docstring else ""
     stem = py_file.stem
 
-    role = "model"
-    if declared_role:
-        if declared_role == HELPER_ROLE:
-            return None
-        if declared_role in MODEL_ROLES:
-            role = declared_role
-        else:
-            # A typo must not cost the maker their model; warn and fall back.
-            _warn(
-                f"{py_file}: unknown __role__ {declared_role!r} "
-                f'(expected one of {", ".join(MODEL_ROLES)}); treating as "model"'
-            )
+    if role == HELPER_ROLE:
+        return None
+    if role not in MODEL_ROLES:
+        expected = ", ".join(f'"{name}"' for name in MODEL_ROLES)
+        return _unparsed_ast_info(f'Unknown __role__ "{role}": use one of {expected}')
 
-    expected_fn = entrypoint_name(stem)
-    entrypoint = expected_fn if expected_fn in create_funcs else ""
-    has_preview = bool(entrypoint) and (preview_name(stem) in preview_funcs)
-    params_class = next((name for name in class_names if is_params_name(name, stem)), "")
+    info: dict[str, Any] = {
+        "parametric": True,
+        "parse_error": "",
+        "description": first_line,
+        "model_name": model_name,
+        "params_class": "",
+        "entrypoint": "",
+        "role": role,
+        "has_preview": False,
+        "diagnostics": [],
+    }
 
     if role == SPEC_ROLE:
-        return _classify_spec(tree, stem, first_line, model_name, dataclass_class_names, create_funcs, preview_funcs)
+        params_classes = [name for name in dataclass_names if name.endswith("Params")]
+        problem = _spec_problem(tree, stem, functions, params_classes)
+        return {**info, "parse_error": problem, "params_class": "" if problem else params_classes[0]}
 
-    diagnostics = _near_miss_diagnostics(tree, stem, class_names, bool(params_class), bool(entrypoint))
-
-    if entrypoint:
+    create = functions.get(ENTRYPOINT)
+    params_class = _entrypoint_params_class(create, dataclass_names) if create else ""
+    is_callable = create is not None and _is_callable_entrypoint(create, params_class)
+    info["diagnostics"] = diagnostics = _model_diagnostics(
+        tree, stem, functions, class_names, dataclass_names, params_class, is_callable
+    )
+    if is_callable:
         return {
-            "parametric": True,
-            "parse_error": "",
-            "description": first_line,
-            "model_name": model_name,
+            **info,
             "params_class": params_class,
-            "entrypoint": entrypoint,
-            "role": role,
-            "has_preview": has_preview,
-            "diagnostics": diagnostics,
+            "entrypoint": ENTRYPOINT,
+            "has_preview": REFERENCE in functions,
         }
-
-    # Without its entrypoint the file is a script. One that only misnames its entrypoint may build
-    # nothing at import time, so a near miss keeps it in the Explorer where its banner can say why.
-    if _tree_uses_build123d(tree) or (diagnostics and _imports_build123d(tree)):
-        return {
-            "parametric": False,
-            "parse_error": "",
-            "description": first_line,
-            "model_name": model_name,
-            "params_class": "",
-            "entrypoint": "",
-            "role": role,
-            "has_preview": _tree_uses_show_reference(tree),
-            "diagnostics": diagnostics,
-        }
-
+    # Without an entrypoint SliderCAD can call, the file is a script.
+    if _tree_uses_build123d(tree) or _is_meant_as_model(
+        tree, stem, functions, class_names, dataclass_names, diagnostics
+    ):
+        return {**info, "parametric": False, "has_preview": _tree_uses_show_reference(tree)}
     return None
 
 

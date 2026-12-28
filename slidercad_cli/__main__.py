@@ -282,7 +282,7 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     preview_parser.add_argument(
         "--no-reference",
         action="store_true",
-        help="Exclude preview_<stem> / show_reference() context geometry",
+        help="Exclude reference() / show_reference() context geometry",
     )
     preview_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     preview_parser.add_argument(

@@ -29,7 +29,7 @@ class DynamicDemoParams:
     )
 
 
-def create_dynamic_demo(params: DynamicDemoParams):
+def create(params: DynamicDemoParams):
     return b3d.Box(min(params.width, params.depth / 2), params.depth, 5)
 `;
 

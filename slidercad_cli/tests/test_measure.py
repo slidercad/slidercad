@@ -23,7 +23,7 @@ _PLAIN_BOX = (
     "@dataclass\n"
     "class BoxParams:\n"
     "    width: float = 10.0\n\n"
-    "def create_box(p: BoxParams):\n"
+    "def create(p: BoxParams):\n"
     "    return p\n"
 )
 _PRESETS = {"base": {"label": "Small"}, "presets": {"wide": {"label": "Wide", "params": {"width": 40}}}}
@@ -440,9 +440,9 @@ _CAD_BOX = (
     "class BoxParams:\n"
     "    width: float = 10.0\n"
     "    height: float = 5.0\n\n"
-    "def create_box(p: BoxParams):\n"
+    "def create(p: BoxParams):\n"
     "    return Box(p.width, 10, p.height, align=BOTTOM)\n\n"
-    "def preview_box(p: BoxParams):\n"
+    "def reference(p: BoxParams):\n"
     "    return Pos(p.width + 0.5, 0, 0) * Box(1, 1, 1, align=BOTTOM)\n"
 )
 
@@ -520,7 +520,7 @@ def test_reference_geometry_that_fails_does_not_stop_the_rest(
     payload = _run_json(capsys, "lib/box")
     assert payload["totals"]["volume"] == pytest.approx(500) and payload["pairs"] == []
     message, place = payload["reference_error"].splitlines()
-    assert "no such rail" in message and place.startswith("at ") and "preview_box" in place
+    assert "no such rail" in message and place.startswith("at ") and "reference" in place
 
     assert cli_main(["measure", "lib/box"]) == 0
     assert "warning: reference geometry was not measured: " in capsys.readouterr().out

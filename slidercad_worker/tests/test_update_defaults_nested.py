@@ -28,7 +28,7 @@ class LatchParams:
     screw: ScrewParams = group(ScrewParams, preset="m3")
     spare_screw: ScrewParams | None = group(ScrewParams, preset="m3", enabled=False)
     lock_screw: ScrewParams | None = group(ScrewParams, preset="m3")
-def create_latch(params: LatchParams):
+def create(params: LatchParams):
     return params
 """
 
@@ -38,7 +38,7 @@ from components.latch import LatchParams
 class ArmParams:
     reach: float = param(50.0)
     latch: LatchParams = group(LatchParams, bind={"width": "reach"})
-def create_arm(params: ArmParams):
+def create(params: ArmParams):
     return params
 """
 
@@ -47,7 +47,7 @@ CLIP = """__role__ = "component"
 class ClipParams:
     length: float = param(10.0)
     width: float = param(4.0)
-def create_clip(params: ClipParams):
+def create(params: ClipParams):
     return params
 """
 
@@ -95,7 +95,7 @@ class Model:
         self.path.parent.mkdir(exist_ok=True)
         self.path.write_text(
             f"{HEADER}{IMPORTS}{before}@dataclass\nclass BoxParams:\n{fields}"
-            "def create_box(params: BoxParams):\n    return params\n",
+            "def create(params: BoxParams):\n    return params\n",
             encoding="utf-8",
         )
         self.state = WorkerState([{"id": "lib", "name": "Lib", "path": str(root)}])

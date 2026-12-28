@@ -689,7 +689,7 @@ class WorkerState:
             return meta, result, build_ms, export_stem
 
     def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
-        """Return reference/context geometry for `model_id` (captured `show_reference` or `preview_<stem>`), or None."""
+        """Return reference/context geometry for `model_id` (captured `show_reference` or `reference(params)`), or None."""
         with self.lock:
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):

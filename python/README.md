@@ -32,7 +32,7 @@ class BlockParams:
     height: float = param(10.0, description="Overall height", unit="mm", min=1.0, max=200.0, step=0.5)
 
 
-def create_block(params: BlockParams) -> Part:
+def create(params: BlockParams) -> Part:
     with BuildPart() as bp:
         Box(params.width, params.depth, params.height)
     return bp.part
@@ -73,10 +73,11 @@ if __name__ == "__main__":
   library root to `sys.path` and binds cross-library namespaces declared in
   `library.json` for standalone CLI runs.
 - **`main(argv=None)`** — standard `if __name__ == "__main__":` CLI runner for
-  parametric models. Discovers `create_<stem>`, `<Stem>Params`,
-  `export_filename`, and `preview_<stem>` in the calling module and supports
-  `--preset <key>`, `--list-presets`, `--export stl|step|3mf` (repeatable or
-  comma-separated), `--out <dir>`, `--no-show`, and `--no-preview`.
+  parametric models. Runs the calling module's `create`, with the `@dataclass`
+  its first argument is annotated with, plus `export_filename` and `reference`
+  when it defines them. Supports `--preset <key>`, `--list-presets`,
+  `--export stl|step|3mf` (repeatable or comma-separated), `--out <dir>`,
+  `--no-show`, and `--no-preview`.
 - **`run_model(part, stem, *, preview=None, export=None, output_dir=None, show=True)`**
   — low-level runner used by `main()` and plain scripts. Exports `part` in the
   requested formats (`"stl"`, `"step"`, `"3mf"`, or an iterable of them) to

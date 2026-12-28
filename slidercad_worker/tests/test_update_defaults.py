@@ -27,7 +27,7 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
         "class BomPartParams:\n"
         "    width: float = 10.0\n"
         "    height: float = 20.0\n"
-        "def create_bom_part(params: BomPartParams):\n"
+        "def create(params: BomPartParams):\n"
         "    return None\n"
     )
     # Also test a BOM script with a dataclass field literal directly on line 1 to exercise bom_len offset math
@@ -36,7 +36,7 @@ def test_bom_file_discovery_and_line1_default_update_preserves_bom(tmp_path: Pat
         "class Line1BomParams: val: float = 5.0\n"
         "import dataclasses\n"
         "Line1BomParams = dataclasses.dataclass(Line1BomParams)\n"
-        "def create_line1_bom(params: Line1BomParams): return None\n"
+        "def create(params: Line1BomParams): return None\n"
     )
     py_path.write_bytes(b"\xef\xbb\xbf" + src.encode("utf-8"))
     line1_py.write_bytes(b"\xef\xbb\xbf" + line1_src.encode("utf-8"))
@@ -98,7 +98,7 @@ def test_update_defaults_requires_expected_sha256_on_apply(tmp_path: Path) -> No
         "class LockPartParams:\n"
         "    thickness: float = 3.0\n"
         "    computed: float = 1.0 + 2.0\n"
-        "def create_lock_part(params: LockPartParams):\n"
+        "def create(params: LockPartParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -206,7 +206,7 @@ def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:
         "    )\n"
         "    single: tuple[float, ...] = (1.0, 2.0)\n"
         "    empty_tup: tuple[float, ...] = (1.0, 2.0)\n"
-        "def create_tuple_part(params: TuplePartParams):\n"
+        "def create(params: TuplePartParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -261,7 +261,7 @@ def test_update_defaults_partial_apply_with_external_component(tmp_path: Path) -
         "class CanLidParams:\n"
         "    diameter: float = 65.0\n"
         "    pull_tab: PullTabParams = field(default_factory=PullTabParams)\n"
-        "def create_can_lid(params: CanLidParams):\n"
+        "def create(params: CanLidParams):\n"
         "    return None\n"
     )
     py_path.write_text(py_src, encoding="utf-8")
@@ -330,7 +330,7 @@ def test_update_defaults_preserves_bom(tmp_path: Path) -> None:
         "class CaddyParams:\n"
         "    slots: int = param(4, description='Number of slots')\n"
         "\n"
-        "def create_caddy(params: CaddyParams):\n"
+        "def create(params: CaddyParams):\n"
         "    return None\n"
     )
     py_path.write_bytes(b"\xef\xbb\xbf" + src.encode("utf-8"))
@@ -372,7 +372,7 @@ def test_update_defaults_local_nullable_group_toggle_and_subfield_edit(tmp_path:
         "    lid: LidParams | None = group(LidParams, enabled=False)\n"
         "    rim: RimParams | None = group(RimParams)\n"
         "    raw_opt: LidParams | None = field(default=None)\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -423,7 +423,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
         "    magnets: bool = param(True)\n"
         "    magnet_depth: float = param(2.2)\n"
         "    units_x: int | None = param(None)\n"
-        "def create_gridfinity_base(params: GridfinityBaseParams):\n"
+        "def create(params: GridfinityBaseParams):\n"
         "    return None\n"
     )
     comp_py.write_text(comp_src, encoding="utf-8")
@@ -456,7 +456,7 @@ def test_update_defaults_external_component_group_preset_and_params(tmp_path: Pa
         "        enabled=False,\n"
         '        label="Gridfinity Base",\n'
         "    )\n"
-        "def create_caddy(params: CaddyParams):\n"
+        "def create(params: CaddyParams):\n"
         "    return None\n"
     )
     py_path.write_bytes(b"\xef\xbb\xbf" + py_src.encode("utf-8"))
@@ -581,7 +581,7 @@ def test_update_defaults_omits_hidden_group_fields(tmp_path: Path) -> None:
         "class BracketParams:\n"
         "    length: float = param(40.0)\n"
         '    profile: ProfileParams = group(ProfileParams, preset="s30")\n'
-        "def create_bracket(params: BracketParams):\n"
+        "def create(params: BracketParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -659,7 +659,7 @@ def test_update_defaults_omits_implicitly_hidden_default_spec_fields_and_support
         "    thickness: float = param(4.0)\n"
         '    rail_a: ExtrusionParams = group(ExtrusionParams, preset="s10")\n'
         '    rail_b: ExtrusionParams = group(ExtrusionParams, preset="s10")\n'
-        "def create_adapter(params: AdapterParams):\n"
+        "def create(params: AdapterParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -717,7 +717,7 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_component_fiel
         "class PinnedFastenerParams:\n"
         "    head_style: str = param('counterbore')\n"
         "    elongation: float = param(0.0)\n"
-        "def create_pinned_fastener(params: PinnedFastenerParams):\n"
+        "def create(params: PinnedFastenerParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -744,7 +744,7 @@ def test_update_defaults_preserves_author_pinned_params_on_hidden_component_fiel
         "class PinnedBracketParams:\n"
         "    height: float = param(20.0)\n"
         '    fastener: PinnedFastenerParams = group(PinnedFastenerParams, params={"head_style": "through"}, hide=("head_style",))\n'
-        "def create_pinned_bracket(params: PinnedBracketParams):\n"
+        "def create(params: PinnedBracketParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -843,7 +843,7 @@ def test_update_defaults_preserves_preset_for_disabled_and_reenabled_spec(tmp_pa
         "@dataclass\n"
         "class HolderParams:\n"
         '    magnet: MagnetParams | None = group(MagnetParams, preset="d6x2")\n'
-        "def create_holder(params: HolderParams):\n"
+        "def create(params: HolderParams):\n"
         "    return params\n",
         encoding="utf-8",
     )

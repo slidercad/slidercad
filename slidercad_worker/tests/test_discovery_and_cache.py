@@ -37,7 +37,7 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
         "@dataclass\n"
         "class BoxPartParams:\n"
         "    w: float = 10.0\n"
-        "def create_box_part(params: BoxPartParams):\n"
+        "def create(params: BoxPartParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -63,7 +63,7 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
     # A helper whose function name trips the entrypoint heuristic opts out by declaring
     # the role. The folder it sits in has nothing to do with it.
     (lib_dir / "utils" / "helper.py").write_text(
-        '__role__ = "helper"\ndef create_ignored(): pass\n',
+        '__role__ = "helper"\ndef create(): pass\n',
         encoding="utf-8",
     )
 
@@ -123,7 +123,7 @@ def test_progressive_3tier_discovery_and_canonical_ids(tmp_path: Path) -> None:
 def test_models_routes_return_libraries_and_pick_up_manifest_edits(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
     lib_dir.mkdir()
-    (lib_dir / "part.py").write_text("def create_part(): return None\n", encoding="utf-8")
+    (lib_dir / "part.py").write_text("def create(): return None\n", encoding="utf-8")
     manifest = lib_dir / "library.json"
     manifest.write_text(json.dumps({"id": "first", "source": "github.com/acme/first"}), encoding="utf-8")
     config = [{"id": "lib", "name": "Lib", "path": str(lib_dir)}]
@@ -190,7 +190,7 @@ def test_ast_discovery_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: p
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
     p1 = lib_dir / "models" / "part_one.py"
-    p1.write_text("def create_part_one(): return None\n", encoding="utf-8")
+    p1.write_text("def create(): return None\n", encoding="utf-8")
 
     parse_calls = {"count": 0}
     real_parse = ast.parse
@@ -210,7 +210,7 @@ def test_ast_discovery_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: p
     assert parse_calls["count"] == 1
 
     # Modify file content & bump mtime -> invalidates cache for changed file
-    p1.write_text("def create_part_one():\n    return 1\n", encoding="utf-8")
+    p1.write_text("def create():\n    return 1\n", encoding="utf-8")
     st = p1.stat()
     os.utime(p1, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
     state.discover_models()
@@ -233,7 +233,7 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(
         "@dataclass\n"
         "class CubeParams:\n"
         "    size: float = 10.0\n"
-        "def create_cube(params: CubeParams):\n"
+        "def create(params: CubeParams):\n"
         "    return params.size\n",
         encoding="utf-8",
     )
@@ -375,7 +375,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
     (lib_dir / "components" / "helper.py").write_text("VALUE = 42\n", encoding="utf-8")
 
     (lib_dir / "components" / "pull_tab" / "__init__.py").write_text(
-        "from .pull_tab import PullTabParams, create_pull_tab\n",
+        "from .pull_tab import PullTabParams, create\n",
         encoding="utf-8",
     )
     (lib_dir / "components" / "pull_tab" / "pull_tab.py").write_text(
@@ -386,7 +386,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         "class PullTabParams:\n"
         "    length: float = param(6.0, unit='mm')\n"
         "    width: float = param(16.0, unit='mm')\n"
-        "def create_pull_tab(params: PullTabParams):\n"
+        "def create(params: PullTabParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -397,7 +397,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         "@dataclass\n"
         "class KnobParams:\n"
         "    diameter: float = param(20.0, unit='mm')\n"
-        "def create_knob(params: KnobParams):\n"
+        "def create(params: KnobParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -409,7 +409,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         "@dataclass\n"
         "class ClipParams:\n"
         "    tab: float = param(2.0, unit='mm')\n"
-        "def create_clip(params: ClipParams):\n"
+        "def create(params: ClipParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -422,7 +422,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         "class BinParams:\n"
         "    units: int = param(2)\n"
         "    clip: ClipParams | None = group(ClipParams)\n"
-        "def create_bin(params: BinParams):\n"
+        "def create(params: BinParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -432,7 +432,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         "@dataclass\n"
         "class SpacerParams:\n"
         "    thickness: float = param(3.0, unit='mm')\n"
-        "def create_spacer(params: SpacerParams):\n"
+        "def create(params: SpacerParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -450,7 +450,7 @@ def test_component_discovery_and_schema_linking(tmp_path: Path, cad_warmup_done:
         "    core: CoreParams = group(CoreParams)\n"
         "    pull_tab: PullTabParams | None = group(PullTabParams)\n"
         "    spacer: SpacerParams | None = group(SpacerParams, enabled=False)\n"
-        "def create_can_lid(params: CanLidParams):\n"
+        "def create(params: CanLidParams):\n"
         "    return params\n",
         encoding="utf-8",
     )
@@ -544,7 +544,7 @@ def test_get_schema_prefers_module_docstring_over_function_docstring(tmp_path: P
         "@dataclass\n"
         "class BoxParams:\n"
         "    width: float = 40.0\n\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         '    """Decoupled generator function returning CAD geometry."""\n'
         "    return None\n",
         encoding="utf-8",
@@ -576,7 +576,7 @@ def test_interface_is_sticky_across_transient_parse_failures(tmp_path: Path) -> 
         assert "SyntaxError" in never["parse_error"]
 
         # Break the established model the way a keystroke would
-        _write(bin_py, PARAMETRIC_SRC.replace("def create_bin(params: BinParams):", "def create_bin(params:"))
+        _write(bin_py, PARAMETRIC_SRC.replace("def create(params: BinParams):", "def create(params:"))
         models, _ = state.discover_models()
         by_id = {m["id"]: m for m in models}
         broken = by_id["lib/gridfinity/bin"]
@@ -595,7 +595,7 @@ def test_interface_is_sticky_across_transient_parse_failures(tmp_path: Path) -> 
         state._evict_project_modules()
 
 
-def test_role_declaration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_role_declaration(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
     _write(lib_dir / "rc" / "chassis.py", PARAMETRIC_SRC)
     _write(lib_dir / "rc" / "mount.py", '__role__ = "component"\n' + PARAMETRIC_SRC)
@@ -617,9 +617,8 @@ def test_role_declaration(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
         assert by_id["lib/rc/chassis"]["role"] == "model"
         assert by_id["lib/rc/mount"]["role"] == "component"
 
-        # An unknown __role__ warns and falls back rather than losing the model
-        assert by_id["lib/rc/typo"]["role"] == "model"
-        assert "unknown __role__" in capsys.readouterr().err
+        # An unknown __role__ keeps the file listed, with what to write instead
+        assert by_id["lib/rc/typo"]["parse_error"].startswith('Unknown __role__ "Component": use one of "model", ')
     finally:
         state._evict_project_modules()
 
@@ -641,7 +640,7 @@ def test_role_change_does_not_change_model_id(tmp_path: Path) -> None:
         state._evict_project_modules()
 
 
-def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path) -> None:
     """Support code stays out of discovery without needing a reserved folder name."""
     lib_dir = tmp_path / "lib"
 
@@ -674,9 +673,6 @@ def test_helper_role_and_nested_cad_usage_are_not_models(tmp_path: Path, capsys:
         assert "lib/exporting/naming" not in by_id, '__role__ = "helper" must opt out of discovery'
         assert by_id["lib/showcase"]["parametric"] is False
         assert by_id["lib/bin"]["parametric"] is True
-
-        # Opting out is silent: a helper is not a mistake, unlike a misspelled role.
-        assert "unknown __role__" not in capsys.readouterr().err
     finally:
         state._evict_project_modules()
 
@@ -713,7 +709,7 @@ def test_disabled_by_default_spec_schema_populates_group_defaults_and_preset(tmp
         "@dataclass\n"
         "class BoxParams:\n"
         "    magnet: MagnetParams | None = group(MagnetParams, preset='d6x2', enabled=False)\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return params\n",
     )
 
@@ -760,11 +756,11 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         ),
         encoding="utf-8",
     )
-    # Geometry does not belong in a spec: build123d, create_<stem> and preview_<stem> are all refused.
+    # Geometry does not belong in a spec: build123d, create and reference are all refused.
     for stem, extra in {
         "imports_cad": "from build123d import Box\n",
-        "has_create": "def create_has_create(params):\n    return 1\n",
-        "has_preview": "def preview_has_preview(params):\n    return 1\n",
+        "has_create": "def create(params):\n    return 1\n",
+        "has_preview": "def reference(params):\n    return 1\n",
     }.items():
         (lib_dir / "specs" / f"{stem}.py").write_text(
             f'__role__ = "spec"\nfrom dataclasses import dataclass\n{extra}'
@@ -784,7 +780,7 @@ def test_spec_role_is_values_only_and_never_renders(tmp_path: Path, cad_availabl
         "@dataclass\n"
         "class BracketParams:\n"
         '    fastener: FastenerSpecParams = group(FastenerSpecParams, preset="m5")\n'
-        "def create_bracket(params: BracketParams):\n"
+        "def create(params: BracketParams):\n"
         "    return params.fastener.diameter\n",
         encoding="utf-8",
     )
@@ -863,7 +859,7 @@ def test_only_a_spec_may_leave_a_field_without_a_default(tmp_path: Path, cad_ava
         "@dataclass\n"
         "class PlainParams:\n"
         "    width: float = param(unit='mm')\n"
-        "def create_plain(params: PlainParams):\n"
+        "def create(params: PlainParams):\n"
         "    return None\n",
         encoding="utf-8",
     )

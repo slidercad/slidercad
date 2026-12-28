@@ -27,5 +27,5 @@ class DynamicLimitsParams:
     )
 
 
-def create_dynamic_limits(params: DynamicLimitsParams):
+def create(params: DynamicLimitsParams):
     return b3d.Box(min(params.width, params.depth / 2), params.depth, 5)

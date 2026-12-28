@@ -8,8 +8,29 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+**Upgrading from 0.15.** Model files change in this release. Your settings, libraries and presets carry over, but a model, component or spec of your own needs a few names changed before its sliders come back. SliderCAD shows what to write above the parameters of each file, `slidercad-cli check <folder>` lists it for a whole library, and your AI agent can do it for you once its skill is up to date. In each file:
+
+- **Rename `create_<file name>` to `create`, and `preview_<file name>` to `reference`.** They are called the same in every file now, so renaming a file no longer changes its code.
+- **Annotate `create`'s first argument with the file's `@dataclass`**, as in `def create(params: HookParams):`. That is how SliderCAD finds the class, which can have any name. Give every other argument a default.
+- **Import a component's `create` under a name of its own**: `from components.pull_tab import PullTabParams, create as create_pull_tab`. If the component has an `__init__.py`, it must import `create` too. `slidercad-cli show <component>` prints the line to use.
+- **Give a spec exactly one `@dataclass` whose name ends in `Params`.** Rename the classes of its groups, such as `ScrewHeadParams` to `ScrewHead`.
+- **Correct a misspelt `__role__`.** Anything but `"model"`, `"component"`, `"spec"` and `"helper"` is now an error on the file, where it used to be taken for a model.
+
+Update downloaded libraries, such as SliderCAD Models, under **Manage Libraries**. A demo library you added earlier is a copy that needs the same changes; or add a new one.
+
+### Added
+
+- **SliderCAD says why it cannot use a `create` function**, with the line to write instead: when its `params` has no annotation, an argument has no default, or the class is from another file. It also points out misspelt names, such as `crate` or `refernce`, and an imported `create` that would replace the model's own.
+- **`slidercad-cli show` prints the `import` line of a component or spec**, ready to paste into a model.
+
+### Changed
+
+- **Every model and component is built by a function called `create`**, and shows its reference geometry with one called `reference`, in place of names made from the file name. See _Upgrading from 0.15_ above.
+- **Renaming a model's file leaves the code in it alone.**
+
 ### Fixed
 
+- **Models with type hints imported only under `TYPE_CHECKING` open on Python 3.14** without `from __future__ import annotations`, and `slidercad-cli doc` shows the signature of such functions.
 - **A `Compound` that is moved or rotated as a whole is now where the model puts it.** `Pos(100, 0, 1) * Compound(children=[a, b])` was drawn, measured and checked as if it had not moved, and so was its export when it was in a dict or list. The same goes for reference geometry and for `show_reference` in your own scripts.
 - **Exporting a model that returns a `Compound` in a dict or list no longer takes the `Compound` apart**, which could leave the next export of the same model without its parts.
 

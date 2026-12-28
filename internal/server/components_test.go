@@ -28,7 +28,7 @@ func TestServerComponentDiscoveryAndPresetSaveFlow(t *testing.T) {
 	}
 
 	writeTestFile(t, filepath.Join(libDir, "components", "__init__.py"), "")
-	writeTestFile(t, filepath.Join(libDir, "components", "pull_tab", "__init__.py"), "from .pull_tab import PullTabParams, create_pull_tab\n")
+	writeTestFile(t, filepath.Join(libDir, "components", "pull_tab", "__init__.py"), "from .pull_tab import PullTabParams, create\n")
 	pullTabSrc := `from __future__ import annotations
 from dataclasses import dataclass
 from slidercad import param
@@ -39,7 +39,7 @@ class PullTabParams:
     width: float = param(16.0, unit="mm")
     hanging_hole: bool = param(False)
 
-def create_pull_tab(params: PullTabParams):
+def create(params: PullTabParams):
     return params
 `
 	writeTestFile(t, filepath.Join(libDir, "components", "pull_tab", "pull_tab.py"), pullTabSrc)
@@ -72,7 +72,7 @@ class CanLidParams:
     core: CoreParams = group(CoreParams)
     pull_tab: PullTabParams | None = group(PullTabParams)
 
-def create_can_lid(params: CanLidParams):
+def create(params: CanLidParams):
     return params
 `
 	writeTestFile(t, filepath.Join(libDir, "models", "can_lid", "can_lid.py"), canLidSrc)
@@ -319,7 +319,7 @@ from slidercad import group
 class HolderParams:
     magnet: MagnetDiscParams = group(MagnetDiscParams, preset="disc_6x2")
 
-def create_holder(params: HolderParams):
+def create(params: HolderParams):
     return params
 `,
 		filepath.Join(modelDir, "presets.json"): `{

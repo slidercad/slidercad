@@ -25,7 +25,7 @@ def _model(bind_source: str) -> str:
         "class BoxParams:\n"
         "    size: float = param(5.0)\n"
         f"    inner: InnerParams = group(InnerParams, bind={{'size': '{bind_source}'}})\n\n"
-        "def create_box(params: BoxParams):\n"
+        "def create(params: BoxParams):\n"
         "    return params\n"
     )
 

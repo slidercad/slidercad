@@ -18,7 +18,7 @@ def test_model_name_discovery_and_rename(tmp_path: Path) -> None:
         "@dataclass\n"
         "class BatteryCaddyParams:\n"
         "    slots: int = 4\n"
-        "def create_battery_caddy(params: BatteryCaddyParams):\n"
+        "def create(params: BatteryCaddyParams):\n"
         "    return None\n",
         encoding="utf-8",
     )
@@ -54,8 +54,7 @@ def _write_model(path: Path, content: bytes = b"X = 1\n") -> Path:
     return path
 
 
-def _model_source(stem: str = "foo") -> bytes:
-    return f"def create_{stem}():\n    return None\n".encode()
+MODEL = b"def create():\n    return None\n"
 
 
 def _state_for(lib_dir: Path) -> WorkerState:
@@ -65,7 +64,7 @@ def _state_for(lib_dir: Path) -> WorkerState:
 
 
 def test_rename_refuses_to_overwrite_sibling_in_model_folder(tmp_path: Path) -> None:
-    model = _write_model(tmp_path / "foo" / "foo.py", _model_source())
+    model = _write_model(tmp_path / "foo" / "foo.py", MODEL)
     helper = _write_model(tmp_path / "foo" / "bar.py", b"HELPER = 1\n")
     state = _state_for(tmp_path)
     with pytest.raises(errors.HttpError):
@@ -76,7 +75,7 @@ def test_rename_refuses_to_overwrite_sibling_in_model_folder(tmp_path: Path) -> 
 
 def test_rename_never_moves_the_library_root(tmp_path: Path) -> None:
     lib_dir = tmp_path / "lib"
-    _write_model(lib_dir / "lib.py", _model_source("lib"))
+    _write_model(lib_dir / "lib.py", MODEL)
     _write_model(lib_dir / "presets.json", b"{}")
     state = _state_for(lib_dir)
     model_id = next(iter(state.models))
@@ -91,7 +90,7 @@ def test_rename_never_moves_the_library_root(tmp_path: Path) -> None:
     [("foo.py", "_hidden"), ("foo.py", "setup"), ("foo/foo.py", "build"), ("foo/foo.py", "tests")],
 )
 def test_rename_rejects_names_discovery_skips(tmp_path: Path, rel_path: str, stem: str) -> None:
-    model = _write_model(tmp_path / rel_path, _model_source())
+    model = _write_model(tmp_path / rel_path, MODEL)
     state = _state_for(tmp_path)
     with pytest.raises(errors.HttpError):
         state.rename_model(next(iter(state.models)), file_stem=stem)
@@ -100,7 +99,7 @@ def test_rename_rejects_names_discovery_skips(tmp_path: Path, rel_path: str, ste
 
 def test_rename_display_name_preserves_bytes_around_non_ascii(tmp_path: Path) -> None:
     head = b'\xef\xbb\xbf# a\x0cb\r\nMODEL_NAME = "Caf\xc3\xa9"\r\n'
-    tail = b"def create_foo():\r\n    return None\r\n"
+    tail = b"def create():\r\n    return None\r\n"
     model = _write_model(tmp_path / "foo.py", head + tail)
     state = _state_for(tmp_path)
     state.rename_model("lib/foo", name="New")

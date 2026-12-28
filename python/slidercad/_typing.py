@@ -101,6 +101,17 @@ def safe_get_type_hints(obj: Any) -> dict[str, Any]:
     return hints
 
 
+def safe_signature(func: Any) -> inspect.Signature:
+    """``inspect.signature``, without failing on an annotation imported only under ``TYPE_CHECKING``.
+
+    Python 3.14 evaluates annotations when they are read, so there a plain ``inspect.signature`` raises
+    NameError for such a name. Here it comes back as a ``ForwardRef``.
+    """
+    if _annotationlib is not None:
+        return inspect.signature(func, annotation_format=_annotationlib.Format.FORWARDREF)
+    return inspect.signature(func)
+
+
 def public_fields(cls: Any) -> list[Field[Any]]:
     """The fields of a params class that are parameters: a leading underscore keeps one private to the class."""
     return [f for f in fields(cls) if not f.name.startswith("_")]

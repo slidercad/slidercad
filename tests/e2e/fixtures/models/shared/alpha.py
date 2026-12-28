@@ -7,5 +7,5 @@ class AlphaParams:
     width: float = 10.0
 
 
-def create_alpha(params: AlphaParams):
+def create(params: AlphaParams):
     return b3d.Box(params.width, 10.0, 10.0)

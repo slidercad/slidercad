@@ -108,10 +108,11 @@ Validates each model, component, spec, and helper named, or under a folder
 named. A file stops at its first failing step, except that every preset is
 built, so one that fails does not hide the next:
 
-1. **Classification**: parses AST via discovery (`parse_error`, near-miss
-   diagnostics such as `entrypoint-misnamed`, `entrypoint-missing`, and
-   `params-misnamed` fail). `__role__ = "helper"` modules are reported as
-   skipped.
+1. **Classification**: parses AST via discovery (`parse_error` and the
+   [naming hints](MODEL_CONTRACT.md#211-naming-hints-diagnostics)
+   `entrypoint-uncallable`, `entrypoint-misnamed`, `entrypoint-missing`,
+   `create-shadowed` and `reference-misnamed` fail). `__role__ = "helper"`
+   modules are reported as skipped.
 2. **Import side effects**: imports the model once and fails if importing
    creates new files in the library or (for parametric models/components/specs)
    writes to `stdout`. Import errors include `import_diagnostics` hints.
@@ -137,9 +138,9 @@ built, so one that fails does not hide the next:
       print bed at Z = 0.
     - `no-bed-contact`: a part of a model that touches the bed with no flat
       area, only at a point or along an edge, as a ball does.
-5. **Preview** (skipped with `--no-build`): when `preview_<stem>` is defined,
-   checks for every preset that built that its reference geometry builds cleanly
-   and has a non-zero bounding box.
+5. **Preview** (skipped with `--no-build`): when `reference` is defined, checks
+   for every preset that built that its reference geometry builds cleanly and
+   has a non-zero bounding box.
 6. **Dynamic limits**: when a model gives `min`, `max`, `when`, `compatible` or
    an Auto spec's `preset` a function, runs each one on the values of Base and
    every preset (also with `--no-build`). A function that raises, or a
@@ -157,7 +158,7 @@ built, so one that fails does not hide the next:
    returns a lowercase `snake_case` stem without whitespace, path separators, or
    `.stl`/`.step`/`.stp`/`.3mf` extensions for every checked preset.
 9. **Specs**: checks that `--preset base` is rejected, every preset coerces into
-   `<Stem>Params`, and no geometry is built.
+   its Params class, and no geometry is built.
 10. **Plain scripts**: executes captured `show()` / `show_reference()` or
     top-level geometry and checks validity, bounding box, and solids
     (`script (no sliders)`).
@@ -189,7 +190,7 @@ when the parameter does not show.
 
 ```text
   FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...
-          at rangefail/rangefail.py:15 in create_rangefail: fillet(p.edges().filter_by(Axis.Z), params.radius)
+          at rangefail/rangefail.py:15 in create: fillet(p.edges().filter_by(Axis.Z), params.radius)
 ```
 
 It needs exactly one model or component. Like the rest of `check`, it uses the
@@ -230,7 +231,7 @@ or use `--json` with it.
 
 #### Where an error happened
 
-When a model's code raises, on import, in a build, in `preview_<stem>` or in
+When a model's code raises, on import, in a build, in `reference` or in
 `export_filename`, the lines of your libraries that it came through follow the
 message, innermost first. SliderCAD's, `build123d`'s and Python's own frames are
 left out.
@@ -238,7 +239,7 @@ left out.
 ```text
   FAIL  [base] TypeError: Cylinder.__init__() got an unexpected keyword argument 'heigth'. Did you mean 'height'?
           at nameerr/nameerr.py:5 in _boss: return part + Cylinder(r, heigth=5)
-          from nameerr/nameerr.py:9 in create_nameerr: return _boss(b, 2)
+          from nameerr/nameerr.py:9 in create: return _boss(b, 2)
 ```
 
 Presets that fail with the same message at the same place share one line,
@@ -336,7 +337,7 @@ which controls no preset shows. `--json` keeps an item for each try.
 			"id": "demo/gridfinity_bin",
 			"kind": "model",
 			"tier": "tier3",
-			"entrypoint": "create_gridfinity_bin",
+			"entrypoint": "create",
 			"has_preview": false,
 			"ok": true,
 			"checks": [
@@ -467,6 +468,10 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   changes, cut short with `+N more` when it is long; and the components and
   specs it uses.
 - **Helpers**: the functions and classes they define, with their signatures.
+- **`Import`**, for a component or spec: the line that brings it into another
+  file of its library, such as
+  `from components.lug import LugParams, create as create_lug`. From another
+  library, put that library's namespace in front of the path.
 - **`USES`**: for each component or spec, the group it is in, its preset, and
   whether the group is optional, off by default or only there under a condition.
   Below that are the fields it takes from the model (`bind`), the values the
@@ -491,6 +496,9 @@ Shows one item in full, by the ID that `list` gives it or by its file:
       `when`, `bind` (the model's field by the component's) and `pinned_params`.
       `--preset`, `--with` and `--current` do not change `USES`: their presets
       are among the values.
+    - A component or spec has `import`, the statement that brings its Params
+      class and its `create` into another file of the library, unless a folder
+      on its path is not a valid Python name.
     - A component, spec or helper has `used_by`, a sorted list of IDs that is
       empty when nothing imports it. Models and scripts do not have it.
 
@@ -545,7 +553,7 @@ Changed values: height=30, tab=heavy
 
     ```text
     Error on screen: A fillet or chamfer failed, often because its radius is too large for the edge. (ValueError: Failed creating a fillet with radius of 6, ...)
-                     at tslot_hook/tslot_hook.py:374 in create_tslot_hook: fillet(v_tip, radius=r_tip)
+                     at tslot_hook/tslot_hook.py:374 in create: fillet(v_tip, radius=r_tip)
     ```
 
     A model that cannot be read or imported shows its error the same way.
@@ -654,9 +662,9 @@ Two kinds of line help to place the part:
 - **`--size PX`** (default `1536`, range `192`–`4096`): image width in pixels.
   The height follows from the number of views, and is two thirds of it for all
   six.
-- **`--no-reference`**: omit `preview_<stem>` / `show_reference()` context
-  geometry, which is otherwise drawn in the colour and opacity the app uses.
-  Reference geometry that is only lines is drawn as grey lines.
+- **`--no-reference`**: omit `reference` / `show_reference()` context geometry,
+  which is otherwise drawn in the colour and opacity the app uses. Reference
+  geometry that is only lines is drawn as grey lines.
 - **`--json`**: print one JSON object in place of the text.
 
 Prints to `stdout` the PNG path, view layout, scale (`px/mm`), what `--focus`
@@ -783,7 +791,7 @@ CYLINDRICAL FACES
   along a line or at a point, as a ball does, is on the bed with an area of 0.
   `TOTAL` adds up several parts. A second part named `pin` is `pin_2`.
 - **Clearances**: the shortest distance between every two printable parts, and
-  between each of them and each piece of reference geometry (`preview_<stem>` or
+  between each of them and each piece of reference geometry (`reference` or
   `show_reference()`). Parts within 0.0001 mm are _touching_. Parts that share a
   volume are _overlapping_, also when one is wholly inside the other, with that
   volume and the box around it. A line or face of reference geometry has no

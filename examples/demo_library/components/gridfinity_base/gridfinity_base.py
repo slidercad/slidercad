@@ -121,7 +121,7 @@ def magnet_pocket_size(params: GridfinityBaseParams) -> tuple[float, float]:
     return (diameter, depth)
 
 
-def create_gridfinity_base(
+def create(
     params: GridfinityBaseParams,
     *,
     grid_x: int | None = None,

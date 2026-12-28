@@ -862,7 +862,7 @@ def _load_variant_spec_module(tmp_path: Path, presets: dict[str, object], name: 
     return module
 
 
-def test_is_spec_only_matches_stem_params_class(tmp_path: Path) -> None:
+def test_is_spec_only_matches_the_params_dataclass(tmp_path: Path) -> None:
     from slidercad.params import is_spec
 
     mod = _load_variant_spec_module(
@@ -873,6 +873,13 @@ def test_is_spec_only_matches_stem_params_class(tmp_path: Path) -> None:
     try:
         assert is_spec(mod.MachineScrewParams) is True
         assert is_spec(mod.ScrewHead) is False
+
+        class PlainParams: ...
+
+        PlainParams.__module__ = mod.__name__
+        assert is_spec(PlainParams) is False, "not a dataclass"
+        mod.__role__ = "component"
+        assert is_spec(mod.MachineScrewParams) is False
     finally:
         sys.modules.pop("test_screw_is_spec", None)
 

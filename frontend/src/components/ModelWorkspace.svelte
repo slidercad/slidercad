@@ -138,7 +138,7 @@
 		>
 			{#each studio.activeModel.diagnostics ?? [] as diagnostic (diagnostic.code + diagnostic.symbol)}
 				<div class="nav-pane__notice">
-					<Alert variant="warning" title="Name not recognised">
+					<Alert variant="warning" title="SliderCAD cannot use part of this file">
 						<p>{diagnostic.message}</p>
 					</Alert>
 				</div>
@@ -148,9 +148,8 @@
 					<Alert variant="info" title="Direct build123d Script">
 						<p>
 							This script has no <code>@dataclass</code> parameters and renders its geometry directly.
-							Edit the script to update the model, or add a <code>create_&lt;file name&gt;</code> function
-							and a
-							<code>&lt;FileName&gt;Params</code> dataclass for interactive controls.
+							Edit the script to update the model, or add a <code>create</code> function that takes a
+							<code>@dataclass</code> of parameters for interactive controls.
 						</p>
 						<div class="pt-1">
 							<button

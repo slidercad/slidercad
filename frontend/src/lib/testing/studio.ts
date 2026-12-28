@@ -68,7 +68,7 @@ export function makeModel(id: string, parts: Partial<ModelInfo> = {}): ModelInfo
 		parametric: true,
 		description: '',
 		params_class: 'Params',
-		entrypoint: `create_${localId}`,
+		entrypoint: 'create',
 		dir: `/${libraryId}/${localId}`,
 		...parts,
 	};
