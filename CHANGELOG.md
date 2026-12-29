@@ -10,11 +10,20 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Export to Slicer, in one click.** The new **Slicer** button beside **Export…** saves the open model to your export folder and opens it in your slicer, without a Save dialog. It takes the Export Layout on screen, or the first one when you are looking at the assembled parts, and replaces a file of the same name. The Export dialog has the button too, for the parts, format and name chosen there. Desktop app only.
+- **Each model remembers its export format and mesh quality.** The quality in **Settings → General** is now only the starting point for models you have not changed it for.
 - **An opacity slider for each reference part**, in the Reference menu of a model that has several.
 
 ### Changed
 
+- **Exports are `.3mf` unless you choose otherwise**, in place of `.stl`. A `.3mf` keeps the parts separate and named, and its size in mm. If you picked a format in an earlier version, that one stays.
+- **A simpler Export dialog.** Compact rows of choices take the place of the stacked cards, and Mesh Quality is folded away until you need it.
+- **The Export Layout switcher in the 3D view is slimmer and lets the model show through**, and marks the layout on screen more clearly.
 - **The eye in the status bar shows and hides reference geometry at once.** **Reference** beside it opens the options.
+
+### Fixed
+
+- **Export works again right after an export failed or a program did not open**, without rebuilding the model first.
 
 ## [0.16.0] - 2026-12-28
 

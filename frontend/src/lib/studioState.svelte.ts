@@ -18,6 +18,7 @@ import {
 	uniformOpacities,
 	type ReferencePartInfo,
 } from './referenceDisplay';
+import { loadModelExportPrefs, qualityOptions, renameModelExportPrefs } from './exportPrefs';
 import { modelFailure } from './modelFailure';
 import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
@@ -183,6 +184,12 @@ export interface FolderDeletion {
 	path: string;
 	contents: FolderContents;
 }
+
+/** What to export straight to the slicer. What is left out is as the model was last exported. */
+export type DirectSlicerExportOptions = Omit<ExportOptions, 'direct' | 'separate_files'> & { format?: ExportFormat };
+
+/** An export to the slicer. The file stays where it is when the slicer does not open, and slicerError says why. */
+export type DirectSlicerExportResult = ExportResult & { openedInSlicer?: boolean; slicerError?: string };
 
 /** What the export dialog has to know of an export layout: its separate parts, and what to call the file. */
 export interface LayoutExportInfo {
@@ -365,7 +372,10 @@ export class StudioState {
 	defaultExportFilename = $state('');
 	exportFilename = $state('');
 	exportFilenameEdited = $state(false);
-	exportQuality = $state<ExportQuality>('standard');
+	/** The mesh quality for models that have none of their own yet, from the settings. */
+	defaultExportQuality = $derived<ExportQuality>(this.config.export_quality ?? 'standard');
+	/** The layout an export starts on. The assembled parts are seldom what is made, so they give way to the first. */
+	defaultExportLayout = $derived(this.activeLayout || (this.layouts[0]?.key ?? ''));
 	/** The last exported file, or the folder that one file per part went in. */
 	lastExportPath = $state('');
 	lastExportIsDir = $state(false);
@@ -1119,11 +1129,6 @@ export class StudioState {
 		this.exportFilenameEdited = false;
 	}
 
-	setExportQuality(quality: ExportQuality): void {
-		this.exportQuality = quality;
-		this.config = { ...this.config, export_quality: quality };
-	}
-
 	async loadConfig(): Promise<void> {
 		try {
 			const resp = await api.getConfig();
@@ -1132,7 +1137,6 @@ export class StudioState {
 			if (resp.config_error) {
 				this.configProblem = { error: resp.config_error, backupPath: resp.corrupt_backup_path ?? '' };
 			}
-			this.exportQuality = resp.config.export_quality ?? 'standard';
 			if (resp.config.theme) {
 				this.applyThemeDom(resp.config.theme);
 			}
@@ -1279,7 +1283,6 @@ export class StudioState {
 	async applySavedConfig(resp: ConfigResponse): Promise<void> {
 		const before = this.config.libraries;
 		this.takeConfig(resp);
-		if (resp.config.export_quality) this.exportQuality = resp.config.export_quality;
 
 		const { libraries } = this.config;
 		const pathOf = (id: string) => libraries.find((library) => library.id === id)?.path;
@@ -2157,7 +2160,7 @@ export class StudioState {
 		try {
 			const resp = await api.exportModel(modelId, this.params, format, this.hasDesktop, {
 				...options,
-				quality: options.quality ?? this.exportQuality,
+				quality: options.quality ?? this.defaultExportQuality,
 				filename: options.filename ?? (this.exportFilename.trim() || undefined),
 			});
 			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'));
@@ -2181,6 +2184,62 @@ export class StudioState {
 			return this.showExportFailure(failureOf(err));
 		} finally {
 			this.exporting = false;
+		}
+	}
+
+	/**
+	 * Exports one file straight to the export folder and opens it in the slicer. On its own it takes the format and
+	 * quality the model was last exported with, and the layout and name an export would start from.
+	 */
+	async exportToSlicer(overrides: DirectSlicerExportOptions = {}): Promise<DirectSlicerExportResult> {
+		const modelId = this.activeModelId;
+		if (!this.hasDesktop || !modelId) {
+			return { ok: false, error: 'Direct slicer export is only available in the desktop app.' };
+		}
+		const prefs = loadModelExportPrefs(modelId, this.defaultExportQuality);
+		const { format = prefs.format, ...options } = overrides;
+		const layout = options.layout ?? this.defaultExportLayout;
+		// Left out, the name is the one the model gives this layout. The one in hand is for what is on screen.
+		const typedName = this.exportFilenameEdited && layout === this.activeLayout ? this.exportFilename.trim() : '';
+		this.exporting = true;
+		try {
+			const resp = await api.exportModel(modelId, this.params, format, true, {
+				...qualityOptions({ ...prefs, format }),
+				...options,
+				layout: layout || undefined,
+				filename: options.filename ?? (typedName || undefined),
+				direct: true,
+			});
+			if (!resp.ok || !resp.path) return this.showExportFailure(failureIn(resp, 'Export failed'));
+			const { path, size } = resp;
+			this.setLastExport(path);
+			const slicerError = await this.openInSlicer(path, "Exported, but couldn't open slicer");
+			return slicerError
+				? { ok: true, path, size, openedInSlicer: false, slicerError }
+				: { ok: true, path, size, openedInSlicer: true };
+		} catch (err) {
+			return this.showExportFailure(failureOf(err));
+		} finally {
+			this.exporting = false;
+		}
+	}
+
+	/**
+	 * Opens an exported file in the slicer. The status bar says so, or why not, as `failedAction`. Returns what went
+	 * wrong, '' when nothing did.
+	 */
+	private async openInSlicer(path: string, failedAction: string): Promise<string> {
+		try {
+			throwIfRefused(await api.openInSlicer(path), 'Failed to open in slicer');
+			this.status = { kind: 'message', message: `Opened ${pathBasename(path)} in slicer` };
+			return '';
+		} catch (err) {
+			let error = errorMessage(err);
+			if (!this.config.slicer_command?.trim()) {
+				error += "\nSet Slicer Command in Settings → General to your slicer's program.";
+			}
+			this.status = { kind: 'error', action: failedAction, error };
+			return error;
 		}
 	}
 
@@ -2271,6 +2330,7 @@ export class StudioState {
 		const wasActive = this.isCurrentModel(modelId);
 		if (newId) {
 			this.navigation.renameModel(modelId, newId);
+			renameModelExportPrefs(modelId, newId);
 			if (this.readmeModelId === modelId) this.readmeModelId = newId;
 		}
 		await this.refreshModels();
@@ -2313,13 +2373,10 @@ export class StudioState {
 		);
 	}
 
-	async openLastExportInSlicer(): Promise<void> {
-		if (!this.hasDesktop || !this.lastExportPath || this.lastExportIsDir) return;
-		await this.reportFailure(
-			"Couldn't open the slicer",
-			api.openInSlicer(this.lastExportPath),
-			'Failed to open in slicer',
-		);
+	/** Returns what went wrong, '' when nothing did. */
+	async openLastExportInSlicer(): Promise<string> {
+		if (!this.hasDesktop || !this.lastExportPath || this.lastExportIsDir) return '';
+		return this.openInSlicer(this.lastExportPath, "Couldn't open the slicer");
 	}
 
 	private flashReloadBadge(): void {

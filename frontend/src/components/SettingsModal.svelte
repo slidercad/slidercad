@@ -248,7 +248,7 @@
 		>
 			<FormField label="Default STL / 3MF Quality" for="settings-export-quality">
 				{#snippet help()}Mesh detail used when exporting STL or 3MF files. You can still change it for each
-					export.{/snippet}
+					model in the Export dialog.{/snippet}
 				<select
 					id="settings-export-quality"
 					bind:value={exportQuality}
@@ -289,7 +289,8 @@
 				</FormField>
 
 				<FormField label="Slicer Command" for="settings-slicer-command">
-					{#snippet help()}Program launched by <strong>Open in Slicer</strong>, such as
+					{#snippet help()}Program launched by <strong>Export to Slicer</strong> and
+						<strong>Open in Slicer</strong>, such as
 						<code>orca-slicer</code>.{/snippet}
 					<input
 						id="settings-slicer-command"

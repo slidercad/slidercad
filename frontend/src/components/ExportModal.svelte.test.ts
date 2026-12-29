@@ -40,6 +40,18 @@ describe('ExportModal', () => {
 		flushSync();
 	}
 
+	const qualityToggle = () =>
+		[...document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((each) =>
+			each.textContent!.trim().startsWith('Mesh Quality'),
+		);
+
+	function reopen() {
+		studio.exportModalOpen = false;
+		flushSync();
+		studio.exportModalOpen = true;
+		flushSync();
+	}
+
 	function typeFilename(value: string) {
 		filename().value = value;
 		filename().dispatchEvent(new Event('input', { bubbles: true }));
@@ -79,6 +91,7 @@ describe('ExportModal', () => {
 		};
 		localStorage.clear();
 		studio.hasDesktop = false;
+		studio.config = { ...studio.config, export_quality: undefined };
 		mockApi.renderModel.mockImplementation(async (_id, _params, _signal, _preview, layout: string) => {
 			if (layout === 'broken') throw new ApiRequestError('no such side', 422, '', 'tb', 'Plain words.', 'layout');
 			return { ok: true, shapes: {}, parts: PARTS[layout], export_filename: STEMS[layout] };
@@ -137,10 +150,7 @@ describe('ExportModal', () => {
 
 		// The next time it opens it has a name of its own again.
 		typeFilename('mine');
-		studio.exportModalOpen = false;
-		flushSync();
-		studio.exportModalOpen = true;
-		flushSync();
+		reopen();
 		await vi.waitFor(() => expect(filename().value).toBe('clamp'));
 	});
 
@@ -211,20 +221,20 @@ describe('ExportModal', () => {
 		studio.hasDesktop = true;
 		await open();
 		click(option('File Output', 'One file per part'));
-		expect(text()).toContain('_{part}.stl');
+		expect(text()).toContain('_{part}.3mf');
 		expect(text()).toContain('folder dialog');
-		const files = ['jaw', 'lug'].map((part) => ({ part, path: `/out/clamp_${part}.stl`, size: 10 }));
+		const files = ['jaw', 'lug'].map((part) => ({ part, path: `/out/clamp_${part}.3mf`, size: 10 }));
 		const { options } = await exportNow({ ok: true, cancelled: false, output_dir: '/out', files });
 		expect(options).toMatchObject({ separate_files: true, filename: 'clamp' });
 		expect(text()).toContain('Exported 2 files to /out');
-		expect(text()).toContain('clamp_jaw.stl');
-		expect(text()).toContain('clamp_lug.stl');
+		expect(text()).toContain('clamp_jaw.3mf');
+		expect(text()).toContain('clamp_lug.3mf');
 		expect(button('Reveal in File Manager')).toBeDefined();
 		expect(button('Open in Slicer')).toBeUndefined();
 
 		click(option('File Output', 'One file'));
-		await exportNow({ ok: true, cancelled: false, path: '/out/clamp.stl', size: 2048 });
-		expect(text()).toContain('clamp.stl (2 KB)');
+		await exportNow({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		expect(text()).toContain('clamp.3mf (2 KB)');
 		expect(button('Open in Slicer')).toBeDefined();
 	});
 
@@ -236,6 +246,125 @@ describe('ExportModal', () => {
 		expect(options).toMatchObject({ separate_files: true });
 		expect(text()).toContain('clamp.zip (4 KB)');
 		expect(button('Reveal in File Manager')).toBeUndefined();
+	});
+
+	it('leaves out what a model with one part does not need', async () => {
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: {}, parts: ['Clamp'], export_filename: 'clamp' });
+		await open({ layouts: [] });
+		const legends = [...document.querySelectorAll('legend')].map((each) => each.textContent!.trim());
+		expect(legends).toEqual(['Format']);
+		expect(qualityToggle()!.getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('starts on .3mf, and keeps the format and quality of each model', async () => {
+		studio.config = { ...studio.config, export_quality: 'draft' };
+		await open();
+		expect(option('Format', '.3MF').checked).toBe(true);
+		expect(await exportNow()).toMatchObject({ format: '3mf', options: { quality: 'draft' } });
+
+		click(option('Format', '.STL'));
+		click(qualityToggle()!);
+		click(option('Mesh Quality', 'Fine'));
+		expect(await exportNow()).toMatchObject({ format: 'stl', options: { quality: 'fine' } });
+		// The settings keep the quality for other models.
+		expect(studio.config.export_quality).toBe('draft');
+
+		reopen();
+		expect(option('Format', '.STL').checked).toBe(true);
+		expect(qualityToggle()!.textContent).toContain('Fine');
+
+		studio.exportModalOpen = false;
+		mockApi.getModel.mockResolvedValue(makeDetail(makeModel('lib/other'), 20));
+		await studio.selectModel('lib/other');
+		studio.exportModalOpen = true;
+		flushSync();
+		expect(option('Format', '.3MF').checked).toBe(true);
+		expect(qualityToggle()!.textContent).toContain('Draft');
+	});
+
+	it('starts on the format saved before each model had its own', async () => {
+		localStorage.setItem('slidercad-export-format', 'step');
+		await open();
+		expect(option('Format', '.STEP').checked).toBe(true);
+		// An exact solid has no mesh.
+		expect(qualityToggle()).toBeUndefined();
+		expect((await exportNow()).options).toMatchObject({ quality: 'standard' });
+	});
+
+	it('folds the mesh quality away, except for a custom one', async () => {
+		await open();
+		expect(group('Mesh Quality')).toBeUndefined();
+		click(qualityToggle()!);
+		click(option('Mesh Quality', 'Custom'));
+		const linear = () => document.querySelector<HTMLInputElement>('#export-linear-deflection')!;
+		const type = (value: string) => {
+			linear().value = value;
+			linear().dispatchEvent(new Event('input', { bubbles: true }));
+			linear().dispatchEvent(new Event('change', { bubbles: true }));
+			flushSync();
+		};
+		type('0.02');
+		expect((await exportNow()).options).toMatchObject({ linear_deflection: 0.02, angular_deflection: 0.1 });
+
+		type('99');
+		click(qualityToggle()!);
+		click(submit());
+		expect(text()).toContain('Linear deflection must be between');
+		expect(linear()).not.toBeNull();
+
+		reopen();
+		expect(linear().value).toBe('0.02');
+	});
+
+	it('exports straight to the slicer on the desktop', async () => {
+		studio.hasDesktop = true;
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+		await open();
+		click(option('Export Layout', 'Assembled'));
+		await vi.waitFor(() => expect(submit().disabled).toBe(false));
+		flushSync();
+		click(option('Parts', 'Jaw'));
+		click(button('Export to Slicer')!);
+		await vi.waitFor(() => expect(text()).toContain('Opened clamp.3mf in slicer'));
+		const [, , format, , options] = mockApi.exportModel.mock.lastCall!;
+		expect(format).toBe('3mf');
+		expect(options).toEqual({
+			quality: 'standard',
+			parts: ['Lug'],
+			filename: 'clamp_assembled',
+			layout: undefined,
+			direct: true,
+		});
+
+		click(option('File Output', 'One file per part'));
+		expect(button('Export to Slicer')!.disabled).toBe(true);
+		expect(button('Export to Slicer')!.title).toContain('needs One file');
+		expect(group('File Output')!.textContent).toContain('needs One file');
+		click(option('File Output', 'One file'));
+		expect(button('Export to Slicer')!.disabled).toBe(false);
+	});
+
+	it('says when the slicer did not open, until it does', async () => {
+		studio.hasDesktop = true;
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		mockApi.openInSlicer.mockRejectedValueOnce(new Error('no such program'));
+		await open();
+		click(button('Export to Slicer')!);
+		await vi.waitFor(() => expect(text()).toContain("Exported, but couldn't open slicer"));
+		expect(text()).toContain('no such program');
+		expect(text()).toContain('Set Slicer Command in Settings → General');
+		expect(button('Reveal in File Manager')).toBeDefined();
+
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+		click(button('Open in Slicer')!);
+		await vi.waitFor(() => expect(text()).toContain('Opened clamp.3mf in slicer'));
+		expect(text()).not.toContain('no such program');
+	});
+
+	it('has no slicer to export to from a server', async () => {
+		await open();
+		expect(button('Export to Slicer')).toBeUndefined();
 	});
 
 	it('never calls an export layout just a layout, which is an arrangement of panes', async () => {

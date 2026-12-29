@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { Copier } from '../lib/copier.svelte';
+	import { loadModelExportPrefs } from '../lib/exportPrefs';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
 	import LucideCode from '~icons/lucide/code';
 	import LucideDownload from '~icons/lucide/download';
 	import LucideFolder from '~icons/lucide/folder';
+	import LucidePrinter from '~icons/lucide/printer';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
 	import ReferenceMenu from './ReferenceMenu.svelte';
@@ -23,9 +25,16 @@
 		!studio.activeModel
 			|| !studio.activeModelRenderable
 			|| isBusy
-			|| hasModelError
-			|| studio.status.kind === 'error',
+			// A failed export or slicer says nothing about the model, and may work the next time.
+			|| (studio.modelFailure !== null && studio.modelFailure.stage !== 'action'),
 	);
+	let slicerTitle = $derived.by(() => {
+		// The dialog changes what the model is exported as.
+		void studio.exportModalOpen;
+		const { format } = loadModelExportPrefs(studio.activeModelId ?? '', studio.defaultExportQuality);
+		const layout = studio.layouts.find(({ key }) => key === studio.defaultExportLayout);
+		return `Export ${layout ? `"${layout.label}" as ` : ''}.${format.toUpperCase()} to export folder and open in slicer`;
+	});
 	let revealLabel = $derived(revealActionLabel(studio.os));
 
 	let activeFilename = $derived.by(() => {
@@ -246,10 +255,23 @@
 			{/if}
 		</div>
 
-		<!-- Right cluster: reference display menu & primary Export modal trigger -->
+		<!-- Right cluster: reference display menu, one-click slicer export & primary Export modal trigger -->
 		<div class="flex items-center gap-1.5 justify-self-end">
 			{#if studio.activeModelHasPreview && !hasModelError && !studio.activeLayout}
 				<ReferenceMenu />
+			{/if}
+			{#if studio.hasDesktop}
+				<button
+					type="button"
+					class="btn h-6 min-h-0 gap-1 border border-base-300 btn-ghost px-2 btn-xs"
+					disabled={exportDisabled}
+					title={slicerTitle}
+					aria-label="Export to slicer"
+					onclick={() => void studio.exportToSlicer()}
+				>
+					<LucidePrinter class="h-3.5 w-3.5" aria-hidden="true" />
+					<span class="hidden @[480px]:inline">Slicer</span>
+				</button>
 			{/if}
 			<button
 				type="button"

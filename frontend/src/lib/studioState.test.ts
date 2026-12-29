@@ -2737,6 +2737,148 @@ describe('StudioState export layouts', () => {
 	});
 });
 
+describe('StudioState export to slicer', () => {
+	let state: StudioState;
+	const layouts = [
+		{ key: 'print_flat', label: '3D print', description: '', arrange: true },
+		{ key: 'mill_back', label: 'Mill', description: '', arrange: false },
+	];
+	const sent = () => {
+		const [modelId, , format, , options] = mockApi.exportModel.mock.lastCall!;
+		return { modelId, format, options };
+	};
+
+	async function open(detail: Partial<ModelDetailResponse> = {}) {
+		mockApi.getModel.mockResolvedValue({ ...makeDetail(makeModel('lib/clamp'), 20), ...detail });
+		await state.selectModel('lib/clamp');
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		localStorage.clear();
+		state = new StudioState();
+		state.hasDesktop = true;
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: {}, export_filename: 'clamp_20' });
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 10 });
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+	});
+
+	afterEach(() => state.destroy());
+
+	it('needs the desktop app and an open model', async () => {
+		expect((await state.exportToSlicer()).ok).toBe(false);
+		await open();
+		state.hasDesktop = false;
+		expect(await state.exportToSlicer()).toEqual({
+			ok: false,
+			error: 'Direct slicer export is only available in the desktop app.',
+		});
+		expect(mockApi.exportModel).not.toHaveBeenCalled();
+	});
+
+	it('exports the first layout as the model was last exported, and opens it', async () => {
+		localStorage.setItem(
+			'slidercad-export-model-prefs',
+			JSON.stringify({ 'lib/clamp': { format: 'stl', quality: 'custom', linearDeflection: 0.02 } }),
+		);
+		await open({ layouts });
+		expect(await state.exportToSlicer()).toEqual({
+			ok: true,
+			path: '/out/clamp.3mf',
+			size: 10,
+			openedInSlicer: true,
+		});
+		expect(sent()).toEqual({
+			modelId: 'lib/clamp',
+			format: 'stl',
+			options: {
+				quality: 'custom',
+				linear_deflection: 0.02,
+				angular_deflection: 0.1,
+				layout: 'print_flat',
+				filename: undefined,
+				direct: true,
+			},
+		});
+		expect(mockApi.openInSlicer).toHaveBeenCalledWith('/out/clamp.3mf');
+		expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
+		expect([state.lastExportPath, state.exporting]).toEqual(['/out/clamp.3mf', false]);
+
+		state.selectLayout('mill_back');
+		await state.exportToSlicer();
+		expect(sent().options).toMatchObject({ layout: 'mill_back' });
+	});
+
+	it('uses a typed name only for the layout it was typed for', async () => {
+		await open();
+		state.setExportFilename('mine');
+		await state.exportToSlicer();
+		expect(sent()).toMatchObject({ format: '3mf', options: { filename: 'mine', quality: 'standard' } });
+
+		await open({ layouts });
+		state.setExportFilename('mine');
+		await state.exportToSlicer();
+		expect(sent().options.filename).toBeUndefined();
+	});
+
+	it('takes what the dialog chose, also the assembled parts', async () => {
+		await open({ layouts });
+		await state.exportToSlicer({
+			format: 'step',
+			quality: 'standard',
+			layout: '',
+			parts: ['Jaw'],
+			filename: 'jaw',
+		});
+		expect(sent()).toMatchObject({ format: 'step', options: { parts: ['Jaw'], filename: 'jaw' } });
+		expect(sent().options.layout).toBeUndefined();
+	});
+
+	it('reports a failed export and opens nothing', async () => {
+		await open();
+		mockApi.exportModel.mockResolvedValueOnce({ ok: false, error: 'Geometry invalid' });
+		expect(await state.exportToSlicer()).toMatchObject({ ok: false, error: 'Geometry invalid' });
+		expect(state.status).toMatchObject({ kind: 'error', action: 'Export failed' });
+		mockApi.exportModel.mockRejectedValueOnce(new Error('offline'));
+		expect(await state.exportToSlicer()).toMatchObject({ ok: false, error: 'offline' });
+		expect(mockApi.openInSlicer).not.toHaveBeenCalled();
+		expect(state.exporting).toBe(false);
+	});
+
+	it('keeps the file when the slicer does not open, and says what to set', async () => {
+		await open();
+		mockApi.openInSlicer.mockRejectedValue(new Error('no such program'));
+		const result = await state.exportToSlicer();
+		expect(result).toMatchObject({ ok: true, path: '/out/clamp.3mf', openedInSlicer: false });
+		expect(result.slicerError).toContain('no such program');
+		expect(result.slicerError).toContain('Settings → General');
+		expect(state.status).toEqual({
+			kind: 'error',
+			action: "Exported, but couldn't open slicer",
+			error: result.slicerError,
+		});
+		expect(state.lastExportPath).toBe('/out/clamp.3mf');
+
+		// With a command set, that is not what is missing.
+		state.config = { ...state.config, slicer_command: 'orca-slicer' };
+		expect(await state.openLastExportInSlicer()).toBe('no such program');
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+		expect(await state.openLastExportInSlicer()).toBe('');
+		expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
+	});
+
+	it('takes the export preferences along when a model is renamed', async () => {
+		localStorage.setItem('slidercad-export-model-prefs', JSON.stringify({ 'lib/clamp': { format: 'step' } }));
+		await open();
+		mockApi.renameModel.mockResolvedValue({ ok: true, model_id: 'lib/clip' });
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [] });
+		mockApi.getModel.mockResolvedValue(makeDetail(makeModel('lib/clip'), 20));
+		await state.renameModel('lib/clamp', { file_stem: 'clip' });
+		await state.exportToSlicer();
+		expect(sent()).toMatchObject({ modelId: 'lib/clip', format: 'step' });
+	});
+});
+
 describe('StudioState folders', () => {
 	let state: StudioState;
 	const clip = makeModel('lib/parts/clip', { rel_path: 'parts/clip.py', folders: ['parts'] });
