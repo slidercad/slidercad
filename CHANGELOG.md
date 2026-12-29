@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **The Explorer tells presets you customized from presets of your own.** A library or base preset with your changes on top has a coloured pen, and its tooltip says which of the two it is; your own presets keep the person icon.
+
 ### Fixed
 
 - **SliderCAD no longer takes more and more memory as you work.** Every change to a slider left some of the last model behind, which could add up to a gigabyte in a long session. It is now freed as you go.

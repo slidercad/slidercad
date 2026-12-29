@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { TreeNode } from '../lib/modelTree';
+	import { BASE_PRESET_KEY } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
@@ -13,9 +14,9 @@
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucideLayers from '~icons/lucide/layers';
 	import LucideLock from '~icons/lucide/lock';
+	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
 	import LucideUser from '~icons/lucide/user';
-	import LucideUserPen from '~icons/lucide/user-pen';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import RowBadge from './RowBadge.svelte';
@@ -179,8 +180,11 @@
 				</span>
 				{#if node.preset.user_layer}
 					<RowIcon
-						icon={LucideUserPen}
-						title="Your customizations to this library preset. Right-click to revert."
+						icon={LucidePenLine}
+						tone="info"
+						title="Customized {node.preset.key === BASE_PRESET_KEY
+							? 'base'
+							: 'library'} preset (your overrides sit on top). Right-click to revert."
 					/>
 				{:else if node.preset.source === 'user'}
 					<RowIcon icon={LucideUser} title="Your personal preset" />

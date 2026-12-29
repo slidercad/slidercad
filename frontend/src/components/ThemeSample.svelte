@@ -24,6 +24,7 @@
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
+	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideSettings from '~icons/lucide/settings';
 	import LucideTable2 from '~icons/lucide/table-2';
@@ -288,6 +289,9 @@
 				<RowBadge>Script</RowBadge>
 				<ContrastSample label="row icon muted" kind="icon" inner>
 					<RowIcon icon={LucideLock} title="Read-only" />
+				</ContrastSample>
+				<ContrastSample label="row icon info" kind="icon" inner>
+					<RowIcon icon={LucidePenLine} title="Customized" tone="info" />
 				</ContrastSample>
 				<ContrastSample label="row icon warning" kind="icon" inner>
 					<RowIcon icon={LucideTriangleAlert} title="Warning" tone="warning" />

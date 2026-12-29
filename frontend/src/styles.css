@@ -1040,6 +1040,7 @@ dialog.studio-dialog {
 		/* RowIcon: a bare status icon at the end of a list row (read-only padlock, a problem) */
 		--row-icon-size: calc(var(--spacing) * 3.5);
 		--row-icon-opacity: 0.55;
+		--row-icon-info-color: var(--info-text-color);
 		--row-icon-warning-color: var(--warning-text-color);
 		--row-icon-error-color: var(--error-text-color);
 	}
@@ -1699,6 +1700,10 @@ dialog.studio-dialog {
 
 	.row-icon--muted {
 		opacity: var(--row-icon-opacity);
+	}
+
+	.row-icon--info {
+		color: var(--row-icon-info-color);
 	}
 
 	.row-icon--warning {

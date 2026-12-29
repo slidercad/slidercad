@@ -10,8 +10,8 @@
 		icon: Component;
 		/** Shown on hover and read out by a screen reader. */
 		title: string;
-		/** `muted` for quiet facts (read-only), or a problem's colour. */
-		tone?: 'muted' | 'warning' | 'error';
+		/** `muted` for quiet facts (read-only), `info` for one to notice, or a problem's colour. */
+		tone?: 'muted' | 'info' | 'warning' | 'error';
 	}
 
 	let { icon: Icon, title, tone = 'muted' }: Props = $props();
