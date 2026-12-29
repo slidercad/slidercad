@@ -1959,7 +1959,7 @@ export class StudioState {
 	 * values are the model's code, which Update Source File changes, not a preset save.
 	 */
 	libraryUpdateBlocked(preset: Preset | null = this.selectedPreset): string {
-		if (!preset || preset.source === 'user') return 'This is your personal preset.';
+		if (!preset || preset.source === 'user') return 'This is a user preset.';
 		if (preset.key === BASE_PRESET_KEY) return "Base values come from the model's code, not the library's presets.";
 		if (this.activeLibraryReadOnly) return READ_ONLY_LIBRARY_HINT;
 		return '';

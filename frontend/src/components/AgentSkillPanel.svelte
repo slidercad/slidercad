@@ -23,6 +23,7 @@
 	import InfoTooltip from './InfoTooltip.svelte';
 	import RowActionButton from './RowActionButton.svelte';
 	import RowNotice from './RowNotice.svelte';
+	import LucideChevronRight from '~icons/lucide/chevron-right';
 	import LucideInfo from '~icons/lucide/info';
 	import LucideLink2 from '~icons/lucide/link-2';
 
@@ -358,10 +359,11 @@
 				{#if otherTargets.length > 0}
 					<details class="mt-1" bind:open={showOthers}>
 						<summary
-							class="cursor-pointer py-1 text-xs opacity-75 select-none"
+							class="disclosure__summary py-1 text-xs opacity-75 hover:opacity-100"
 							title="Agents with no config folder in your home folder, so probably not installed here"
 						>
-							Other agents ({otherTargets.length})
+							<LucideChevronRight class="disclosure__chevron" aria-hidden="true" />
+							<span>Other agents ({otherTargets.length})</span>
 						</summary>
 						<div class="mt-1.5 space-y-1.5 ps-1">
 							{#each otherTargets as target (target.id)}

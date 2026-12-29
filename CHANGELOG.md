@@ -22,6 +22,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
+- **The Explorer distinguishes modified library presets from user presets.** A library preset with user modifications shows a pen icon, while user presets keep the person icon.
+- **Revert Preset and Update Preset show before/after parameter values.** Confirming a preset revert or update now lists each changed parameter and component preset before saving or reverting.
 - **Renaming a model's file updates the imports of it** in every library that is not read-only.
 - **Your own presets for a deleted model are kept for 90 days.** Restore it from the Trash and they are back. Until then, no other model with the same file name takes them over.
 - **Exports are `.3mf` unless you choose otherwise**, in place of `.stl`. A `.3mf` keeps the parts separate and named, and its size in mm. If you picked a format in an earlier version, that one stays.
@@ -31,6 +33,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- **SliderCAD no longer takes more and more memory as you work.** Every change to a slider left some of the last model behind, which could add up to a gigabyte in a long session. It is now freed as you go.
 - **Export works again right after an export failed or a program did not open**, without rebuilding the model first.
 
 ## [0.16.0] - 2026-12-28

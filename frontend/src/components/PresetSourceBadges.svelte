@@ -24,13 +24,10 @@
 	const showLibrary = $derived(preset.source === 'library' && (!compact || layered));
 	const showUser = $derived(preset.source === 'user' || layered);
 	const userTitle = $derived.by(() => {
-		if (!layered) return 'Your personal preset';
-		const below = isBase ? 'base' : 'library';
+		if (!layered) return 'User preset';
 		// A preset's summary only says there are changes; the full preset says how many.
 		const changes = typeof preset.user_layer === 'object' ? describeUserLayerChanges(preset.user_layer) : '';
-		return changes
-			? `Your customizations to this ${below} preset (${changes})`
-			: `Your customizations to this ${below} preset`;
+		return changes ? `Library preset has user modifications (${changes})` : 'Library preset has user modifications';
 	});
 	const size = $derived(compact ? 'compact' : 'xs');
 </script>

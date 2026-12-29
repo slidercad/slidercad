@@ -33,6 +33,7 @@ from . import (
     folders,
     library_isolation,
     library_items,
+    memory,
     model_loader,
     qualify_imports,
     schema,
@@ -160,6 +161,8 @@ class WorkerState:
         self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
+        # Builds so far, which paces memory.reclaim_after_build().
+        self._build_count = 0
         self._render_cache = RenderCache()
         # Per-file discovery results; see discovery.read_model_file.
         self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
@@ -195,14 +198,7 @@ class WorkerState:
         self._dynamic_plans.clear()
         self.last_build.clear()
         self._render_cache.clear()
-        ocp_tess_mod = sys.modules.get("ocp_tessellate.tessellator")
-        if ocp_tess_mod is not None:
-            ocp_cache = getattr(ocp_tess_mod, "cache", None)
-            if ocp_cache is not None and hasattr(ocp_cache, "clear"):
-                try:
-                    ocp_cache.clear()
-                except Exception:
-                    pass
+        memory.reclaim_full()
         importlib.invalidate_caches()
 
     def reload_project(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -764,35 +760,40 @@ class WorkerState:
                 raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
             meta, module = self.load_model_module(model_id)
-            params_obj: Any = None
+            try:
+                params_obj: Any = None
 
-            if meta.get("parametric") is False:
-                # A plain script already ran when it was imported; pick out what it showed.
-                t0 = time.perf_counter()
-                result = model_loader.extract_script_geometry(
-                    module,
-                    self._script_captures.get(model_id, []),
-                    self._script_ref_captures.get(model_id, []),
-                )
-                build_ms = (time.perf_counter() - t0) * 1000.0
-                export_stem = export.filename_stem(meta, module, None, params_dict)
-            else:
-                params_cls, func = model_loader.resolve_entrypoints(meta, module)
-                t0 = time.perf_counter()
-                with model_loader.running(meta, self.libraries):
-                    result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
-                build_ms = (time.perf_counter() - t0) * 1000.0
-                export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
+                if meta.get("parametric") is False:
+                    # A plain script already ran when it was imported; pick out what it showed.
+                    t0 = time.perf_counter()
+                    result = model_loader.extract_script_geometry(
+                        module,
+                        self._script_captures.get(model_id, []),
+                        self._script_ref_captures.get(model_id, []),
+                    )
+                    build_ms = (time.perf_counter() - t0) * 1000.0
+                    export_stem = export.filename_stem(meta, module, None, params_dict)
+                else:
+                    params_cls, func = model_loader.resolve_entrypoints(meta, module)
+                    t0 = time.perf_counter()
+                    with model_loader.running(meta, self.libraries):
+                        result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
+                    build_ms = (time.perf_counter() - t0) * 1000.0
+                    export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
 
-            self.last_build = {
-                "model_id": model_id,
-                "params_json": json.dumps(params_dict, sort_keys=True),
-                "result": result,
-                "params_obj": params_obj,
-                "meta": meta,
-                "export_filename": export_stem,
-            }
-            return meta, result, build_ms, export_stem
+                self.last_build = {
+                    "model_id": model_id,
+                    "params_json": json.dumps(params_dict, sort_keys=True),
+                    "result": result,
+                    "params_obj": params_obj,
+                    "meta": meta,
+                    "export_filename": export_stem,
+                }
+                return meta, result, build_ms, export_stem
+            finally:
+                # A build that failed leaves shapes behind too.
+                self._build_count += 1
+                memory.reclaim_after_build(self._build_count)
 
     def _assembled(self, model_id: str, params_dict: dict[str, Any]) -> tuple[Any, float, str]:
         """What the model builds with `params_dict`: (result, build_ms, export_stem).
@@ -933,6 +934,7 @@ class WorkerState:
                     result, meta["name"], cache_prefix=cache_prefix
                 )
             tess_ms = (time.perf_counter() - t1) * 1000.0
+            preview_result = None  # drawn, so its shapes need not outlive this
             payload: dict[str, Any] = {
                 "ok": True,
                 "cached": False,

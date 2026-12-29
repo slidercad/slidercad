@@ -20,7 +20,7 @@ from slidercad._shapes import (
     unwrap_builder,
 )
 
-from . import cad_warmup
+from . import cad_warmup, memory
 
 DEFAULT_REFERENCE_HEX = "#8c94a3"
 DEFAULT_REFERENCE_ALPHA = 0.25
@@ -294,45 +294,48 @@ def tessellate_result(
     p_xmax = p_ymax = p_zmax = float("-inf")
 
     taken: set[str] = set()
-    for name, shp, hex_color, alpha, is_ref in named_parts:
-        clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
+    try:
+        for name, shp, hex_color, alpha, is_ref in named_parts:
+            clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
 
-        part_id = f"{root_id}/{clean_name}"
-        if is_ref:
-            reference_part_ids.append(part_id)
+            part_id = f"{root_id}/{clean_name}"
+            if is_ref:
+                reference_part_ids.append(part_id)
 
-        tag_name = f"ref:{clean_name}" if is_ref else clean_name
-        cache_tag = f"{cache_prefix}:{tag_name}" if cache_prefix else tag_name
-        shape_data, bb = _tessellate_shape(shp, cache_tag)
-        g_xmin = min(g_xmin, bb["xmin"])
-        g_xmax = max(g_xmax, bb["xmax"])
-        g_ymin = min(g_ymin, bb["ymin"])
-        g_ymax = max(g_ymax, bb["ymax"])
-        g_zmin = min(g_zmin, bb["zmin"])
-        g_zmax = max(g_zmax, bb["zmax"])
+            tag_name = f"ref:{clean_name}" if is_ref else clean_name
+            cache_tag = f"{cache_prefix}:{tag_name}" if cache_prefix else tag_name
+            shape_data, bb = _tessellate_shape(shp, cache_tag)
+            g_xmin = min(g_xmin, bb["xmin"])
+            g_xmax = max(g_xmax, bb["xmax"])
+            g_ymin = min(g_ymin, bb["ymin"])
+            g_ymax = max(g_ymax, bb["ymax"])
+            g_zmin = min(g_zmin, bb["zmin"])
+            g_zmax = max(g_zmax, bb["zmax"])
 
-        if not is_ref:
-            p_xmin = min(p_xmin, bb["xmin"])
-            p_xmax = max(p_xmax, bb["xmax"])
-            p_ymin = min(p_ymin, bb["ymin"])
-            p_ymax = max(p_ymax, bb["ymax"])
-            p_zmin = min(p_zmin, bb["zmin"])
-            p_zmax = max(p_zmax, bb["zmax"])
+            if not is_ref:
+                p_xmin = min(p_xmin, bb["xmin"])
+                p_xmax = max(p_xmax, bb["xmax"])
+                p_ymin = min(p_ymin, bb["ymin"])
+                p_ymax = max(p_ymax, bb["ymax"])
+                p_zmin = min(p_zmin, bb["zmin"])
+                p_zmax = max(p_zmax, bb["zmax"])
 
-        viewer_parts.append(
-            {
-                "version": 3,
-                "id": part_id,
-                "name": clean_name,
-                "type": "shapes",
-                "subtype": "solid",
-                "state": [1, 1],
-                "color": hex_color,
-                "alpha": alpha,
-                "loc": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
-                "shape": shape_data,
-            }
-        )
+            viewer_parts.append(
+                {
+                    "version": 3,
+                    "id": part_id,
+                    "name": clean_name,
+                    "type": "shapes",
+                    "subtype": "solid",
+                    "state": [1, 1],
+                    "color": hex_color,
+                    "alpha": alpha,
+                    "loc": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+                    "shape": shape_data,
+                }
+            )
+    finally:
+        memory.clear_ocp_tessellate_cache()
 
     overall_bb = {
         "xmin": _finite_float(g_xmin),

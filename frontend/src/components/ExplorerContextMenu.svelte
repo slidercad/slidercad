@@ -325,7 +325,7 @@
 				<MenuItem
 					icon={LucideHistory}
 					label="Revert to Library Preset"
-					title="Remove your customizations to this preset"
+					title="Remove user modifications to this preset"
 					onclick={() => handlePresetAction(model, preset, 'revert')}
 				/>
 			{/if}

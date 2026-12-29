@@ -16,9 +16,9 @@
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucideLayers from '~icons/lucide/layers';
 	import LucideLock from '~icons/lucide/lock';
+	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
 	import LucideUser from '~icons/lucide/user';
-	import LucideUserPen from '~icons/lucide/user-pen';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import RowBadge from './RowBadge.svelte';
@@ -238,11 +238,12 @@
 				</span>
 				{#if node.preset.user_layer}
 					<RowIcon
-						icon={LucideUserPen}
-						title="Your customizations to this library preset. Right-click to revert."
+						icon={LucidePenLine}
+						class="row-icon__pen-line"
+						title="Library preset has user modifications"
 					/>
 				{:else if node.preset.source === 'user'}
-					<RowIcon icon={LucideUser} title="Your personal preset" />
+					<RowIcon icon={LucideUser} title="User preset" />
 				{/if}
 				{#if studio.preferredPresetOf(node.model) === node.preset.key}
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />

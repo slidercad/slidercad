@@ -26,6 +26,9 @@ export function measureGeneration(): number {
 export class ThemeSampleReport {
 	private samples = $state<Record<string, MeasuredSample>>({});
 
+	/** Theme variables with no value: the styles are stale or broken, so the ratios mean nothing. */
+	missingVars = $state<string[]>([]);
+
 	/** @param accepted Reasons, by sample label, for samples the theme deliberately leaves below target. */
 	constructor(private readonly accepted: Readonly<Record<string, string>> = {}) {}
 
@@ -48,6 +51,10 @@ export class ThemeSampleReport {
 
 	forget(id: string): void {
 		delete this.samples[id];
+	}
+
+	setMissingVars(vars: string[]): void {
+		this.missingVars = vars;
 	}
 }
 

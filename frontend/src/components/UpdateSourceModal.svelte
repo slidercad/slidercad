@@ -8,6 +8,7 @@
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import ParamDiffTable from './ParamDiffTable.svelte';
 
 	const formId = $props.id();
 
@@ -256,32 +257,14 @@
 								</Alert>
 							{/if}
 
-							<div class="overflow-hidden rounded-box border border-base-300">
-								<table class="table w-full table-xs">
-									<thead>
-										<tr class="bg-base-200/70">
-											<th>Parameter</th>
-											<th>Line</th>
-											<th>Change</th>
-										</tr>
-									</thead>
-									<tbody class="font-mono text-2xs">
-										{#each previewData.changes as ch (ch.path)}
-											<tr>
-												<td class="break-all">{ch.path}</td>
-												<td class="opacity-60">{ch.line}</td>
-												<td>
-													<span class="opacity-60">{ch.old_literal}</span>
-													<span class="mx-1 opacity-50">→</span>
-													<span class="font-semibold text-primary-text">
-														{ch.new_literal}
-													</span>
-												</td>
-											</tr>
-										{/each}
-									</tbody>
-								</table>
-							</div>
+							<ParamDiffTable
+								rows={previewData.changes.map((ch) => ({
+									path: ch.path,
+									line: ch.line,
+									before: ch.old_literal,
+									after: ch.new_literal,
+								}))}
+							/>
 						{:else if previewData.unsupported.length === 0}
 							<div class="rounded-box bg-base-200/70 px-3 py-2 text-xs opacity-75">
 								Live parameters already match the defaults in

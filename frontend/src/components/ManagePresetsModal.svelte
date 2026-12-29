@@ -3,7 +3,7 @@
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { studio } from '../lib/studioState.svelte';
-	import { BASE_PRESET_KEY, describeUserLayerChanges, presetDisplayDescription } from '../lib/presetSelection';
+	import { describeUserLayerChanges, presetDisplayDescription } from '../lib/presetSelection';
 	import type { Preset, VerificationStatus } from '../lib/types';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import Alert from './Alert.svelte';
@@ -339,7 +339,7 @@
 							disabled={actionBusy}
 							subtle
 							placeholder={isReadOnlyLibrary
-								? 'Add personal tags…'
+								? 'Add user tags…'
 								: studio.activeModelIsSpec
 									? 'Add spec tags…'
 									: 'Add model tags…'}
@@ -355,9 +355,7 @@
 		{#snippet userLayerNote(target: Preset)}
 			{#if target.user_layer}
 				<p class="hint">
-					Your customizations to this {target.key === BASE_PRESET_KEY ? 'base' : 'library'} preset ({describeUserLayerChanges(
-						target.user_layer,
-					)}).
+					Library preset has user modifications ({describeUserLayerChanges(target.user_layer)}).
 				</p>
 			{/if}
 		{/snippet}

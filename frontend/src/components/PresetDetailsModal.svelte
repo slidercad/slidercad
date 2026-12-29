@@ -156,8 +156,8 @@
 			{#if locked}
 				<Alert variant="info" title="This library is read-only">
 					<p>
-						Its presets and verification notes cannot be changed here. Update this preset to keep your
-						changes and your own verification as a user preset, or turn off read-only in Manage Libraries.
+						Its presets and verification notes cannot be changed here. Update this preset to save
+						modifications and verification as a user preset, or turn off read-only in Manage Libraries.
 					</p>
 				</Alert>
 			{/if}
