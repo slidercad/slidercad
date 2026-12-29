@@ -4,8 +4,8 @@ name: Retry Starved Runners
 # about 15 minutes and is cancelled with "The job was not acquired by Runner of type hosted even
 # after multiple attempts", failing the run through no fault of the code. A runner can also fail
 # to reach github.com to check out ("unable to access 'https://github.com/..."). This re-runs the
-# failed jobs of such a run once. It ignores real failures and runs cancelled for any other
-# reason, such as a newer push to a pull request cancelling its older run.
+# failed jobs of such a run up to five times. It ignores real failures and runs cancelled for any
+# other reason, such as a newer push to a pull request cancelling its older run.
 
 on:
     workflow_run:
@@ -19,8 +19,8 @@ permissions:
 jobs:
     retry:
         name: Re-run jobs that never got a runner or reached GitHub
-        # Only the first attempt: a run that starves again is left for a person to look at.
-        if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+        # Up to five retries (attempts 1..5 -> 2..6): a run that still starves is left for a person.
+        if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt <= 5
         runs-on: ubuntu-24.04
         steps:
             - name: Re-run starved jobs

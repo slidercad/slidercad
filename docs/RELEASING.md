@@ -136,8 +136,8 @@ are fixed as they are reported or turn up in daily use.
 GitHub sometimes has no macOS runner free, and a job that waits too long is
 cancelled with _"The job was not acquired by Runner"_.
 [`retry-starved-runners.yml`](../.github/workflows/retry-starved-runners.yml)
-re-runs the failed jobs of such a CI or Release run once, by itself. If the job
-starves again, re-run the failed jobs from the run page (or
+re-runs the failed jobs of such a CI or Release run up to five times, by itself.
+If the job still starves, re-run the failed jobs from the run page (or
 `gh run rerun <run-id> --failed`); there is no need to start the whole release
 again.
 
