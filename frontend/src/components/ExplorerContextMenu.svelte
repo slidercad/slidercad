@@ -1,18 +1,16 @@
 <script module lang="ts">
-	import type { TreeFolderNode } from '../lib/modelTree';
+	import type { ExplorerItem } from '../lib/explorerDrag';
 	import type { ModelInfo, PresetSummary } from '../lib/types';
 
-	export type ExplorerContextTarget =
-		| { kind: 'model'; model: ModelInfo }
-		| { kind: 'preset'; model: ModelInfo; preset: PresetSummary }
-		/** A library, or a folder in one. */
-		| { kind: 'folder'; node: TreeFolderNode };
+	export type ExplorerContextTarget = ExplorerItem | { kind: 'preset'; model: ModelInfo; preset: PresetSummary };
 </script>
 
 <script lang="ts">
+	import type { DeletableKind } from '../lib/api';
 	import { copyText } from '../lib/clipboard';
 	import { errorMessage } from '../lib/errors';
-	import { isModelRenderable } from '../lib/modelTree';
+	import { movableItem, type MovableItem } from '../lib/explorerDrag';
+	import { isModelRenderable, type TreeFolderNode } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
 	import { BASE_PRESET_KEY } from '../lib/presetSelection';
 	import { studio, type PresetAction } from '../lib/studioState.svelte';
@@ -48,15 +46,25 @@
 		onNewModel?: (libraryId: string, folder: string) => void;
 		onNewFolder?: (libraryId: string, parent: string) => void;
 		onRenameModel?: (model: ModelInfo) => void;
+		/** For a folder or helper. */
+		onRenameItem?: (item: MovableItem) => void;
 		onEditTags?: (model: ModelInfo) => void;
 	}
 
-	let { open, x, y, target, onClose, onNewModel, onNewFolder, onRenameModel, onEditTags }: Props = $props();
+	let { open, x, y, target, onClose, onNewModel, onNewFolder, onRenameModel, onRenameItem, onEditTags }: Props =
+		$props();
 
 	const READ_ONLY_TITLE = 'This library is read-only. Turn that off in Manage Libraries to change it.';
 	const LOCKED_PRESET_TITLE = `This preset is part of the library. ${READ_ONLY_TITLE}`;
 
 	let revealLabel = $derived(revealActionLabel(studio.os));
+	let label = $derived.by(() => {
+		if (!target) return '';
+		if (target.kind === 'model') return `Actions for ${target.model.name}`;
+		if (target.kind === 'preset') return `Actions for preset ${target.preset.label}`;
+		if (target.kind === 'helper') return `Actions for helper ${target.helper.name}`;
+		return `Actions for ${target.node.nodeType === 'library' ? 'library' : 'folder'} ${target.node.label}`;
+	});
 
 	function handleOpenInEditor(filePath: string) {
 		onClose();
@@ -76,6 +84,25 @@
 	function handleRenameModel(model: ModelInfo) {
 		onClose();
 		onRenameModel?.(model);
+	}
+
+	function handleRename(item: ExplorerItem) {
+		if (item.kind === 'model') {
+			handleRenameModel(item.model);
+			return;
+		}
+		onClose();
+		onRenameItem?.(movableItem(item));
+	}
+
+	function handleMove(item: ExplorerItem) {
+		onClose();
+		studio.openMoveModal(movableItem(item));
+	}
+
+	function handleDeleteItem(libraryId: string, kind: DeletableKind, itemTarget: string) {
+		onClose();
+		void studio.askToDeleteItem(libraryId, kind, itemTarget);
 	}
 
 	function handleEditTags(model: ModelInfo) {
@@ -157,44 +184,54 @@
 	}
 </script>
 
+{#snippet separator()}
+	<div class="my-1 border-t border-base-300" role="separator"></div>
+{/snippet}
+
+{#snippet renameAndMove(item: ExplorerItem, libraryId: string)}
+	{@const readOnly = studio.readOnlyLibraryIds.has(libraryId)}
+	{@const title = readOnly ? READ_ONLY_TITLE : undefined}
+	<MenuItem icon={LucidePenLine} label="Rename…" disabled={readOnly} {title} onclick={() => handleRename(item)} />
+	<MenuItem icon={LucideFolderInput} label="Move to…" disabled={readOnly} {title} onclick={() => handleMove(item)} />
+{/snippet}
+
+<!-- Server mode has no trash, so there `needsTrash` rules a delete out. -->
+{#snippet deleteAction(libraryId: string, needsTrash: boolean, onclick: () => void)}
+	{@const readOnly = studio.readOnlyLibraryIds.has(libraryId)}
+	{@const noTrash = needsTrash && !studio.hasDesktop}
+	{@render separator()}
+	<MenuItem
+		icon={TrashIcon}
+		label="Delete…"
+		disabled={readOnly || noTrash}
+		title={readOnly ? READ_ONLY_TITLE : noTrash ? 'Desktop only' : undefined}
+		{onclick}
+	/>
+{/snippet}
+
+{#snippet fileActions(filePath: string)}
+	{#if studio.hasDesktop && filePath}
+		<MenuItem icon={LucideCode} label="Open in Editor" onclick={() => handleOpenInEditor(filePath)} />
+		<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(filePath)} />
+	{/if}
+	{#if filePath}
+		<MenuItem icon={LucideCopy} label="Copy Path" onclick={() => handleCopyPath(filePath)} />
+	{/if}
+{/snippet}
+
 {#if target}
-	<ContextMenu
-		{open}
-		{x}
-		{y}
-		label={target.kind === 'model'
-			? `Actions for ${target.model.name}`
-			: target.kind === 'preset'
-				? `Actions for preset ${target.preset.label}`
-				: `Actions for ${target.node.nodeType === 'library' ? 'library' : 'folder'} ${target.node.label}`}
-		{onClose}
-	>
+	<ContextMenu {open} {x} {y} {label} {onClose}>
 		{#if target.kind === 'model'}
 			{@const model = target.model}
-			{@const filePath = model.path}
 			{@const isActive = studio.activeModelId === model.id}
 			{@const isError = Boolean(model.parse_error)}
 			{@const isRenderable = isModelRenderable(model)}
 
 			<MenuItem icon={LucideBookOpen} label="View README" onclick={() => handleViewModelReadme(model.id)} />
 
-			{#if studio.hasDesktop && filePath}
-				<MenuItem icon={LucideCode} label="Open in Editor" onclick={() => handleOpenInEditor(filePath)} />
+			{@render fileActions(model.path)}
 
-				<MenuItem icon={LucideFolderOpen} label={revealLabel} onclick={() => handleRevealPath(filePath)} />
-			{/if}
-
-			{#if filePath}
-				<MenuItem icon={LucideCopy} label="Copy Path" onclick={() => handleCopyPath(filePath)} />
-			{/if}
-
-			<MenuItem
-				icon={LucidePenLine}
-				label="Rename…"
-				disabled={studio.readOnlyLibraryIds.has(model.library_id)}
-				title={studio.readOnlyLibraryIds.has(model.library_id) ? READ_ONLY_TITLE : undefined}
-				onclick={() => handleRenameModel(model)}
-			/>
+			{@render renameAndMove(target, model.library_id)}
 
 			<MenuItem icon={LucideTag} label="Edit Tags…" onclick={() => handleEditTags(model)} />
 
@@ -207,7 +244,7 @@
 			{/if}
 
 			{#if isRenderable}
-				<div class="my-1 border-t border-base-300" role="separator"></div>
+				{@render separator()}
 
 				<MenuItem
 					icon={LucideDownload}
@@ -220,6 +257,15 @@
 					<MenuItem icon={LucideRotateCw} label="Rebuild" onclick={handleRebuild} />
 				{/if}
 			{/if}
+
+			{@render deleteAction(model.library_id, true, () => handleDeleteItem(model.library_id, 'model', model.id))}
+		{:else if target.kind === 'helper'}
+			{@const { helper } = target}
+			{@render fileActions(helper.path)}
+			{@render renameAndMove(target, helper.library_id)}
+			{@render deleteAction(helper.library_id, true, () =>
+				handleDeleteItem(helper.library_id, 'helper', helper.rel_path),
+			)}
 		{:else if target.kind === 'preset'}
 			{@const { model, preset } = target}
 			{@const isBase = preset.key === BASE_PRESET_KEY}
@@ -301,7 +347,7 @@
 			{/if}
 
 			{#if isModelRenderable(model)}
-				<div class="my-1 border-t border-base-300" role="separator"></div>
+				{@render separator()}
 				<MenuItem
 					icon={LucideDownload}
 					label="Export…"
@@ -311,7 +357,7 @@
 			{/if}
 
 			{#if !isBase}
-				<div class="my-1 border-t border-base-300" role="separator"></div>
+				{@render separator()}
 				<MenuItem
 					icon={TrashIcon}
 					label="Delete…"
@@ -386,17 +432,8 @@
 			{#if isLibrary}
 				<MenuItem icon={LucideRotateCw} label="Refresh Libraries" onclick={handleRefreshLibraries} />
 			{:else}
-				{@const readOnly = studio.readOnlyLibraryIds.has(node.libraryId)}
-				<!-- Server mode has no trash to move a folder with models in it to. -->
-				{@const noTrash = !studio.hasDesktop && node.modelCount > 0}
-				<div class="my-1 border-t border-base-300" role="separator"></div>
-				<MenuItem
-					icon={TrashIcon}
-					label="Delete…"
-					disabled={readOnly || noTrash}
-					title={readOnly ? READ_ONLY_TITLE : noTrash ? 'Desktop only' : undefined}
-					onclick={() => handleDeleteFolder(node)}
-				/>
+				{@render renameAndMove(target, node.libraryId)}
+				{@render deleteAction(node.libraryId, node.modelCount > 0, () => handleDeleteFolder(node))}
 			{/if}
 		{/if}
 	</ContextMenu>

@@ -62,7 +62,7 @@ of the file with `__role__ = "..."` (omitting `__role__` defaults to `"model"`):
 | **Model**     | _(omitted)_ or `"model"` | Geometry  | Printable part you export and slice                             | Required | Top-level                       |
 | **Component** | `"component"`            | Geometry  | Reusable sub-part fused into models (`insert(...)`)             | Required | Preset picker + sliders visible |
 | **Spec**      | `"spec"`                 | Values    | Shared real-world standard, mating hardware, or machine profile | Never    | Preset picker only              |
-| **Helper**    | `"helper"`               | Functions | Internal Python utilities                                       | None     | Hidden from sidebar             |
+| **Helper**    | `"helper"`               | Functions | Internal Python utilities                                       | None     | Hidden unless you show helpers  |
 
 ### Component vs. Spec — The Decision Rule
 

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
 	FolderContents,
+	ItemContents,
+	RefactorResult,
 	ModelDetailResponse,
 	ModelInfo,
 	Preset,
@@ -609,9 +611,19 @@ describe('StudioState', () => {
 
 			await state.selectModel('lib/cap');
 			const crate = makeModel('lib/crate');
-			mockApi.renameModel.mockResolvedValue({ ok: true, model_id: 'lib/crate' });
+			mockApi.applyRefactor.mockResolvedValue({
+				ok: true,
+				moved_models: [{ old_id: 'lib/box', new_id: 'lib/crate', name: 'crate', has_user_presets: false }],
+				new_model_id: 'lib/crate',
+				new_path: 'crate',
+			});
 			mockApi.listModels.mockResolvedValue({ ok: true, models: [crate, cap] });
-			await state.renameModel('lib/box', { file_stem: 'crate' });
+			await state.applyRefactor('lib', {
+				kind: 'model',
+				model_id: 'lib/box',
+				new_name: 'crate',
+				fingerprint: 'a',
+			});
 			expect(state.canGoBack).toBe(true);
 			state.models = [cap];
 			expect(state.canGoBack).toBe(false);
@@ -2839,5 +2851,120 @@ describe('StudioState new folder', () => {
 		expect(state.emptyFolders).toEqual([empty]);
 		expect(state.explorer.revealRequest).toEqual({ folderKey: 'folder:lib:parts/clips' });
 		state.destroy();
+	});
+});
+
+describe('StudioState rename, move and delete', () => {
+	let state: StudioState;
+	const box = makeModel('lib/box');
+	const moved = makeModel('lib/parts/box', { rel_path: 'parts/box.py', folders: ['parts'] });
+	const contents: ItemContents = {
+		ok: true,
+		kind: 'model',
+		name: 'Box',
+		path: 'box',
+		is_folder: true,
+		files: ['box/box.py'],
+		file_count: 1,
+		repository: false,
+		imported_by: [],
+		imports_checked: true,
+		fingerprint: 'abc',
+		user_presets: false,
+		trash_available: true,
+	};
+	const move = { kind: 'model', model_id: box.id, target_folder: 'parts', fingerprint: 'abc' };
+	const result: RefactorResult = {
+		ok: true,
+		changed: true,
+		moved_models: [{ old_id: box.id, new_id: moved.id, name: 'Box', has_user_presets: false }],
+		rewritten_files: [],
+		new_model_id: moved.id,
+		new_path: 'parts/box.py',
+	};
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		state = new StudioState();
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '',
+			export_dir: '',
+			theme: 'dark',
+		};
+		state.models = [box];
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
+		mockApi.getModel.mockResolvedValue(makeDetail(box, 50));
+		await state.selectModel(box.id);
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [moved] });
+		mockApi.getModel.mockResolvedValue(makeDetail(moved, 50));
+	});
+
+	afterEach(() => state.destroy());
+
+	it('keeps an open model open when it moves, with its unsaved values, and reveals it', async () => {
+		state.updateParam('width', 123, 'preview');
+		mockApi.applyRefactor.mockResolvedValueOnce(result);
+
+		await state.applyRefactor('lib', move);
+
+		expect(state.activeModelId).toBe(moved.id);
+		expect(state.explorer.revealRequest).toEqual({ modelId: moved.id });
+		await vi.waitFor(() => expect(mockApi.getModel).toHaveBeenLastCalledWith(moved.id));
+		await vi.waitFor(() => expect(state.activeModel?.rel_path).toBe('parts/box.py'));
+		expect(state.params.width).toBe(123);
+	});
+
+	it('does not look for the open model where it was while it moves', async () => {
+		mockApi.getModel.mockClear();
+		mockApi.applyRefactor.mockImplementationOnce(async () => {
+			await state.handleFileChanged('');
+			return result;
+		});
+
+		await state.applyRefactor('lib', move);
+
+		expect(mockApi.getModel).not.toHaveBeenCalledWith(box.id);
+	});
+
+	it('reveals a folder in the library it moved to', async () => {
+		mockApi.applyRefactor.mockResolvedValueOnce({ ...result, new_model_id: '', new_path: 'all/parts' });
+		await state.applyRefactor('lib', {
+			kind: 'folder',
+			rel_path: 'parts',
+			target_library_id: 'other',
+			target_folder: 'all',
+			fingerprint: 'abc',
+		});
+		expect(state.explorer.revealRequest).toEqual({ folderKey: 'folder:other:all/parts' });
+	});
+
+	it('leaves everything as it is when the move is refused', async () => {
+		mockApi.applyRefactor.mockRejectedValueOnce(new ApiRequestError('Changed', 409, 'refactor_changed'));
+		await expect(state.applyRefactor('lib', move)).rejects.toThrow('Changed');
+		expect(state.activeModelId).toBe(box.id);
+	});
+
+	it('asks before deleting a model, reads it again on request, and closes it', async () => {
+		mockApi.getItemContents.mockResolvedValueOnce(contents);
+		await state.askToDeleteItem('lib', 'model', box.id);
+		expect(mockApi.deleteItem).not.toHaveBeenCalled();
+		expect(state.itemDeletion?.contents.fingerprint).toBe('abc');
+
+		mockApi.getItemContents.mockResolvedValueOnce({ ...contents, fingerprint: 'def' });
+		await state.rereadItemDeletion();
+		expect(state.itemDeletion?.contents.fingerprint).toBe('def');
+
+		mockApi.deleteItem.mockResolvedValueOnce({ ok: true });
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [] });
+		await state.deleteItem('lib', 'model', box.id, 'def');
+		expect(mockApi.deleteItem).toHaveBeenCalledWith('lib', 'model', box.id, 'def');
+		expect(state.activeModelId).toBeNull();
+	});
+
+	it('leaves the open model alone when a helper is deleted', async () => {
+		mockApi.deleteItem.mockResolvedValueOnce({ ok: true });
+		await state.deleteItem('lib', 'helper', 'box', 'abc');
+		expect(state.activeModelId).toBe(box.id);
 	});
 });

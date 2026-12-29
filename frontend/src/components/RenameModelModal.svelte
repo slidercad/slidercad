@@ -2,12 +2,15 @@
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename } from '../lib/paths';
+	import { pythonStem, pythonStemError } from '../lib/pythonFileName';
+	import { RefactorDraft } from '../lib/refactorDraft.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import FormField from './FormField.svelte';
 	import PathInput from './PathInput.svelte';
+	import RefactorPreviewSummary from './RefactorPreviewSummary.svelte';
 
 	interface Props {
 		open: boolean;
@@ -23,54 +26,38 @@
 
 	let modelName = $state('');
 	let fileStem = $state('');
-	let saving = $state(false);
+	let savingName = $state(false);
 	let formError = $state('');
 
-	const VALID_STEM_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
-
-	let initialStem = $derived.by(() => {
-		if (!model) return '';
-		const base = pathBasename(model.rel_path || model.path);
-		return base.toLowerCase().endsWith('.py') ? base.slice(0, -3) : base;
-	});
+	let initialStem = $derived(pythonStem(pathBasename(model?.rel_path ?? '')));
 
 	let cleanName = $derived(modelName.trim());
-	let cleanStem = $derived.by(() => {
-		const trimmed = fileStem.trim();
-		return trimmed.toLowerCase().endsWith('.py') ? trimmed.slice(0, -3).trim() : trimmed;
-	});
+	let cleanStem = $derived(pythonStem(fileStem));
 
 	let nameChanged = $derived(Boolean(model && cleanName !== model.name));
 	let stemChanged = $derived(Boolean(model && cleanStem !== initialStem));
 
-	let stemError = $derived.by(() => {
-		if (!cleanStem) return 'File name is required.';
-		if (!VALID_STEM_RE.test(cleanStem) || cleanStem === '__init__' || cleanStem === 'params') {
-			return 'Use letters, digits, and underscores (cannot start with a digit).';
-		}
-		return '';
-	});
+	let stemError = $derived(pythonStemError(cleanStem));
 
-	let previewRelPath = $derived.by(() => {
-		if (!model) return '';
-		const rel = model.rel_path || '';
-		const stem = cleanStem || initialStem || '<name>';
-		const parts = rel.split('/').filter(Boolean);
-		if (parts.length >= 2 && parts[parts.length - 2] === initialStem) {
-			// Canonical <name>/<name>.py folder layout
-			parts[parts.length - 2] = stem;
-			parts[parts.length - 1] = `${stem}.py`;
-			return parts.join('/');
-		}
-		if (parts.length >= 1) {
-			parts[parts.length - 1] = `${stem}.py`;
-			return parts.join('/');
-		}
-		return `${stem}.py`;
-	});
+	const draft = new RefactorDraft(
+		() =>
+			open && model && cleanName && stemChanged && !stemError
+				? {
+						libraryId: model.library_id,
+						change: {
+							kind: 'model',
+							model_id: model.id,
+							...(nameChanged ? { name: cleanName } : {}),
+							new_name: cleanStem,
+						},
+					}
+				: null,
+		200,
+	);
 
+	let saving = $derived(savingName || draft.applying);
 	let canSubmit = $derived(
-		Boolean(model && !saving && cleanName.length > 0 && !stemError && (nameChanged || stemChanged)),
+		stemChanged ? draft.canApply : Boolean(model && !saving && cleanName && !stemError && nameChanged),
 	);
 
 	function initializeForm() {
@@ -99,23 +86,24 @@
 		e.preventDefault();
 		if (!model || !canSubmit) return;
 
-		saving = true;
+		if (stemChanged) {
+			if (await draft.apply()) onClose();
+			return;
+		}
+		savingName = true;
 		formError = '';
 		try {
-			await studio.renameModel(model.id, {
-				...(nameChanged ? { name: cleanName } : {}),
-				...(stemChanged ? { file_stem: cleanStem } : {}),
-			});
+			await studio.renameModel(model.id, cleanName);
 			onClose();
 		} catch (err) {
 			formError = errorMessage(err);
 		} finally {
-			saving = false;
+			savingName = false;
 		}
 	}
 </script>
 
-<DialogShell {open} title="Rename Model" busy={saving} width="w-[28rem]" draggable onclose={closeModal}>
+<DialogShell {open} title="Rename Model" busy={saving} width="w-[32rem]" draggable onclose={closeModal}>
 	<form id={formId} class="space-y-4" onsubmit={handleSubmit}>
 		<FormField label="Model Name" for="rename-model-display-name">
 			<input
@@ -143,12 +131,16 @@
 			/>
 			{#if stemError}
 				<span class="hint hint--error mt-1">{stemError}</span>
-			{:else if previewRelPath}
+			{:else if model && !stemChanged}
 				<span class="hint mt-1">
-					Path: <code class="font-mono break-all">{previewRelPath}</code>
+					Path: <code class="font-mono break-all">{model.rel_path}</code>
 				</span>
 			{/if}
 		</FormField>
+
+		{#if model}
+			<RefactorPreviewSummary {draft} libraryId={model.library_id} />
+		{/if}
 
 		{#if formError}
 			<Alert variant="error">{formError}</Alert>
@@ -159,7 +151,7 @@
 		<div class="flex justify-end gap-2">
 			<button type="button" class="btn btn-ghost btn-sm" disabled={saving} onclick={closeModal}> Cancel </button>
 			<button type="submit" form={formId} class="btn btn-primary btn-sm" disabled={!canSubmit}>
-				{saving ? 'Renaming…' : 'Rename'}
+				{saving ? 'Renaming…' : draft.updatesImports ? 'Rename & Update Imports' : 'Rename'}
 			</button>
 		</div>
 	{/snippet}

@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { movableItem, startExplorerDrag, type ExplorerItem } from '../lib/explorerDrag';
 	import type { TreeNode } from '../lib/modelTree';
+	import { revealActionLabel } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
@@ -9,6 +11,7 @@
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronRight from '~icons/lucide/chevron-right';
 	import LucideComponent from '~icons/lucide/component';
+	import LucideFileCode2 from '~icons/lucide/file-code-2';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucideLayers from '~icons/lucide/layers';
@@ -33,6 +36,16 @@
 	function openContextMenu(event: MouseEvent, target: ExplorerContextTarget): void {
 		event.preventDefault();
 		onContextMenu?.(event, target);
+	}
+
+	/** Lets a row be dragged to another folder, where the move dialog then opens. */
+	function handlePointerDown(press: PointerEvent, item: ExplorerItem, key: string): void {
+		startExplorerDrag(press, movableItem(item), {
+			key,
+			explorer: studio.explorer,
+			readOnlyIds: studio.readOnlyLibraryIds,
+			onDrop: (moved, target) => studio.openMoveModal(moved, target),
+		});
 	}
 
 	let holdsLibraries = $derived(nodes.some((node) => node.kind === 'folder' && node.nodeType === 'library'));
@@ -70,10 +83,18 @@
 					class="nav-tree__row flex cursor-pointer items-center text-left transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
 						? 'nav-pane__band focus-visible:-outline-offset-2'
 						: 'rounded-field'}"
+					class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key}
+					class:nav-tree__row--drop-target={studio.explorer.dropTarget?.folderKey === node.key}
 					aria-expanded={!collapsed}
 					data-folder-key={node.key}
+					data-drop-folder-key={node.error ? undefined : node.key}
+					data-drop-library-id={node.libraryId}
+					data-drop-rel-path={node.relPath}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}
 					onclick={() => studio.explorer.toggleFolder(node.key)}
+					onpointerdown={isLibrary
+						? undefined
+						: (e) => handlePointerDown(e, { kind: 'folder', node }, node.key)}
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'folder', node })}
 				>
 					<!--
@@ -157,6 +178,23 @@
 						{:else}
 							<ModelTreeNodes nodes={node.children} {onContextMenu} />
 						{/if}
+						{#if node.otherFileCount > 0 && !studio.explorer.isFiltering}
+							<div class="nav-tree__message text-2xs">
+								<span class="opacity-50">
+									{node.otherFileCount} other {node.otherFileCount === 1 ? 'file' : 'files'}
+								</span>
+								{#if studio.hasDesktop && node.path}
+									<button
+										type="button"
+										class="quiet-action link"
+										title={revealActionLabel(studio.os)}
+										onclick={() => void studio.revealPath(node.path)}
+									>
+										Reveal
+									</button>
+								{/if}
+							</div>
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -189,6 +227,24 @@
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />
 				{/if}
 			</button>
+		{:else if node.kind === 'helper'}
+			{@const { helper } = node}
+			<button
+				type="button"
+				data-helper-key={node.key}
+				class="nav-tree__row nav-tree__row--helper flex cursor-pointer items-center rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
+				class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key}
+				title={[helper.rel_path, node.subtitle].filter(Boolean).join('\n')}
+				onclick={() => void studio.openModelInEditor(helper.path)}
+				onpointerdown={(e) => handlePointerDown(e, { kind: 'helper', helper }, node.key)}
+				oncontextmenu={(e) => openContextMenu(e, { kind: 'helper', helper })}
+			>
+				<span class="flex h-4 shrink-0 items-center" title="Helper">
+					<LucideFileCode2 class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+					<span class="sr-only">Helper</span>
+				</span>
+				<span class="min-w-0 flex-1 truncate text-xs">{helper.name}</span>
+			</button>
 		{:else}
 			{@const isActive = studio.activeModelId === node.model.id}
 			{@const isComponent = node.model.role === 'component'}
@@ -212,6 +268,7 @@
 							: hasVisibleActivePreset
 								? 'nav-tree__row--active-ancestor font-semibold'
 								: 'font-normal'}"
+						class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key}
 					>
 						<button
 							type="button"
@@ -228,6 +285,7 @@
 								studio.activeModel?.id === node.model.id && !studio.modelLoading
 									? studio.explorer.toggleNodeCollapsed(node.key, defaultCollapsed)
 									: studio.selectModel(node.model.id)}
+							onpointerdown={(e) => handlePointerDown(e, { kind: 'model', model: node.model }, node.key)}
 							oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 						>
 							<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
@@ -308,9 +366,11 @@
 					class="nav-tree__row flex cursor-pointer items-start rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
 						? 'nav-tree__row--active font-semibold'
 						: 'font-normal'}"
+					class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key}
 					aria-current={isActive ? 'true' : undefined}
 					title={[node.model.rel_path, node.model.parse_error || node.subtitle].filter(Boolean).join('\n')}
 					onclick={() => studio.selectModel(node.model.id)}
+					onpointerdown={(e) => handlePointerDown(e, { kind: 'model', model: node.model }, node.key)}
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 				>
 					<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->

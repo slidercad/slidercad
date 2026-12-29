@@ -13,6 +13,7 @@ vi.mock('../lib/api', async (original) => ({
 }));
 
 import { studio } from '../lib/studioState.svelte';
+import { supportDialogs } from '../lib/testing/studio';
 import ManageLibrariesModal from './ManageLibrariesModal.svelte';
 
 describe('ManageLibrariesModal', () => {
@@ -34,12 +35,7 @@ describe('ManageLibrariesModal', () => {
 	}
 
 	beforeEach(() => {
-		HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-			this.open = true;
-		};
-		HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-			this.open = false;
-		};
+		supportDialogs();
 		vi.spyOn(studio, 'refreshLibraryStatus').mockResolvedValue();
 		vi.spyOn(studio, 'applySavedConfig').mockResolvedValue();
 		createLibrary.mockReset().mockResolvedValue({ ok: true });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ARRANGEMENT } from '../lib/layout';
 import { layouts } from '../lib/layouts.svelte';
 import { studio } from '../lib/studioState.svelte';
+import { supportDialogs } from '../lib/testing/studio';
 import ManageLayoutsModal from './ManageLayoutsModal.svelte';
 
 describe('ManageLayoutsModal', () => {
@@ -21,12 +22,7 @@ describe('ManageLayoutsModal', () => {
 	};
 
 	beforeEach(() => {
-		HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-			this.open = true;
-		};
-		HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-			this.open = false;
-		};
+		supportDialogs();
 		studio.config = {
 			...studio.config,
 			layouts: [{ name: 'Mine', arrangement: DEFAULT_ARRANGEMENT }],

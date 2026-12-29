@@ -61,3 +61,15 @@ test('a folder has a menu of its own, and a new model can go in it', async ({ ap
 	await expect(app.row('Test Clip')).toBeVisible();
 	expect(existsSync(path.join(app.libraryDir, 'components', 'test_clip', 'test_clip.py'))).toBe(true);
 });
+
+test('a model dragged onto a folder moves there once confirmed', async ({ app }) => {
+	await app.row('Gridfinity Bin').dragTo(app.row('Components'));
+
+	const dialog = app.page.getByRole('dialog', { name: 'Move Model' });
+	await expect(dialog.getByRole('radio', { name: 'components/', exact: true })).toBeChecked();
+	await dialog.getByRole('button', { name: /^Move( & Update Imports)?$/ }).click();
+	await expect(dialog).toBeHidden();
+	const moved = path.join(app.libraryDir, 'components', 'gridfinity_bin', 'gridfinity_bin.py');
+	expect(existsSync(moved)).toBe(true);
+	await expect(app.row('Gridfinity Bin')).toBeVisible();
+});

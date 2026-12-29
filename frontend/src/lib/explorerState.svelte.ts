@@ -1,9 +1,10 @@
 import {
-	ancestorKeysForModel,
+	ancestorKeys,
 	buildModelTree,
 	collectFolderKeys,
 	collectPresetModelNodes,
 	filterModelsByQueryAndRole,
+	helperKey,
 	modelRole,
 	treeContainsModel,
 	type ExplorerRole,
@@ -11,13 +12,19 @@ import {
 } from './modelTree';
 import { readStored, writeStored } from './storage';
 import { computeExplorerTags, tagSlug, type ExplorerTagSummary, type TagSortMode } from './tags';
-import type { Config, EmptyFolder, ModelInfo } from './types';
+import type { DropTarget, MovableItem } from './explorerDrag';
+import type { Config, EmptyFolder, FolderOtherFiles, HelperInfo, ModelInfo } from './types';
 
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
+const SHOW_HELPERS_STORAGE_KEY = 'slidercad-explorer-show-helpers';
 
 function loadTagSort(): TagSortMode {
 	return readStored(EXPLORER_TAG_SORT_STORAGE_KEY) === 'count' ? 'count' : 'alpha';
+}
+
+function loadShowHelpers(): boolean {
+	return readStored(SHOW_HELPERS_STORAGE_KEY) === 'true';
 }
 
 function loadCollapsedFolders(): Record<string, boolean> {
@@ -37,6 +44,8 @@ interface ExplorerSource {
 	readonly config: Pick<Config, 'libraries'>;
 	readonly models: ModelInfo[];
 	readonly emptyFolders: EmptyFolder[];
+	readonly helpers: HelperInfo[];
+	readonly folderOtherFiles: FolderOtherFiles[];
 	readonly libraryErrors: Record<string, string>;
 }
 
@@ -50,11 +59,19 @@ export class ExplorerState {
 	selectedTagSlugs = $state<string[]>([]);
 	filterUntagged = $state(false);
 	tagSort = $state<TagSortMode>(loadTagSort());
+	/** Whether helpers are listed. A preference and not a filter: it hides nothing. */
+	showHelpers = $state<boolean>(loadShowHelpers());
 	private collapsedFolders = $state<Record<string, boolean>>(loadCollapsedFolders());
 	/** Lists of presets the user opened or closed, against how they start. */
 	private nodeCollapseOverrides = $state<Record<string, boolean>>({});
-	/** The model or folder row to scroll to. A new one each time, also for the same one. */
-	revealRequest = $state.raw<{ modelId: string } | { folderKey: string } | null>(null);
+	/** The row to scroll to. A new one each time, also for the same one. */
+	revealRequest = $state.raw<{ modelId: string } | { folderKey: string } | { helperKey: string } | null>(null);
+	/** What is being dragged to another folder, with the key of its row. */
+	drag = $state.raw<{ item: MovableItem; key: string } | null>(null);
+	/** Where the pointer has it, in the window. */
+	dragPoint = $state.raw({ x: 0, y: 0 });
+	/** The folder it would go in if it were let go now. */
+	dropTarget = $state.raw<DropTarget | null>(null);
 
 	availableRoles = $derived.by<ExplorerRole[]>(() => {
 		const present = new Set<ExplorerRole>();
@@ -63,6 +80,7 @@ export class ExplorerState {
 		}
 		return (['model', 'component', 'spec'] as const).filter((r) => present.has(r));
 	});
+	hasHelpers = $derived(this.source.helpers.length > 0);
 	hasActiveRoleFilter = $derived(this.selectedRoles.length > 0);
 	hasActiveTagFilter = $derived(this.selectedTagSlugs.length > 0 || this.filterUntagged);
 	hasActiveFilterDrawer = $derived(this.hasActiveRoleFilter || this.hasActiveTagFilter);
@@ -78,7 +96,7 @@ export class ExplorerState {
 	);
 
 	tree = $derived.by<TreeNode[]>(() => {
-		const { config, models, emptyFolders, libraryErrors } = this.source;
+		const { config, models, emptyFolders, helpers, folderOtherFiles, libraryErrors } = this.source;
 		return buildModelTree(
 			config.libraries,
 			models,
@@ -88,8 +106,11 @@ export class ExplorerState {
 				roles: this.selectedRoles,
 				tags: this.selectedTagSlugs,
 				untagged: this.filterUntagged,
+				showHelpers: this.showHelpers,
 			},
 			emptyFolders,
+			helpers,
+			folderOtherFiles,
 		);
 	});
 
@@ -108,6 +129,11 @@ export class ExplorerState {
 		} else {
 			this.selectedRoles = [...this.selectedRoles, role];
 		}
+	}
+
+	toggleShowHelpers(): void {
+		this.showHelpers = !this.showHelpers;
+		writeStored(SHOW_HELPERS_STORAGE_KEY, String(this.showHelpers));
 	}
 
 	toggleTagSort(): void {
@@ -224,7 +250,7 @@ export class ExplorerState {
 		if (this.isFiltering && !treeContainsModel(this.tree, modelId)) {
 			this.clearFilters();
 		}
-		this.expandKeys(ancestorKeysForModel(this.tree, modelId));
+		this.expandKeys(ancestorKeys(this.tree, modelId));
 		this.revealRequest = { modelId };
 	}
 
@@ -235,6 +261,13 @@ export class ExplorerState {
 		const keys = segments.map((_, i) => `folder:${libraryId}:${segments.slice(0, i + 1).join('/')}`);
 		this.expandKeys([`lib:${libraryId}`, ...keys]);
 		this.revealRequest = { folderKey: keys[keys.length - 1] };
+	}
+
+	/** Opens the folders a helper is in and scrolls to it, if it is listed. */
+	revealHelper(libraryId: string, relPath: string): void {
+		const key = helperKey({ library_id: libraryId, rel_path: relPath });
+		this.expandKeys(ancestorKeys(this.tree, key));
+		this.revealRequest = { helperKey: key };
 	}
 
 	private expandKeys(keys: string[]): void {

@@ -5,7 +5,7 @@ vi.mock('../lib/api', async () => (await import('../lib/testing/studio')).mocked
 
 import { ApiRequestError } from '../lib/api';
 import { studio } from '../lib/studioState.svelte';
-import { makeDetail, makeModel, mockApi } from '../lib/testing/studio';
+import { makeDetail, makeModel, mockApi, supportDialogs } from '../lib/testing/studio';
 import ExportModal from './ExportModal.svelte';
 
 const LAYOUTS = [
@@ -71,12 +71,7 @@ describe('ExportModal', () => {
 	}
 
 	beforeEach(() => {
-		HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-			this.open = true;
-		};
-		HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-			this.open = false;
-		};
+		supportDialogs();
 		localStorage.clear();
 		studio.hasDesktop = false;
 		mockApi.renderModel.mockImplementation(async (_id, _params, _signal, _preview, layout: string) => {

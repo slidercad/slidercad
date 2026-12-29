@@ -8,10 +8,19 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Move models, helpers and folders in the Explorer.** Drag one onto a folder or another library, or right-click it and choose **Move to…**. Presets, READMEs and your own presets go along, and an open model stays open.
+- **Rename folders and helpers from the Explorer**, as models already could be.
+- **SliderCAD shows what a rename or move changes before it does it**: where the files go, and each import it will update, line by line. It warns about files in read-only libraries, which it leaves alone. If an import cannot be updated safely, nothing is changed and SliderCAD says which file is in the way.
+- **Delete a model or helper from the Explorer.** It goes to the Trash or Recycle Bin, after SliderCAD has shown which files go and what imports from them. Desktop app only.
+- **See the helpers in your libraries.** Turn on **Show helpers** in the Explorer's filters, or search for `is:helper`. Clicking one opens it in your editor.
+- **Folders in the Explorer say how many other files they hold**, such as images and documents, with a **Reveal** button in the desktop app.
+
 ### Changed
 
-- **Renaming a model's file updates the imports of it** in every library that is not read-only. If one cannot be updated safely, nothing is renamed and SliderCAD says which file is in the way.
-- **Your own presets for a deleted model are kept for 90 days.** Restore its folder from the Trash and they are back. Until then, no other model with the same file name takes them over.
+- **Renaming a model's file updates the imports of it** in every library that is not read-only.
+- **Your own presets for a deleted model are kept for 90 days.** Restore it from the Trash and they are back. Until then, no other model with the same file name takes them over.
 
 ## [0.16.0] - 2026-12-28
 

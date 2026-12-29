@@ -5,6 +5,7 @@ import * as api from './api';
 import { ApiRequestError } from './api';
 import type { CadViewportController } from './cadViewer';
 import { ExplorerState } from './explorerState.svelte';
+import type { MovableItem, MoveDestination, MoveTarget } from './explorerDrag';
 import { isModelRenderable } from './modelTree';
 import { collectKnownTags, normalizeTags, type KnownTag } from './tags';
 import {
@@ -50,8 +51,12 @@ import {
 	withComponentPick,
 } from './params';
 import type {
+	ApplyRefactorRequest,
 	EmptyFolder,
 	FolderContents,
+	FolderOtherFiles,
+	HelperInfo,
+	ItemContents,
 	AppearanceConfig,
 	SectionStyle,
 	AppUpdateStatus,
@@ -89,7 +94,6 @@ import type {
 	ReadOnlyLibraryChange,
 	TransferFilesResponse,
 	ScaffoldRequest,
-	RenameModelRequest,
 	RenderResponse,
 	SavePresetResponse,
 	ScaffoldResponse,
@@ -180,6 +184,14 @@ export interface FolderDeletion {
 	/** Inside the library, with forward slashes. */
 	path: string;
 	contents: FolderContents;
+}
+
+/** The same for a model, by its ID, or a helper, by its path in the library. */
+export interface ItemDeletion {
+	libraryId: string;
+	kind: api.DeletableKind;
+	target: string;
+	contents: ItemContents;
 }
 
 /** What the export dialog has to know of an export layout: its separate parts, and what to call the file. */
@@ -296,8 +308,18 @@ export class StudioState {
 	libraryErrors = $state<Record<string, string>>({});
 	/** The folders with nothing in them, which the Explorer lists beside those of the models. */
 	emptyFolders = $state<EmptyFolder[]>([]);
+	/** The Python files that are not models. */
+	helpers = $state<HelperInfo[]>([]);
+	/** How many files each folder holds that the Explorer never lists, for those with any. */
+	folderOtherFiles = $state<FolderOtherFiles[]>([]);
 	/** The folder the delete dialog asks about, with what was in it when it was last read. */
 	folderDeletion = $state.raw<FolderDeletion | null>(null);
+	/** The same for a model or helper. */
+	itemDeletion = $state.raw<ItemDeletion | null>(null);
+	/** What the move dialog is open for, from the Explorer's menu or a drag. */
+	moveTarget = $state.raw<MoveTarget | null>(null);
+	/** While files are renamed or moved, the open model may already be gone from where it was. */
+	private refactoring = false;
 	modelsLoading = $state(false);
 	modelsError = $state('');
 	async openComponent(componentId: string): Promise<void> {
@@ -1295,9 +1317,7 @@ export class StudioState {
 
 	async refreshModels(): Promise<void> {
 		if (!this.hasLibraries) {
-			this.models = [];
-			this.emptyFolders = [];
-			this.libraryErrors = {};
+			this.clearModelList();
 			this.modelsError = '';
 			return;
 		}
@@ -1310,6 +1330,8 @@ export class StudioState {
 			}
 			this.libraryErrors = resp.library_errors ?? {};
 			this.emptyFolders = resp.empty_folders ?? [];
+			this.helpers = resp.helpers ?? [];
+			this.folderOtherFiles = resp.folder_other_files ?? [];
 			this.librariesWithReadme = new Set(resp.libraries_with_readme ?? []);
 			if (!resp.ok) {
 				this.models = [];
@@ -1332,13 +1354,19 @@ export class StudioState {
 				}
 			}
 		} catch (err) {
-			this.models = [];
-			this.emptyFolders = [];
-			this.libraryErrors = {};
+			this.clearModelList();
 			this.modelsError = errorMessage(err);
 		} finally {
 			this.modelsLoading = false;
 		}
+	}
+
+	private clearModelList(): void {
+		this.models = [];
+		this.emptyFolders = [];
+		this.helpers = [];
+		this.folderOtherFiles = [];
+		this.libraryErrors = {};
 	}
 
 	async selectModel(modelId: string, initialPresetKey?: string): Promise<void> {
@@ -2233,33 +2261,115 @@ export class StudioState {
 
 	async deleteFolder(libraryId: string, path: string, fingerprint: string): Promise<void> {
 		const inside = this.models.filter((m) => m.library_id === libraryId && m.rel_path.startsWith(`${path}/`));
-		const open = inside.find((m) => m.id === this.activeModelId)?.id;
+		await this.deleteFiles(
+			inside.map((m) => m.id),
+			() => api.deleteFolder(libraryId, path, fingerprint),
+			'Failed to delete the folder',
+		);
+	}
+
+	/** Asks before deleting a model or helper, showing which files go. */
+	async askToDeleteItem(libraryId: string, kind: api.DeletableKind, target: string): Promise<void> {
+		try {
+			const contents = await api.getItemContents(libraryId, kind, target);
+			throwIfRefused(contents, `Failed to read the ${kind}`);
+			this.itemDeletion = { libraryId, kind, target, contents };
+		} catch (err) {
+			this.status = { kind: 'error', action: `Couldn't delete the ${kind}`, error: errorMessage(err) };
+			// It may have gone since it was listed.
+			await this.refreshModels();
+		}
+	}
+
+	/** Reads the model or helper the delete dialog asks about again, after its files changed. */
+	async rereadItemDeletion(): Promise<void> {
+		const asked = this.itemDeletion;
+		if (!asked) return;
+		const contents = await api.getItemContents(asked.libraryId, asked.kind, asked.target);
+		throwIfRefused(contents, `Failed to read the ${asked.kind}`);
+		if (this.itemDeletion === asked) this.itemDeletion = { ...asked, contents };
+	}
+
+	async deleteItem(libraryId: string, kind: api.DeletableKind, target: string, fingerprint: string): Promise<void> {
+		await this.deleteFiles(
+			kind === 'model' ? [target] : [],
+			() => api.deleteItem(libraryId, kind, target, fingerprint),
+			`Failed to delete the ${kind}`,
+		);
+	}
+
+	/** Has files deleted, among them those of `modelIds`, and forgets these models. */
+	private async deleteFiles(modelIds: string[], request: () => Promise<Result>, fallback: string): Promise<void> {
+		const open = modelIds.find((id) => id === this.activeModelId);
 		// Closed first, so that nothing reloads or saves a model whose file is going.
 		if (open) {
 			this.rememberUnsavedValues();
 			this.clearActiveModel();
 		}
 		try {
-			throwIfRefused(await api.deleteFolder(libraryId, path, fingerprint), 'Failed to delete the folder');
+			throwIfRefused(await request(), fallback);
 		} catch (err) {
 			if (open && !this.activeModelId) void this.selectModel(open);
 			throw err;
 		}
-		for (const { id } of inside) this.paramMemory.delete(id);
+		for (const id of modelIds) this.paramMemory.delete(id);
 		await this.refreshModels();
 	}
 
-	async renameModel(modelId: string, payload: RenameModelRequest): Promise<void> {
-		const resp = await api.renameModel(modelId, payload);
-		throwIfRefused(resp, 'Failed to rename model');
-		const newId = resp.model_id;
-		const wasActive = this.isCurrentModel(modelId);
-		if (newId) {
-			this.navigation.renameModel(modelId, newId);
-			if (this.readmeModelId === modelId) this.readmeModelId = newId;
-		}
+	/** Changes the name a model is shown by. Its file keeps its own, which only `applyRefactor` changes. */
+	async renameModel(modelId: string, name: string): Promise<void> {
+		throwIfRefused(await api.renameModel(modelId, { name }), 'Failed to rename model');
 		await this.refreshModels();
-		if (wasActive && newId) await this.loadModel(newId);
+		if (this.isCurrentModel(modelId)) void this.reloadActiveModel(modelId);
+	}
+
+	/** Opens the dialog that moves an item, with `destination` picked when it was dropped there. */
+	openMoveModal(item: MovableItem, destination?: MoveDestination): void {
+		this.moveTarget = {
+			...item,
+			initialTargetLibraryId: destination?.libraryId,
+			initialTargetFolder: destination?.relPath,
+		};
+	}
+
+	/** Renames or moves a model, helper or folder as previewed. An open model that moves stays open as it is. */
+	async applyRefactor(libraryId: string, payload: ApplyRefactorRequest): Promise<void> {
+		this.refactoring = true;
+		try {
+			const result = await api.applyRefactor(libraryId, payload);
+			throwIfRefused(result, 'Failed to rename or move it');
+			const openId = this.activeModelId;
+			this.followModels(new Map(result.moved_models.map((m) => [m.old_id, m.new_id])));
+			await this.refreshModels();
+
+			if (this.activeModelId && this.activeModelId !== openId) this.explorer.reveal(this.activeModelId);
+			const newLibraryId = payload.target_library_id ?? libraryId;
+			if (result.new_model_id) this.explorer.reveal(result.new_model_id);
+			else if (payload.kind === 'folder') this.explorer.revealFolder(newLibraryId, result.new_path);
+			else this.explorer.revealHelper(newLibraryId, result.new_path);
+		} finally {
+			this.refactoring = false;
+		}
+		// Also one that stays where it is may use a component that moved.
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		if (this.activeModel && !this.modelLoading) void this.reloadActiveModel(modelId);
+		else void this.loadModel(modelId);
+	}
+
+	/** Takes what is open, remembered or unsaved of models along to their new IDs. */
+	private followModels(newIds: ReadonlyMap<string, string>): void {
+		const follow = (id: string) => newIds.get(id) ?? id;
+		this.navigation.renameModels(follow);
+		if (this.readmeModelId) this.readmeModelId = follow(this.readmeModelId);
+		const unsaved = [...this.paramMemory];
+		this.paramMemory.clear();
+		for (const [id, values] of unsaved) this.paramMemory.set(follow(id), values);
+		this.referenceOpacityOverrides = Object.fromEntries(
+			Object.entries(this.referenceOpacityOverrides).map(([id, opacity]) => [follow(id), opacity]),
+		);
+		if (this.activeModelId) this.activeModelId = follow(this.activeModelId);
+		if (this.activeModel) this.activeModel = { ...this.activeModel, id: follow(this.activeModel.id) };
 	}
 
 	/** Waits for something asked of the desktop. Why it could not be done goes in the status bar, as `action`. */
@@ -2332,7 +2442,11 @@ export class StudioState {
 		try {
 			for (let path: string | null = changedPath; path !== null; path = this.takeQueuedFileChange()) {
 				await this.refreshModels();
-				if (this.activeModelId && shouldReloadActiveModel(path, this.activeModel, this.models)) {
+				if (
+					this.activeModelId
+					&& !this.refactoring
+					&& shouldReloadActiveModel(path, this.activeModel, this.models)
+				) {
 					await this.reloadActiveModel(this.activeModelId);
 				}
 			}
