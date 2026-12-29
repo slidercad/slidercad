@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { movableItem, startExplorerDrag, type ExplorerItem, type MovableItem } from '../lib/explorerDrag';
 	import type { TreeNode } from '../lib/modelTree';
 	import { studio } from '../lib/studioState.svelte';
+	import type { ModelInfo } from '../lib/types';
 	import type { ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import MissingRequires from './MissingRequires.svelte';
@@ -9,6 +11,7 @@
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronRight from '~icons/lucide/chevron-right';
 	import LucideComponent from '~icons/lucide/component';
+	import LucideFileCode2 from '~icons/lucide/file-code-2';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
 	import LucideLayers from '~icons/lucide/layers';
@@ -26,13 +29,51 @@
 	interface Props {
 		nodes: TreeNode[];
 		onContextMenu?: (event: MouseEvent, target: ExplorerContextTarget) => void;
+		onRenameModel?: (model: ModelInfo) => void;
+		onRenameItem?: (item: MovableItem) => void;
 	}
 
-	let { nodes, onContextMenu }: Props = $props();
+	let { nodes, onContextMenu, onRenameModel, onRenameItem }: Props = $props();
 
 	function openContextMenu(event: MouseEvent, target: ExplorerContextTarget): void {
 		event.preventDefault();
 		onContextMenu?.(event, target);
+	}
+
+	/** Lets a row be dragged onto another folder or library root. */
+	function handlePointerDown(press: PointerEvent, item: ExplorerItem, key: string): void {
+		startExplorerDrag(press, movableItem(item), {
+			key,
+			explorer: studio.explorer,
+			readOnlyIds: studio.readOnlyLibraryIds,
+			onDrop: (moved, target) => void studio.dropExplorerItem(moved, target, key),
+		});
+	}
+
+	/** F2 renames and Delete deletes the focused Explorer model, helper, or folder. */
+	function handleRowKeydown(event: KeyboardEvent, item: ExplorerItem): void {
+		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || studio.refactoring) return;
+		const libraryId =
+			item.kind === 'folder'
+				? item.node.libraryId
+				: item.kind === 'model'
+					? item.model.library_id
+					: item.helper.library_id;
+		if (studio.readOnlyLibraryIds.has(libraryId)) return;
+		if (event.key === 'F2') {
+			event.preventDefault();
+			if (item.kind === 'model') onRenameModel?.(item.model);
+			else onRenameItem?.(movableItem(item));
+		} else if (event.key === 'Delete') {
+			if (item.kind === 'folder') {
+				event.preventDefault();
+				void studio.askToDeleteFolder(item.node.libraryId, item.node.relPath);
+			} else if (studio.hasDesktop) {
+				event.preventDefault();
+				if (item.kind === 'model') void studio.askToDeleteItem(item.model.library_id, 'model', item.model.id);
+				else void studio.askToDeleteItem(item.helper.library_id, 'helper', item.helper.rel_path);
+			}
+		}
 	}
 
 	let holdsLibraries = $derived(nodes.some((node) => node.kind === 'folder' && node.nodeType === 'library'));
@@ -59,7 +100,15 @@
 					&& prevNode.nodeType === 'library'
 					&& studio.explorer.isFolderCollapsed(prevNode.key)
 				)}
-			<div class={isLibrary ? 'nav-pane__section' : ''} class:nav-pane__band-gap={spaceAbove}>
+			{@const isDropTarget = studio.explorer.dropTarget?.folderKey === node.key}
+			<div
+				class={isLibrary ? 'nav-pane__section' : ''}
+				class:nav-pane__band-gap={spaceAbove}
+				class:nav-tree__folder--drop-target={!isLibrary && isDropTarget}
+				data-drop-folder-key={node.error ? undefined : node.key}
+				data-drop-library-id={node.libraryId}
+				data-drop-rel-path={node.relPath}
+			>
 				<!--
           Only library headers stick; sticky folders would stack up on deep paths.
           Both branches share nav-tree__row for the gutter, gap and row padding; the
@@ -70,10 +119,17 @@
 					class="nav-tree__row flex cursor-pointer items-center text-left transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isLibrary
 						? 'nav-pane__band focus-visible:-outline-offset-2'
 						: 'rounded-field'}"
+					class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key
+						|| studio.movingKey === node.key}
+					class:nav-tree__row--drop-target={isDropTarget}
 					aria-expanded={!collapsed}
 					data-folder-key={node.key}
 					title={node.error ? `${node.path || node.label}\n${node.error}` : node.path || node.label}
 					onclick={() => studio.explorer.toggleFolder(node.key)}
+					onpointerdown={isLibrary
+						? undefined
+						: (e) => handlePointerDown(e, { kind: 'folder', node }, node.key)}
+					onkeydown={isLibrary ? undefined : (e) => handleRowKeydown(e, { kind: 'folder', node })}
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'folder', node })}
 				>
 					<!--
@@ -117,7 +173,10 @@
 						<RowIcon icon={LucideLock} title="Read-only: SliderCAD will not change files in this library" />
 					{/if}
 
-					{#if node.error}
+					{#if studio.movingKey === node.key}
+						<span class="loading loading-xs shrink-0 loading-spinner text-primary-text" aria-hidden="true"
+						></span>
+					{:else if node.error}
 						<RowIcon icon={LucideTriangleAlert} tone="warning" title={node.error} />
 					{:else}
 						<RowBadge title="{node.modelCount} model{node.modelCount === 1 ? '' : 's'}">
@@ -155,7 +214,7 @@
 								{isLibrary ? 'No models found' : 'Empty folder'}
 							</div>
 						{:else}
-							<ModelTreeNodes nodes={node.children} {onContextMenu} />
+							<ModelTreeNodes nodes={node.children} {onContextMenu} {onRenameModel} {onRenameItem} />
 						{/if}
 					</div>
 				{/if}
@@ -189,6 +248,29 @@
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />
 				{/if}
 			</button>
+		{:else if node.kind === 'helper'}
+			{@const { helper } = node}
+			<button
+				type="button"
+				data-helper-key={node.key}
+				class="nav-tree__row nav-tree__row--helper flex cursor-pointer items-center rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary"
+				class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key || studio.movingKey === node.key}
+				title={[helper.rel_path, node.subtitle].filter(Boolean).join('\n')}
+				onclick={() => void studio.openModelInEditor(helper.path)}
+				onpointerdown={(e) => handlePointerDown(e, { kind: 'helper', helper }, node.key)}
+				onkeydown={(e) => handleRowKeydown(e, { kind: 'helper', helper })}
+				oncontextmenu={(e) => openContextMenu(e, { kind: 'helper', helper })}
+			>
+				<span class="flex h-4 shrink-0 items-center" title="Helper">
+					<LucideFileCode2 class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+					<span class="sr-only">Helper</span>
+				</span>
+				<span class="min-w-0 flex-1 truncate text-xs">{helper.name}</span>
+				{#if studio.movingKey === node.key}
+					<span class="loading loading-xs shrink-0 loading-spinner text-primary-text" aria-hidden="true"
+					></span>
+				{/if}
+			</button>
 		{:else}
 			{@const isActive = studio.activeModelId === node.model.id}
 			{@const isComponent = node.model.role === 'component'}
@@ -212,6 +294,8 @@
 							: hasVisibleActivePreset
 								? 'nav-tree__row--active-ancestor font-semibold'
 								: 'font-normal'}"
+						class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key
+							|| studio.movingKey === node.key}
 					>
 						<button
 							type="button"
@@ -228,6 +312,8 @@
 								studio.activeModel?.id === node.model.id && !studio.modelLoading
 									? studio.explorer.toggleNodeCollapsed(node.key, defaultCollapsed)
 									: studio.selectModel(node.model.id)}
+							onpointerdown={(e) => handlePointerDown(e, { kind: 'model', model: node.model }, node.key)}
+							onkeydown={(e) => handleRowKeydown(e, { kind: 'model', model: node.model })}
 							oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 						>
 							<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
@@ -251,7 +337,12 @@
 									>
 										{node.model.name}
 									</span>
-									{#if hasError}
+									{#if studio.movingKey === node.key}
+										<span
+											class="loading loading-xs shrink-0 loading-spinner text-primary-text"
+											aria-hidden="true"
+										></span>
+									{:else if hasError}
 										<RowIcon
 											icon={LucideCircleAlert}
 											tone="error"
@@ -296,7 +387,7 @@
 					</div>
 					{#if !presetsCollapsed && node.presets}
 						<div class="nav-tree__subtree">
-							<ModelTreeNodes nodes={node.presets} {onContextMenu} />
+							<ModelTreeNodes nodes={node.presets} {onContextMenu} {onRenameModel} {onRenameItem} />
 						</div>
 					{/if}
 				</div>
@@ -308,9 +399,13 @@
 					class="nav-tree__row flex cursor-pointer items-start rounded-field text-left text-base-content transition-colors select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-primary {isActive
 						? 'nav-tree__row--active font-semibold'
 						: 'font-normal'}"
+					class:nav-tree__row--dragging={studio.explorer.drag?.key === node.key
+						|| studio.movingKey === node.key}
 					aria-current={isActive ? 'true' : undefined}
 					title={[node.model.rel_path, node.model.parse_error || node.subtitle].filter(Boolean).join('\n')}
 					onclick={() => studio.selectModel(node.model.id)}
+					onpointerdown={(e) => handlePointerDown(e, { kind: 'model', model: node.model }, node.key)}
+					onkeydown={(e) => handleRowKeydown(e, { kind: 'model', model: node.model })}
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 				>
 					<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
@@ -333,7 +428,12 @@
 							>
 								{node.model.name}
 							</span>
-							{#if hasError}
+							{#if studio.movingKey === node.key}
+								<span
+									class="loading loading-xs shrink-0 loading-spinner text-primary-text"
+									aria-hidden="true"
+								></span>
+							{:else if hasError}
 								<RowIcon icon={LucideCircleAlert} tone="error" title={node.model.parse_error ?? ''} />
 							{:else if node.model.parametric === false}
 								<RowBadge title="Standalone build123d script (no @dataclass parameters)">

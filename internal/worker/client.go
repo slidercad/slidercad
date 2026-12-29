@@ -95,6 +95,44 @@ func fetch[T any](ctx context.Context, m *Manager, method, path string, payload 
 	return out, nil
 }
 
+// RequestError is a request that the worker refused, or that failed in it.
+type RequestError struct {
+	// Status is the worker's HTTP status.
+	Status int
+	// Code says which refusal it is, when the worker gives one.
+	Code    string
+	Message string
+	ErrorDetail
+}
+
+func (e *RequestError) Error() string { return e.Message }
+
+// call makes one request and reads the worker's answer as a T, or a *RequestError when it is a failure.
+func call[T any](ctx context.Context, m *Manager, method, path string, payload any) (*T, error) {
+	status, raw, err := m.request(ctx, method, path, payload)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		var failure struct {
+			Code  string `json:"code"`
+			Error string `json:"error"`
+			ErrorDetail
+		}
+		if err := json.Unmarshal(raw, &failure); err != nil || failure.Error == "" {
+			failure.Error = fmt.Sprintf("worker HTTP %d: %s", status, raw)
+		}
+		return nil, &RequestError{
+			Status: status, Code: failure.Code, Message: failure.Error, ErrorDetail: failure.ErrorDetail,
+		}
+	}
+	out := new(T)
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, fmt.Errorf("read the worker's answer to %s: %w", path, err)
+	}
+	return out, nil
+}
+
 func modelRoute(modelID, action string) string {
 	return "/models/" + url.PathEscape(modelID) + "/" + action
 }
@@ -326,9 +364,51 @@ func (m *Manager) RenameModel(ctx context.Context, modelID string, name, fileSte
 	if fileStem != nil {
 		payload["file_stem"] = *fileStem
 	}
-	out, err := fetch[RenameModelResponse](ctx, m, http.MethodPost, modelRoute(modelID, "rename"), payload)
+	out, err := call[RenameModelResponse](ctx, m, http.MethodPost, modelRoute(modelID, "rename"), payload)
 	m.schemas.clear()
 	return out, err
+}
+
+type refactorRequest struct {
+	LibraryID string `json:"library_id"`
+	RefactorChange
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// PreviewRefactor asks the worker what renaming or moving something in a library would do.
+func (m *Manager) PreviewRefactor(ctx context.Context, libraryID string, change RefactorChange) (*RefactorPreview, error) {
+	return call[RefactorPreview](ctx, m, http.MethodPost, "/refactor/preview",
+		refactorRequest{LibraryID: libraryID, RefactorChange: change})
+}
+
+// ApplyRefactor has the worker make a change it previewed, unless the files are no longer those that
+// fingerprint stands for.
+func (m *Manager) ApplyRefactor(ctx context.Context, libraryID string, change RefactorChange, fingerprint string) (*RefactorResult, error) {
+	out, err := call[RefactorResult](ctx, m, http.MethodPost, "/refactor/apply",
+		refactorRequest{LibraryID: libraryID, RefactorChange: change, Fingerprint: fingerprint})
+	m.schemas.clear()
+	return out, err
+}
+
+// DescribeItemDelete asks the worker what deleting a model (target is its ID) or a helper (its path in
+// the library) would take with it.
+func (m *Manager) DescribeItemDelete(ctx context.Context, libraryID, kind, target string) (*ItemDescription, error) {
+	return call[ItemDescription](ctx, m, http.MethodPost, "/items/describe-delete",
+		map[string]any{"library_id": libraryID, "kind": kind, "target": target})
+}
+
+// CopyItem duplicates a model (folder or file + sidecar) or helper beside the original.
+func (m *Manager) CopyItem(ctx context.Context, libraryID, kind, target, newName string, name *string) (*CopyItemResponse, error) {
+	body := map[string]any{
+		"library_id": libraryID,
+		"kind":       kind,
+		"target":     target,
+		"new_name":   newName,
+	}
+	if name != nil {
+		body["name"] = *name
+	}
+	return call[CopyItemResponse](ctx, m, http.MethodPost, "/items/copy", body)
 }
 
 // QualifyImports rewrites the plain imports of pyFile, a model copied out of sourceLibraryID, to that

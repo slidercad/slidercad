@@ -170,7 +170,7 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(
     monkeypatch.setattr(os, "replace", flaky_replace)
     monkeypatch.setattr(time, "sleep", lambda _s: None)
 
-    source_edit._replace_with_retry(src, dst, attempts=5, initial_delay=0.001)
+    source_edit.replace_with_retry(src, dst, attempts=5, initial_delay=0.001)
     assert attempts["count"] == 3
     assert dst.read_text(encoding="utf-8") == "new"
 
@@ -183,7 +183,7 @@ def test_replace_with_retry_recovers_from_transient_permission_errors(
 
     monkeypatch.setattr(os, "replace", always_fail)
     with pytest.raises(PermissionError):
-        source_edit._replace_with_retry(src2, dst, attempts=3, initial_delay=0.001)
+        source_edit.replace_with_retry(src2, dst, attempts=3, initial_delay=0.001)
 
 
 def test_update_defaults_preserves_tuple_literals(tmp_path: Path) -> None:

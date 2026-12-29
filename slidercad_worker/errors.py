@@ -19,6 +19,11 @@ class HttpError(Exception):
         self.extra = extra or {}
 
 
+def refused(status: int, code: str, message: str) -> HttpError:
+    """An HttpError with a `code` that tells Go, and through it the page, which refusal it is."""
+    return HttpError(status, message, {"code": code})
+
+
 class LayoutError(Exception):
     """An export layout failed on parts that did build. `original` is what it raised."""
 

@@ -28,7 +28,14 @@ _ENTRY = {
     "component_presets": {_EACH: str},
     "params": {},
 }
-_FILE = {"model": str, "preferred": str, "tags": [str], BASE: _ENTRY, "presets": {_EACH: _ENTRY}}
+_FILE = {
+    "model": str,
+    "deleted_at": str,
+    "preferred": str,
+    "tags": [str],
+    BASE: _ENTRY,
+    "presets": {_EACH: _ENTRY},
+}
 
 
 def read_file(path: Path) -> tuple[dict[str, Any], str]:

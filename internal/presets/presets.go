@@ -88,6 +88,9 @@ type PresetFile struct {
 	// user-scope files, whose filename encodes a path that stops resolving once the model
 	// moves; a library-scope file sits beside its model, so its owner is already implied.
 	Model string `json:"model,omitempty"`
+	// DeletedAt is when SliderCAD deleted the model (RFC 3339), in user-scope files only. The
+	// presets are kept for a while in case the model comes back; see ReconcileUserPresets.
+	DeletedAt string `json:"deleted_at,omitempty"`
 	// Preferred names the preset this model opens with. A user-scope pin wins over
 	// a library-scope one, so a library can ship a recommendation that a user may override.
 	Preferred string        `json:"preferred,omitempty"`
@@ -96,8 +99,8 @@ type PresetFile struct {
 	Presets   PresetEntries `json:"presets,omitzero"`
 }
 
-// isEmpty reports whether the file holds nothing worth keeping. A recorded model ID is provenance
-// for the data in the file, so it never keeps an otherwise-empty file alive. A pin or model tags
+// isEmpty reports whether the file holds nothing worth keeping. A recorded model ID and
+// deletion time only describe the data in the file, so they never keep an otherwise-empty file alive. A pin or model tags
 // on their own do: a pin may name a preset in the opposite scope, and tags may be set on a model
 // with no presets.
 func (f PresetFile) isEmpty() bool {

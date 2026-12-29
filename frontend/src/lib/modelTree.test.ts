@@ -6,10 +6,12 @@ import {
 	externalComponentLibraries,
 	filterModelsByQueryAndRole,
 	treeContainsModel,
+	type TreeFilter,
 	type TreeFolderNode,
 	type TreeModelNode,
 	type TreeNode,
 } from './modelTree';
+import { makeHelper } from './testing/studio';
 import type { Library, ModelInfo } from './types';
 
 function makeModel(overrides: Partial<ModelInfo> & { id: string; name: string }): ModelInfo {
@@ -42,7 +44,10 @@ function asFolder(node: TreeNode | undefined): TreeFolderNode {
 type Shape = string | [string, Shape[]];
 
 function shape(nodes: TreeNode[]): Shape[] {
-	return nodes.map((n) => (n.kind === 'folder' ? [n.label, shape(n.children)] : n.model.name));
+	return nodes.map((n) => {
+		if (n.kind === 'folder') return [n.label, shape(n.children)];
+		return n.kind === 'helper' ? n.helper.name : n.model.name;
+	});
 }
 
 const CAD: Library = { id: 'cad', name: 'CAD', path: '/cad' };
@@ -489,5 +494,59 @@ describe('empty folders', () => {
 		expect(shape(buildModelTree([CAD], [bin, lip], {}, {}, folders))).toEqual([
 			['CAD', [['Bin', [['IMAGES', []], 'Lip']], 'Bin']],
 		]);
+	});
+});
+
+describe('helpers', () => {
+	const models = [
+		makeModel({ id: 'cad/parts/box', name: 'Box', folders: ['parts'] }),
+		makeModel({ id: 'cad/parts/m3', name: 'M3', role: 'spec', folders: ['parts'] }),
+	];
+	const helpers = [
+		makeHelper('cad', 'helpers/screws.py', { description: 'Cutters for fastener holes.' }),
+		makeHelper('cad', 'parts/a_math.py'),
+	];
+	const tree = (filter: TreeFilter) => buildModelTree([CAD], models, {}, filter, [], helpers);
+
+	it('are hidden, with the folders that hold nothing else, until they are asked for', () => {
+		expect(shape(tree({}))).toEqual([['CAD', [['Parts', ['Box', 'M3']]]]]);
+		expect(shape(tree({ query: 'screws' }))).toEqual([]);
+	});
+
+	it('come after the specs when shown, and are not counted as models', () => {
+		const shown = tree({ showHelpers: true });
+		expect(shape(shown)).toEqual([
+			[
+				'CAD',
+				[
+					['helpers', ['screws']],
+					['Parts', ['Box', 'M3', 'a_math']],
+				],
+			],
+		]);
+		expect(shown[0].modelCount).toBe(2);
+		expect(asFolder(shown[0].children[0]).modelCount).toBe(0);
+	});
+
+	it('are found by is:helper, also while they are not shown', () => {
+		expect(shape(tree({ query: 'is:helper' }))).toEqual([
+			[
+				'CAD',
+				[
+					['helpers', ['screws']],
+					['parts', ['a_math']],
+				],
+			],
+		]);
+		expect(shape(tree({ query: 'is:helper fastener' }))).toEqual([['CAD', [['helpers', ['screws']]]]]);
+		expect(shape(tree({ query: 'is:helper is:spec' }))).toEqual([]);
+	});
+
+	it('are searched like models when shown, but have no role or tags to filter by', () => {
+		expect(shape(tree({ showHelpers: true, query: 'cutters' }))).toEqual([['CAD', [['helpers', ['screws']]]]]);
+		expect(shape(tree({ showHelpers: true, query: 'tag:screws' }))).toEqual([]);
+		expect(shape(tree({ showHelpers: true, roles: ['spec'] }))).toEqual([['CAD', [['Parts', ['M3']]]]]);
+		expect(shape(tree({ showHelpers: true, untagged: true }))).toEqual([['CAD', [['Parts', ['Box', 'M3']]]]]);
+		expect(shape(tree({ showHelpers: true, tags: ['screws'] }))).toEqual([]);
 	});
 });

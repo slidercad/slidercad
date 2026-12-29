@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -25,6 +26,8 @@ type modelsResponse struct {
 	LibraryErrors map[string]string  `json:"library_errors"`
 	// EmptyFolders are the folders holding nothing, which no model's path shows.
 	EmptyFolders []worker.EmptyFolder `json:"empty_folders"`
+	// Helpers are the Python files that are not models, for others to import.
+	Helpers []worker.HelperInfo `json:"helpers"`
 	// LibrariesWithReadme has the IDs of the libraries with a README.md at their root. It is
 	// absent when no library is configured.
 	LibrariesWithReadme *[]string `json:"libraries_with_readme,omitempty"`
@@ -104,8 +107,8 @@ func extractModelID(w http.ResponseWriter, r *http.Request) (string, bool) {
 // whether it has a README.
 func attachModelSummary(m *worker.ModelInfo) {
 	// The page takes both for lists, so neither may be null.
-	m.Folders = nonNilStrings(m.Folders)
-	m.FolderLabels = nonNilStrings(m.FolderLabels)
+	m.Folders = nonNil(m.Folders)
+	m.FolderLabels = nonNil(m.FolderLabels)
 	if m.Dir == "" {
 		return
 	}
@@ -144,28 +147,23 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 			Models:        []worker.ModelInfo{},
 			LibraryErrors: map[string]string{},
 			EmptyFolders:  []worker.EmptyFolder{},
+			Helpers:       []worker.HelperInfo{},
 		})
 		return
 	}
 
+	epoch := s.presetEpoch()
 	resp, ok := s.listModels(w, r)
 	if !ok {
 		return
 	}
 
-	models := resp.Models
-	if models == nil {
-		models = []worker.ModelInfo{}
-	}
+	models := nonNil(resp.Models)
 	libErrors := resp.LibraryErrors
 	if libErrors == nil {
 		libErrors = map[string]string{}
 	}
-	emptyFolders := resp.EmptyFolders
-	if emptyFolders == nil {
-		emptyFolders = []worker.EmptyFolder{}
-	}
-	s.reconcileUserPresets(models)
+	s.reconcileUserPresets(models, epoch)
 	for i := range models {
 		attachModelSummary(&models[i])
 	}
@@ -175,7 +173,8 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		Libraries:           cfg.Libraries,
 		Models:              models,
 		LibraryErrors:       libErrors,
-		EmptyFolders:        emptyFolders,
+		EmptyFolders:        nonNil(resp.EmptyFolders),
+		Helpers:             nonNil(resp.Helpers),
 		LibrariesWithReadme: &withReadme,
 	})
 }
@@ -286,9 +285,9 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, modelTagsResponse{
 		OK:          true,
-		Tags:        nonNilStrings(summary.Tags),
-		LibraryTags: nonNilStrings(summary.LibraryTags),
-		UserTags:    nonNilStrings(summary.UserTags),
+		Tags:        nonNil(summary.Tags),
+		LibraryTags: nonNil(summary.LibraryTags),
+		UserTags:    nonNil(summary.UserTags),
 	})
 }
 
@@ -364,38 +363,42 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := s.worker.RenameModel(r.Context(), modelID, req.Name, req.FileStem)
+	resp, err := s.renameModel(r.Context(), modelID, req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		writeRequestError(w, err, "rename_failed")
 		return
 	}
-	if !resp.OK {
-		status := http.StatusBadRequest
-		code := "invalid_name"
-		switch {
-		case isUnknownModel(resp.Error):
-			status = http.StatusNotFound
-			code = "model_not_found"
-		case strings.Contains(resp.Error, "already exists"):
-			status = http.StatusConflict
-			code = "already_exists"
-		case strings.Contains(resp.Error, "outside its configured library"):
-			status = http.StatusForbidden
-			code = "forbidden_path"
-		}
-		writeWorkerError(w, status, code, resp.Error, resp.ErrorDetail)
-		return
-	}
-	if resp.ModelID != "" && resp.ModelID != modelID {
-		_ = presets.MoveUserPresets(modelID, resp.ModelID)
+	if resp.Changed {
+		s.handlePyFileChanged(resp.Path)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) renameModel(ctx context.Context, modelID string, req renameModelRequest) (*worker.RenameModelResponse, error) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
+	defer s.holdLibraryFiles()()
+	// Once begun it is finished, or the user's presets would not follow the model.
+	resp, err := s.worker.RenameModel(context.WithoutCancel(ctx), modelID, req.Name, req.FileStem)
+	if err != nil {
+		return nil, err
+	}
+	moveUserPresets([]worker.MovedModel{{OldID: modelID, NewID: resp.ModelID}})
+	return resp, nil
+}
+
+// presetEpoch tells a list of models made before a change to the libraries' files from one made after.
+func (s *Server) presetEpoch() int {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	return s.reconcileEpoch
+}
+
 // reconcileUserPresets re-attaches user-scope preset files whose model moved on disk. The
 // discovered ID set is fingerprinted so a refresh that discovered the same models does no
-// filesystem work, which keeps this off the hot path of every model list.
-func (s *Server) reconcileUserPresets(models []worker.ModelInfo) {
+// filesystem work, which keeps this off the hot path of every model list. epoch is what presetEpoch
+// said before the models were listed.
+func (s *Server) reconcileUserPresets(models []worker.ModelInfo, epoch int) {
 	ids := make([]string, 0, len(models))
 	for _, m := range models {
 		if id := strings.TrimSpace(m.ID); id != "" {
@@ -408,7 +411,7 @@ func (s *Server) reconcileUserPresets(models []worker.ModelInfo) {
 
 	s.reconcileMu.Lock()
 	defer s.reconcileMu.Unlock()
-	if s.reconciledSet == fingerprint {
+	if s.reconcilePauses > 0 || s.reconcileEpoch != epoch || s.reconciledSet == fingerprint {
 		return
 	}
 	s.reconciledSet = fingerprint
@@ -423,5 +426,11 @@ func (s *Server) reconcileUserPresets(models []worker.ModelInfo) {
 	}
 	for _, oldID := range res.Ambiguous {
 		log.Printf("preset reconciliation: %q matches more than one model; left in place", oldID)
+	}
+	if n := len(res.Restored); n > 0 {
+		log.Printf("preset reconciliation: restored the user presets of %d deleted model(s) that are back", n)
+	}
+	if n := len(res.Pruned); n > 0 {
+		log.Printf("preset reconciliation: removed the user presets of %d model(s) deleted long ago", n)
 	}
 }

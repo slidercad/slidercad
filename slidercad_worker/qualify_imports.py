@@ -15,130 +15,44 @@ in the new library and the plain name finds it there.
 
 from __future__ import annotations
 
-import ast
-import re
 from pathlib import Path
 
 from slidercad import _library_imports
 
-from . import errors, source_edit
-
-# `from` and the whitespace (or backslash continuation) before the module name.
-_FROM_KEYWORD = re.compile(rb"from(?:\s|\\\r?\n)+")
+from . import errors, import_rewrite, source_edit
+from .import_rewrite import ModuleName
 
 
-class _Rewriter:
-    """Plans the edits that qualify one file's imports of `root`'s own modules with `namespace`."""
+class _Qualified:
+    """The names of `root`'s own modules once they are reached through `namespace` (an import_rewrite.Renames)."""
 
-    def __init__(self, src: source_edit.SourceFile, root: Path, namespace: str, moving: set[Path]) -> None:
-        self.src = src
+    def __init__(self, root: Path, namespace: str, moving: set[Path]) -> None:
         self.root = root
         self.namespace = namespace
         self.moving = moving
-        self.spans: list[source_edit.Span] = []
-        # Names bound by a dotted `import a.b` that gets rewritten: their uses must become `ns.a`.
-        self.dotted_bindings: set[str] = set()
-        self.rewritten_imports: set[int] = set()
 
-    def provided(self, dotted: str) -> bool:
-        """Whether a plain import of `dotted` reaches the library's own file."""
-        return _library_imports.library_provides([self.root], dotted.partition(".")[0], self.namespace)
+    def package(self, name: ModuleName) -> ModuleName:
+        if name.level or not _library_imports.library_provides([self.root], name.parts[0], self.namespace):
+            return name
+        return name if self.is_moving(name.parts) else ModuleName(0, (self.namespace, *name.parts))
 
-    def is_moving(self, dotted: str) -> bool:
-        parts = dotted.split(".")
-        candidates = (
-            self.root.joinpath(*parts[:-1], parts[-1] + ".py"),
-            self.root.joinpath(*parts, "__init__.py"),
+    def module(self, package: ModuleName, name: str) -> tuple[ModuleName, str] | None:
+        parts = (*package.parts, name)
+        path = self.root.joinpath(*parts)
+        if package.level or not (path.is_dir() or path.with_name(f"{name}.py").is_file()):
+            return None
+        renamed = self.package(ModuleName(0, parts))
+        return ModuleName(0, renamed.parts[:-1]), name
+
+    def defines(self, package: ModuleName, name: str) -> bool:
+        return False
+
+    def is_moving(self, parts: tuple[str, ...]) -> bool:
+        module = self.root.joinpath(*parts)
+        return any(
+            path.is_file() and path.resolve() in self.moving
+            for path in (module.with_name(f"{module.name}.py"), module / "__init__.py")
         )
-        return any(path.is_file() and path.resolve() in self.moving for path in candidates)
-
-    def insert(self, offset: int, text: str) -> None:
-        self.spans.append((offset, offset, text.encode("utf-8")))
-
-    def expect_at(self, offset: int, text: str, what: str) -> None:
-        """Refuse an import whose name is not written as one plain token (`a . b`, a line break)."""
-        if self.src.raw[offset : offset + len(text.encode("utf-8"))] != text.encode("utf-8"):
-            raise source_edit.EditRejected(f"Cannot rewrite {what}: it is not written on one line")
-
-    def plan(self) -> list[source_edit.Span]:
-        for node in ast.walk(self.src.tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                self.from_import(node)
-            elif isinstance(node, ast.Import):
-                self.plain_import(node)
-        if self.dotted_bindings:
-            self.qualify_dotted_uses()
-        return self.spans
-
-    def from_import(self, node: ast.ImportFrom) -> None:
-        module = node.module or ""
-        if not self.provided(module):
-            return
-        if self.is_moving(module):
-            return
-        # `from a import b, c` where b and c are files that are moving: they stay plain.
-        moved = [alias.name for alias in node.names if alias.name != "*" and self.is_moving(f"{module}.{alias.name}")]
-        if moved and len(moved) == len(node.names):
-            return
-        if moved:
-            raise source_edit.EditRejected(
-                f"Cannot rewrite `from {module} import ...`: it imports both files that are moving ({', '.join(moved)}) "
-                "and others that are not"
-            )
-        keyword = _FROM_KEYWORD.match(self.src.raw, self.src.offset(node.lineno, node.col_offset))
-        if keyword is None:
-            raise source_edit.EditRejected(f"Cannot rewrite `from {module} import ...`")
-        self.expect_at(keyword.end(), module, f"`from {module} import ...`")
-        self.insert(keyword.end(), f"{self.namespace}.")
-
-    def plain_import(self, node: ast.Import) -> None:
-        for alias in node.names:
-            top = alias.name.partition(".")[0]
-            if not self.provided(alias.name) or self.is_moving(alias.name):
-                continue
-            start = self.src.offset(alias.lineno, alias.col_offset)
-            self.expect_at(start, alias.name, f"`import {alias.name}`")
-            self.insert(start, f"{self.namespace}.")
-            if alias.asname is None:
-                if "." in alias.name:
-                    # `import a.b` binds `a`, which must now mean `ns.a`.
-                    self.dotted_bindings.add(top)
-                else:
-                    self.insert(start + len(alias.name.encode("utf-8")), f" as {alias.name}")
-            self.rewritten_imports.add(id(alias))
-
-    def qualify_dotted_uses(self) -> None:
-        """Turn each use of a name bound by a rewritten `import a.b` into `ns.a`.
-
-        Refused when the name (or the namespace) is bound some other way in the file, since a use
-        could not then be told from the import's.
-        """
-        taken = {self.namespace} | self.dotted_bindings
-        for node in ast.walk(self.src.tree):
-            for name in self.other_bindings(node):
-                if name in taken:
-                    raise source_edit.EditRejected(
-                        f"Cannot rewrite `import {name}...`: `{name}` is also used for something else in this file"
-                    )
-        for node in ast.walk(self.src.tree):
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in self.dotted_bindings:
-                span = self.src.span(node)
-                if span is not None:
-                    self.insert(span[0], f"{self.namespace}.")
-
-    def other_bindings(self, node: ast.AST) -> list[str]:
-        """Names `node` binds, other than through the imports being rewritten."""
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            return [node.id]
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            return [node.name]
-        if isinstance(node, ast.arg):
-            return [node.arg]
-        if isinstance(node, ast.ExceptHandler) and node.name:
-            return [node.name]
-        if isinstance(node, ast.alias) and id(node) not in self.rewritten_imports:
-            return [node.asname or node.name.partition(".")[0]]
-        return []
 
 
 def plan(py_file: Path, root: Path, namespace: str, moving: set[Path]) -> bytes | None:
@@ -148,7 +62,7 @@ def plan(py_file: Path, root: Path, namespace: str, moving: set[Path]) -> bytes 
     """
     try:
         src = source_edit.SourceFile.read(py_file)
-        spans = _Rewriter(src, root, namespace, moving).plan()
+        spans = import_rewrite.plan(src, _Qualified(root, namespace, moving))
         if not spans:
             return None
         return source_edit.apply_spans(src, spans, str(py_file))

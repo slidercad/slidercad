@@ -1,19 +1,15 @@
-"""Rename a model: its display name (MODEL_NAME in the source), its file, or both.
+"""What a model is called: a valid file name, and the edit that sets MODEL_NAME in its source.
 
-A model in its own folder (<name>/<name>.py) has the folder renamed with the file; a model
-sharing a folder has its <name>.presets.json moved along with it. Everything is validated
-before anything on disk changes, so a refused rename leaves the library as it was.
+file_refactor uses both to rename a model, its file and its folder.
 """
 
 from __future__ import annotations
 
 import ast
 import json
-import os
 import re
-from pathlib import Path
 
-from . import discovery, errors, presets, source_edit
+from . import discovery, source_edit
 
 VALID_MODEL_STEM_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
@@ -27,7 +23,7 @@ def _top_level_name(node: ast.stmt) -> str:
     return ""
 
 
-def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem: str) -> source_edit.Span | None:
+def model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem: str) -> source_edit.Span | None:
     """The edit that sets top-level MODEL_NAME to `display_name`, or None if none is needed.
 
     An existing MODEL_NAME has its value replaced. Otherwise one is added -- unless the name
@@ -71,97 +67,3 @@ def _model_name_edit(src: source_edit.SourceFile, display_name: str, target_stem
     # The last import may end the file without a newline.
     lead = nl if src.raw[src.bom_len : offset] and not src.raw[:offset].endswith(b"\n") else ""
     return offset, offset, (lead + nl + stmt).encode("utf-8")
-
-
-def plan_source_update(py_file: Path, display_name: str, target_stem: str) -> bytes | None:
-    """Return new file bytes carrying `display_name`, or None if nothing changes."""
-    try:
-        src = source_edit.SourceFile.read(py_file)
-        edit = _model_name_edit(src, display_name, target_stem)
-        if edit is None:
-            return None
-        new_bytes = source_edit.apply_spans(src, [edit], str(py_file))
-    except (SyntaxError, ValueError, source_edit.EditRejected) as exc:
-        raise errors.HttpError(422, f"Cannot update {py_file.name} for the rename: {exc}") from exc
-    return None if new_bytes == src.raw else new_bytes
-
-
-def apply(
-    py_file: Path,
-    lib_root: Path | None,
-    current_name: str,
-    name: str | None,
-    file_stem: str | None,
-) -> Path | None:
-    """Validate and carry out a rename. Returns the model file's new path, or None when
-    neither the name nor the file changes. Raises HttpError when the rename is refused."""
-    if lib_root is not None:
-        try:
-            py_file.relative_to(lib_root)
-        except ValueError as exc:
-            raise errors.HttpError(403, "Model path is outside its configured library root") from exc
-
-    clean_name: str | None = None
-    if name is not None:
-        clean_name = name.strip()
-        if not clean_name:
-            raise errors.HttpError(400, "Model name cannot be empty")
-        if len(clean_name) > 120:
-            raise errors.HttpError(400, "Model name must be 120 characters or fewer")
-
-    clean_stem: str | None = None
-    if file_stem is not None:
-        raw_stem = file_stem.strip()
-        if raw_stem.lower().endswith(".py"):
-            raw_stem = raw_stem[:-3].strip()
-        if not raw_stem:
-            raise errors.HttpError(400, "File name cannot be empty")
-        if not VALID_MODEL_STEM_RE.match(raw_stem) or raw_stem in ("__init__", "params"):
-            raise errors.HttpError(
-                400,
-                "File name must be a valid Python identifier (letters, digits, underscores; cannot start with a digit)",
-            )
-        clean_stem = raw_stem
-
-    old_stem = py_file.stem
-    target_stem = clean_stem or old_stem
-    name_changed = clean_name is not None and clean_name != current_name
-    stem_changed = target_stem != old_stem
-
-    if not name_changed and not stem_changed:
-        return None
-
-    # Plan and validate everything before touching disk, so a refusal changes nothing.
-    moves_folder = stem_changed and py_file.parent.name == old_stem and py_file.parent != lib_root
-    target_dir = py_file.parent.parent / target_stem if moves_folder else py_file.parent
-    if stem_changed:
-        skipped_dirs = set(discovery.ALWAYS_SKIP_DIRS)
-        if target_dir.parent == lib_root:
-            skipped_dirs |= discovery.ROOT_ONLY_SKIP_DIRS
-        if target_stem.startswith("_") or target_stem == "setup" or (moves_folder and target_stem in skipped_dirs):
-            raise errors.HttpError(400, f"'{target_stem}' is reserved; SliderCAD would not list a model with that name")
-        if moves_folder and target_dir.exists() and not target_dir.samefile(py_file.parent):
-            raise errors.HttpError(409, f"A model folder named '{target_stem}' already exists")
-        collision = py_file.parent / f"{target_stem}.py"
-        if collision.exists() and not collision.samefile(py_file):
-            raise errors.HttpError(409, f"A file named '{target_stem}.py' already exists")
-
-    new_name = clean_name if clean_name is not None and (name_changed or not stem_changed) else None
-    new_source = None if new_name is None else plan_source_update(py_file, new_name, target_stem)
-
-    new_py_file = py_file
-    if stem_changed:
-        new_py_file = py_file.parent / f"{target_stem}.py"
-        os.replace(py_file, new_py_file)
-        if moves_folder:
-            os.replace(py_file.parent, target_dir)
-            new_py_file = target_dir / f"{target_stem}.py"
-        else:
-            old_sidecar = presets.sidecar_path(py_file.parent, old_stem)
-            new_sidecar = presets.sidecar_path(py_file.parent, target_stem)
-            if old_sidecar.exists() and not new_sidecar.exists():
-                os.replace(old_sidecar, new_sidecar)
-
-    if new_source is not None:
-        source_edit.atomic_write_bytes(new_py_file, new_source)
-    return new_py_file

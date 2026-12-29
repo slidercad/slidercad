@@ -140,7 +140,7 @@ test('a layout is saved, picked again, renamed and deleted', async ({ app }) => 
 	await app.dock.getByRole('button', { name: 'Explorer' }).click();
 	const saved = await boxOf(app.parameters);
 
-	await menuEntry('Save Current Layout…');
+	await menuEntry('Save Current Layout');
 	await page.getByRole('dialog', { name: 'Save Layout' }).getByLabel('Name').fill('Mine');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('dialog')).toBeHidden();
@@ -153,7 +153,7 @@ test('a layout is saved, picked again, renamed and deleted', async ({ app }) => 
 	await expect(app.explorer).toBeHidden();
 	await expect.poll(() => boxOf(app.parameters)).toEqual(saved);
 
-	await menuEntry('Manage Layouts…');
+	await menuEntry('Manage Layouts');
 	await page.getByRole('button', { name: 'Rename Mine' }).click();
 	await page.getByLabel('New name for Mine').fill('Tall');
 	await page.keyboard.press('Enter');

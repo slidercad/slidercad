@@ -105,8 +105,13 @@
 	{/if}
 
 	{#if !studio.activeModel}
-		<div class="col-span-3 flex items-center justify-center">
-			<span class="text-2xs opacity-50">No model selected</span>
+		<div class="col-span-3 flex items-center justify-center gap-1.5">
+			{#if studio.refactorLabel}
+				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
+				<span class="font-mono text-2xs whitespace-nowrap opacity-85">{studio.refactorLabel}</span>
+			{:else}
+				<span class="text-2xs opacity-50">No model selected</span>
+			{/if}
 		</div>
 	{:else}
 		<!-- Left cluster: active file and quick actions -->
@@ -149,7 +154,10 @@
 
 		<!-- Center cluster: viewport-centered build status, progress, or dimensions & timing -->
 		<div class="flex min-w-0 items-center justify-center gap-1.5">
-			{#if studio.rendering}
+			{#if studio.refactorLabel}
+				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
+				<span class="font-mono text-2xs whitespace-nowrap opacity-85">{studio.refactorLabel}</span>
+			{:else if studio.rendering}
 				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
 				<span class="font-mono text-2xs whitespace-nowrap opacity-85">
 					Building… ({(elapsedMs / 1000).toFixed(1)}s)

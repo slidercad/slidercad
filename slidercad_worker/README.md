@@ -42,7 +42,13 @@ runs in this one interpreter; it hands the actual work to the modules below.
 | `coercion`           | Turning the UI's JSON values back into the types a model declares.                                                                       |
 | `presets`            | Where a model's `presets.json` lives; reading a component preset. Go owns presets otherwise.                                             |
 | `update_defaults`    | "Save as defaults": rewriting default literals in a model's source.                                                                      |
-| `rename`             | Renaming a model's display name, file or folder.                                                                                         |
+| `file_refactor`      | Renaming and moving models, helpers and folders: planning the change, then making all of it or none.                                     |
+| `library_items`      | Which files make up one model or helper, and what deleting it would take.                                                                |
+| `folder_imports`     | Resolving import statements to files, and finding which files import a path.                                                             |
+| `import_rewrite`     | Rewriting a file's imports when the modules it names go by other names.                                                                  |
+| `qualify_imports`    | Adding a library's namespace to the imports of a model copied out of it.                                                                 |
+| `folders`            | The folders the Explorer lists, and what they hold besides models.                                                                       |
+| `rename`             | What a file stem may be, and the edit that sets `MODEL_NAME`.                                                                            |
 | `source_edit`        | Shared machinery for source edits: `SourceFile`, `apply_spans`, literal formatting, atomic writes.                                       |
 | `tessellate`         | Turning build results into the mesh payload the viewer draws.                                                                            |
 | `export`             | Writing STL / STEP / 3MF, quality presets, export file names.                                                                            |
@@ -67,7 +73,7 @@ agree.
 | Mesh looks wrong, or colours and names are off                      | `tessellate`                                                               |
 | Export fails, or the file name is wrong                             | `export` (`filename_stem` for names)                                       |
 | "Save as defaults" refuses a field, or writes the wrong thing       | `update_defaults` (one `_plan_*` function per kind of field)               |
-| Rename refused or left files behind                                 | `rename.apply`                                                             |
+| Rename refused or left files behind                                 | `file_refactor` (`plan` for refusals, `apply` for rollback)                |
 | An edit to a model file broke its formatting or encoding            | `source_edit.SourceFile` / `apply_spans`                                   |
 | The worker never reports ready, or Go cannot reach it               | `__main__`, `http_api`, then `internal/worker` on the Go side              |
 

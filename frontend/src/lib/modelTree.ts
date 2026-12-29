@@ -1,7 +1,7 @@
 import { BASE_PRESET_KEY, isCustomBaseLabel } from './presetSelection';
 import { joinPath } from './paths';
 import { isModelUntagged, matchModelTagSlugs, normalizeTags, tagSlug } from './tags';
-import type { EmptyFolder, Library, ModelInfo, PresetSummary } from './types';
+import type { EmptyFolder, HelperInfo, Library, ModelInfo, PresetSummary } from './types';
 
 export interface TreeFolderNode {
 	kind: 'folder';
@@ -36,9 +36,22 @@ export interface TreeModelNode {
 	presetsExpandedByDefault?: boolean;
 }
 
-export type TreeNode = TreeFolderNode | TreeModelNode | TreePresetNode;
+/** A Python file that is not a model, for others to import. */
+export interface TreeHelperNode {
+	kind: 'helper';
+	key: string;
+	helper: HelperInfo;
+	subtitle: string;
+}
+
+export type TreeNode = TreeFolderNode | TreeModelNode | TreePresetNode | TreeHelperNode;
 
 export type ExplorerRole = 'model' | 'component' | 'spec';
+
+/** What a helper's row goes by: its file, as no other row has. */
+export function helperKey(helper: Pick<HelperInfo, 'library_id' | 'rel_path'>): string {
+	return `helper:${helper.library_id}:${helper.rel_path}`;
+}
 
 /** Normalize a model's declared role to one of the three Explorer role buckets. */
 export function modelRole(model: Pick<ModelInfo, 'role'>): ExplorerRole {
@@ -57,7 +70,11 @@ export interface TreeFilter {
 	roles?: readonly ExplorerRole[];
 	tags?: readonly string[];
 	untagged?: boolean;
+	/** Lists the helpers too, which otherwise only `is:helper` does. */
+	showHelpers?: boolean;
 }
+
+const HELPER_TOKEN = 'is:helper';
 
 interface ParsedSearch {
 	tokens: string[];
@@ -120,6 +137,7 @@ function modelMatchesRoleToken(model: ModelInfo, tok: string): boolean | null {
 	if (tok === 'is:component') return model.role === 'component';
 	if (tok === 'is:spec') return model.role === 'spec';
 	if (tok === 'is:model') return !model.role || model.role === 'model';
+	if (tok === HELPER_TOKEN) return false;
 	return null;
 }
 
@@ -146,6 +164,25 @@ function presetMatchesToken(model: ModelInfo, preset: PresetSummary, tok: string
 		return tagListMatchesQuery(effectiveTags, val);
 	}
 	return presetHaystack(preset).includes(tok);
+}
+
+function helperMatchesToken(helper: HelperInfo, tok: string): boolean {
+	if (tok === HELPER_TOKEN) return true;
+	// A helper has no other role, no presets and no tags.
+	if (tok.startsWith('is:')) return false;
+	if (tok.startsWith('tag:')) return tok === 'tag:';
+	return [
+		helper.name,
+		helper.rel_path,
+		helper.description,
+		helper.library_name,
+		helper.library_id,
+		...helper.folders,
+		...helper.folder_labels,
+	]
+		.join(' ')
+		.toLowerCase()
+		.includes(tok);
 }
 
 function matchingPresetsForModel(
@@ -189,10 +226,11 @@ function matchingPresetsForModel(
 	};
 }
 
-/** Groups first, then model rows, then component rows, then spec rows. */
+/** Groups first, then model rows, then component rows, then spec rows, then helper rows. */
 function nodeRank(node: TreeNode): number {
 	if (node.kind === 'folder') return 0;
-	if (node.kind === 'preset') return 4;
+	if (node.kind === 'preset') return 5;
+	if (node.kind === 'helper') return 4;
 	if (node.model.role === 'component') return 2;
 	if (node.model.role === 'spec') return 3;
 	return 1;
@@ -201,6 +239,7 @@ function nodeRank(node: TreeNode): number {
 function nodeLabel(node: TreeNode): string {
 	if (node.kind === 'folder') return node.label;
 	if (node.kind === 'preset') return node.preset.label;
+	if (node.kind === 'helper') return node.helper.name;
 	return node.model.name;
 }
 
@@ -365,12 +404,12 @@ function folderNode(
 }
 
 /**
- * Whether an empty folder sits in a model's own folder, as `bin/images` does beside `bin/bin.py`.
- * That folder has no row of its own unless other models give it one, so neither has what is in it.
+ * Whether an empty folder sits in a model's or helper's own folder, as `bin/images` does beside `bin/bin.py`.
+ * That folder has no row of its own unless other files give it one, so neither has what is in it.
  */
-function isInModelFolder(
+function isInItemFolder(
 	folder: EmptyFolder,
-	models: readonly ModelInfo[],
+	items: readonly (ModelInfo | HelperInfo)[],
 	nodes: Map<string, TreeFolderNode>,
 ): boolean {
 	const segments = folder.path.split('/');
@@ -378,7 +417,7 @@ function isInModelFolder(
 		const dir = segments.slice(0, i + 1).join('/');
 		return (
 			!nodes.has(`folder:${folder.library_id}:${dir}`)
-			&& models.some((m) => m.library_id === folder.library_id && m.rel_path === `${dir}/${name}.py`)
+			&& items.some((m) => m.library_id === folder.library_id && m.rel_path === `${dir}/${name}.py`)
 		);
 	});
 }
@@ -386,7 +425,7 @@ function isInModelFolder(
 /**
  * Explorer tree: each library's directory tree as it is on disk, optionally filtered
  * by search query, selected roles (OR), selected tag slugs (AND), or untagged status.
- * A filter asks for models, so it leaves out the empty folders.
+ * A filter asks for models, so it leaves out the empty folders, and one by role or tag the helpers.
  */
 export function buildModelTree(
 	libraries: Library[],
@@ -394,6 +433,7 @@ export function buildModelTree(
 	libraryErrors: Record<string, string>,
 	filter: TreeFilter = {},
 	emptyFolders: readonly EmptyFolder[] = [],
+	helpers: readonly HelperInfo[] = [],
 ): TreeFolderNode[] {
 	const { tokens } = parseSearch(filter.query);
 	const isSearching = tokens.length > 0;
@@ -402,6 +442,16 @@ export function buildModelTree(
 	const selectedSlugs = [...new Set((filter.tags ?? []).map(tagSlug).filter(Boolean))];
 	const isUntagged = Boolean(filter.untagged) && selectedSlugs.length === 0;
 	const hasFilter = isSearching || hasRoleFilter || selectedSlugs.length > 0 || isUntagged;
+
+	const listsHelpers =
+		(filter.showHelpers || tokens.includes(HELPER_TOKEN))
+		&& !hasRoleFilter
+		&& selectedSlugs.length === 0
+		&& !isUntagged;
+	const listedHelpers = listsHelpers
+		? helpers.filter((helper) => tokens.every((tok) => helperMatchesToken(helper, tok)))
+		: [];
+	const items = [...models, ...helpers];
 
 	const { libOrder, nameCounts } = buildLibraryScaffold(libraries, models);
 	const libNodes: TreeFolderNode[] = [];
@@ -491,7 +541,8 @@ export function buildModelTree(
 			}
 		}
 
-		if (hasFilter && matchedEntries.length === 0) {
+		const libHelpers = listedHelpers.filter((helper) => helper.library_id === lib.id);
+		if (hasFilter && matchedEntries.length === 0 && libHelpers.length === 0) {
 			continue;
 		}
 
@@ -511,9 +562,18 @@ export function buildModelTree(
 			});
 		}
 
+		for (const helper of libHelpers) {
+			folderNode(rootNode, lib, helper.folders, helper.folder_labels, groupNodes).children.push({
+				kind: 'helper',
+				key: helperKey(helper),
+				helper,
+				subtitle: helper.description,
+			});
+		}
+
 		if (!hasFilter) {
 			for (const empty of emptyFolders) {
-				if (empty.library_id !== lib.id || isInModelFolder(empty, models, groupNodes)) continue;
+				if (empty.library_id !== lib.id || isInItemFolder(empty, items, groupNodes)) continue;
 				folderNode(rootNode, lib, empty.path.split('/'), empty.labels, groupNodes);
 			}
 		}
@@ -556,13 +616,11 @@ export function collectPresetModelNodes(nodes: TreeNode[]): TreeModelNode[] {
 	return out;
 }
 
-/** Return the ancestor folder/library/tag collapse keys for `modelId` in any projected tree. */
-export function ancestorKeysForModel(nodes: TreeNode[], modelId: string): string[] {
+/** Return the keys of the library and folders that the row with `key` is in. */
+export function ancestorKeys(nodes: TreeNode[], key: string): string[] {
 	const walk = (list: TreeNode[], path: string[]): string[] | null => {
 		for (const node of list) {
-			if (node.kind === 'model' && node.model.id === modelId) {
-				return path;
-			}
+			if (node.key === key) return path;
 			if (node.kind === 'folder') {
 				const found = walk(node.children, [...path, node.key]);
 				if (found) return found;

@@ -72,6 +72,26 @@ export interface AppearanceUpdate {
 	section_style?: SectionStyle;
 }
 
+/** ApplyRefactorRequest is the body of POST /api/libraries/{id}/refactor/apply. */
+export interface ApplyRefactorRequest {
+	/** kind is "model", "helper" or "folder". */
+	kind: string;
+	/** model_id names a model. */
+	model_id?: string;
+	/** rel_path names a helper or folder, from the library's root with forward slashes. */
+	rel_path?: string;
+	/** name is a model's new display name. */
+	name?: string;
+	/** new_name is the new file name without .py, or the folder's new name. */
+	new_name?: string;
+	/** target_library_id is the library to move it to. */
+	target_library_id?: string;
+	/** target_folder is the folder to move it into, from the root of its library, which is "". */
+	target_folder?: string;
+	/** fingerprint is the preview's. */
+	fingerprint: string;
+}
+
 /** CancelledResponse answers work the user stopped, in place of what it would have reported. */
 export interface CancelledResponse {
 	ok: boolean;
@@ -177,6 +197,25 @@ export interface ConfigUpdate {
 	check_for_updates?: boolean;
 }
 
+/** CopyItemRequest is the body of POST /api/libraries/{id}/items/copy. */
+export interface CopyItemRequest {
+	/** kind is "model" or "helper". */
+	kind: string;
+	/** target is a model ID for models, or a forward-slashed relative path for helpers. */
+	target: string;
+	/** new_name is the copied file/folder stem (without .py). */
+	new_name: string;
+	/** name is an optional display name (MODEL_NAME) for a copied model. */
+	name?: string;
+}
+
+/** CopyItemResponse reports what copying a model or helper created. */
+export interface CopyItemResponse {
+	ok: boolean;
+	new_model_id?: string;
+	new_path: string;
+}
+
 /** CreateFolderRequest is the body of POST /api/libraries/{id}/folders. */
 export interface CreateFolderRequest {
 	/** parent is the folder to make it in, from the library's root with forward slashes; "" for the root. */
@@ -213,6 +252,16 @@ export interface DefaultChange {
 export interface DeleteFolderRequest {
 	path: string;
 	/** fingerprint is the one the folder's contents had when the user was shown them. */
+	fingerprint: string;
+}
+
+/** DeleteItemRequest is the body of POST /api/libraries/{id}/items/delete. */
+export interface DeleteItemRequest {
+	/** kind is "model" or "helper". */
+	kind: string;
+	/** target is a model's ID, or a helper's path from the library's root with forward slashes. */
+	target: string;
+	/** fingerprint is the one the item had when the user was shown its files. */
 	fingerprint: string;
 }
 
@@ -386,6 +435,35 @@ export interface FolderModel {
 	name: string;
 }
 
+/** HelperInfo is what discovery knows about a Python file that is not a model. */
+export interface HelperInfo {
+	id: string;
+	local_id: string;
+	library_id: string;
+	library_name: string;
+	folders: string[];
+	folder_labels: string[];
+	name: string;
+	path: string;
+	rel_path: string;
+	description: string;
+	dir: string;
+}
+
+/** ImportChange is one line of a file whose imports a refactor rewrites. */
+export interface ImportChange {
+	line: number;
+	old_text: string;
+	new_text: string;
+}
+
+export interface ImportRewrite {
+	library_id: string;
+	library_name: string;
+	path: string;
+	changes: ImportChange[];
+}
+
 /** InitContextRequest names the libraries to add AGENTS.md to. */
 export interface InitContextRequest {
 	library_ids: string[];
@@ -430,6 +508,32 @@ export interface InstallLibraryResponse {
 	library: Library;
 	config: ConfigResponse;
 	statuses: LibraryStatus[];
+}
+
+/** ItemContents is what deleting a model or helper would take with it. */
+export interface ItemContents {
+	ok: boolean;
+	kind: string;
+	name: string;
+	/** path is the folder or file that goes, from the library's root with forward slashes. */
+	path: string;
+	/** is_folder is true when the item is alone in a folder of its own, which goes with it. */
+	is_folder: boolean;
+	/** files names the files that go, from the library's root. FileCount counts them when that is cut short. */
+	files: string[];
+	file_count: number;
+	/** repository is true when the folder holds a .git. */
+	repository: boolean;
+	/** imported_by lists the Python files elsewhere that import it. */
+	imported_by: FolderImporter[];
+	/** imports_checked is false when not every file could be read, so ImportedBy may be short. */
+	imports_checked: boolean;
+	/** fingerprint changes when the files do. */
+	fingerprint: string;
+	/** user_presets is true when the user has presets of their own for the model. */
+	user_presets: boolean;
+	/** trash_available is false in server builds, which cannot delete a model or helper. */
+	trash_available: boolean;
 }
 
 /** LayoutInfo is one of a model's export layouts: its parts as one machine wants them. */
@@ -646,11 +750,22 @@ export interface ModelsResponse {
 	library_errors: Record<string, string>;
 	/** empty_folders are the folders holding nothing, which no model's path shows. */
 	empty_folders: EmptyFolder[];
+	/** helpers are the Python files that are not models, for others to import. */
+	helpers: HelperInfo[];
 	/**
 	 * libraries_with_readme has the IDs of the libraries with a README.md at their root. It is
 	 * absent when no library is configured.
 	 */
 	libraries_with_readme?: string[];
+}
+
+/** MovedModel is a model whose ID or name a refactor changes. */
+export interface MovedModel {
+	old_id: string;
+	new_id: string;
+	name: string;
+	/** has_user_presets is set by the server: the user has presets of their own for it, which follow. */
+	has_user_presets: boolean;
 }
 
 /** OkResponse answers a request that has nothing to report but that it was done. */
@@ -914,6 +1029,65 @@ export interface ReadmeResponse {
 	parameters: ReadmeHeading[];
 }
 
+/** RefactorPreview is what a rename or move would do. */
+export interface RefactorPreview {
+	ok: boolean;
+	/** can_apply is false while something in Unrewritable stands in the way. */
+	can_apply: boolean;
+	/** changed is false when everything is already as asked. */
+	changed: boolean;
+	/** source_path and TargetPath are the folder or file, each from the root of its library. */
+	source_path: string;
+	target_path: string;
+	target_library_id: string;
+	target_library_name: string;
+	moved_models: MovedModel[];
+	/** companion_files are the other files that go along. */
+	companion_files: string[];
+	/** rewrites are the files whose imports change with it. */
+	rewrites: ImportRewrite[];
+	/** read_only_importers are files in read-only libraries that import it, and would no longer find it. */
+	read_only_importers: FolderImporter[];
+	/** unrewritable are the files whose imports cannot be rewritten safely. */
+	unrewritable: UnrewritableImport[];
+	/** imports_checked is false when not every file could be read, so these lists may be short. */
+	imports_checked: boolean;
+	/** fingerprint changes when the plan or the files it was made from do. */
+	fingerprint: string;
+	/** user_presets_count is how many of the moved models have presets of the user's own. */
+	user_presets_count: number;
+}
+
+/** RefactorRequest is the body of POST /api/libraries/{id}/refactor/preview. */
+export interface RefactorRequest {
+	/** kind is "model", "helper" or "folder". */
+	kind: string;
+	/** model_id names a model. */
+	model_id?: string;
+	/** rel_path names a helper or folder, from the library's root with forward slashes. */
+	rel_path?: string;
+	/** name is a model's new display name. */
+	name?: string;
+	/** new_name is the new file name without .py, or the folder's new name. */
+	new_name?: string;
+	/** target_library_id is the library to move it to. */
+	target_library_id?: string;
+	/** target_folder is the folder to move it into, from the root of its library, which is "". */
+	target_folder?: string;
+}
+
+/** RefactorResult is what a refactor did. */
+export interface RefactorResult {
+	ok: boolean;
+	changed: boolean;
+	moved_models: MovedModel[];
+	rewritten_files: FolderImporter[];
+	/** new_model_id is the model's ID afterwards, "" for a helper or folder. */
+	new_model_id: string;
+	/** new_path is where it is afterwards, from the root of its library. */
+	new_path: string;
+}
+
 /** RenameModelRequest changes a model's display name, its file name, or both. */
 export interface RenameModelRequest {
 	name?: string;
@@ -922,16 +1096,12 @@ export interface RenameModelRequest {
 
 export interface RenameModelResponse {
 	ok: boolean;
-	old_model_id?: string;
-	model_id?: string;
-	name?: string;
-	rel_path?: string;
-	path?: string;
+	old_model_id: string;
+	model_id: string;
+	name: string;
+	rel_path: string;
+	path: string;
 	changed: boolean;
-	error?: string;
-	stage?: string;
-	traceback?: string;
-	summary?: string;
 }
 
 /** RenamePresetRequest changes a preset's name, description and, when given, tags. */
@@ -1212,6 +1382,13 @@ export interface TransferFilesResponse {
 	ok: boolean;
 	/** files is every file written, presets files included, relative to the destination library. */
 	files: string[];
+}
+
+export interface UnrewritableImport {
+	library_id: string;
+	library_name: string;
+	path: string;
+	reason: string;
 }
 
 export interface UnsupportedDefaultChange {

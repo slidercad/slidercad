@@ -49,9 +49,8 @@ export class NavigationHistory {
 		return target;
 	}
 
-	/** Follows a model whose ID changed because its file was renamed. */
-	renameModel(oldId: string, newId: string): void {
-		const newIdOf = (id: string) => (id === oldId ? newId : id);
+	/** Follows models whose IDs changed because their files were renamed or moved. */
+	renameModels(newIdOf: (id: string) => string): void {
 		const follow = (place: Place): Place => ({
 			...place,
 			modelId: newIdOf(place.modelId),

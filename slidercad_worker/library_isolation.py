@@ -168,7 +168,7 @@ class Libraries:
         return self.by_id.get(library_id)
 
     def configure(self, raw_libraries: list[dict[str, Any]]) -> None:
-        """Replace the configured libraries with `raw_libraries` (id, name, path from Go)."""
+        """Replace the configured libraries with `raw_libraries` (id, name, path, read_only from Go)."""
         next_libs: list[dict[str, Any]] = []
         next_by_id: dict[str, dict[str, Any]] = {}
         for raw in raw_libraries or []:
@@ -195,6 +195,7 @@ class Libraries:
                 "name": lib_name,
                 "path": str(root),
                 "root": root,
+                "read_only": bool(raw.get("read_only")),
             }
             next_libs.append(entry)
             next_by_id[lib_id] = entry
@@ -277,7 +278,7 @@ class Libraries:
                 continue
             existing = sys.modules.get(alias)
             if existing is None:
-                taken = self._is_installed_package(alias)
+                taken = self.is_installed_package(alias)
             elif getattr(existing, _library_imports.NAMESPACE_MARKER, False):
                 taken = module_belongs_to_roots(existing, [target["root"]])  # by this very library
             else:
@@ -289,7 +290,7 @@ class Libraries:
             if not taken:
                 sys.modules[alias] = _library_imports.namespace_package(alias, [target["root"]])
 
-    def _is_installed_package(self, name: str) -> bool:
+    def is_installed_package(self, name: str) -> bool:
         """Whether `import name` finds something outside every library."""
         saved_path = list(sys.path)
         try:

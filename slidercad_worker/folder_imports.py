@@ -10,58 +10,97 @@ from __future__ import annotations
 import ast
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 from . import discovery, library_isolation
 
 
-def _module_path(root: Path, parts: list[str]) -> Path | None:
-    """The file or package folder that importing `parts` from `root` loads, if there is one."""
-    base = root.joinpath(*parts)
-    if (base / "__init__.py").is_file():
-        return base
-    module = base.parent / f"{base.name}.py"
-    if module.is_file():
-        return module
-    return base if base.is_dir() else None
+def namespaces(libraries: library_isolation.Libraries, lib: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The library each namespace means in a file of `lib`, which may also go by its own."""
+    resolved, _missing, _ambiguous = libraries.resolve_namespaces(lib["id"])
+    if lib["default_namespace"]:
+        resolved.setdefault(lib["default_namespace"], lib)
+    return resolved
 
 
-def _imported_paths(tree: ast.AST, py_file: Path, root: Path, namespaces: dict[str, Path]) -> Iterator[Path]:
-    """Every library file or folder `py_file`, a file of the library at `root`, imports."""
+class Resolver:
+    """Finds the file or folder an import in one library's files loads."""
 
-    def absolute(dotted: str) -> Path | None:
-        parts = dotted.split(".")
-        top = parts[0]
-        if top in sys.stdlib_module_names or top in sys.builtin_module_names:
+    def __init__(self, libraries: library_isolation.Libraries, lib: dict[str, Any]) -> None:
+        self.root: Path = lib["root"]
+        self.namespaces = namespaces(libraries, lib)
+
+    def namespace(self, top: str) -> dict[str, Any] | None:
+        """The library that a top-level name stands for, if it does. A library's own modules win over one."""
+        found = self.namespaces.get(top)
+        return None if found and library_isolation.module_resolves_under_roots(top, [self.root]) else found
+
+    def resolve(self, py_file: Path, level: int, parts: Sequence[str]) -> Path | None:
+        """The module file or package folder that `py_file` names with `level` dots and `parts`, if there is one."""
+        if level:
+            package = py_file.parent
+            for _ in range(level - 1):
+                package = package.parent
+            return _module_path(package, parts) if package.is_relative_to(self.root) else None
+        if not parts or parts[0] in sys.stdlib_module_names or parts[0] in sys.builtin_module_names:
             return None
-        other = namespaces.get(top)
-        # A library's own modules win over another library's namespace.
-        if other is None or library_isolation.module_resolves_under_roots(top, [root]):
-            return _module_path(root, parts)
-        return _module_path(other, parts[1:]) if len(parts) > 1 else None
+        other = self.namespace(parts[0])
+        if other is None:
+            return _module_path(self.root, parts)
+        return _module_path(other["root"], parts[1:]) if len(parts) > 1 else None
 
+
+def _module_path(root: Path, parts: Sequence[str]) -> Path | None:
+    """The file or package folder that importing `parts` from the folder `root` loads, if there is one."""
+    found = root
+    for part in parts:
+        base = found / part
+        module = base.parent / f"{part}.py"
+        if (base / "__init__.py").is_file() or (base.is_dir() and not module.is_file()):
+            found = base
+        elif found.is_dir() and module.is_file():
+            found = module
+        else:
+            return None
+    return found
+
+
+def _imported_paths(tree: ast.AST, py_file: Path, resolver: Resolver) -> Iterator[Path]:
+    """Every library file or folder that `py_file` imports."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            found = [absolute(alias.name) for alias in node.names]
+            level, names = 0, [alias.name.split(".") for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
-            module = node.module.split(".") if node.module else []
+            level, module = node.level, node.module.split(".") if node.module else []
             # Each name may be a submodule, as in `from parts import clips`.
             names = [module, *([*module, alias.name] for alias in node.names if alias.name != "*")]
-            if node.level == 0:
-                found = [absolute(".".join(parts)) for parts in names]
-            else:
-                package = py_file.parent
-                for _ in range(node.level - 1):
-                    package = package.parent
-                found = [_module_path(package, parts) for parts in names if parts]
         else:
             continue
-        yield from (path for path in found if path is not None)
+        for parts in names:
+            path = resolver.resolve(py_file, level, parts) if parts else None
+            if path is not None:
+                yield path
 
 
-def importers(libraries: library_isolation.Libraries, folder: Path) -> tuple[list[dict[str, str]], bool]:
-    """The Python files outside `folder`, in any library, that import from inside it.
+def python_files(root: Path, on_error: Callable[[OSError], None]) -> Iterator[Path]:
+    """Every .py file of the library at `root` that could import something, tests and private ones included."""
+    for dirpath, dirnames, filenames in os.walk(root, onerror=on_error):
+        dirnames[:] = sorted(d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith("."))
+        for name in sorted(filenames):
+            py_file = Path(dirpath) / name
+            if name.endswith(".py") and py_file.is_file():
+                yield py_file
+
+
+def file_ref(lib: dict[str, Any], path: Path) -> dict[str, str]:
+    """A file of a library as the app names it."""
+    return {"library_id": lib["id"], "library_name": lib["name"], "path": path.relative_to(lib["root"]).as_posix()}
+
+
+def importers(libraries: library_isolation.Libraries, target: Path) -> tuple[list[dict[str, str]], bool]:
+    """The Python files outside `target`, in any library, that import it or something in it: a folder or one file.
 
     The flag is False when something could not be read or parsed, so there may be more.
     """
@@ -74,36 +113,20 @@ def importers(libraries: library_isolation.Libraries, folder: Path) -> tuple[lis
         complete = False
 
     for lib in libraries:
-        root: Path = lib["root"]
-        if not root.is_dir():
+        if not lib["root"].is_dir():
             complete = False
             continue
-        resolved, _missing, _ambiguous = libraries.resolve_namespaces(lib["id"])
-        namespaces = {alias: other["root"] for alias, other in resolved.items()}
-        if lib["default_namespace"]:
-            namespaces.setdefault(lib["default_namespace"], root)
-
-        for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
-            dirnames[:] = sorted(d for d in dirnames if d not in discovery.ALWAYS_SKIP_DIRS and not d.startswith("."))
-            for name in sorted(filenames):
-                py_file = Path(dirpath) / name
-                # One already found may be in two libraries, one inside the other.
-                if not name.endswith(".py") or py_file in seen or py_file.is_relative_to(folder):
-                    continue
-                if not py_file.is_file():
-                    continue
-                try:
-                    tree = ast.parse(py_file.read_text(encoding="utf-8-sig"), filename=str(py_file))
-                except (OSError, SyntaxError, ValueError):
-                    complete = False
-                    continue
-                if any(path.is_relative_to(folder) for path in _imported_paths(tree, py_file, root, namespaces)):
-                    seen.add(py_file)
-                    found.append(
-                        {
-                            "library_id": lib["id"],
-                            "library_name": lib["name"],
-                            "path": py_file.relative_to(root).as_posix(),
-                        }
-                    )
+        resolver = Resolver(libraries, lib)
+        for py_file in python_files(lib["root"], unreadable):
+            # One already found may be in two libraries, one inside the other.
+            if py_file in seen or py_file.is_relative_to(target):
+                continue
+            try:
+                tree = ast.parse(py_file.read_text(encoding="utf-8-sig"), filename=str(py_file))
+            except (OSError, SyntaxError, ValueError):
+                complete = False
+                continue
+            if any(path.is_relative_to(target) for path in _imported_paths(tree, py_file, resolver)):
+                seen.add(py_file)
+                found.append(file_ref(lib, py_file))
     return found, complete

@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from . import cad_warmup, errors, presets
+from . import cad_warmup, errors, file_refactor, presets
 from .state import WorkerState
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
@@ -93,6 +93,21 @@ def _spec_presets(body: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
         if not isinstance(group_presets, dict) or not all(isinstance(v, dict) for v in group_presets.values()):
             raise errors.HttpError(400, message)
     return spec_presets
+
+
+def _refactor_request(body: dict[str, Any]) -> file_refactor.Request:
+    kind = str(body.get("kind", ""))
+    if kind not in ("model", "helper", "folder"):
+        raise errors.HttpError(400, "kind must be model, helper or folder")
+    return file_refactor.Request(
+        kind=kind,
+        library_id=str(body.get("library_id", "")),
+        target=_optional(body, "model_id" if kind == "model" else "rel_path", str) or "",
+        name=_optional(body, "name", str),
+        new_name=_optional(body, "new_name", str),
+        target_library_id=_optional(body, "target_library_id", str),
+        target_folder=_optional(body, "target_folder", str),
+    )
 
 
 def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHandler]:
@@ -269,6 +284,32 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                         str(body.get("path", "")),
                         imports=bool(body.get("imports", True)),
                     )
+                )
+                return
+            if path == "/items/describe-delete":
+                self._send_json(
+                    state.describe_item_delete(
+                        str(body.get("library_id", "")), str(body.get("kind", "")), str(body.get("target", ""))
+                    )
+                )
+                return
+            if path == "/items/copy":
+                self._send_json(
+                    state.copy_item(
+                        str(body.get("library_id", "")),
+                        str(body.get("kind", "")),
+                        str(body.get("target", "")),
+                        str(body.get("new_name", "")),
+                        _optional(body, "name", str),
+                    )
+                )
+                return
+            if path == "/refactor/preview":
+                self._send_json(state.preview_refactor(_refactor_request(body)))
+                return
+            if path == "/refactor/apply":
+                self._send_json(
+                    state.apply_refactor(_refactor_request(body), _optional(body, "fingerprint", str) or "")
                 )
                 return
             if path == "/libraries/qualify-imports":
