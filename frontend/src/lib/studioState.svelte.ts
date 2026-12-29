@@ -557,6 +557,8 @@ export class StudioState {
 		Boolean(this.activeModel?.has_preview) || this.observedHasPreview || this.referencePartIds.length > 0,
 	);
 	status = $state<StatusState>({ kind: 'idle' });
+	/** Whether the latest build of the active model failed; kept separate from `status` so side-action errors cannot hide it. */
+	private buildFailed = $state(false);
 
 	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
 	modelFailure = $derived(
@@ -573,6 +575,8 @@ export class StudioState {
 	canExport = $derived(
 		this.activeModel !== null
 			&& this.activeModelRenderable
+			&& !this.activeModelBroken
+			&& !this.buildFailed
 			&& !this.rendering
 			&& !this.exporting
 			&& !this.modelLoading
@@ -1250,6 +1254,7 @@ export class StudioState {
 		this.presets = [];
 		this.preferredKey = '';
 		this.observedHasPreview = false;
+		this.buildFailed = false;
 		this.clearGeometry();
 		this.setModelLoadFailure(failure);
 	}
@@ -1395,6 +1400,7 @@ export class StudioState {
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
+		this.buildFailed = false;
 		this.setModelLoadFailure();
 		this.setLastExport('');
 		this.nameExport('');
@@ -1714,6 +1720,7 @@ export class StudioState {
 		if (!this.activeModelRenderable) {
 			this.abandonBuild();
 			this.hasMesh = false;
+			this.buildFailed = false;
 			this.pendingRender = null;
 			this.lastRendered = null;
 			this.viewport?.clear();
@@ -1793,6 +1800,7 @@ export class StudioState {
 			this.renderPending();
 		}
 
+		this.buildFailed = false;
 		this.status = {
 			kind: 'ok',
 			buildKey,
@@ -1807,6 +1815,7 @@ export class StudioState {
 
 	private showBuildFailure(failure: Failure, buildKey: string): void {
 		this.lastRendered = null;
+		this.buildFailed = true;
 		this.clearGeometry();
 		this.status = { kind: 'error', ...failure, buildKey };
 	}
@@ -2161,11 +2170,17 @@ export class StudioState {
 		return resp;
 	}
 
+	/** Whether `modelId` is still open and no newer build has started since `renderSeq`. */
+	private exportStillCurrent(modelId: string, renderSeq: number): boolean {
+		return this.isCurrentModel(modelId) && this.latestRenderSeq === renderSeq;
+	}
+
 	async exportActiveModel(format: ExportFormat, options: ExportOptions = {}): Promise<ExportResult> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			return { ok: false, error: 'No active model selected' };
 		}
+		const renderSeq = this.latestRenderSeq;
 		this.exporting = true;
 		try {
 			const resp = await api.exportModel(modelId, this.params, format, this.hasDesktop, {
@@ -2173,25 +2188,30 @@ export class StudioState {
 				quality: options.quality ?? this.defaultExportQuality,
 				filename: options.filename ?? (this.exportFilename.trim() || undefined),
 			});
-			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'));
+			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'), modelId, renderSeq);
 			if (resp.cancelled) return resp;
+			if (!this.isCurrentModel(modelId)) return resp;
 			if (resp.output_dir) {
 				this.setLastExport(resp.output_dir, true);
-				const count = resp.files?.length ?? 0;
-				const folder = pathBasename(resp.output_dir) || resp.output_dir;
-				this.status = {
-					kind: 'message',
-					message: `Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`,
-				};
+				if (this.exportStillCurrent(modelId, renderSeq)) {
+					const count = resp.files?.length ?? 0;
+					const folder = pathBasename(resp.output_dir) || resp.output_dir;
+					this.status = {
+						kind: 'message',
+						message: `Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`,
+					};
+				}
 				return resp;
 			}
 			this.setLastExport((this.hasDesktop && resp.path) || '');
-			const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
-			const kb = Math.ceil((resp.size ?? 0) / 1024);
-			this.status = { kind: 'message', message: `Exported ${name} (${kb} KB)` };
+			if (this.exportStillCurrent(modelId, renderSeq)) {
+				const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
+				const kb = Math.ceil((resp.size ?? 0) / 1024);
+				this.status = { kind: 'message', message: `Exported ${name} (${kb} KB)` };
+			}
 			return resp;
 		} catch (err) {
-			return this.showExportFailure(failureOf(err));
+			return this.showExportFailure(failureOf(err), modelId, renderSeq);
 		} finally {
 			this.exporting = false;
 		}
@@ -2206,6 +2226,7 @@ export class StudioState {
 		if (!this.hasDesktop || !modelId) {
 			return { ok: false, error: 'Direct slicer export is only available in the desktop app.' };
 		}
+		const renderSeq = this.latestRenderSeq;
 		const prefs = loadModelExportPrefs(modelId, this.defaultExportQuality);
 		const {
 			format = prefs.format,
@@ -2226,15 +2247,17 @@ export class StudioState {
 				filename: options.filename ?? (typedName || undefined),
 				direct: true,
 			});
-			if (!resp.ok || !resp.path) return this.showExportFailure(failureIn(resp, 'Export failed'));
+			if (!resp.ok || !resp.path) {
+				return this.showExportFailure(failureIn(resp, 'Export failed'), modelId, renderSeq);
+			}
 			const { path, size } = resp;
-			this.setLastExport(path);
-			const slicerError = await this.openInSlicer(path, "Exported, but couldn't open slicer");
+			if (this.isCurrentModel(modelId)) this.setLastExport(path);
+			const slicerError = await this.openInSlicer(path, "Exported, but couldn't open slicer", modelId, renderSeq);
 			return slicerError
 				? { ok: true, path, size, openedInSlicer: false, slicerError }
 				: { ok: true, path, size, openedInSlicer: true };
 		} catch (err) {
-			return this.showExportFailure(failureOf(err));
+			return this.showExportFailure(failureOf(err), modelId, renderSeq);
 		} finally {
 			this.exporting = false;
 		}
@@ -2244,24 +2267,35 @@ export class StudioState {
 	 * Opens an exported file in the slicer. The status bar says so, or why not, as `failedAction`. Returns what went
 	 * wrong, '' when nothing did.
 	 */
-	private async openInSlicer(path: string, failedAction: string): Promise<string> {
+	private async openInSlicer(
+		path: string,
+		failedAction: string,
+		modelId: string,
+		renderSeq: number,
+	): Promise<string> {
 		try {
 			throwIfRefused(await api.openInSlicer(path), 'Failed to open in slicer');
-			this.status = { kind: 'message', message: `Opened ${pathBasename(path)} in slicer` };
+			if (this.exportStillCurrent(modelId, renderSeq)) {
+				this.status = { kind: 'message', message: `Opened ${pathBasename(path)} in slicer` };
+			}
 			return '';
 		} catch (err) {
 			let error = errorMessage(err);
 			if (!this.config.slicer_command?.trim()) {
 				error += "\nSet Slicer Command in Settings → General to your slicer's program.";
 			}
-			this.status = { kind: 'error', action: failedAction, error };
+			if (this.exportStillCurrent(modelId, renderSeq)) {
+				this.status = { kind: 'error', action: failedAction, error };
+			}
 			return error;
 		}
 	}
 
-	private showExportFailure(failure: Failure): ExportResult {
-		this.setLastExport('');
-		this.status = { kind: 'error', action: 'Export failed', ...failure };
+	private showExportFailure(failure: Failure, modelId: string, renderSeq: number): ExportResult {
+		if (this.isCurrentModel(modelId)) this.setLastExport('');
+		if (this.exportStillCurrent(modelId, renderSeq)) {
+			this.status = { kind: 'error', action: 'Export failed', ...failure };
+		}
 		return { ok: false, ...failure };
 	}
 
@@ -2391,8 +2425,9 @@ export class StudioState {
 
 	/** Returns what went wrong, '' when nothing did. */
 	async openLastExportInSlicer(): Promise<string> {
-		if (!this.hasDesktop || !this.lastExportPath || this.lastExportIsDir) return '';
-		return this.openInSlicer(this.lastExportPath, "Couldn't open the slicer");
+		const modelId = this.activeModelId;
+		if (!this.hasDesktop || !modelId || !this.lastExportPath || this.lastExportIsDir) return '';
+		return this.openInSlicer(this.lastExportPath, "Couldn't open the slicer", modelId, this.latestRenderSeq);
 	}
 
 	private flashReloadBadge(): void {

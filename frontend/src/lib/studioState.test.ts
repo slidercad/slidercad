@@ -2901,9 +2901,54 @@ describe('StudioState export to slicer', () => {
 			expect(state.canExport).toBe(false);
 		}
 
+		// A side-action error after a failed build must not re-enable exporting.
+		mockApi.openInEditor.mockRejectedValueOnce(new Error('editor missing'));
+		await state.openModelInEditor('/lib/clamp.py');
+		expect(state.modelFailure?.stage).toBe('action');
+		expect(state.canExport).toBe(false);
+
+		// A clean rebuild restores exporting.
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: {}, parts: ['Jaw'] });
+		await state.triggerRender(false, true);
+		expect(state.canExport).toBe(true);
+
 		mockApi.getModel.mockResolvedValue({ ok: false, error: 'cannot import' });
 		await state.selectModel('lib/other');
 		expect(state.modelFailure?.stage).toBe('load');
+		expect(state.canExport).toBe(false);
+	});
+
+	it('ignores stale export and slicer completions after switching models or starting a new build', async () => {
+		await open();
+		let finishExport!: (res: unknown) => void;
+		mockApi.exportModel.mockReturnValueOnce(new Promise((resolve) => (finishExport = resolve)));
+		const pending = state.exportToSlicer();
+
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(makeModel('lib/other'), 10));
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: {}, parts: ['Other'] });
+		await state.selectModel('lib/other');
+		expect(state.lastExportPath).toBe('');
+
+		finishExport({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		const res = await pending;
+		expect(res).toMatchObject({ ok: true, path: '/out/clamp.3mf', openedInSlicer: true });
+		expect(state.lastExportPath).toBe('');
+		expect(state.status.kind).toBe('ok');
+
+		// A failing build started while slicer launch is pending must not be overwritten.
+		let finishSlicer!: (res: unknown) => void;
+		mockApi.openInSlicer.mockReturnValueOnce(new Promise((resolve) => (finishSlicer = resolve)));
+		const slicerPending = state.exportToSlicer();
+		await vi.waitFor(() => expect(mockApi.openInSlicer).toHaveBeenCalledTimes(2));
+
+		mockApi.renderModel.mockResolvedValueOnce({ ok: false, error: 'new build failed', stage: 'build' });
+		await state.triggerRender(false, true);
+		expect(state.status).toMatchObject({ kind: 'error', error: 'new build failed' });
+		expect(state.canExport).toBe(false);
+
+		finishSlicer({ ok: true });
+		await slicerPending;
+		expect(state.status).toMatchObject({ kind: 'error', error: 'new build failed' });
 		expect(state.canExport).toBe(false);
 	});
 
