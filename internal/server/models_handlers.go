@@ -142,10 +142,10 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgStore.Get()
 	if len(cfg.Libraries) == 0 {
 		writeJSON(w, http.StatusOK, modelsResponse{
-			OK:               true,
-			Libraries:        []config.Library{},
-			Models:           []worker.ModelInfo{},
-			LibraryErrors:    map[string]string{},
+			OK:            true,
+			Libraries:     []config.Library{},
+			Models:        []worker.ModelInfo{},
+			LibraryErrors: map[string]string{},
 			EmptyFolders:  []worker.EmptyFolder{},
 			Helpers:       []worker.HelperInfo{},
 		})

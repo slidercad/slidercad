@@ -70,11 +70,15 @@ test('a model dragged onto a folder moves directly when no imports change, and c
 	const moved = path.join(app.libraryDir, 'components', 'gridfinity_bin', 'gridfinity_bin.py');
 	await expect.poll(() => existsSync(moved)).toBe(true);
 	await expect(app.page.getByRole('dialog', { name: 'Move Model' })).toHaveCount(0);
+	await expect(app.explorer.locator('button[data-model-id="demo/components/gridfinity_bin"]')).toBeVisible();
+	await expect(app.page.getByText('Moving…')).toHaveCount(0);
 
 	// Dragging back onto the library header moves it directly back to the library root.
 	await app.row('Gridfinity Bin').dragTo(app.row('Demo Library'));
 	const restored = path.join(app.libraryDir, 'gridfinity_bin', 'gridfinity_bin.py');
 	await expect.poll(() => existsSync(restored)).toBe(true);
+	await expect(app.explorer.locator('button[data-model-id="demo/gridfinity_bin"]')).toBeVisible();
+	await expect(app.page.getByText('Moving…')).toHaveCount(0);
 
 	// Gridfinity Base is imported by Gridfinity Bin, so dragging it asks to confirm the import update.
 	await expect(app.row('Gridfinity Base')).toBeVisible();

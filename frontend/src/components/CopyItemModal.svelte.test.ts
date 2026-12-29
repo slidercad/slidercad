@@ -35,13 +35,11 @@ describe('CopyItemModal', () => {
 	});
 
 	it('derives the file stem from the model name until edited manually and submits', async () => {
-		const copySpy = vi
-			.spyOn(studio, 'copyItem')
-			.mockResolvedValue({
-				ok: true,
-				new_model_id: 'lib/models/latch_v2',
-				new_path: 'models/latch_v2/latch_v2.py',
-			});
+		const copySpy = vi.spyOn(studio, 'copyItem').mockResolvedValue({
+			ok: true,
+			new_model_id: 'lib/models/latch_v2',
+			new_path: 'models/latch_v2/latch_v2.py',
+		});
 		const model = makeModel('lib/models/latch', {
 			name: 'Box Latch',
 			folders: ['models'],
