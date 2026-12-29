@@ -584,12 +584,11 @@ dialog.studio-dialog {
 		--pane-dock-pad: var(--spacing);
 		--pane-dock-gap: var(--spacing);
 		--pane-dock-icon-on-bg: color-mix(in oklab, var(--color-base-content) 12%, transparent);
-		--pane-dock-icon-tabbed-bg: color-mix(in oklab, var(--color-base-content) 5%, transparent);
 		--pane-dock-icon-hover-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-dock-icon-tabbed-opacity: 0.78;
 		--pane-dock-icon-off-opacity: 0.45;
 		--pane-dock-icon-hover-opacity: 1;
-		/* The bar at the left edge of a pane's icon while the pane is on screen */
+		/* The bar at the left edge of a grouped pane's icon while the pane is on screen */
 		--pane-dock-icon-indicator-color: var(--color-primary);
 		--pane-dock-icon-indicator-width: var(--border);
 		--pane-dock-icon-indicator-inset: calc(var(--spacing) * 1.5);
@@ -1210,10 +1209,6 @@ dialog.studio-dialog {
 	.pane-dock__icon {
 		--btn-bg: transparent;
 		--btn-border: transparent;
-	}
-
-	.pane-dock__icon[data-pane-state='tabbed'] {
-		--btn-bg: var(--pane-dock-icon-tabbed-bg);
 	}
 
 	.pane-dock__icon[aria-pressed='true'] {
@@ -3110,7 +3105,7 @@ dialog.studio-dialog {
 		background-color: var(--pane-dock-group-hover-bg);
 	}
 
-	.pane-dock__icon[data-pane-state='visible']::before {
+	.pane-dock__item--grouped .pane-dock__icon[data-pane-state='visible']::before {
 		content: '';
 		position: absolute;
 		inset-block: var(--pane-dock-icon-indicator-inset);
