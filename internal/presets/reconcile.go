@@ -1,21 +1,33 @@
 package presets
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
+// deletedPresetRetention is how long a deleted model's user presets are kept.
+const deletedPresetRetention = 90 * 24 * time.Hour
+
+// nowFunc is the clock, which tests replace.
+var nowFunc = time.Now
+
 // MoveUserPresets migrates a model's user-scope preset file when its canonical model ID changes.
+// It leaves alone presets the new ID already has, unless they are those of a deleted model.
 func MoveUserPresets(oldModelID, newModelID string) error {
 	oldID := strings.TrimSpace(oldModelID)
 	newID := strings.TrimSpace(newModelID)
 	if oldID == "" || newID == "" || oldID == newID {
 		return nil
 	}
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
 	oldPath, err := userPresetPath(oldID)
 	if err != nil {
 		return err
@@ -31,7 +43,10 @@ func MoveUserPresets(oldModelID, newModelID string) error {
 		return err
 	}
 	if _, err := os.Stat(newPath); err == nil {
-		return nil
+		existing, err := readPresetFile(newPath)
+		if err != nil || strings.TrimSpace(existing.DeletedAt) == "" {
+			return nil
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
 		return err
@@ -45,11 +60,44 @@ func MoveUserPresets(oldModelID, newModelID string) error {
 	if err != nil {
 		return nil
 	}
-	if strings.TrimSpace(file.Model) == newID {
+	if strings.TrimSpace(file.Model) == newID && file.DeletedAt == "" {
 		return nil
 	}
-	file.Model = newID
+	file.Model, file.DeletedAt = newID, ""
 	return writePresetFile(newPath, file)
+}
+
+// MarkUserPresetsDeleted records that SliderCAD deleted these models, so that their user presets
+// are not taken for those of a model that moved.
+func MarkUserPresetsDeleted(modelIDs []string) error {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	var errs []error
+	for _, id := range modelIDs {
+		if id = strings.TrimSpace(id); id == "" {
+			continue
+		}
+		path, err := userPresetPath(id)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		file, err := readPresetFile(path)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if file.isEmpty() {
+			continue
+		}
+		file.Model = id
+		file.DeletedAt = nowFunc().UTC().Format(time.RFC3339)
+		if err := writePresetFile(path, file); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ReconcileResult reports what a reconciliation pass changed.
@@ -58,13 +106,20 @@ type ReconcileResult struct {
 	Adopted map[string]string
 	// Ambiguous lists recorded IDs that matched more than one candidate and were left alone.
 	Ambiguous []string
+	// Restored lists the deleted models that are back under the same ID, with their presets.
+	Restored []string
+	// Pruned lists the deleted models whose presets were removed for good.
+	Pruned []string
 }
 
 // ReconcileUserPresets re-attaches user-scope preset files whose model has moved on disk.
 // A file is orphaned when the model ID it records is no longer discovered; it is adopted by a
 // discovered model in the same library with the same file stem and no user presets of its own.
-// Only an unambiguous match is adopted, and no file holding presets is ever deleted: a stranded
-// file is recoverable, so the pass errs towards leaving it in place.
+// Only an unambiguous match is adopted: a stranded file is recoverable, so the pass errs towards
+// leaving it in place.
+//
+// The presets of a model that SliderCAD deleted (see MarkUserPresetsDeleted) are never adopted.
+// They come back with a model of exactly the same ID, and are removed after deletedPresetRetention.
 func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -74,7 +129,7 @@ func ReconcileUserPresets(knownModelIDs []string) (ReconcileResult, error) {
 	for _, id := range knownModelIDs {
 		known[strings.TrimSpace(id)] = true
 	}
-	orphans, err := findOrphans(known)
+	orphans, err := findOrphans(known, &res)
 	if err != nil || len(orphans) == 0 {
 		return res, err
 	}
@@ -107,7 +162,9 @@ type orphan struct {
 	modelID string
 }
 
-func findOrphans(known map[string]bool) ([]orphan, error) {
+// findOrphans lists the files left behind by a model that moved, and settles those of deleted
+// models on the way, which it reports in res.
+func findOrphans(known map[string]bool, res *ReconcileResult) ([]orphan, error) {
 	root, err := UserRoot()
 	if err != nil {
 		return nil, err
@@ -140,13 +197,45 @@ func findOrphans(known map[string]bool) ([]orphan, error) {
 			if err != nil || file.isEmpty() {
 				continue
 			}
+			recorded := strings.TrimSpace(file.Model)
+			if strings.TrimSpace(file.DeletedAt) != "" {
+				settleDeleted(path, file, known[recorded], res)
+				continue
+			}
 			// A file written before provenance was recorded has no model to match on.
-			if recorded := strings.TrimSpace(file.Model); recorded != "" && !known[recorded] {
+			if recorded != "" && !known[recorded] {
 				orphans = append(orphans, orphan{path: path, modelID: recorded})
 			}
 		}
 	}
 	return orphans, nil
+}
+
+// settleDeleted brings back the presets of a deleted model that is there again, and removes those
+// kept for long enough.
+func settleDeleted(path string, file PresetFile, isBack bool, res *ReconcileResult) {
+	name := strings.TrimSpace(file.Model)
+	if name == "" {
+		name = filepath.Base(path)
+	}
+	if isBack {
+		file.DeletedAt = ""
+		if err := writePresetFile(path, file); err != nil {
+			log.Printf("presets: restoring %s: %v", path, err)
+			return
+		}
+		res.Restored = append(res.Restored, name)
+		return
+	}
+	deletedAt, err := time.Parse(time.RFC3339, strings.TrimSpace(file.DeletedAt))
+	if err != nil || nowFunc().Sub(deletedAt) < deletedPresetRetention {
+		return
+	}
+	if err := os.Remove(path); err != nil {
+		log.Printf("presets: could not remove %s: %v", path, err)
+		return
+	}
+	res.Pruned = append(res.Pruned, name)
 }
 
 // hasUserFile reports whether a model has a user-scope preset file, or can have none.
