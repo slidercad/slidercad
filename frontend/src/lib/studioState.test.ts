@@ -2990,6 +2990,26 @@ describe('StudioState export to slicer', () => {
 		await state.exportToSlicer();
 		expect(sent()).toMatchObject({ modelId: 'lib/clip', format: 'step' });
 	});
+
+	it('clears an export or slicer message after a few seconds and restores the build status', async () => {
+		vi.useFakeTimers();
+		try {
+			await open();
+			expect(state.status.kind).toBe('ok');
+
+			await state.exportToSlicer();
+			expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
+
+			// A second flash before the first clears still restores the original build status.
+			await state.exportActiveModel('3mf');
+			expect(state.status).toEqual({ kind: 'message', message: 'Exported clamp.3mf (1 KB)' });
+
+			vi.advanceTimersByTime(4000);
+			expect(state.status.kind).toBe('ok');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe('StudioState folders', () => {

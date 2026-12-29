@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -500,6 +501,10 @@ func TestExportDirect(t *testing.T) {
 	exportDir := filepath.Join(t.TempDir(), "exports")
 	dialogs := &stubDialogs{savePath: filepath.Join(t.TempDir(), "asked.3mf")}
 	srv := newLayoutServer(t, dialogs, exportDir)
+	slicerDir, err := config.SlicerCacheDir()
+	if err != nil {
+		t.Fatalf("SlicerCacheDir: %v", err)
+	}
 	export := func(body string, status int) map[string]any {
 		t.Helper()
 		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body, status)
@@ -510,21 +515,82 @@ func TestExportDirect(t *testing.T) {
 		`{"format":"stl","params":{},"filename":"../../my clamp","direct":true}`: "my_clamp.stl",
 	} {
 		got := export(body, http.StatusOK)
-		if got["ok"] != true || got["path"] != filepath.Join(exportDir, file) || got["size"] != 7.0 {
-			t.Errorf("direct export of %s answered %v", body, got)
+		wantPath := filepath.Join(slicerDir, file)
+		if got["ok"] != true || got["path"] != wantPath || got["size"] != 7.0 {
+			t.Errorf("direct export of %s answered %v (want path %s)", body, got, wantPath)
 		}
 	}
 	if dialogs.lastSave != "" {
 		t.Fatalf("a direct export asked where to save %q", dialogs.lastSave)
 	}
-	if _, err := os.Stat(exportDir); err != nil {
-		t.Fatalf("the export folder should have been made: %v", err)
+	if _, err := os.Stat(exportDir); !os.IsNotExist(err) {
+		t.Fatalf("direct export should not write into or create the user's export folder: err=%v", err)
 	}
+
+	// The slicer cache directory is allowed by /api/desktop/open-slicer.
+	cachedPath := filepath.Join(slicerDir, "clamp_print_flat.3mf")
+	if err := os.WriteFile(cachedPath, []byte("3mfdata"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var launched []string
+	srv.desktopRunner = func(name string, args ...string) error {
+		launched = append([]string{name}, args...)
+		return nil
+	}
+	openBody, _ := json.Marshal(map[string]string{"path": cachedPath})
+	rec := mustServe(t, srv, http.MethodPost, "/api/desktop/open-slicer", string(openBody))
+	if rec.Code != http.StatusOK || len(launched) == 0 {
+		t.Fatalf("open-slicer on cached file failed: code=%d launched=%v", rec.Code, launched)
+	}
+
 	wantLayoutFailure(t, srv, "/export", `{"format":"3mf","params":{},"layout":"broken","direct":true}`, "export_failed")
 
 	separate := `{"format":"3mf","params":{},"direct":true,"separate_files":true}`
 	if got := export(separate, http.StatusBadRequest); got["code"] != "invalid_export" {
 		t.Errorf("a direct export of separate files answered %v", got)
+	}
+}
+
+func TestPruneSlicerCache(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	touch := func(name string, age time.Duration) {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	touch("expired.3mf", 48*time.Hour)
+	for i := 0; i < 12; i++ {
+		touch(fmt.Sprintf("recent_%02d.3mf", i), time.Duration(i+1)*time.Minute)
+	}
+	touch("incoming.3mf", 72*time.Hour) // kept by keepName
+
+	pruneSlicerCache(dir, "incoming.3mf", now)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	// Expect incoming.3mf + the 9 newest recent_00..recent_08 files (10 total including incoming).
+	want := []string{
+		"incoming.3mf",
+		"recent_00.3mf", "recent_01.3mf", "recent_02.3mf",
+		"recent_03.3mf", "recent_04.3mf", "recent_05.3mf",
+		"recent_06.3mf", "recent_07.3mf", "recent_08.3mf",
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("remaining cache files = %v, want %v", names, want)
 	}
 }
 

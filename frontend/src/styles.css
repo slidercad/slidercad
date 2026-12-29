@@ -783,33 +783,16 @@ dialog.studio-dialog {
 		--export-layout-switcher-button-pad-x: calc(var(--spacing) * 3);
 		--export-layout-switcher-button-radius: var(--export-layout-switcher-radius);
 		--export-layout-switcher-button-opacity: 0.75;
-		--export-layout-switcher-button-hover-bg: var(--segmented-control-option-hover-bg);
-		--export-layout-switcher-button-active-bg: var(--segmented-control-option-active-bg);
-		--export-layout-switcher-button-active-border-color: var(--segmented-control-option-active-border-color);
-		--export-layout-switcher-button-active-shadow: var(--segmented-control-option-active-shadow);
-		--export-layout-switcher-button-active-font-weight: var(--segmented-control-option-active-font-weight);
+		--export-layout-switcher-button-hover-bg: var(--list-item-hover-bg);
+		/* Tinted, as the bases are too close in the dark themes to tell the chosen one by them alone */
+		--export-layout-switcher-button-active-bg: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
+		--export-layout-switcher-button-active-border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+		--export-layout-switcher-button-active-shadow: var(--shadow-xs);
+		--export-layout-switcher-button-active-font-weight: var(--font-weight-medium);
 		--export-layout-switcher-button-transition-duration: var(--default-transition-duration);
 
-		/* SegmentedControl: a choice of one from a few, in a dialog */
-		--segmented-control-pad: calc(var(--spacing) * 0.5);
-		--segmented-control-gap: calc(var(--spacing) * 0.5);
-		--segmented-control-bg: var(--color-base-200);
-		--segmented-control-border-color: var(--color-base-300);
-		--segmented-control-radius: var(--radius-field);
-		--segmented-control-font-size: var(--text-xs);
-		--segmented-control-mono-font-family: var(--font-mono);
-		--segmented-control-option-pad-x: calc(var(--spacing) * 2.5);
-		--segmented-control-option-pad-y: calc(var(--spacing) * 1);
-		--segmented-control-option-radius: calc(var(--segmented-control-radius) - var(--segmented-control-pad));
-		--segmented-control-option-opacity: 0.75;
-		--segmented-control-option-disabled-opacity: 0.5;
-		--segmented-control-option-hover-bg: var(--list-item-hover-bg);
-		/* Tinted, as the bases are too close in the dark themes to tell the chosen one by them alone */
-		--segmented-control-option-active-bg: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
-		--segmented-control-option-active-border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
-		--segmented-control-option-active-shadow: var(--shadow-xs);
-		--segmented-control-option-active-font-weight: var(--font-weight-medium);
-		--segmented-control-option-transition-duration: var(--default-transition-duration);
+		/* Export dialog: wider inline label column so "Filename prefix" fits on one line */
+		--export-form-label-width: 6.75rem;
 
 		/* Parameters: height and text of a parameter's inline controls (input, steppers, reset, select) */
 		--param-group-pad-x: var(--nav-pane-gutter);
@@ -2435,57 +2418,8 @@ dialog.studio-dialog {
 		opacity: 1;
 	}
 
-	/* Always rendered by SegmentedControl. Many options wrap onto further rows. */
-	.segmented-control {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--segmented-control-gap);
-		border: var(--border) solid var(--segmented-control-border-color);
-		border-radius: var(--segmented-control-radius);
-		background-color: var(--segmented-control-bg);
-		padding: var(--segmented-control-pad);
-		font-size: var(--segmented-control-font-size);
-	}
-
-	.segmented-control--mono {
-		font-family: var(--segmented-control-mono-font-family);
-	}
-
-	.segmented-control__option {
-		/* Holds the radio button, which is there but not seen. */
-		position: relative;
-		flex: 1 1 auto;
-		border: var(--border) solid transparent;
-		border-radius: var(--segmented-control-option-radius);
-		padding: var(--segmented-control-option-pad-y) var(--segmented-control-option-pad-x);
-		text-align: center;
-		opacity: var(--segmented-control-option-opacity);
-		cursor: pointer;
-		transition-property: background-color, border-color, box-shadow, opacity;
-		transition-duration: var(--segmented-control-option-transition-duration);
-	}
-
-	.segmented-control__option:hover {
-		background-color: var(--segmented-control-option-hover-bg);
-		opacity: 1;
-	}
-
-	.segmented-control__option:has(:checked) {
-		border-color: var(--segmented-control-option-active-border-color);
-		background-color: var(--segmented-control-option-active-bg);
-		box-shadow: var(--segmented-control-option-active-shadow);
-		font-weight: var(--segmented-control-option-active-font-weight);
-		opacity: 1;
-	}
-
-	.segmented-control__option:has(:focus-visible) {
-		outline: var(--focus-ring-width) solid var(--focus-ring-color);
-		opacity: 1;
-	}
-
-	.segmented-control__option:has(:disabled) {
-		opacity: var(--segmented-control-option-disabled-opacity);
-		cursor: not-allowed;
+	.export-form {
+		--form-field-inline-label-width: var(--export-form-label-width);
 	}
 
 	.agent-skills__secondary {

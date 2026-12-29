@@ -2,7 +2,7 @@ import { isPlainObject } from './params';
 import { readStored, writeStored } from './storage';
 import type { ExportFormat, ExportOptions, ExportQuality } from './types';
 
-/** How each model was last exported, kept on this computer and shared by the Export dialog and Export to Slicer. */
+/** How each model was last exported, kept on this computer and shared by the Export dialog and Open in Slicer. */
 export interface ModelExportPrefs {
 	format?: ExportFormat;
 	quality?: ExportQuality;

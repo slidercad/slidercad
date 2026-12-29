@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/worker"
@@ -229,8 +230,8 @@ type exportRequest struct {
 	// SeparateFiles gives each part a file of its own: in a folder the user picks in the desktop app,
 	// or in a zip.
 	SeparateFiles bool `json:"separate_files,omitempty"`
-	// Direct saves a single file in the configured export folder without asking where, in the desktop
-	// app only. It replaces a file of the same name.
+	// Direct writes a single temporary file in SliderCAD's pruned slicer cache folder without asking
+	// where, in the desktop app only.
 	Direct bool `json:"direct,omitempty"`
 }
 
@@ -303,7 +304,7 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Direct && opts.SeparateFiles {
-		writeError(w, http.StatusBadRequest, "invalid_export", "Direct export writes a single file; choose One file to export directly to the export folder")
+		writeError(w, http.StatusBadRequest, "invalid_export", "Open in Slicer writes a single file; choose One file")
 		return
 	}
 	if !s.requireWorker(w) {
@@ -379,14 +380,69 @@ func (s *Server) ensureExportDir() string {
 	return exportDir
 }
 
-// exportDirect saves an export in the configured export folder without asking.
-func (s *Server) exportDirect(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
-	exportDir := s.ensureExportDir()
-	if exportDir == "" {
-		writeError(w, http.StatusBadRequest, "invalid_export", "No export folder is set. Choose one in Settings → General")
+const (
+	slicerCacheMaxAge   = 24 * time.Hour
+	slicerCacheMaxFiles = 10
+)
+
+// pruneSlicerCache removes expired or excess regular files from the slicer cache directory,
+// leaving room for the file about to be written (keepName) so the folder stays small.
+func pruneSlicerCache(dir, keepName string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
 		return
 	}
-	opts.OutputPath = filepath.Join(exportDir, filename)
+	type cachedFile struct {
+		name    string
+		modTime time.Time
+	}
+	var kept []cachedFile
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == keepName || entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if now.Sub(info.ModTime()) > slicerCacheMaxAge {
+			_ = os.Remove(filepath.Join(dir, name))
+			continue
+		}
+		kept = append(kept, cachedFile{name: name, modTime: info.ModTime()})
+	}
+	maxOthers := slicerCacheMaxFiles - 1
+	if len(kept) <= maxOthers {
+		return
+	}
+	slices.SortFunc(kept, func(a, b cachedFile) int {
+		if a.modTime.After(b.modTime) {
+			return -1
+		}
+		if a.modTime.Before(b.modTime) {
+			return 1
+		}
+		return strings.Compare(a.name, b.name)
+	})
+	for _, stale := range kept[maxOthers:] {
+		_ = os.Remove(filepath.Join(dir, stale.name))
+	}
+}
+
+// exportDirect writes a disposable export into SliderCAD's pruned slicer cache folder without asking.
+func (s *Server) exportDirect(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
+	slicerDir, err := config.SlicerCacheDir()
+	if err != nil || slicerDir == "" {
+		writeError(w, http.StatusInternalServerError, "invalid_export", "Could not determine slicer cache directory")
+		return
+	}
+	if err := os.MkdirAll(slicerDir, 0o755); err != nil {
+		writeError(w, http.StatusInternalServerError, "invalid_export", fmt.Sprintf("Could not create slicer cache directory: %v", err))
+		return
+	}
+	pruneSlicerCache(slicerDir, filename, time.Now())
+	opts.OutputPath = filepath.Join(slicerDir, filename)
 	resp, err := s.worker.ExportToPath(r.Context(), modelID, params, opts)
 	if err != nil {
 		writeExportError(w, err)

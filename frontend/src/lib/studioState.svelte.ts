@@ -618,6 +618,8 @@ export class StudioState {
 	private inFlightRenderWithPreview: boolean | null = null;
 	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
+	private statusMessageTimer: ReturnType<typeof setTimeout> | null = null;
+	private statusBeforeMessage: StatusState | null = null;
 	private unsubscribeSSE: (() => void) | null = null;
 	private initialized = false;
 	private fileReloadInFlight: Promise<void> | null = null;
@@ -1094,6 +1096,7 @@ export class StudioState {
 			clearTimeout(this.reloadBadgeTimer);
 			this.reloadBadgeTimer = null;
 		}
+		this.clearStatusMessageTimer();
 		this.unsubscribeSSE?.();
 		this.unsubscribeSSE = null;
 		this.initialized = false;
@@ -1256,6 +1259,7 @@ export class StudioState {
 		this.setLastExport('');
 		this.nameExport('');
 		this.lastRendered = null;
+		this.clearStatusMessageTimer();
 		this.status = { kind: 'idle' };
 		this.clearModel(null);
 	}
@@ -2213,10 +2217,7 @@ export class StudioState {
 				if (this.exportStillCurrent(modelId, renderSeq)) {
 					const count = resp.files?.length ?? 0;
 					const folder = pathBasename(resp.output_dir) || resp.output_dir;
-					this.status = {
-						kind: 'message',
-						message: `Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`,
-					};
+					this.flashStatusMessage(`Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`);
 				}
 				return resp;
 			}
@@ -2224,7 +2225,7 @@ export class StudioState {
 			if (this.exportStillCurrent(modelId, renderSeq)) {
 				const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
 				const kb = Math.ceil((resp.size ?? 0) / 1024);
-				this.status = { kind: 'message', message: `Exported ${name} (${kb} KB)` };
+				this.flashStatusMessage(`Exported ${name} (${kb} KB)`);
 			}
 			return resp;
 		} catch (err) {
@@ -2235,7 +2236,7 @@ export class StudioState {
 	}
 
 	/**
-	 * Exports one file straight to the export folder and opens it in the slicer. On its own it takes the format and
+	 * Writes one temporary file to the slicer cache and opens it in the slicer. On its own it takes the format and
 	 * quality the model was last exported with, and the layout and name an export would start from.
 	 */
 	async exportToSlicer(overrides: DirectSlicerExportOptions = {}): Promise<DirectSlicerExportResult> {
@@ -2293,7 +2294,7 @@ export class StudioState {
 		try {
 			throwIfRefused(await api.openInSlicer(path), 'Failed to open in slicer');
 			if (this.exportStillCurrent(modelId, renderSeq)) {
-				this.status = { kind: 'message', message: `Opened ${pathBasename(path)} in slicer` };
+				this.flashStatusMessage(`Opened ${pathBasename(path)} in slicer`);
 			}
 			return '';
 		} catch (err) {
@@ -2445,6 +2446,34 @@ export class StudioState {
 		const modelId = this.activeModelId;
 		if (!this.hasDesktop || !modelId || !this.lastExportPath || this.lastExportIsDir) return '';
 		return this.openInSlicer(this.lastExportPath, "Couldn't open the slicer", modelId, this.latestRenderSeq);
+	}
+
+	private clearStatusMessageTimer(): void {
+		if (this.statusMessageTimer) {
+			clearTimeout(this.statusMessageTimer);
+			this.statusMessageTimer = null;
+		}
+		this.statusBeforeMessage = null;
+	}
+
+	/** Shows a brief status message, then restores the previous build status (dimensions and timing). */
+	private flashStatusMessage(message: string): void {
+		const previous = this.status.kind === 'message' ? this.statusBeforeMessage : this.status;
+		if (this.statusMessageTimer) clearTimeout(this.statusMessageTimer);
+		this.statusBeforeMessage = previous;
+		this.status = { kind: 'message', message };
+		// Read back through $state so the identity check compares the same proxy reference.
+		const shown = this.status;
+		const modelId = this.activeModelId;
+		const renderSeq = this.latestRenderSeq;
+		this.statusMessageTimer = setTimeout(() => {
+			this.statusMessageTimer = null;
+			const restore = this.statusBeforeMessage;
+			this.statusBeforeMessage = null;
+			if (this.status === shown && this.activeModelId === modelId && this.latestRenderSeq === renderSeq) {
+				this.status = restore ?? { kind: 'idle' };
+			}
+		}, 4000);
 	}
 
 	private flashReloadBadge(): void {

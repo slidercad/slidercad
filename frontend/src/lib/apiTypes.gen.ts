@@ -320,8 +320,8 @@ export interface ExportRequest {
 	 */
 	separate_files?: boolean;
 	/**
-	 * direct saves a single file in the configured export folder without asking where, in the desktop
-	 * app only. It replaces a file of the same name.
+	 * direct writes a single temporary file in SliderCAD's pruned slicer cache folder without asking
+	 * where, in the desktop app only.
 	 */
 	direct?: boolean;
 }
@@ -1184,7 +1184,8 @@ export interface SkillTarget {
 }
 
 /** SkillTargetStatus describes how an installed copy compares with the bundled skill. */
-export type SkillTargetStatus = 'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';
+export type SkillTargetStatus =
+	'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';
 
 export interface SkillsStatusResponse {
 	targets: SkillTarget[];

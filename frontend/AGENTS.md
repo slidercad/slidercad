@@ -76,8 +76,7 @@ a style plays a role in more than one place it becomes a component, a role class
   bundle, never fetched at runtime.
 - **Shared UI components** — reach for these before writing markup: `FormField`
   (label, help, control), `PathInput` (monospace path or file name with an
-  optional suffix or joined button), `SegmentedControl` (a choice of one from a
-  few, with its legend and hint), `ExportFolderField`, `ColorField` (hex code
+  optional suffix or joined button), `ExportFolderField`, `ColorField` (hex code
   and sliders; never `<input type="color">`), `IconButton` (icon-only buttons;
   `iconButtonClass()` where it must be a `<div>`), `ToolbarButton` (small
   outlined text button in a list header), `Pane` (one of the workspace's panes:

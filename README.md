@@ -126,7 +126,7 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
 - **Maker Workflow & Exports**: Export `.stl`, `.step`, and `.3mf` with
   `draft`/`standard`/`fine`/`custom` tessellation quality presets and optional
   `export_filename(params)` naming; quick desktop actions (**Open in Editor**,
-  **Reveal in Folder**, **Export to Slicer**); built-in offline demo library;
+  **Reveal in Folder**, **Open in Slicer**); built-in offline demo library;
   **Create New** scaffolding; first-launch Python/`uv` onboarding wizard; and
   three themes (Dark, Gray and Light).
 - **Desktop & Web-Portable Server Modes**: Run as a native Wails v3 desktop app

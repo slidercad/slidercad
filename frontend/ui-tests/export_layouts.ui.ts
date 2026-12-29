@@ -50,7 +50,7 @@ async function savedFile(download: Download): Promise<string> {
 async function exportFrom(dialog: Locator): Promise<Download> {
 	const [download] = await Promise.all([
 		dialog.page().waitForEvent('download'),
-		dialog.getByRole('button', { name: /^Export \./ }).click(),
+		dialog.getByRole('button', { name: /^Download \./ }).click(),
 	]);
 	return download;
 }
@@ -102,22 +102,23 @@ test('the Export dialog exports a layout, some of its parts, and one file per pa
 	await app.page.getByRole('button', { name: 'Export model' }).click();
 
 	const dialog = app.page.getByRole('dialog');
-	const layouts = dialog.getByRole('group', { name: 'Export Layout' });
+	const layoutSelect = dialog.getByLabel('Export Layout');
+	const fileOutputSelect = dialog.getByLabel('File Output');
 	const filename = dialog.getByRole('textbox', { name: 'Filename' });
-	await expect(layouts.getByRole('radio', { name: /^3D print/ })).toBeChecked();
+	await expect(layoutSelect).toHaveValue('print_flat');
 	await expect(dialog.getByText('Using "3D print" (switched from Assembled)')).toBeVisible();
 	await expect(filename).toHaveValue('clip_pair');
 
-	await layouts.getByText('Assembled', { exact: true }).click();
-	await expect(layouts.getByRole('radio', { name: 'Assembled' })).toBeChecked();
+	await layoutSelect.selectOption('');
+	await expect(layoutSelect).toHaveValue('');
 	await expect(filename).toHaveValue('clip_pair_assembled');
 	await expect(dialog.getByText('switched from Assembled')).toHaveCount(0);
 	expect((await exportFrom(dialog)).suggestedFilename()).toBe('clip_pair_assembled.3mf');
 
-	await layouts.getByText('3D print', { exact: true }).click();
+	await layoutSelect.selectOption('print_flat');
 	await expect(filename).toHaveValue('clip_pair');
-	await dialog.getByText('One file per part', { exact: true }).click();
-	await expect(dialog.getByRole('radio', { name: 'One file per part' })).toBeChecked();
+	await fileOutputSelect.selectOption('per-part');
+	await expect(fileOutputSelect).toHaveValue('per-part');
 	const all = await exportFrom(dialog);
 	expect(all.suggestedFilename()).toBe('clip_pair.zip');
 	const both = await savedFile(all);
@@ -125,7 +126,7 @@ test('the Export dialog exports a layout, some of its parts, and one file per pa
 	expect(both).toContain('clip_pair_cover.3mf');
 	await expect(dialog.getByText('clip_pair.zip')).toBeVisible();
 
-	const exportFile = dialog.getByRole('button', { name: /^Export \./ });
+	const exportFile = dialog.getByRole('button', { name: /^Download \./ });
 	await dialog.getByRole('checkbox', { name: 'Base' }).uncheck();
 	await expect(dialog.getByText('1 of 2 selected')).toBeVisible();
 	const one = await savedFile(await exportFrom(dialog));
