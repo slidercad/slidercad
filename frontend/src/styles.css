@@ -1285,6 +1285,7 @@ dialog.studio-dialog {
 	.theme-sample__measure {
 		display: inline-flex;
 		align-items: center;
+		max-width: 100%;
 		gap: calc(var(--spacing) * 1.5);
 	}
 
@@ -1292,7 +1293,15 @@ dialog.studio-dialog {
 		display: contents;
 	}
 
+	/* A wide sample (an alert, a button) gives way, so the ratio beside it stays in the column. */
+	.theme-sample__measure > *,
+	.theme-sample__measured--inner > * {
+		min-width: 0;
+	}
+
 	.theme-sample__ratio {
+		flex-shrink: 0;
+		white-space: nowrap;
 		font-size: var(--theme-sample-ratio-font-size);
 		font-variant-numeric: tabular-nums;
 		opacity: var(--theme-sample-ratio-opacity);

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { PRESET_SOURCE_BADGES, STATUS_BADGES } from '../lib/statusBadges';
 	import { ACCEPTED_BELOW_TARGET } from '../lib/acceptedContrast';
-	import { provideThemeSampleReport } from '../lib/themeSampleReport.svelte';
+	import { missingThemeVars } from '../lib/contrastMeasure';
+	import { afterPageSettles } from '../lib/pageSettled';
+	import { measureGeneration, provideThemeSampleReport } from '../lib/themeSampleReport.svelte';
 	import type { BadgeTone } from '../lib/types';
 	import { VERIFICATION_STATUSES } from '../lib/verification';
 	import Alert from './Alert.svelte';
@@ -43,6 +45,24 @@
 	// svelte-ignore state_referenced_locally
 	const report = provideThemeSampleReport(ACCEPTED_BELOW_TARGET[theme]);
 	const noop = () => {};
+
+	let root: HTMLElement | undefined = $state();
+
+	// Checked when the ContrastSamples measure: once the page has settled, and on every re-measure.
+	$effect(() => {
+		measureGeneration();
+		const element = root;
+		if (!element) return;
+		let cancelled = false;
+		const frame = requestAnimationFrame(async () => {
+			await afterPageSettles();
+			if (!cancelled) report.setMissingVars(missingThemeVars(element));
+		});
+		return () => {
+			cancelled = true;
+			cancelAnimationFrame(frame);
+		};
+	});
 
 	const PANES = [
 		{ name: 'base-100', class: 'bg-base-100' },
@@ -138,10 +158,15 @@
 	</div>
 {/snippet}
 
-<div class="theme-sample bg-base-100 text-base-content" data-theme={theme}>
+<div bind:this={root} class="theme-sample bg-base-100 text-base-content" data-theme={theme}>
 	<header class="theme-sample__header">
 		<h2 class="theme-sample__name">{label}</h2>
-		{#if report.failures.length === 0 && report.unmeasured.length === 0 && report.acceptedBelowTarget.length === 0}
+		{#if report.missingVars.length > 0}
+			<div class="hint hint--error" role="alert">
+				Theme variables missing: {report.missingVars.join(', ')}. The styles are out of date, so nothing here
+				can be measured. Restart the dev server or reload the page.
+			</div>
+		{:else if report.failures.length === 0 && report.unmeasured.length === 0 && report.acceptedBelowTarget.length === 0}
 			<div class="hint">{report.measured} measured, all at target</div>
 		{:else}
 			<!-- Collapsed by default so every theme's header is the same height and the sections line up. -->

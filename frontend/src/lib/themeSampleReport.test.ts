@@ -23,4 +23,13 @@ describe('ThemeSampleReport', () => {
 		expect(report.failures).toEqual([]);
 		expect(report.measured).toBe(1);
 	});
+
+	it('keeps the latest list of missing theme variables', () => {
+		const report = new ThemeSampleReport();
+		expect(report.missingVars).toEqual([]);
+		report.setMissingVars(['--color-primary']);
+		expect(report.missingVars).toEqual(['--color-primary']);
+		report.setMissingVars([]);
+		expect(report.missingVars).toEqual([]);
+	});
 });

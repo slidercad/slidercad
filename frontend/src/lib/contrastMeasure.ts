@@ -1,6 +1,21 @@
 import { blend, contrastRatio, type Rgb } from './contrast';
 import { parseCssColor, type Rgba } from './cssColor';
 
+/** Theme colours every sample is drawn with. A dev server left running can serve styles without them. */
+export const REQUIRED_THEME_VARS = [
+	'--color-base-100',
+	'--color-base-200',
+	'--color-base-300',
+	'--color-base-content',
+	'--color-primary',
+] as const;
+
+/** The required theme variables that have no value on `element`. */
+export function missingThemeVars(element: Element): string[] {
+	const style = getComputedStyle(element);
+	return REQUIRED_THEME_VARS.filter((name) => !style.getPropertyValue(name).trim());
+}
+
 /** The opaque colour the element's own and ancestors' backgrounds add up to, up to `root`; null if one cannot be read. */
 function backgroundBehind(element: Element, root: Element): Rgb | null {
 	const layers: Rgba[] = [];
