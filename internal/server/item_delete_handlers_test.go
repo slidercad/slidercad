@@ -54,9 +54,13 @@ func TestDeletedModelComesBackWithItsPresets(t *testing.T) {
 		contents.Path != "shelf/clip" || len(contents.ImportedBy) != 1 || contents.ImportedBy[0].Path != "user.py" {
 		t.Fatalf("contents = %+v", contents)
 	}
+	wantOwn, err := resolvePath(own)
+	if err != nil {
+		t.Fatal(err)
+	}
 	mustDeleteItem(t, srv, "model", "lib/shelf/clip")
-	if !slices.Equal(trash.moved, []string{own}) {
-		t.Errorf("trashed %v, want only %s", trash.moved, own)
+	if len(trash.moved) != 1 || !config.SamePath(trash.moved[0], wantOwn) {
+		t.Errorf("trashed %v, want only %s", trash.moved, wantOwn)
 	}
 	if got := listedModelIDs(t, srv); got != "lib/other/clip" {
 		t.Errorf("models = %s", got)
