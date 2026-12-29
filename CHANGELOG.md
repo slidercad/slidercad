@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
 ### Added
 
 - **Move models, helpers and folders in the Explorer.** Drag one onto a folder, into an expanded folder, or to the library root—or right-click it and choose **Move**. Drag-and-drop moves directly when no other files' imports are affected, and opens the preview dialog when imports will change or warnings/conflicts appear. Presets, READMEs and your own presets go along, and an open model stays open.
@@ -654,7 +656,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/slidercad/slidercad/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/slidercad/slidercad/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/slidercad/slidercad/compare/v0.14.3...v0.15.0
 [0.14.3]: https://github.com/slidercad/slidercad/compare/v0.14.2...v0.14.3
