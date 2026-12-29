@@ -11,6 +11,8 @@ type LibrarySpec struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// ReadOnly keeps the worker from changing the library's files.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // ModelRole is the part a model plays in composition, declared with __role__.
@@ -111,7 +113,39 @@ type ModelsResponse struct {
 	Libraries map[string]LibraryInfo `json:"libraries,omitempty"`
 	// EmptyFolders are the folders holding nothing, which no model's path shows.
 	EmptyFolders []EmptyFolder `json:"empty_folders,omitempty"`
-	Error        string        `json:"error,omitempty"`
+	// Helpers are the Python files that are not models, for others to import.
+	Helpers []HelperInfo `json:"helpers,omitempty"`
+	// FolderOtherFiles counts the files that the Explorer does not show, for the folders with any.
+	FolderOtherFiles []FolderOtherFiles `json:"folder_other_files,omitempty"`
+	Error            string             `json:"error,omitempty"`
+}
+
+// HelperInfo is what discovery knows about a Python file that is not a model.
+//
+//ts:export
+type HelperInfo struct {
+	ID           string   `json:"id"`
+	LocalID      string   `json:"local_id"`
+	LibraryID    string   `json:"library_id"`
+	LibraryName  string   `json:"library_name"`
+	Folders      []string `json:"folders"`
+	FolderLabels []string `json:"folder_labels"`
+	Name         string   `json:"name"`
+	Path         string   `json:"path"`
+	RelPath      string   `json:"rel_path"`
+	Description  string   `json:"description"`
+	Dir          string   `json:"dir"`
+}
+
+// FolderOtherFiles counts the files in a folder that are neither models nor helpers, nor belong to
+// one. A folder that holds only such files is not listed: its files count in the one it is in.
+//
+//ts:export
+type FolderOtherFiles struct {
+	LibraryID string `json:"library_id"`
+	// Path is from the library's root with forward slashes, "" for the root.
+	Path  string `json:"path"`
+	Count int    `json:"count"`
 }
 
 // EmptyFolder is a folder of a library with nothing in it but generated or OS files.
@@ -163,6 +197,119 @@ type FolderDescription struct {
 	FolderContents
 	// Leftovers lists everything in an empty folder, in an order it can be removed in.
 	Leftovers []string `json:"leftovers"`
+}
+
+// ItemContents is what deleting a model or helper would take with it.
+type ItemContents struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// Path is the folder or file that goes, from the library's root with forward slashes.
+	Path string `json:"path"`
+	// IsFolder is true when the item is alone in a folder of its own, which goes with it.
+	IsFolder bool `json:"is_folder"`
+	// Files names the files that go, from the library's root. FileCount counts them when that is cut short.
+	Files     []string `json:"files"`
+	FileCount int      `json:"file_count"`
+	// Repository is true when the folder holds a .git.
+	Repository bool `json:"repository"`
+	// ImportedBy lists the Python files elsewhere that import it.
+	ImportedBy []FolderImporter `json:"imported_by"`
+	// ImportsChecked is false when not every file could be read, so ImportedBy may be short.
+	ImportsChecked bool `json:"imports_checked"`
+	// Fingerprint changes when the files do.
+	Fingerprint string `json:"fingerprint"`
+}
+
+// ItemDescription is the worker's answer about one model or helper.
+type ItemDescription struct {
+	ItemContents
+	// TrashPaths are the absolute paths to move to the trash.
+	TrashPaths []string `json:"trash_paths"`
+}
+
+// RefactorChange says what to rename or move, and to what. A field left out stays as it is.
+type RefactorChange struct {
+	// Kind is "model", "helper" or "folder".
+	Kind string `json:"kind"`
+	// ModelID names a model.
+	ModelID string `json:"model_id,omitempty"`
+	// RelPath names a helper or folder, from the library's root with forward slashes.
+	RelPath string `json:"rel_path,omitempty"`
+	// Name is a model's new display name.
+	Name *string `json:"name,omitempty"`
+	// NewName is the new file name without .py, or the folder's new name.
+	NewName *string `json:"new_name,omitempty"`
+	// TargetLibraryID is the library to move it to.
+	TargetLibraryID string `json:"target_library_id,omitempty"`
+	// TargetFolder is the folder to move it into, from the root of its library, which is "".
+	TargetFolder *string `json:"target_folder,omitempty"`
+}
+
+// MovedModel is a model whose ID or name a refactor changes.
+type MovedModel struct {
+	OldID string `json:"old_id"`
+	NewID string `json:"new_id"`
+	Name  string `json:"name"`
+	// HasUserPresets is set by the server: the user has presets of their own for it, which follow.
+	HasUserPresets bool `json:"has_user_presets"`
+}
+
+// ImportChange is one line of a file whose imports a refactor rewrites.
+type ImportChange struct {
+	Line    int    `json:"line"`
+	OldText string `json:"old_text"`
+	NewText string `json:"new_text"`
+}
+
+type ImportRewrite struct {
+	FolderImporter
+	Changes []ImportChange `json:"changes"`
+}
+
+type UnrewritableImport struct {
+	FolderImporter
+	Reason string `json:"reason"`
+}
+
+// RefactorPreview is what renaming or moving a model, helper or folder would do.
+type RefactorPreview struct {
+	OK bool `json:"ok"`
+	// CanApply is false while something in Unrewritable stands in the way.
+	CanApply bool `json:"can_apply"`
+	// Changed is false when everything is already as asked.
+	Changed bool `json:"changed"`
+	// SourcePath and TargetPath are the folder or file, each from the root of its library.
+	SourcePath        string       `json:"source_path"`
+	TargetPath        string       `json:"target_path"`
+	TargetLibraryID   string       `json:"target_library_id"`
+	TargetLibraryName string       `json:"target_library_name"`
+	MovedModels       []MovedModel `json:"moved_models"`
+	// CompanionFiles are the other files that go along.
+	CompanionFiles []string `json:"companion_files"`
+	// Rewrites are the files whose imports change with it.
+	Rewrites []ImportRewrite `json:"rewrites"`
+	// ReadOnlyImporters are files in read-only libraries that import it, and would no longer find it.
+	ReadOnlyImporters []FolderImporter `json:"read_only_importers"`
+	// Unrewritable are the files whose imports cannot be rewritten safely.
+	Unrewritable []UnrewritableImport `json:"unrewritable"`
+	// ImportsChecked is false when not every file could be read, so these lists may be short.
+	ImportsChecked bool `json:"imports_checked"`
+	// Fingerprint changes when the plan or the files it was made from do.
+	Fingerprint string `json:"fingerprint"`
+}
+
+// RefactorResult is what a refactor did.
+//
+//ts:export
+type RefactorResult struct {
+	OK             bool             `json:"ok"`
+	Changed        bool             `json:"changed"`
+	MovedModels    []MovedModel     `json:"moved_models"`
+	RewrittenFiles []FolderImporter `json:"rewritten_files"`
+	// NewModelID is the model's ID afterwards, "" for a helper or folder.
+	NewModelID string `json:"new_model_id"`
+	// NewPath is where it is afterwards, from the root of its library.
+	NewPath string `json:"new_path"`
 }
 
 // LibraryInfo is what the worker read from a library's library.json, and
@@ -330,14 +477,12 @@ type UpdateDefaultsResponse struct {
 //ts:export
 type RenameModelResponse struct {
 	OK         bool   `json:"ok"`
-	OldModelID string `json:"old_model_id,omitempty"`
-	ModelID    string `json:"model_id,omitempty"`
-	Name       string `json:"name,omitempty"`
-	RelPath    string `json:"rel_path,omitempty"`
-	Path       string `json:"path,omitempty"`
+	OldModelID string `json:"old_model_id"`
+	ModelID    string `json:"model_id"`
+	Name       string `json:"name"`
+	RelPath    string `json:"rel_path"`
+	Path       string `json:"path"`
 	Changed    bool   `json:"changed"`
-	Error      string `json:"error,omitempty"`
-	ErrorDetail
 }
 
 // QualifyImportsResponse answers /libraries/qualify-imports.

@@ -8,6 +8,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Changed
+
+- **Renaming a model's file updates the imports of it** in every library that is not read-only. If one cannot be updated safely, nothing is renamed and SliderCAD says which file is in the way.
+- **Your own presets for a deleted model are kept for 90 days.** Restore its folder from the Trash and they are back. Until then, no other model with the same file name takes them over.
+
 ## [0.16.0] - 2026-12-28
 
 **Upgrading from 0.15.** Model files change in this release. Your settings, libraries and presets carry over, but a model, component or spec of your own needs a few names changed before its sliders come back. SliderCAD shows what to write above the parameters of each file, `slidercad-cli check <folder>` lists it for a whole library, and your AI agent can do it for you once its skill is up to date. In each file:

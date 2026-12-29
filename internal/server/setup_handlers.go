@@ -256,7 +256,7 @@ func (s *Server) handleSetupUpgradePreview(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, upgradePreviewResponse{
-		OK: true, HasUpdates: preview.HasUpdates, SummaryLines: nonNilStrings(preview.SummaryLines),
+		OK: true, HasUpdates: preview.HasUpdates, SummaryLines: nonNil(preview.SummaryLines),
 	})
 }
 

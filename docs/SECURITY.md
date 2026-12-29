@@ -62,6 +62,20 @@ workstation:
       are refused, and where Windows would still delete for good what it cannot
       recycle, it first asks the user in its own dialog. `-tags server` builds
       have no trash and delete empty folders only.
+    - Models, helpers and folders are renamed and moved
+      (`/api/libraries/{id}/refactor/preview` and `/apply`, and
+      `/api/models/{id}/rename`) only within and between libraries that are not
+      read-only, never through a directory link, over an existing file, or in a
+      way that takes along another configured library. The change also edits the
+      imports of what moved, in Python files of any library that is not
+      read-only. `/apply` refuses unless everything still matches the preview it
+      was given, checks the syntax of every edited file before writing the
+      first, and puts all of them back if a step fails.
+    - A model or helper (`/api/libraries/{id}/items/delete`, desktop-only) is
+      deleted under the same rules as a folder that is not empty: only while its
+      files still match what the user was shown, and only by moving them to the
+      Trash. The worker names the files, and the server checks that each one is
+      inside the library and not reached through a link.
     - Scaffolding writes (demo library, new model,
       `/api/libraries/init-context`, workspace `AGENTS.md`) refuse to write
       through a directory link, rejecting POSIX symlinks and Windows junctions
