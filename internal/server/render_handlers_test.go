@@ -394,7 +394,7 @@ class Handler(StubHandler):
         if action == "export" and "output_dir" in body:
             files = [{"part": p, "path": json.dumps(body), "size": 7} for p in body.get("parts", ["Jaw", "Lug"])]
             return self.send_json({"ok": True, "output_dir": body["output_dir"], "files": files})
-        self.send_json({"ok": True, "echo": body})
+        self.send_json({"ok": True, "path": body.get("output_path", ""), "size": 7, "echo": body})
 `
 	srv := New(cfgStore, worker.NewManager(workertest.HandlerFS(stubWorker)), dialogs)
 	t.Cleanup(func() { srv.Shutdown() })
@@ -493,6 +493,47 @@ func TestExportLayoutToTheDesktop(t *testing.T) {
 	export(`{"format":"stl","params":{},"layout":"mill_back"}`, http.StatusOK)
 	if dialogs.lastSave != "clamp_mill_back.stl" {
 		t.Fatalf("a layout was saved as %q", dialogs.lastSave)
+	}
+}
+
+func TestExportDirect(t *testing.T) {
+	exportDir := filepath.Join(t.TempDir(), "exports")
+	dialogs := &stubDialogs{savePath: filepath.Join(t.TempDir(), "asked.3mf")}
+	srv := newLayoutServer(t, dialogs, exportDir)
+	export := func(body string, status int) map[string]any {
+		t.Helper()
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body, status)
+	}
+
+	for body, file := range map[string]string{
+		`{"format":"3mf","params":{},"layout":"print_flat","direct":true}`:       "clamp_print_flat.3mf",
+		`{"format":"stl","params":{},"filename":"../../my clamp","direct":true}`: "my_clamp.stl",
+	} {
+		got := export(body, http.StatusOK)
+		if got["ok"] != true || got["path"] != filepath.Join(exportDir, file) || got["size"] != 7.0 {
+			t.Errorf("direct export of %s answered %v", body, got)
+		}
+	}
+	if dialogs.lastSave != "" {
+		t.Fatalf("a direct export asked where to save %q", dialogs.lastSave)
+	}
+	if _, err := os.Stat(exportDir); err != nil {
+		t.Fatalf("the export folder should have been made: %v", err)
+	}
+	wantLayoutFailure(t, srv, "/export", `{"format":"3mf","params":{},"layout":"broken","direct":true}`, "export_failed")
+
+	separate := `{"format":"3mf","params":{},"direct":true,"separate_files":true}`
+	if got := export(separate, http.StatusBadRequest); got["code"] != "invalid_export" {
+		t.Errorf("a direct export of separate files answered %v", got)
+	}
+}
+
+func TestExportDirectNeedsTheDesktop(t *testing.T) {
+	srv := newLayoutServer(t, nil, t.TempDir())
+	got := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"),
+		`{"format":"3mf","params":{},"direct":true}`, http.StatusBadRequest)
+	if got["code"] != "desktop_unavailable" {
+		t.Fatalf("a direct export from a server answered %v", got)
 	}
 }
 

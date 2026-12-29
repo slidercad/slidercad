@@ -229,6 +229,9 @@ type exportRequest struct {
 	// SeparateFiles gives each part a file of its own: in a folder the user picks in the desktop app,
 	// or in a zip.
 	SeparateFiles bool `json:"separate_files,omitempty"`
+	// Direct saves a single file in the configured export folder without asking where, in the desktop
+	// app only. It replaces a file of the same name.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // exportResponse answers an export in the desktop app, which the user may cancel in the dialog; only
@@ -277,8 +280,8 @@ func (req exportRequest) options(defaultQuality config.ExportQuality) (worker.Ex
 	}, nil
 }
 
-// handleExportModel exports a model to a file or folder the user picks in the desktop app, or as a
-// browser download in a server build.
+// handleExportModel exports a model to a file or folder the user picks in the desktop app, directly to
+// the export folder when asked to, or as a browser download in a server build.
 func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -288,12 +291,19 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
+	if req.Direct && !s.requireDesktop(w, msgDesktopActionsUnavailable) {
+		return
+	}
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
 	opts, err := req.options(s.cfgStore.Get().ExportQuality)
 	if err != nil {
 		writeFailure(w, err, "invalid_export")
+		return
+	}
+	if req.Direct && opts.SeparateFiles {
+		writeError(w, http.StatusBadRequest, "invalid_export", "Direct export writes a single file; choose One file to export directly to the export folder")
 		return
 	}
 	if !s.requireWorker(w) {
@@ -306,6 +316,8 @@ func (s *Server) handleExportModel(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !s.hasDesktop():
 		s.exportDownload(w, r, modelID, req.Params, opts, stem)
+	case req.Direct:
+		s.exportDirect(w, r, modelID, req.Params, opts, stem+"."+opts.Format)
 	case opts.SeparateFiles:
 		s.exportToFolder(w, r, modelID, req.Params, opts)
 	default:
@@ -358,13 +370,29 @@ func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, modelID 
 	_, _ = w.Write(raw)
 }
 
-// ensureExportDir returns the default export folder for a dialog to start in, made if it is not there yet.
+// ensureExportDir returns the configured export folder, made if it is not there yet.
 func (s *Server) ensureExportDir() string {
 	exportDir := s.cfgStore.Get().ExportDir
 	if exportDir != "" {
 		_ = os.MkdirAll(exportDir, 0o755)
 	}
 	return exportDir
+}
+
+// exportDirect saves an export in the configured export folder without asking.
+func (s *Server) exportDirect(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
+	exportDir := s.ensureExportDir()
+	if exportDir == "" {
+		writeError(w, http.StatusBadRequest, "invalid_export", "No export folder is set. Choose one in Settings → General")
+		return
+	}
+	opts.OutputPath = filepath.Join(exportDir, filename)
+	resp, err := s.worker.ExportToPath(r.Context(), modelID, params, opts)
+	if err != nil {
+		writeExportError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size})
 }
 
 func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {

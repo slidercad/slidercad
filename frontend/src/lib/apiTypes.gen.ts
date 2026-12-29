@@ -319,6 +319,11 @@ export interface ExportRequest {
 	 * or in a zip.
 	 */
 	separate_files?: boolean;
+	/**
+	 * direct saves a single file in the configured export folder without asking where, in the desktop
+	 * app only. It replaces a file of the same name.
+	 */
+	direct?: boolean;
 }
 
 /**
