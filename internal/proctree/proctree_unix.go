@@ -5,8 +5,11 @@ package proctree
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // Tree is a process and everything it started.
@@ -25,18 +28,48 @@ func HideConsole(*exec.Cmd) {}
 // End asks the tree to end, as closing its terminal would, and kills it when the grace period is over.
 // done closes once its process has exited and Close was called.
 func (t *Tree) End(done <-chan struct{}, grace time.Duration) {
+	deadline := time.Now().Add(grace)
 	switch err := syscall.Kill(-t.process.Pid, syscall.SIGHUP); err {
 	case nil:
 		select {
 		case <-done:
-			return
 		case <-time.After(grace):
+			t.Kill()
 		}
 	case syscall.ESRCH:
-		// Nothing is left of it, and its ID may be another's soon.
+		// Nothing is left of its group, and its ID may be another's soon.
 		return
+	default:
+		t.Kill()
 	}
-	t.Kill()
+	t.endJobs(deadline)
+}
+
+// endJobs ends what is left of the session the process led, if it led one, by the deadline. A shell gives
+// each job a group of its own, which signals to the shell's do not reach.
+func (t *Tree) endJobs(deadline time.Time) {
+	signalAll(t.jobs(), syscall.SIGHUP)
+	for time.Now().Before(deadline) {
+		if len(t.jobs()) == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	signalAll(t.jobs(), syscall.SIGKILL)
+}
+
+// jobs returns the processes in the session the process led, without itself.
+func (t *Tree) jobs() []int {
+	return slices.DeleteFunc(processes(), func(id int) bool {
+		session, err := unix.Getsid(id)
+		return err != nil || session != t.process.Pid || id == t.process.Pid
+	})
+}
+
+func signalAll(ids []int, signal syscall.Signal) {
+	for _, id := range ids {
+		_ = syscall.Kill(id, signal)
+	}
 }
 
 // Kill ends the tree at once.
