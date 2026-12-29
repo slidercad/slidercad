@@ -1153,7 +1153,25 @@ describe('StudioState agent skill update badge', () => {
 		const uniform = { '/lug/Bar': 0.15, '/lug/Magnet': 0.15 };
 		expect(setReferenceOpacities).toHaveBeenLastCalledWith(uniform);
 
-		// A rebuild keeps the override, another model does not get it, and coming back finds it again
+		// A rebuild keeps the override (including for parts added later), another model does not get it, and coming back finds it again
+		const expandedShapes = {
+			id: '/lug',
+			parts: [...shapes.parts, { id: '/lug/Bolt', alpha: 1 }],
+		};
+		const expandedIds = [...ids, '/lug/Bolt'];
+		mockApi.renderModel.mockResolvedValueOnce({
+			ok: true,
+			shapes: expandedShapes,
+			reference_part_ids: expandedIds,
+		});
+		await state.triggerRender(false, true);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', expandedShapes, false, expandedIds, {
+			'/lug/Bar': 0.15,
+			'/lug/Magnet': 0.15,
+			'/lug/Bolt': 0.15,
+		});
+		expect(state.referenceOpacity).toEqual({ min: 0.15, max: 0.15 });
+
 		await state.triggerRender(false, true);
 		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, uniform);
 		const other = { ...makeModel('lib/other'), has_preview: true };
@@ -2911,6 +2929,16 @@ describe('StudioState export to slicer', () => {
 		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: {}, parts: ['Jaw'] });
 		await state.triggerRender(false, true);
 		expect(state.canExport).toBe(true);
+
+		// A failed file reload followed by a side-action error keeps exporting disabled.
+		state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }] };
+		mockApi.listModels.mockResolvedValueOnce({ ok: true, models: [makeModel('lib/clamp')] });
+		mockApi.getModel.mockResolvedValueOnce({ ok: false, error: 'reload failed' });
+		await state.handleFileChanged('/lib/clamp.py');
+		expect(state.canExport).toBe(false);
+		mockApi.openInEditor.mockRejectedValueOnce(new Error('editor missing'));
+		await state.openModelInEditor('/lib/clamp.py');
+		expect(state.canExport).toBe(false);
 
 		mockApi.getModel.mockResolvedValue({ ok: false, error: 'cannot import' });
 		await state.selectModel('lib/other');

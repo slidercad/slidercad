@@ -530,9 +530,21 @@ export class StudioState {
 	referencePartIds = $derived(this.referenceParts.map(({ id }) => id));
 	observedHasPreview = $state(false);
 	showReference = $state(true);
-	/** Opacities picked in the Reference menu, by model and then part ID. Kept only until the app closes. */
-	private referenceOpacityOverrides = $state<Record<string, Record<string, number>>>({});
-	private activeReferenceOverrides = $derived(this.referenceOpacityOverrides[this.activeModelId ?? ''] ?? {});
+	/** Opacities picked in the Reference menu, by model: a model-wide override and/or per-part overrides. Kept only until the app closes. */
+	private referenceOpacityOverrides = $state<Record<string, { all?: number; parts: Record<string, number> }>>({});
+	private activeReferenceOverride = $derived(
+		this.referenceOpacityOverrides[this.activeModelId ?? ''] ?? { parts: {} },
+	);
+	/** Overridden opacities resolved for the reference parts currently on screen, by part ID. */
+	private activeReferenceOverrides = $derived.by<Record<string, number>>(() => {
+		const { all, parts } = this.activeReferenceOverride;
+		const resolved: Record<string, number> = {};
+		for (const id of this.referencePartIds) {
+			if (id in parts) resolved[id] = parts[id];
+			else if (all !== undefined) resolved[id] = all;
+		}
+		return resolved;
+	});
 	/** The opacity of each reference part on screen, by part ID. */
 	effectiveReferenceOpacities = $derived<Record<string, number>>(
 		Object.fromEntries(
@@ -548,7 +560,8 @@ export class StudioState {
 	referenceEdgeOpacity = $state(DEFAULT_REFERENCE_EDGE_OPACITY);
 	referenceDisplayCustomized = $derived(
 		isReferenceDisplayCustomized(
-			this.referencePartIds.some((id) => id in this.activeReferenceOverrides),
+			this.activeReferenceOverride.all !== undefined
+				|| this.referencePartIds.some((id) => id in this.activeReferenceOverride.parts),
 			this.showReferenceEdges,
 			this.referenceEdgeOpacity,
 		),
@@ -642,20 +655,24 @@ export class StudioState {
 		}
 	}
 
-	/** Overrides the opacity of all the active model's reference geometry. */
+	/** Overrides the opacity of all the active model's reference geometry, including parts added in later builds. */
 	setReferenceOpacity(opacity: number): void {
-		this.overrideReferenceOpacities(uniformOpacities(this.referencePartIds, clampReferenceOpacity(opacity)));
+		if (!this.activeModelId) return;
+		const clamped = clampReferenceOpacity(opacity);
+		this.referenceOpacityOverrides[this.activeModelId] = { all: clamped, parts: {} };
+		this.viewport?.setReferenceOpacities(uniformOpacities(this.referencePartIds, clamped));
 	}
 
 	/** Overrides the opacity of one of the active model's reference parts. */
 	setReferencePartOpacity(partId: string, opacity: number): void {
-		this.overrideReferenceOpacities({ [partId]: clampReferenceOpacity(opacity) });
-	}
-
-	private overrideReferenceOpacities(opacities: Record<string, number>): void {
 		if (!this.activeModelId) return;
-		this.referenceOpacityOverrides[this.activeModelId] = { ...this.activeReferenceOverrides, ...opacities };
-		this.viewport?.setReferenceOpacities(opacities);
+		const clamped = clampReferenceOpacity(opacity);
+		const prev = this.activeReferenceOverride;
+		this.referenceOpacityOverrides[this.activeModelId] = {
+			...prev,
+			parts: { ...prev.parts, [partId]: clamped },
+		};
+		this.viewport?.setReferenceOpacities({ [partId]: clamped });
 	}
 
 	toggleShowReferenceEdges(): void {
@@ -2476,11 +2493,13 @@ export class StudioState {
 			const resp = await api.getModel(modelId);
 			if (!this.isCurrentModel(modelId)) return;
 			if (!resp.ok || !resp.model) {
+				this.buildFailed = true;
 				this.status = { kind: 'error', ...failureIn(resp, 'Failed to reload model schema') };
 				return;
 			}
 			if (resp.model.parse_error) {
 				this.activeModel = resp.model;
+				this.buildFailed = true;
 				this.status = { kind: 'error', ...failureIn(resp, resp.model.parse_error) };
 				return;
 			}
@@ -2512,7 +2531,10 @@ export class StudioState {
 
 			await this.triggerRender(false, true);
 		} catch (err) {
-			if (this.isCurrentModel(modelId)) this.status = { kind: 'error', ...failureOf(err) };
+			if (this.isCurrentModel(modelId)) {
+				this.buildFailed = true;
+				this.status = { kind: 'error', ...failureOf(err) };
+			}
 		}
 	}
 
