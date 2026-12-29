@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { commandMessage, inputMessage, readMessage } from './agentStream';
+import { commandMessage, inputMessage, readMessage } from './terminalStream';
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-describe('agent messages', () => {
+describe('stream messages', () => {
 	it('say what they are in their first byte, as Go reads them', () => {
 		expect(text(inputMessage('é\r'))).toBe('ié\r');
 		expect([...inputMessage(Uint8Array.of(27, 200))]).toEqual([105, 27, 200]);

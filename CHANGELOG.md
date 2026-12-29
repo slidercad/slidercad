@@ -8,6 +8,21 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **A Terminal pane, for the odd job without leaving SliderCAD.** It runs your own shell (`$SHELL` on Linux and macOS, PowerShell on Windows) in the open model's library, with `slidercad-cli` on its `PATH`. It stays collapsed, and nothing starts, until you open it from the dock or with `Ctrl+5` (`⌘5` on macOS). Desktop app only.
+- **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
+
+### Changed
+
+- **The status bar runs along the whole bottom of the window**, below the dock and the panes, and the top and bottom bars are slightly slimmer. The details of an error or warning stay in the 3D view, and the **Reference** controls are now a small overlay there.
+- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped share a frame, icons light up when pointed at or focused, **Settings** too, and their tooltips say whether a click hides or shows the pane.
+- **New built-in layouts.** **Default** has the Explorer at the left, and at the right the parameters above the AI Agent and README. **Left Sidebar** has everything but the AI Agent in one column, and **AI Focus** (desktop app only) adds the AI Agent at the right. The AI Agent pane also starts narrower.
+
+### Fixed
+
+- **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

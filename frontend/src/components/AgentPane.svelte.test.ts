@@ -1,16 +1,17 @@
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentCommand, AgentListener } from '../lib/agentStream';
+import type { AgentCommand } from '../lib/agentSession.svelte';
+import type { SharedCommand, StreamListener } from '../lib/terminalStream';
 import type { AgentState } from '../lib/types';
 
 const { sent, page } = vi.hoisted(() => {
 	// Only the desktop app's window has this pane, which is settled as the modules load.
 	Object.assign(globalThis, { chrome: { webview: { postMessage: () => {} } } });
-	return { sent: [] as AgentCommand[], page: {} as { listener?: AgentListener } };
+	return { sent: [] as (AgentCommand | SharedCommand)[], page: {} as { listener?: StreamListener<AgentState> } };
 });
 
-vi.mock('../lib/agentStream', () => ({
-	connectToAgent: (listener: AgentListener) => {
+vi.mock('../lib/terminalStream', () => ({
+	connectToStream: (_name: string, listener: StreamListener<AgentState>) => {
 		page.listener = listener;
 		return { input: () => {}, command: (command: AgentCommand) => sent.push(command), close: () => {} };
 	},
@@ -151,7 +152,7 @@ describe('AgentPane', () => {
 	it('starts the first session in the library picked', async () => {
 		studio.config = { ...studio.config, libraries: [mine, { id: 'work', name: 'Work', path: '/work' }] };
 		receive({});
-		const libraries = document.querySelector<HTMLSelectElement>('.agent-start select')!;
+		const libraries = document.querySelector<HTMLSelectElement>('.terminal-start select')!;
 		expect(libraries.value).toBe('mine');
 		libraries.value = 'work';
 		libraries.dispatchEvent(new Event('change', { bubbles: true }));
@@ -249,13 +250,13 @@ describe('AgentPane', () => {
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', continue: false }]);
 
 		receive({ session: { ...session, id: 1 } });
-		expect(document.querySelector('.agent-terminal--failed')).toBeNull();
+		expect(document.querySelector('.pty-terminal--failed')).toBeNull();
 		button('End session')!.click();
 		expect(sent[1]).toEqual({ type: 'stop' });
 		receive({ session: { ...session, id: 1, running: false, exit_code: 2 } });
 		expect(text()).toContain('Claude Code ended with an error (code 2).');
 		expect(button('End session')).toBeUndefined();
-		expect(document.querySelector('.agent-terminal--failed')).not.toBeNull();
+		expect(document.querySelector('.pty-terminal--failed')).not.toBeNull();
 		expect(menu()).not.toContain('Session');
 		expect(button('New Session')).toBeDefined();
 		button('Resume Last Session')!.click();
@@ -265,7 +266,7 @@ describe('AgentPane', () => {
 
 	it('offers to go on in place of the terminal, with no warning, once the user has ended the agent', () => {
 		receive({ session: { ...session, running: false, stopped: true, exit_code: 129 } });
-		const next = document.querySelector('.agent-start')!;
+		const next = document.querySelector('.terminal-start')!;
 		expect(next.textContent).toContain('Claude Code has ended.');
 		expect([...next.querySelectorAll('button')].map((each) => each.textContent!.trim())).toEqual([
 			'Resume Last Session',
@@ -273,7 +274,7 @@ describe('AgentPane', () => {
 		]);
 		expect(document.querySelector('#agent-pane .alert')).toBeNull();
 		// Shown, it would lie over the buttons and take their clicks.
-		expect(document.querySelector('.agent-terminal--idle')).not.toBeNull();
+		expect(document.querySelector('.pty-terminal--idle')).not.toBeNull();
 		receive({ session: { ...session, can_continue: false, running: false } });
 		expect(button('Resume Last Session')).toBeUndefined();
 		expect(button('New Session')).toBeDefined();

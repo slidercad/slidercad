@@ -1,15 +1,16 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentListener } from '../lib/agentStream';
+import type { StreamListener } from '../lib/terminalStream';
+import type { AgentState } from '../lib/types';
 
 const { input, copied, page } = vi.hoisted(() => {
 	// Only the desktop app's window has this pane, which is settled as the modules load.
 	Object.assign(globalThis, { chrome: { webview: { postMessage: () => {} } } });
-	return { input: [] as unknown[], copied: [] as string[], page: {} as { listener?: AgentListener } };
+	return { input: [] as unknown[], copied: [] as string[], page: {} as { listener?: StreamListener<AgentState> } };
 });
 
-vi.mock('../lib/agentStream', () => ({
-	connectToAgent: (listener: AgentListener) => {
+vi.mock('../lib/terminalStream', () => ({
+	connectToStream: (_name: string, listener: StreamListener<AgentState>) => {
 		page.listener = listener;
 		return { input: (data: unknown) => input.push(data), command: () => {}, close: () => {} };
 	},
@@ -116,7 +117,7 @@ describe('AgentTerminal', () => {
 		flushSync();
 		const { linkHandler } = (open.mock.contexts[0] as Terminal).options;
 		const range = { start: { x: 1, y: 1 }, end: { x: 2, y: 1 } };
-		const screen = document.querySelector<HTMLElement>('.agent-terminal__screen')!;
+		const screen = document.querySelector<HTMLElement>('.pty-terminal__screen')!;
 		linkHandler!.hover!(new MouseEvent('mousemove'), 'https://example.com/', range);
 		expect(screen.title).toBe('https://example.com/');
 		linkHandler!.leave!(new MouseEvent('mousemove'), 'https://example.com/', range);

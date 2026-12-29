@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { flip } from 'svelte/animate';
-	import { agentSession } from '../lib/agentSession.svelte';
 	import { PANES, sum, type PaneId } from '../lib/layout';
 	import { PANE_ICONS } from '../lib/paneIcons';
 	import { slideDuration } from '../lib/paneMotion';
+	import { hasNotice } from '../lib/paneNotices';
 	import NoticeDot from './NoticeDot.svelte';
 
 	/**
@@ -79,7 +79,7 @@
 			<span class="nav-pane__tab-label truncate">
 				{PANES[tab].title}
 			</span>
-			{#if tab === 'agent' && agentSession.unseen}
+			{#if hasNotice(tab)}
 				<NoticeDot tone="info" />
 			{/if}
 		</button>

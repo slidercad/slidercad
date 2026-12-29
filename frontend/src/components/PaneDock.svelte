@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
 	import { flip } from 'svelte/animate';
-	import { agentSession } from '../lib/agentSession.svelte';
 	import { PANE_IDS, PANES, type PaneId } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { withPaneShortcut } from '../lib/paneHints';
 	import { PANE_ICONS } from '../lib/paneIcons';
 	import { slideDuration } from '../lib/paneMotion';
+	import { hasNotice } from '../lib/paneNotices';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucideSettings from '~icons/lucide/settings';
@@ -93,7 +93,7 @@
 						if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane], { byIcon: true });
 					}}
 				>
-					{#if pane === 'agent' && agentSession.unseen}
+					{#if hasNotice(pane)}
 						<NoticeDot tone="info" />
 					{/if}
 				</IconButton>

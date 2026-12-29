@@ -6,7 +6,7 @@
 
 import { inDesktopWindow } from './desktopWindow';
 
-export type PaneId = 'explorer' | 'params' | 'readme' | 'agent';
+export type PaneId = 'explorer' | 'params' | 'readme' | 'agent' | 'terminal';
 
 export interface Slot {
 	/** Shown as tabs, in this order, when there are several. */
@@ -54,10 +54,16 @@ export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
 	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
 	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 1 },
 	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 420, headerButtons: 1 },
+	terminal: { title: 'Terminal', noun: 'terminal', digit: '5', minWidth: 340, width: 420, headerButtons: 1 },
 };
 
-/** The panes this window has. The AI agent runs programs, so only the desktop app has it, never a browser. */
-export const PANE_IDS = (Object.keys(PANES) as PaneId[]).filter((pane) => pane !== 'agent' || inDesktopWindow());
+/** Those with a terminal. They run programs, so only the desktop app has them, never a browser. */
+const TERMINAL_PANES: readonly PaneId[] = ['agent', 'terminal'];
+
+/** The panes this window has. */
+export const PANE_IDS = (Object.keys(PANES) as PaneId[]).filter(
+	(pane) => !TERMINAL_PANES.includes(pane) || inDesktopWindow(),
+);
 
 /**
  * What a slot with several tabs asks for, whichever panes they are, so putting them in another order
@@ -68,6 +74,7 @@ const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
 	2: { minWidth: 220, width: 320 },
 	3: { minWidth: 256, width: 320 },
 	4: { minWidth: 292, width: 320 },
+	5: { minWidth: 328, width: 328 },
 };
 
 /** What the button that hides a section takes in its header, which it has when its column has other slots. */
@@ -201,11 +208,12 @@ export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'm
 	return Math.max(...slots.map((slot) => slotWidth(slot, size, extra)));
 }
 
-/** Text in a terminal does not wrap well, so the AI agent asks for its own width whatever its tabs are. */
+/** Text in a terminal does not wrap well, so a pane with one asks for its own width whatever its tabs are. */
 function slotWidth({ panes }: Slot, size: 'width' | 'minWidth', tabsExtra: number): number {
 	const tabs = TABS_WIDTH[panes.length];
 	const width = tabs ? tabs[size] + tabsExtra : PANES[panes[0]][size];
-	return panes.includes('agent') ? Math.max(width, PANES.agent[size]) : width;
+	const terminals = panes.filter((pane) => TERMINAL_PANES.includes(pane));
+	return Math.max(width, ...terminals.map((pane) => PANES[pane][size]));
 }
 
 export function sum(values: number[]): number {

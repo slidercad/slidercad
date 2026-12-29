@@ -20,7 +20,7 @@
 	<ToolbarButton label="Look for Agents" quiet onclick={() => agentSession.lookAgain()} />
 {/snippet}
 
-<div class="agent-start">
+<div class="terminal-start">
 	{#if agentSession.looking || agentSession.starting}
 		<div class="flex items-center gap-2" role="status">
 			<span class="loading loading-xs loading-spinner text-primary-text"></span>
@@ -37,7 +37,7 @@
 		<p>Add a library first. The agent works in its folder.</p>
 	{:else}
 		{#if libraries.length > 1}
-			<label class="agent-start__library">
+			<label class="terminal-start__library">
 				<span>Start your AI agent in</span>
 				<select
 					value={library.id}
@@ -52,7 +52,7 @@
 		{:else}
 			<p>Start your AI agent in <strong>{library.name || library.id}</strong>.</p>
 		{/if}
-		<ul class="agent-start__buttons">
+		<ul class="terminal-start__buttons">
 			{#each agents as agent (agent.id)}
 				<li>
 					<ToolbarButton

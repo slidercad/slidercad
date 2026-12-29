@@ -25,6 +25,7 @@
 	import SettingsModal from './components/SettingsModal.svelte';
 	import Splitter from './components/Splitter.svelte';
 	import StatusBar from './components/StatusBar.svelte';
+	import TerminalPane from './components/TerminalPane.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { reportOpenModel } from './lib/api';
@@ -119,7 +120,7 @@
 			return;
 		}
 
-		// Shows a pane or collapses it (Ctrl+1 to Ctrl+4). In a browser the keys switch between its own tabs.
+		// Shows a pane or collapses it (Ctrl+1 to Ctrl+5). In a browser the keys switch between its own tabs.
 		const pane = studio.hasDesktop ? paneForKey(e) : undefined;
 		if (pane) {
 			e.preventDefault();
@@ -268,6 +269,9 @@
 			{/if}
 			{#if PANE_IDS.includes('agent')}
 				<AgentPane />
+			{/if}
+			{#if PANE_IDS.includes('terminal')}
+				<TerminalPane />
 			{/if}
 			<div class="workspace-viewport" style={placementStyle(grid.viewport)}>
 				<CadViewport />

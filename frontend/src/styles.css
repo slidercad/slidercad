@@ -686,7 +686,7 @@ dialog.studio-dialog {
 		--list-item-active-hover-bg: color-mix(in oklab, var(--color-primary) 24%, transparent);
 		--list-item-active-ancestor-bg: transparent;
 
-		/* The AI agent's terminal. Its colours are the theme's text roles, so they are legible on its panes. */
+		/* A pane's terminal. Its colours are the theme's text roles, so they are legible on its panes. */
 		--terminal-bg: var(--color-base-100);
 		--terminal-color: var(--color-base-content);
 		--terminal-cursor-color: var(--color-base-content);
@@ -712,8 +712,8 @@ dialog.studio-dialog {
 		--terminal-bright-magenta: color-mix(in oklab, var(--terminal-magenta) 80%, var(--color-base-content));
 		--terminal-bright-cyan: color-mix(in oklab, var(--terminal-cyan) 80%, var(--color-base-content));
 		--terminal-bright-white: var(--color-base-content);
-		/* What is above and in place of it: the agent's name and buttons, and the list to start one from */
-		--agent-toolbar-gap: calc(var(--spacing) * 2);
+		/* What is above and in place of it: the program's name and menus, and what starts one */
+		--terminal-toolbar-gap: calc(var(--spacing) * 2);
 		--agent-picker-font-size: var(--text-xs);
 		--agent-picker-gap: calc(var(--spacing) * 1.5);
 		--agent-picker-pad: var(--spacing);
@@ -727,10 +727,10 @@ dialog.studio-dialog {
 		--agent-request-radius: var(--radius-field);
 		--agent-request-line-height: var(--leading-relaxed);
 		--agent-request-border-color: var(--pane-line-color);
-		--agent-start-font-size: var(--text-xs);
-		--agent-start-gap: calc(var(--spacing) * 3);
-		--agent-start-row-gap: calc(var(--spacing) * 2);
-		--agent-start-max-width: calc(var(--spacing) * 96);
+		--terminal-start-font-size: var(--text-xs);
+		--terminal-start-gap: calc(var(--spacing) * 3);
+		--terminal-start-row-gap: calc(var(--spacing) * 2);
+		--terminal-start-max-width: calc(var(--spacing) * 96);
 
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
@@ -2150,7 +2150,7 @@ dialog.studio-dialog {
 	}
 
 	/* A terminal is as tall as it can be, whatever is in it. */
-	.workspace--cards .workspace-pane__content:has(> .agent-terminal) {
+	.workspace--cards .workspace-pane__content:has(> .pty-terminal) {
 		flex: 1;
 	}
 
@@ -2930,8 +2930,8 @@ dialog.studio-dialog {
 		visibility: hidden;
 	}
 
-	/* The AI Agent pane's body: the terminal, and over it what starts a session, before the first and after one. */
-	.agent-terminal {
+	/* The body of a pane with a terminal, and over that what starts a session, before the first and after one. */
+	.pty-terminal {
 		position: relative;
 		flex: 1;
 		min-height: 0;
@@ -2939,7 +2939,7 @@ dialog.studio-dialog {
 	}
 
 	/* The terminal measures this element, so the space around it is the parent's. */
-	.agent-terminal__screen {
+	.pty-terminal__screen {
 		position: absolute;
 		inset: var(--terminal-pad) 0 var(--terminal-pad) var(--terminal-pad);
 		overflow: hidden;
@@ -2947,37 +2947,37 @@ dialog.studio-dialog {
 		font-size: var(--terminal-font-size);
 	}
 
-	/* What an agent that failed left there, which may be a prompt that looks as if it still ran. */
-	.agent-terminal--failed .agent-terminal__screen {
+	/* What a program that failed left there, which may be a prompt that looks as if it still ran. */
+	.pty-terminal--failed .pty-terminal__screen {
 		opacity: var(--terminal-failed-opacity);
 	}
 
-	.agent-terminal--idle .agent-terminal__screen {
+	.pty-terminal--idle .pty-terminal__screen {
 		visibility: hidden;
 	}
 
-	.agent-start {
+	.terminal-start {
 		position: absolute;
 		inset: 0;
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: var(--agent-start-gap);
+		gap: var(--terminal-start-gap);
 		overflow-y: auto;
 		padding: var(--nav-pane-pad-y) var(--nav-pane-gutter);
-		font-size: var(--agent-start-font-size);
+		font-size: var(--terminal-start-font-size);
 	}
 
-	.agent-start > * {
-		max-width: var(--agent-start-max-width);
+	.terminal-start > * {
+		max-width: var(--terminal-start-max-width);
 	}
 
-	.agent-start__library,
-	.agent-start__buttons {
+	.terminal-start__library,
+	.terminal-start__buttons {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--agent-start-row-gap);
+		gap: var(--terminal-start-row-gap);
 	}
 
 	.agent-request {
@@ -2991,9 +2991,9 @@ dialog.studio-dialog {
 		overflow-wrap: anywhere;
 	}
 
-	.agent-toolbar {
+	.terminal-toolbar {
 		display: flex;
-		gap: var(--agent-toolbar-gap);
+		gap: var(--terminal-toolbar-gap);
 		/* The first icon starts on the gutter, like the title above it. */
 		margin-inline-start: calc(-1 * var(--agent-picker-pad));
 	}
