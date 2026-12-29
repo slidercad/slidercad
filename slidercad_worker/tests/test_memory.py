@@ -103,16 +103,22 @@ def test_trim_never_raises(open_library: Any, monkeypatch: pytest.MonkeyPatch) -
     memory.trim_process_heap()
 
 
-def test_every_few_builds_reclaim_everything(calls: list[str]) -> None:
-    for count in range(1, memory.FULL_GC_INTERVAL + 2):
+def test_every_build_collects_and_every_few_trim(calls: list[str]) -> None:
+    for count in range(1, memory.TRIM_INTERVAL + 2):
         memory.reclaim_after_build(count)
-    assert calls == ["gc0"] * (memory.FULL_GC_INTERVAL - 1) + ["gc2", "trim", "gc0"]
+    assert calls == ["gc2"] * memory.TRIM_INTERVAL + ["trim", "gc2"]
 
 
-def test_the_interval_can_be_set_and_no_builds_is_not_a_full_one(calls: list[str]) -> None:
-    memory.reclaim_after_build(0, full_interval=2)
-    memory.reclaim_after_build(2, full_interval=2)
-    assert calls == ["gc0", "gc2", "trim"]
+def test_the_trim_interval_can_be_set_and_no_builds_do_not_trim(calls: list[str]) -> None:
+    memory.reclaim_after_build(0, trim_interval=2)
+    memory.reclaim_after_build(2, trim_interval=2)
+    assert calls == ["gc2", "gc2", "trim"]
+
+
+def test_freezing_collects_first_so_no_garbage_is_kept(calls: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gc, "freeze", lambda: calls.append("freeze"))
+    memory.freeze_imported_stack()
+    assert calls == ["gc2", "freeze"]
 
 
 def test_reclaim_full(calls: list[str], ocp_cache: dict[str, str]) -> None:
@@ -164,11 +170,76 @@ def test_builds_and_reloads_reclaim_memory(
     assert full == [True]
 
 
+# Keeps a weak reference to each part it makes. A part refers to itself, as build123d's shapes do.
+CYCLIC_MODEL = """
+import weakref
+
+made = []
+
+class Part:
+    def __init__(self):
+        self.itself = self
+        made.append(weakref.ref(self))
+
+def create(size: float = 4.0):
+    part = Part()
+    if size < 0:
+        raise ValueError("too small")
+    return part
+"""
+
+
+@pytest.fixture
+def no_automatic_gc() -> Iterator[None]:
+    """Leave only the collections the worker asks for, so that Python's own cannot hide a missing one."""
+    gc.disable()
+    yield
+    gc.enable()
+
+
+def _alive(state: WorkerState) -> list[bool]:
+    return [ref() is not None for ref in state.loaded_modules["lib/block"].made]
+
+
+def test_a_replaced_result_is_freed_by_the_very_next_build(
+    tmp_path: Path, cad_available: None, no_automatic_gc: None
+) -> None:
+    state = _library(tmp_path, CYCLIC_MODEL)
+    state.build_shape("lib/block", {"size": 1.0})
+    assert _alive(state) == [True]
+    state.build_shape("lib/block", {"size": 2.0})
+    assert _alive(state) == [False, True]
+
+
+def test_failed_builds_are_counted_and_freed(
+    tmp_path: Path, cad_available: None, no_automatic_gc: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counts: list[int] = []
+    reclaim = memory.reclaim_after_build
+
+    def counting_reclaim(build_count: int) -> None:
+        counts.append(build_count)
+        reclaim(build_count)
+
+    monkeypatch.setattr(memory, "reclaim_after_build", counting_reclaim)
+    state = _library(tmp_path, CYCLIC_MODEL)
+    for size in (-1.0, -2.0):
+        with pytest.raises(ValueError, match="too small"):
+            state.build_shape("lib/block", {"size": size})
+    assert counts == [1, 2]
+    assert _alive(state)[0] is False
+
+    state.build_shape("lib/block", {"size": 1.0})
+    assert counts == [1, 2, 3]
+    assert _alive(state) == [False, False, True]
+
+
 @pytest.mark.cad
 def test_real_renders_leave_the_tessellator_cache_empty(tmp_path: Path) -> None:
     pytest.importorskip("build123d")
     tessellator = pytest.importorskip("ocp_tessellate.tessellator")
     cad_warmup.wait()
+    assert gc.get_freeze_count() > 0  # so that collecting on every build stays cheap
     state = _library(
         tmp_path, "from build123d import Box\ndef create(size: float = 4.0):\n    return Box(size, 2, 2)\n"
     )

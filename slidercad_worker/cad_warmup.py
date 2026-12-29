@@ -9,6 +9,8 @@ from __future__ import annotations
 import threading
 from importlib import metadata as importlib_metadata
 
+from . import memory
+
 # Warmed up on a background thread right after the HTTP server prints READY,
 # so directory discovery (GET /models) returns immediately without blocking on
 # OpenCASCADE / build123d DLL imports.
@@ -45,6 +47,8 @@ def _import_cad_stack() -> None:
     except Exception:
         HAS_OCP_TESSELLATE = False
 
+    if HAS_BUILD123D:
+        memory.freeze_imported_stack()
     _DONE.set()
 
 

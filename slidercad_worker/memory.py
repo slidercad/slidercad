@@ -9,8 +9,17 @@ import gc
 import sys
 from collections.abc import Callable
 
-# A full collection and heap trim takes far longer than a young one, so only every so many builds.
-FULL_GC_INTERVAL = 5
+# Trimming is only worth its few milliseconds once some freed heap has built up.
+TRIM_INTERVAL = 5
+
+
+def freeze_imported_stack() -> None:
+    """Leave what is loaded now out of later collections. Call it once, after importing build123d.
+
+    The CAD stack is never unloaded, and going through it is nearly all a full collection costs.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 def clear_ocp_tessellate_cache() -> None:
@@ -41,17 +50,16 @@ def trim_process_heap() -> None:
             malloc_trim(0)
 
 
-def reclaim_after_build(build_count: int, *, full_interval: int = FULL_GC_INTERVAL) -> None:
+def reclaim_after_build(build_count: int, *, trim_interval: int = TRIM_INTERVAL) -> None:
     """Free the shapes that finished builds left behind; `build_count` includes the latest build.
 
     build123d's shapes hold reference cycles, which only the garbage collector frees. It counts
     Python objects and not the large OCCT shapes behind them, so left alone it runs far too rarely.
+    The collection is a full one, as a replaced result has already outlived the one after its own build.
     """
-    if build_count > 0 and build_count % full_interval == 0:
-        gc.collect()
+    gc.collect()
+    if build_count > 0 and build_count % trim_interval == 0:
         trim_process_heap()
-    else:
-        gc.collect(0)
 
 
 def reclaim_full() -> None:

@@ -705,37 +705,40 @@ class WorkerState:
                 raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
             meta, module = self.load_model_module(model_id)
-            params_obj: Any = None
+            try:
+                params_obj: Any = None
 
-            if meta.get("parametric") is False:
-                # A plain script already ran when it was imported; pick out what it showed.
-                t0 = time.perf_counter()
-                result = model_loader.extract_script_geometry(
-                    module,
-                    self._script_captures.get(model_id, []),
-                    self._script_ref_captures.get(model_id, []),
-                )
-                build_ms = (time.perf_counter() - t0) * 1000.0
-                export_stem = export.filename_stem(meta, module, None, params_dict)
-            else:
-                params_cls, func = model_loader.resolve_entrypoints(meta, module)
-                t0 = time.perf_counter()
-                with model_loader.running(meta, self.libraries):
-                    result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
-                build_ms = (time.perf_counter() - t0) * 1000.0
-                export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
+                if meta.get("parametric") is False:
+                    # A plain script already ran when it was imported; pick out what it showed.
+                    t0 = time.perf_counter()
+                    result = model_loader.extract_script_geometry(
+                        module,
+                        self._script_captures.get(model_id, []),
+                        self._script_ref_captures.get(model_id, []),
+                    )
+                    build_ms = (time.perf_counter() - t0) * 1000.0
+                    export_stem = export.filename_stem(meta, module, None, params_dict)
+                else:
+                    params_cls, func = model_loader.resolve_entrypoints(meta, module)
+                    t0 = time.perf_counter()
+                    with model_loader.running(meta, self.libraries):
+                        result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
+                    build_ms = (time.perf_counter() - t0) * 1000.0
+                    export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
 
-            self.last_build = {
-                "model_id": model_id,
-                "params_json": json.dumps(params_dict, sort_keys=True),
-                "result": result,
-                "params_obj": params_obj,
-                "meta": meta,
-                "export_filename": export_stem,
-            }
-            self._build_count += 1
-            memory.reclaim_after_build(self._build_count)
-            return meta, result, build_ms, export_stem
+                self.last_build = {
+                    "model_id": model_id,
+                    "params_json": json.dumps(params_dict, sort_keys=True),
+                    "result": result,
+                    "params_obj": params_obj,
+                    "meta": meta,
+                    "export_filename": export_stem,
+                }
+                return meta, result, build_ms, export_stem
+            finally:
+                # A build that failed leaves shapes behind too.
+                self._build_count += 1
+                memory.reclaim_after_build(self._build_count)
 
     def _assembled(self, model_id: str, params_dict: dict[str, Any]) -> tuple[Any, float, str]:
         """What the model builds with `params_dict`: (result, build_ms, export_stem).
