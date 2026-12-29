@@ -8,6 +8,23 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Added
+
+- **Open in Slicer, in one click.** The new **Slicer** button beside **Export…** writes a temporary export to SliderCAD's pruned cache folder and opens it directly in your slicer, without touching your export folder or showing a Save dialog. It takes the Export Layout on screen, or the first one when you are looking at the assembled parts. The Export dialog has **Open in Slicer** too, for the parts, format and quality chosen there. Desktop app only.
+- **Each model remembers its export format and mesh quality.** The quality in **Settings → General** is now only the starting point for models you have not changed it for.
+- **An opacity slider for each reference part**, in the Reference menu of a model that has several.
+
+### Changed
+
+- **Exports are `.3mf` unless you choose otherwise**, in place of `.stl`. A `.3mf` keeps the parts separate and named, and its size in mm. If you picked a format in an earlier version, that one stays.
+- **A simpler Export dialog.** Compact single-line dropdowns and a plain parts checklist take the place of the stacked cards.
+- **The Export Layout switcher in the 3D view is slimmer and lets the model show through**, and marks the layout on screen more clearly.
+- **The eye in the status bar shows and hides reference geometry at once.** **Reference** beside it opens the options.
+
+### Fixed
+
+- **Export works again right after an export failed or a program did not open**, without rebuilding the model first.
+
 ## [0.16.0] - 2026-12-28
 
 **Upgrading from 0.15.** Model files change in this release. Your settings, libraries and presets carry over, but a model, component or spec of your own needs a few names changed before its sliders come back. SliderCAD shows what to write above the parameters of each file, `slidercad-cli check <folder>` lists it for a whole library, and your AI agent can do it for you once its skill is up to date. In each file:

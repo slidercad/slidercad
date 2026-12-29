@@ -72,7 +72,7 @@ describe('StudioState', () => {
 
 		state.attachViewport(fakeViewport);
 		expect(state.hasMesh).toBe(true);
-		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], null);
+		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], {});
 	});
 
 	it('clears viewport and resets hasMesh on clearActiveModel and selectModel failure', async () => {
@@ -1145,23 +1145,42 @@ describe('StudioState agent skill update badge', () => {
 		const ids = ['/lug/Bar', '/lug/Magnet'];
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes, reference_part_ids: ids });
 		await state.selectModel('lib/lug');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, null);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, {});
 		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 1 });
 
 		state.setReferenceOpacity(0.15);
 		expect(state.referenceOpacity).toEqual({ min: 0.15, max: 0.15 });
-		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Bar': 0.15, '/lug/Magnet': 0.15 });
+		const uniform = { '/lug/Bar': 0.15, '/lug/Magnet': 0.15 };
+		expect(setReferenceOpacities).toHaveBeenLastCalledWith(uniform);
 
-		// A rebuild keeps the override, another model does not get it, and coming back finds it again
+		// A rebuild keeps the override (including for parts added later), another model does not get it, and coming back finds it again
+		const expandedShapes = {
+			id: '/lug',
+			parts: [...shapes.parts, { id: '/lug/Bolt', alpha: 1 }],
+		};
+		const expandedIds = [...ids, '/lug/Bolt'];
+		mockApi.renderModel.mockResolvedValueOnce({
+			ok: true,
+			shapes: expandedShapes,
+			reference_part_ids: expandedIds,
+		});
 		await state.triggerRender(false, true);
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, 0.15);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', expandedShapes, false, expandedIds, {
+			'/lug/Bar': 0.15,
+			'/lug/Magnet': 0.15,
+			'/lug/Bolt': 0.15,
+		});
+		expect(state.referenceOpacity).toEqual({ min: 0.15, max: 0.15 });
+
+		await state.triggerRender(false, true);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, uniform);
 		const other = { ...makeModel('lib/other'), has_preview: true };
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(other, 20));
 		await state.selectModel('lib/other');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, null);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, {});
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
 		await state.selectModel('lib/lug');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, 0.15);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, uniform);
 
 		state.setReferenceEdgeOpacity(0.1);
 		expect(state.referenceEdgeOpacity).toBe(0.1);
@@ -1175,6 +1194,17 @@ describe('StudioState agent skill update badge', () => {
 		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Bar': 0.25, '/lug/Magnet': 1 });
 		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(ids, 0.2);
 		expect(setReferenceEdges).toHaveBeenLastCalledWith(ids, true);
+
+		// One part on its own, on top of the model's opacity for the others
+		state.setReferencePartOpacity('/lug/Magnet', 0.601);
+		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Magnet': 0.6 });
+		expect(state.effectiveReferenceOpacities).toEqual({ '/lug/Bar': 0.25, '/lug/Magnet': 0.6 });
+		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 0.6 });
+		expect(state.referenceDisplayCustomized).toBe(true);
+		await state.triggerRender(false, true);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, { '/lug/Magnet': 0.6 });
+		state.resetReferenceDisplay();
+		expect(state.referenceDisplayCustomized).toBe(false);
 	});
 });
 
@@ -2722,6 +2752,263 @@ describe('StudioState export layouts', () => {
 		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: false, path: '/out/clamp.stl', size: 10 });
 		await state.exportActiveModel('stl');
 		expect([state.lastExportPath, state.lastExportIsDir]).toEqual(['/out/clamp.stl', false]);
+	});
+});
+
+describe('StudioState export to slicer', () => {
+	let state: StudioState;
+	const layouts = [
+		{ key: 'print_flat', label: '3D print', description: '', arrange: true },
+		{ key: 'mill_back', label: 'Mill', description: '', arrange: false },
+	];
+	const sent = () => {
+		const [modelId, , format, , options] = mockApi.exportModel.mock.lastCall!;
+		return { modelId, format, options };
+	};
+
+	async function open(detail: Partial<ModelDetailResponse> = {}) {
+		mockApi.getModel.mockResolvedValue({ ...makeDetail(makeModel('lib/clamp'), 20), ...detail });
+		await state.selectModel('lib/clamp');
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		localStorage.clear();
+		state = new StudioState();
+		state.hasDesktop = true;
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: {}, export_filename: 'clamp_20' });
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 10 });
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+	});
+
+	afterEach(() => state.destroy());
+
+	it('needs the desktop app and an open model', async () => {
+		expect((await state.exportToSlicer()).ok).toBe(false);
+		await open();
+		state.hasDesktop = false;
+		expect(await state.exportToSlicer()).toEqual({
+			ok: false,
+			error: 'Direct slicer export is only available in the desktop app.',
+		});
+		expect(mockApi.exportModel).not.toHaveBeenCalled();
+	});
+
+	it('exports the first layout as the model was last exported, and opens it', async () => {
+		localStorage.setItem(
+			'slidercad-export-model-prefs',
+			JSON.stringify({ 'lib/clamp': { format: 'stl', quality: 'custom', linearDeflection: 0.02 } }),
+		);
+		await open({ layouts });
+		expect(await state.exportToSlicer()).toEqual({
+			ok: true,
+			path: '/out/clamp.3mf',
+			size: 10,
+			openedInSlicer: true,
+		});
+		expect(sent()).toEqual({
+			modelId: 'lib/clamp',
+			format: 'stl',
+			options: {
+				quality: 'custom',
+				linear_deflection: 0.02,
+				angular_deflection: 0.1,
+				layout: 'print_flat',
+				filename: undefined,
+				direct: true,
+			},
+		});
+		expect(mockApi.openInSlicer).toHaveBeenCalledWith('/out/clamp.3mf');
+		expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
+		expect([state.lastExportPath, state.exporting]).toEqual(['/out/clamp.3mf', false]);
+
+		state.selectLayout('mill_back');
+		await state.exportToSlicer();
+		expect(sent().options).toMatchObject({ layout: 'mill_back' });
+	});
+
+	it('uses a typed name only for the layout it was typed for', async () => {
+		await open();
+		state.setExportFilename('mine');
+		await state.exportToSlicer();
+		expect(sent()).toMatchObject({ format: '3mf', options: { filename: 'mine', quality: 'standard' } });
+
+		await open({ layouts });
+		state.setExportFilename('mine');
+		await state.exportToSlicer();
+		expect(sent().options.filename).toBeUndefined();
+	});
+
+	it('takes what the dialog chose, also the assembled parts', async () => {
+		await open({ layouts });
+		await state.exportToSlicer({
+			format: 'step',
+			quality: 'standard',
+			layout: '',
+			parts: ['Jaw'],
+			filename: 'jaw',
+		});
+		expect(sent()).toMatchObject({ format: 'step', options: { parts: ['Jaw'], filename: 'jaw' } });
+		expect(sent().options.layout).toBeUndefined();
+	});
+
+	it('reports a failed export and opens nothing', async () => {
+		await open();
+		mockApi.exportModel.mockResolvedValueOnce({ ok: false, error: 'Geometry invalid' });
+		expect(await state.exportToSlicer()).toMatchObject({ ok: false, error: 'Geometry invalid' });
+		expect(state.status).toMatchObject({ kind: 'error', action: 'Export failed' });
+		mockApi.exportModel.mockRejectedValueOnce(new Error('offline'));
+		expect(await state.exportToSlicer()).toMatchObject({ ok: false, error: 'offline' });
+		expect(mockApi.openInSlicer).not.toHaveBeenCalled();
+		expect(state.exporting).toBe(false);
+	});
+
+	it('keeps the file when the slicer does not open, and says what to set', async () => {
+		await open();
+		mockApi.openInSlicer.mockRejectedValue(new Error('no such program'));
+		const result = await state.exportToSlicer();
+		expect(result).toMatchObject({ ok: true, path: '/out/clamp.3mf', openedInSlicer: false });
+		expect(result.slicerError).toContain('no such program');
+		expect(result.slicerError).toContain('Settings → General');
+		expect(state.status).toEqual({
+			kind: 'error',
+			action: "Exported, but couldn't open slicer",
+			error: result.slicerError,
+		});
+		expect(state.lastExportPath).toBe('/out/clamp.3mf');
+
+		// With a command set, that is not what is missing.
+		state.config = { ...state.config, slicer_command: 'orca-slicer' };
+		expect(await state.openLastExportInSlicer()).toBe('no such program');
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+		expect(await state.openLastExportInSlicer()).toBe('');
+		expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
+	});
+
+	it('sends deflections only when the quality it exports with is custom', async () => {
+		localStorage.setItem(
+			'slidercad-export-model-prefs',
+			JSON.stringify({ 'lib/clamp': { quality: 'custom', linearDeflection: 0.02 } }),
+		);
+		await open();
+		await state.exportToSlicer({ quality: 'fine' });
+		expect(sent().options.quality).toBe('fine');
+		expect(sent().options).not.toHaveProperty('linear_deflection');
+		expect(sent().options).not.toHaveProperty('angular_deflection');
+
+		await state.exportToSlicer({ angular_deflection: 0.3 });
+		expect(sent().options).toMatchObject({ quality: 'custom', linear_deflection: 0.02, angular_deflection: 0.3 });
+	});
+
+	it('can export again after an export or the slicer failed, but not while the model is broken', async () => {
+		expect(state.canExport).toBe(false);
+		await open({ layouts });
+		expect(state.canExport).toBe(true);
+
+		mockApi.openInSlicer.mockRejectedValueOnce(new Error('no such program'));
+		const exporting = state.exportToSlicer();
+		expect(state.canExport).toBe(false);
+		await exporting;
+		expect(state.modelFailure?.stage).toBe('action');
+		expect(state.canExport).toBe(true);
+
+		for (const stage of ['build', 'layout']) {
+			mockApi.renderModel.mockResolvedValueOnce({ ok: false, error: 'broken', stage });
+			await state.triggerRender(false, true);
+			expect(state.modelFailure?.stage).toBe(stage);
+			expect(state.canExport).toBe(false);
+		}
+
+		// A side-action error after a failed build must not re-enable exporting.
+		mockApi.openInEditor.mockRejectedValueOnce(new Error('editor missing'));
+		await state.openModelInEditor('/lib/clamp.py');
+		expect(state.modelFailure?.stage).toBe('action');
+		expect(state.canExport).toBe(false);
+
+		// A clean rebuild restores exporting.
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: {}, parts: ['Jaw'] });
+		await state.triggerRender(false, true);
+		expect(state.canExport).toBe(true);
+
+		// A failed file reload followed by a side-action error keeps exporting disabled.
+		state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }] };
+		mockApi.listModels.mockResolvedValueOnce({ ok: true, models: [makeModel('lib/clamp')] });
+		mockApi.getModel.mockResolvedValueOnce({ ok: false, error: 'reload failed' });
+		await state.handleFileChanged('/lib/clamp.py');
+		expect(state.canExport).toBe(false);
+		mockApi.openInEditor.mockRejectedValueOnce(new Error('editor missing'));
+		await state.openModelInEditor('/lib/clamp.py');
+		expect(state.canExport).toBe(false);
+
+		mockApi.getModel.mockResolvedValue({ ok: false, error: 'cannot import' });
+		await state.selectModel('lib/other');
+		expect(state.modelFailure?.stage).toBe('load');
+		expect(state.canExport).toBe(false);
+	});
+
+	it('ignores stale export and slicer completions after switching models or starting a new build', async () => {
+		await open();
+		let finishExport!: (res: unknown) => void;
+		mockApi.exportModel.mockReturnValueOnce(new Promise((resolve) => (finishExport = resolve)));
+		const pending = state.exportToSlicer();
+
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(makeModel('lib/other'), 10));
+		mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: {}, parts: ['Other'] });
+		await state.selectModel('lib/other');
+		expect(state.lastExportPath).toBe('');
+
+		finishExport({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		const res = await pending;
+		expect(res).toMatchObject({ ok: true, path: '/out/clamp.3mf', openedInSlicer: true });
+		expect(state.lastExportPath).toBe('');
+		expect(state.status.kind).toBe('ok');
+
+		// A failing build started while slicer launch is pending must not be overwritten.
+		let finishSlicer!: (res: unknown) => void;
+		mockApi.openInSlicer.mockReturnValueOnce(new Promise((resolve) => (finishSlicer = resolve)));
+		const slicerPending = state.exportToSlicer();
+		await vi.waitFor(() => expect(mockApi.openInSlicer).toHaveBeenCalledTimes(2));
+
+		mockApi.renderModel.mockResolvedValueOnce({ ok: false, error: 'new build failed', stage: 'build' });
+		await state.triggerRender(false, true);
+		expect(state.status).toMatchObject({ kind: 'error', error: 'new build failed' });
+		expect(state.canExport).toBe(false);
+
+		finishSlicer({ ok: true });
+		await slicerPending;
+		expect(state.status).toMatchObject({ kind: 'error', error: 'new build failed' });
+		expect(state.canExport).toBe(false);
+	});
+
+	it('takes the export preferences along when a model is renamed', async () => {
+		localStorage.setItem('slidercad-export-model-prefs', JSON.stringify({ 'lib/clamp': { format: 'step' } }));
+		await open();
+		mockApi.renameModel.mockResolvedValue({ ok: true, model_id: 'lib/clip' });
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [] });
+		mockApi.getModel.mockResolvedValue(makeDetail(makeModel('lib/clip'), 20));
+		await state.renameModel('lib/clamp', { file_stem: 'clip' });
+		await state.exportToSlicer();
+		expect(sent()).toMatchObject({ modelId: 'lib/clip', format: 'step' });
+	});
+
+	it('clears an export or slicer message after a few seconds and restores the build status', async () => {
+		vi.useFakeTimers();
+		try {
+			await open();
+			expect(state.status.kind).toBe('ok');
+
+			await state.exportToSlicer();
+			expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
+
+			// A second flash before the first clears still restores the original build status.
+			await state.exportActiveModel('3mf');
+			expect(state.status).toEqual({ kind: 'message', message: 'Exported clamp.3mf (1 KB)' });
+
+			vi.advanceTimersByTime(4000);
+			expect(state.status.kind).toBe('ok');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

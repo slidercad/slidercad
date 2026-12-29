@@ -129,6 +129,16 @@ func LogsDir() (string, error) {
 	return dataSubdir("logs")
 }
 
+// SlicerCacheDir returns SliderCAD's disposable cache folder for temporary files opened directly
+// in a slicer, kept under the user's cache directory (and under $HOME so sandboxed Linux slicers
+// can read it without /tmp isolation issues).
+func SlicerCacheDir() (string, error) {
+	if base, err := os.UserCacheDir(); err == nil && strings.TrimSpace(base) != "" {
+		return filepath.Join(base, AppDirName, "slicer"), nil
+	}
+	return dataSubdir("slicer")
+}
+
 // StudioUVPath returns SliderCAD's managed uv binary.
 func StudioUVPath() (string, error) {
 	toolsDir, err := dataSubdir("tools")

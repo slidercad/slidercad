@@ -1,60 +1,58 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { layoutChoices } from '../lib/exportLayouts';
+	import {
+		deflectionProblem,
+		isMeshFormat,
+		loadModelExportPrefs,
+		qualityOptions,
+		saveModelExportPrefs,
+		type ModelExportPrefs,
+		type ResolvedExportPrefs,
+	} from '../lib/exportPrefs';
 	import { FAILURE_TITLES } from '../lib/modelFailure';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
-	import { readStored, writeStored } from '../lib/storage';
-	import { failureOf, studio, type Failure } from '../lib/studioState.svelte';
-	import type { ExportFormat, ExportOptions, ExportQuality, ExportResult } from '../lib/types';
+	import { failureOf, studio, type DirectSlicerExportResult, type Failure } from '../lib/studioState.svelte';
+	import type { ExportFormat, ExportOptions, ExportQuality } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import FormField from './FormField.svelte';
 	import PathInput from './PathInput.svelte';
 	import PythonTraceback from './PythonTraceback.svelte';
-	import RadioCard from './RadioCard.svelte';
+	import LucideExternalLink from '~icons/lucide/external-link';
 
 	const formId = $props.id();
+	const partsLabelId = `${formId}-parts`;
 
-	const FORMAT_STORAGE_KEY = 'slidercad-export-format';
-	const VALID_FORMATS = new Set<ExportFormat>(['step', 'stl', '3mf']);
-
-	function loadExportFormat(): ExportFormat {
-		const stored = readStored(FORMAT_STORAGE_KEY) as ExportFormat | null;
-		return stored && VALID_FORMATS.has(stored) ? stored : 'stl';
-	}
-
-	interface FormatOption {
-		value: ExportFormat;
-		label: string;
-		subtitle: string;
-	}
-
-	const FORMAT_OPTIONS: FormatOption[] = [
-		{ value: 'step', label: '.STEP', subtitle: 'Exact CAD solid / B-Rep' },
-		{ value: 'stl', label: '.STL', subtitle: '3D printing mesh' },
-		{ value: '3mf', label: '.3MF', subtitle: '3D printing package' },
+	const FORMAT_OPTIONS: { value: ExportFormat; label: string }[] = [
+		{ value: '3mf', label: '.3MF' },
+		{ value: 'stl', label: '.STL' },
+		{ value: 'step', label: '.STEP' },
 	];
 
-	interface QualityOption {
-		value: ExportQuality;
-		label: string;
-		detail: string;
-	}
-
-	const QUALITY_OPTIONS: QualityOption[] = [
-		{ value: 'draft', label: 'Draft', detail: 'Fast, coarser curves (0.02 mm / 0.3 rad)' },
-		{ value: 'standard', label: 'Standard', detail: 'Balanced detail & size (0.001 mm / 0.1 rad)' },
-		{ value: 'fine', label: 'Fine', detail: 'Smooth curves, larger files (0.0005 mm / 0.05 rad)' },
-		{ value: 'custom', label: 'Custom', detail: 'Set linear & angular deflection' },
+	const QUALITY_OPTIONS: { value: ExportQuality; label: string }[] = [
+		{ value: 'draft', label: 'Draft' },
+		{ value: 'standard', label: 'Standard' },
+		{ value: 'fine', label: 'Fine' },
+		{ value: 'custom', label: 'Custom' },
 	];
+
+	type FileOutput = 'one' | 'per-part';
+	const FILE_OUTPUT_OPTIONS: { value: FileOutput; label: string }[] = [
+		{ value: 'one', label: 'One file' },
+		{ value: 'per-part', label: 'One file per part' },
+	];
+
+	const ONE_FILE_ONLY = 'Open in Slicer needs One file. A .3MF keeps the named parts separate in the slicer.';
 
 	/** What was exported: one file, or a folder of them. */
-	type Exported = { filename: string; sizeKb: number } | { folder: string; filenames: string[] };
+	type Exported =
+		| { filename: string; sizeKb: number; openedInSlicer?: boolean; slicerError?: string }
+		| { folder: string; filenames: string[] };
 
-	let format = $state<ExportFormat>(loadExportFormat());
-	let quality = $state<ExportQuality>('standard');
-	let linearDeflection = $state(0.001);
-	let angularDeflection = $state(0.1);
+	/** The model's own format and quality, which the dialog opens with and changes. */
+	let prefs = $state<ResolvedExportPrefs>(loadModelExportPrefs('', 'standard'));
 
 	/** The export layout to export, '' for the assembled parts. The 3D view stays on its own. */
 	let layout = $state('');
@@ -64,7 +62,7 @@
 	let suggestedFilename = $state('');
 	let parts = $state<string[]>([]);
 	let selectedParts = $state<string[]>([]);
-	let filePerPart = $state(false);
+	let fileOutput = $state<FileOutput>('one');
 
 	/** The layout's parts and file name are being worked out. */
 	let resolving = $state(false);
@@ -73,36 +71,46 @@
 	let exported = $state<Exported | null>(null);
 
 	let revealLabel = $derived(revealActionLabel(studio.os));
-	let isMeshFormat = $derived(format === 'stl' || format === '3mf');
+	let format = $derived(prefs.format);
 	let choices = $derived(layoutChoices(studio.layouts));
-	let layoutLabel = $derived(choices.find(({ key }) => key === layout)?.label ?? '');
+	let layoutChoice = $derived(choices.find(({ key }) => key === layout));
 	let hasSeveralParts = $derived(parts.length > 1);
 	let allPartsSelected = $derived(selectedParts.length === parts.length);
 	let noPartsSelected = $derived(hasSeveralParts && selectedParts.length === 0);
-	let separateFiles = $derived(hasSeveralParts && filePerPart);
+	let separateFiles = $derived(hasSeveralParts && fileOutput === 'per-part');
+	let showFilename = $derived(!studio.hasDesktop || separateFiles);
 	let partFileSuffix = $derived(`_{part}.${format}`);
 	let canExport = $derived(!studio.exporting && !resolving && !layoutFailure && !noPartsSelected);
+	let saveButtonLabel = $derived.by(() => {
+		const ext = `.${format.toUpperCase()}`;
+		if (studio.hasDesktop) return separateFiles ? 'Save to Folder…' : `Save as ${ext}…`;
+		return separateFiles ? 'Download .ZIP' : `Download ${ext}`;
+	});
 
 	function initializeForm() {
-		format = loadExportFormat();
-		quality = studio.exportQuality ?? studio.config.export_quality ?? 'standard';
-		filePerPart = false;
+		prefs = loadModelExportPrefs(studio.activeModelId ?? '', studio.defaultExportQuality);
+		fileOutput = 'one';
 		exportFailure = null;
 		exported = null;
 		chooseOpeningLayout();
-		// A name typed before was for the layout chosen then.
-		if (studio.layouts.length > 0) studio.resetExportFilename();
 	}
 
-	/** Starts on the layout on screen. The assembled parts are seldom what is made, so they give way to the first. */
 	function chooseOpeningLayout() {
-		layout = studio.activeLayout || (studio.layouts[0]?.key ?? '');
+		layout = studio.defaultExportLayout;
 		switchedFromAssembled = layout !== studio.activeLayout;
 	}
 
 	let isOpen = $derived(studio.exportModalOpen && Boolean(studio.activeModel) && studio.activeModelRenderable);
 
 	onOpen(() => isOpen, initializeForm);
+
+	// A name typed here is for the layout chosen here, so it goes when the dialog closes.
+	$effect(() => {
+		if (!isOpen) return;
+		return () => {
+			if (studio.layouts.length > 0) studio.resetExportFilename();
+		};
+	});
 
 	$effect(() => {
 		if (!isOpen) return;
@@ -158,58 +166,44 @@
 		exportFailure = null;
 	}
 
-	function handleFormatChange(next: ExportFormat) {
-		format = next;
-		writeStored(FORMAT_STORAGE_KEY, next);
+	/** Changes how this model is exported, now and the next time. */
+	function changePrefs(patch: ModelExportPrefs) {
+		Object.assign(prefs, patch);
 		exportFailure = null;
+		if (studio.activeModelId) saveModelExportPrefs(studio.activeModelId, patch);
 	}
 
-	function handleQualityChange(next: ExportQuality) {
-		quality = next;
-		studio.setExportQuality(next);
-		exportFailure = null;
-	}
-
-	/** What is wrong with the custom mesh quality, or '' when nothing is. */
-	function deflectionProblem(): string {
-		if (!isMeshFormat || quality !== 'custom') return '';
-		if (!Number.isFinite(linearDeflection) || linearDeflection < 0.00001 || linearDeflection > 10) {
-			return 'Linear deflection must be between 0.00001 and 10 mm.';
-		}
-		if (!Number.isFinite(angularDeflection) || angularDeflection < 0.001 || angularDeflection > 3.15) {
-			return 'Angular deflection must be between 0.001 and 3.15 rad.';
-		}
-		return '';
+	function keepDeflections() {
+		const { linearDeflection, angularDeflection } = prefs;
+		if (!deflectionProblem(prefs)) changePrefs({ linearDeflection, angularDeflection });
 	}
 
 	function exportOptions(): ExportOptions {
-		const options: ExportOptions = { quality: isMeshFormat ? quality : 'standard' };
-		if (isMeshFormat && quality === 'custom') {
-			options.linear_deflection = linearDeflection;
-			options.angular_deflection = angularDeflection;
-		}
+		const options: ExportOptions = qualityOptions(prefs);
 		if (layout) options.layout = layout;
 		if (!allPartsSelected) options.parts = [...selectedParts];
 		if (separateFiles) options.separate_files = true;
+		if (!showFilename && suggestedFilename) options.filename = suggestedFilename;
 		return options;
 	}
 
-	function describeExport(result: ExportResult, fallbackName: string): Exported {
+	function describeExport(result: DirectSlicerExportResult, fallbackName: string): Exported {
 		if (result.output_dir) {
 			const filenames = (result.files ?? []).map((file) => pathBasename(file.path));
 			return { folder: result.output_dir, filenames };
 		}
 		const filename = pathBasename(result.path ?? '') || fallbackName;
-		return { filename, sizeKb: Math.ceil((result.size ?? 0) / 1024) };
+		const { openedInSlicer, slicerError } = result;
+		return { filename, sizeKb: Math.ceil((result.size ?? 0) / 1024), openedInSlicer, slicerError };
 	}
 
-	async function handleSubmit(e: SubmitEvent) {
-		e.preventDefault();
+	/** Runs an export from the dialog and shows how it went. */
+	async function runExport(send: () => Promise<DirectSlicerExportResult>) {
 		if (!canExport || !studio.activeModel) return;
 
 		exportFailure = null;
 		exported = null;
-		const problem = deflectionProblem();
+		const problem = deflectionProblem(prefs);
 		if (problem) {
 			exportFailure = { error: problem };
 			return;
@@ -217,13 +211,30 @@
 
 		const stem = studio.exportFilename.trim() || studio.activeModel.local_id || 'model';
 		const fallbackName = `${stem}.${separateFiles ? 'zip' : format}`;
-		const result = await studio.exportActiveModel(format, exportOptions());
+		const result = await send();
 		if (result.cancelled) return;
 		if (!result.ok) {
 			exportFailure = { ...result, error: result.error || 'Export failed' };
 			return;
 		}
 		exported = describeExport(result, fallbackName);
+	}
+
+	function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		void runExport(() => studio.exportActiveModel(format, exportOptions()));
+	}
+
+	function exportToSlicer() {
+		const filename = (showFilename ? studio.exportFilename.trim() : suggestedFilename) || undefined;
+		void runExport(() => studio.exportToSlicer({ ...exportOptions(), format, layout, filename }));
+	}
+
+	async function openInSlicer() {
+		const slicerError = await studio.openLastExportInSlicer();
+		if (exported && 'filename' in exported) {
+			exported = { ...exported, openedInSlicer: !slicerError, slicerError };
+		}
 	}
 </script>
 
@@ -239,39 +250,56 @@
 	</Alert>
 {/snippet}
 
+{#snippet exportedAction(label: string, onclick: () => void)}
+	<button
+		type="button"
+		class="btn h-6 min-h-0 border border-current/30 btn-ghost px-2 font-medium btn-xs hover:border-current/50"
+		{onclick}
+	>
+		{label}
+	</button>
+{/snippet}
+
+{#snippet exportedActions(showOpenInSlicer: boolean)}
+	{#if studio.hasDesktop && studio.lastExportPath}
+		<div class="flex flex-wrap items-center gap-1.5 pt-1">
+			{@render exportedAction(revealLabel, () => void studio.revealLastExport())}
+			{#if showOpenInSlicer && !studio.lastExportIsDir}
+				{@render exportedAction('Open in Slicer', () => void openInSlicer())}
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 <DialogShell
 	open={isOpen}
 	title="Export Model"
 	subtitle={studio.activeModel?.name ?? ''}
 	busy={studio.exporting}
-	width="w-[34rem]"
+	width="w-[32rem]"
 	draggable
 	resizable
-	storageKey="export"
 	onclose={closeModal}
 >
 	{#if studio.activeModel}
-		<form id={formId} class="space-y-4" aria-label="Export Model" onsubmit={handleSubmit} novalidate>
-			<!-- Export Layout -->
+		<form id={formId} class="export-form space-y-2.5" aria-label="Export Model" onsubmit={handleSubmit} novalidate>
 			{#if studio.layouts.length > 0}
-				<fieldset class="space-y-1.5" disabled={studio.exporting}>
-					<legend class="text-xs font-semibold">Export Layout</legend>
-					<div class="grid grid-cols-2 gap-2">
+				<FormField label="Export Layout" for="export-layout-select" inline>
+					<select
+						id="export-layout-select"
+						value={layout}
+						disabled={studio.exporting}
+						onchange={(e) => handleLayoutChange(e.currentTarget.value)}
+						class="select-bordered select w-full text-xs select-sm"
+					>
 						{#each choices as choice (choice.key)}
-							<RadioCard
-								name="export-layout"
-								value={choice.key}
-								checked={layout === choice.key}
-								label={choice.label}
-								hint={choice.description}
-								onselect={() => handleLayoutChange(choice.key)}
-							/>
+							<option value={choice.key}>{choice.label}</option>
 						{/each}
-					</div>
+					</select>
 					{#if switchedFromAssembled}
-						<p class="hint" role="status">Using "{layoutLabel}" (switched from Assembled)</p>
+						<p class="hint" role="status">Using "{layoutChoice?.label}" (switched from Assembled)</p>
 					{/if}
-				</fieldset>
+				</FormField>
 			{/if}
 
 			{#if resolving && !hasSeveralParts}
@@ -290,148 +318,94 @@
 
 			<!-- Parts -->
 			{#if hasSeveralParts}
-				<fieldset class="space-y-1.5" disabled={studio.exporting}>
-					<legend class="text-xs font-semibold">Parts</legend>
-					<div class="flex items-center justify-between gap-2">
-						<span class="hint">{selectedParts.length} of {parts.length} selected</span>
-						<button
-							type="button"
-							class="btn h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary-text btn-xs"
-							onclick={() => (selectedParts = allPartsSelected ? [] : [...parts])}
-						>
-							{allPartsSelected ? 'Select none' : 'Select all'}
-						</button>
+				<div class="form-field form-field--inline" role="group" aria-labelledby={partsLabelId}>
+					<span id={partsLabelId} class="form-field__label">Parts</span>
+					<div class="form-field__body">
+						<ul class="max-h-36 space-y-1 overflow-y-auto pt-1">
+							{#each parts as part (part)}
+								<li>
+									<label class="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
+										<input
+											type="checkbox"
+											class="checkbox shrink-0 checkbox-xs"
+											disabled={studio.exporting}
+											checked={selectedParts.includes(part)}
+											onchange={() => togglePart(part)}
+										/>
+										<span class="truncate" title={part}>{part}</span>
+									</label>
+								</li>
+							{/each}
+						</ul>
+						<div class="flex items-center gap-2 pt-0.5">
+							<span class="hint">{selectedParts.length} of {parts.length} selected</span>
+							<button
+								type="button"
+								class="btn h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary-text btn-xs"
+								disabled={studio.exporting}
+								onclick={() => (selectedParts = allPartsSelected ? [] : [...parts])}
+							>
+								{allPartsSelected ? 'Select none' : 'Select all'}
+							</button>
+						</div>
+						{#if noPartsSelected}
+							<p class="hint hint--warning" role="status">Select at least one part to export.</p>
+						{/if}
 					</div>
-					<div
-						class="grid max-h-40 grid-cols-2 gap-x-3 gap-y-1.5 overflow-y-auto rounded-box border border-base-300 p-2.5"
-					>
-						{#each parts as part (part)}
-							<label class="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
-								<input
-									type="checkbox"
-									class="checkbox shrink-0 checkbox-xs"
-									checked={selectedParts.includes(part)}
-									onchange={() => togglePart(part)}
-								/>
-								<span class="truncate" title={part}>{part}</span>
-							</label>
-						{/each}
-					</div>
-					{#if noPartsSelected}
-						<p class="hint hint--warning" role="status">Select at least one part to export.</p>
-					{/if}
-				</fieldset>
-
-				<fieldset class="space-y-1.5" disabled={studio.exporting}>
-					<legend class="text-xs font-semibold">File Output</legend>
-					<div class="grid grid-cols-2 gap-2">
-						<RadioCard
-							name="export-file-output"
-							value="one"
-							checked={!filePerPart}
-							label="One file"
-							hint="The selected parts together"
-							onselect={() => (filePerPart = false)}
-						/>
-						<RadioCard
-							name="export-file-output"
-							value="per-part"
-							checked={filePerPart}
-							label="One file per part"
-							hint={studio.hasDesktop ? 'Separate files in a folder' : 'Separate files in a .zip'}
-							onselect={() => (filePerPart = true)}
-						/>
-					</div>
-				</fieldset>
+				</div>
 			{/if}
 
-			<!-- Format -->
-			<fieldset class="space-y-1.5" disabled={studio.exporting}>
-				<legend class="text-xs font-semibold">Format</legend>
-				<div class="grid grid-cols-3 gap-2">
-					{#each FORMAT_OPTIONS as opt (opt.value)}
-						<RadioCard
-							name="export-format"
-							value={opt.value}
-							checked={format === opt.value}
-							label={opt.label}
-							hint={opt.subtitle}
-							mono
-							onselect={() => handleFormatChange(opt.value)}
-						/>
-					{/each}
-				</div>
-			</fieldset>
-
-			<!-- Filename -->
-			<div class="space-y-1">
-				<div class="flex items-center justify-between gap-2">
-					<label class="text-xs font-semibold" for="export-filename-input">
-						{separateFiles ? 'Filename prefix' : 'Filename'}
-					</label>
-					{#if studio.exportFilenameEdited}
-						<button
-							type="button"
-							class="btn h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary-text btn-xs"
-							disabled={studio.exporting}
-							onclick={() => studio.resetExportFilename(suggestedFilename)}
-						>
-							Reset
-						</button>
-					{/if}
-				</div>
-				<PathInput
-					bind:value={
-						() => studio.exportFilename,
-						(v) => {
-							studio.setExportFilename(v);
-							exportFailure = null;
-						}
-					}
-					id="export-filename-input"
-					placeholder="export_filename"
+			<FormField label="Format" for="export-format-select" inline>
+				<select
+					id="export-format-select"
+					value={format}
 					disabled={studio.exporting}
-					suffix={!separateFiles ? `.${format}` : studio.hasDesktop ? partFileSuffix : '.zip'}
-				/>
-				{#if separateFiles && !studio.hasDesktop}
-					<p class="hint">
-						Each file in it is called <code class="font-mono">
-							{studio.exportFilename}{partFileSuffix}
-						</code>.
-					</p>
-				{/if}
-			</div>
+					onchange={(e) => changePrefs({ format: e.currentTarget.value as ExportFormat })}
+					class="select-bordered select w-full font-mono text-xs select-sm"
+				>
+					{#each FORMAT_OPTIONS as option (option.value)}
+						<option value={option.value}>{option.label}</option>
+					{/each}
+				</select>
+			</FormField>
 
-			<!-- Mesh Quality (Tessellation) -->
-			{#if !isMeshFormat}
-				<div class="rounded-box border border-base-300 bg-base-200/60 px-3 py-2.5 text-xs opacity-75">
-					<span class="font-mono font-semibold">.STEP</span> exports exact analytic CAD geometry (B-Rep), so no
-					mesh tessellation is needed.
-				</div>
-			{:else}
-				<fieldset class="space-y-2" disabled={studio.exporting}>
-					<div>
-						<legend class="text-xs font-semibold">Mesh Quality (Tessellation)</legend>
-						<p class="hint mt-0.5">Controls how finely curved surfaces are triangulated.</p>
-					</div>
-					<div class="grid grid-cols-2 gap-2">
-						{#each QUALITY_OPTIONS as opt (opt.value)}
-							<RadioCard
-								name="export-quality"
-								value={opt.value}
-								checked={quality === opt.value}
-								label={opt.label}
-								hint={opt.detail}
-								onselect={() => handleQualityChange(opt.value)}
-							/>
+			{#if hasSeveralParts}
+				<FormField label="File Output" for="export-file-output-select" inline>
+					<select
+						id="export-file-output-select"
+						value={fileOutput}
+						disabled={studio.exporting}
+						onchange={(e) => (fileOutput = e.currentTarget.value as FileOutput)}
+						class="select-bordered select w-full text-xs select-sm"
+					>
+						{#each FILE_OUTPUT_OPTIONS as option (option.value)}
+							<option value={option.value}>{option.label}</option>
 						{/each}
-					</div>
+					</select>
+					{#if separateFiles && studio.hasDesktop}
+						<p class="hint">{ONE_FILE_ONLY}</p>
+					{/if}
+				</FormField>
+			{/if}
 
-					{#if quality === 'custom'}
-						<div class="grid grid-cols-2 gap-2.5 rounded-box border border-base-300 bg-base-200/60 p-3">
+			{#if isMeshFormat(format)}
+				<FormField label="Mesh Quality" for="export-quality-select" inline>
+					<select
+						id="export-quality-select"
+						value={prefs.quality}
+						disabled={studio.exporting}
+						onchange={(e) => changePrefs({ quality: e.currentTarget.value as ExportQuality })}
+						class="select-bordered select w-full text-xs select-sm"
+					>
+						{#each QUALITY_OPTIONS as option (option.value)}
+							<option value={option.value}>{option.label}</option>
+						{/each}
+					</select>
+					{#if prefs.quality === 'custom'}
+						<div class="grid grid-cols-2 gap-2.5 pt-1">
 							<div class="space-y-1">
 								<label class="block text-2xs font-medium" for="export-linear-deflection">
-									Linear Deflection (mm)
+									Linear (mm)
 								</label>
 								<input
 									id="export-linear-deflection"
@@ -439,13 +413,15 @@
 									min="0.00001"
 									max="10"
 									step="0.0005"
-									bind:value={linearDeflection}
+									disabled={studio.exporting}
+									bind:value={prefs.linearDeflection}
+									onchange={keepDeflections}
 									class="input-bordered input w-full font-mono input-xs"
 								/>
 							</div>
 							<div class="space-y-1">
 								<label class="block text-2xs font-medium" for="export-angular-deflection">
-									Angular Deflection (rad)
+									Angular (rad)
 								</label>
 								<input
 									id="export-angular-deflection"
@@ -453,83 +429,89 @@
 									min="0.001"
 									max="3.15"
 									step="0.01"
-									bind:value={angularDeflection}
+									disabled={studio.exporting}
+									bind:value={prefs.angularDeflection}
+									onchange={keepDeflections}
 									class="input-bordered input w-full font-mono input-xs"
 								/>
 							</div>
 						</div>
 					{/if}
-				</fieldset>
+				</FormField>
 			{/if}
 
-			<!-- Destination hint -->
-			<div class="hint flex min-w-0 items-start gap-1.5">
-				{#if studio.hasDesktop}
-					<span class="shrink-0">Destination:</span>
-					<span class="min-w-0">
-						{#if studio.config.export_dir}
-							<span class="font-mono break-all" title={studio.config.export_dir}>
-								{studio.config.export_dir}
-							</span>
-							<span class="opacity-80"> (a {separateFiles ? 'folder' : 'Save'} dialog will open)</span>
-						{:else}
-							A {separateFiles ? 'folder' : 'Save'} dialog will open to choose the export location.
-						{/if}
-					</span>
-				{:else}
-					<span>
-						{separateFiles
-							? 'The exported files will download in your browser as one .zip.'
-							: 'The exported file will download in your browser.'}
-					</span>
-				{/if}
-			</div>
+			{#if showFilename}
+				<FormField label={separateFiles ? 'Filename prefix' : 'Filename'} for="export-filename-input" inline>
+					<PathInput
+						bind:value={
+							() => studio.exportFilename,
+							(v) => {
+								studio.setExportFilename(v);
+								exportFailure = null;
+							}
+						}
+						id="export-filename-input"
+						placeholder="export_filename"
+						disabled={studio.exporting}
+						suffix={!separateFiles ? `.${format}` : studio.hasDesktop ? partFileSuffix : '.zip'}
+					/>
+					{#if studio.exportFilenameEdited || (separateFiles && !studio.hasDesktop)}
+						<div class="flex items-center gap-2">
+							{#if separateFiles && !studio.hasDesktop}
+								<p class="hint">
+									Files named <code class="font-mono">{studio.exportFilename}{partFileSuffix}</code>
+								</p>
+							{/if}
+							{#if studio.exportFilenameEdited}
+								<button
+									type="button"
+									class="btn ml-auto h-5 min-h-0 btn-ghost px-1.5 text-2xs text-primary-text btn-xs"
+									disabled={studio.exporting}
+									onclick={() => studio.resetExportFilename(suggestedFilename)}
+								>
+									Reset
+								</button>
+							{/if}
+						</div>
+					{/if}
+				</FormField>
+			{/if}
 
 			<!-- Inline feedback -->
 			{#if exportFailure}
 				{@render failureAlert('Export Failed', exportFailure)}
 			{/if}
 
-			{#if exported}
+			{#if exported && 'folder' in exported}
+				{@const count = exported.filenames.length}
 				<Alert variant="success" title="Exported">
-					{#if 'folder' in exported}
-						{@const count = exported.filenames.length}
-						<p class="select-text">
-							Exported {count}
-							{count === 1 ? 'file' : 'files'} to
-							<code class="font-mono break-all">{exported.folder}</code>
-						</p>
-						<ul class="max-h-24 overflow-y-auto font-mono text-2xs select-text" aria-label="Exported files">
-							{#each exported.filenames as filename (filename)}
-								<li class="break-all">{filename}</li>
-							{/each}
-						</ul>
-					{:else}
-						<p class="select-text">
-							<code class="font-mono break-all">{exported.filename}</code>
-							<span class="whitespace-nowrap opacity-75">({exported.sizeKb} KB)</span>
-						</p>
+					<p class="select-text">
+						Exported {count}
+						{count === 1 ? 'file' : 'files'} to
+						<code class="font-mono break-all">{exported.folder}</code>
+					</p>
+					<ul class="max-h-24 overflow-y-auto font-mono text-2xs select-text" aria-label="Exported files">
+						{#each exported.filenames as filename (filename)}
+							<li class="break-all">{filename}</li>
+						{/each}
+					</ul>
+					{@render exportedActions(false)}
+				</Alert>
+			{:else if exported}
+				<Alert
+					variant={exported.slicerError ? 'warning' : 'success'}
+					title={exported.slicerError ? "Exported, but couldn't open slicer" : 'Exported'}
+				>
+					<p class="select-text">
+						{#if exported.openedInSlicer}Opened{/if}
+						<code class="font-mono break-all">{exported.filename}</code>
+						{#if exported.openedInSlicer}in slicer{/if}
+						<span class="whitespace-nowrap opacity-75">({exported.sizeKb} KB)</span>
+					</p>
+					{#if exported.slicerError}
+						<p class="break-words whitespace-pre-wrap select-text">{exported.slicerError}</p>
 					{/if}
-					{#if studio.hasDesktop && studio.lastExportPath}
-						<div class="flex flex-wrap items-center gap-1.5 pt-1">
-							<button
-								type="button"
-								class="btn h-6 min-h-0 border border-success/30 btn-ghost px-2 font-medium btn-success btn-xs hover:border-success/50 hover:bg-success/15 hover:text-success"
-								onclick={() => void studio.revealLastExport()}
-							>
-								{revealLabel}
-							</button>
-							{#if !studio.lastExportIsDir}
-								<button
-									type="button"
-									class="btn h-6 min-h-0 border border-success/30 btn-ghost px-2 font-medium btn-success btn-xs hover:border-success/50 hover:bg-success/15 hover:text-success"
-									onclick={() => void studio.openLastExportInSlicer()}
-								>
-									Open in Slicer
-								</button>
-							{/if}
-						</div>
-					{/if}
+					{@render exportedActions(!exported.openedInSlicer)}
 				</Alert>
 			{/if}
 		</form>
@@ -540,12 +522,24 @@
 			<button type="button" class="btn btn-ghost btn-sm" disabled={studio.exporting} onclick={closeModal}>
 				{exported ? 'Done' : 'Cancel'}
 			</button>
+			{#if studio.hasDesktop}
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					disabled={!canExport || separateFiles}
+					title={separateFiles ? ONE_FILE_ONLY : undefined}
+					onclick={exportToSlicer}
+				>
+					<LucideExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+					Open in Slicer
+				</button>
+			{/if}
 			<button type="submit" form={formId} class="btn btn-primary btn-sm" disabled={!canExport}>
 				{#if studio.exporting}
 					<span class="loading loading-xs loading-spinner"></span>
-					<span>Exporting…</span>
+					<span>Saving…</span>
 				{:else}
-					Export .{format.toUpperCase()}
+					{saveButtonLabel}
 				{/if}
 			</button>
 		</div>

@@ -20,23 +20,42 @@ describe('ExportModal', () => {
 	let modal: Record<string, unknown> | undefined;
 
 	const text = () => document.body.textContent!.replace(/\s+/g, ' ');
-	const button = (name: string) =>
-		[...document.querySelectorAll('button')].find((each) => each.textContent?.trim() === name);
+	const button = (name: string, root: ParentNode = document) =>
+		[...root.querySelectorAll('button')].find((each) => each.textContent?.trim() === name);
 	const submit = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+	const footer = () => submit().parentElement!;
+	const form = () => document.querySelector<HTMLFormElement>('form')!;
 	const filename = () => document.querySelector<HTMLInputElement>('#export-filename-input')!;
-	const group = (legend: string) =>
-		[...document.querySelectorAll('fieldset')].find(
-			(each) => each.querySelector('legend')?.textContent?.trim() === legend,
-		);
-	/** A radio button or checkbox, by the start of its label. */
-	const option = (legend: string, label: string) =>
-		[...(group(legend)?.querySelectorAll('label') ?? [])]
-			.find((each) => each.textContent!.trim().startsWith(label))!
+	const layoutSelect = () => document.querySelector<HTMLSelectElement>('#export-layout-select');
+	const formatSelect = () => document.querySelector<HTMLSelectElement>('#export-format-select')!;
+	const fileOutputSelect = () => document.querySelector<HTMLSelectElement>('#export-file-output-select');
+	const qualitySelect = () => document.querySelector<HTMLSelectElement>('#export-quality-select');
+	const partsGroup = () =>
+		[...document.querySelectorAll<HTMLElement>('[role="group"]')].find((each) => {
+			const id = each.getAttribute('aria-labelledby');
+			return id && document.getElementById(id)?.textContent?.trim() === 'Parts';
+		});
+	const partCheckbox = (label: string) =>
+		[...(partsGroup()?.querySelectorAll('label') ?? [])]
+			.find((each) => each.textContent!.trim() === label)!
 			.querySelector('input')!;
-	const partNames = () => [...(group('Parts')?.querySelectorAll('label') ?? [])].map((e) => e.textContent!.trim());
+	const partNames = () => [...(partsGroup()?.querySelectorAll('label') ?? [])].map((e) => e.textContent!.trim());
 
 	function click(el: HTMLElement) {
 		el.click();
+		flushSync();
+	}
+
+	function choose(select: HTMLSelectElement, value: string) {
+		select.value = value;
+		select.dispatchEvent(new Event('change', { bubbles: true }));
+		flushSync();
+	}
+
+	function reopen() {
+		studio.exportModalOpen = false;
+		flushSync();
+		studio.exportModalOpen = true;
 		flushSync();
 	}
 
@@ -79,6 +98,7 @@ describe('ExportModal', () => {
 		};
 		localStorage.clear();
 		studio.hasDesktop = false;
+		studio.config = { ...studio.config, export_quality: undefined };
 		mockApi.renderModel.mockImplementation(async (_id, _params, _signal, _preview, layout: string) => {
 			if (layout === 'broken') throw new ApiRequestError('no such side', 422, '', 'tb', 'Plain words.', 'layout');
 			return { ok: true, shapes: {}, parts: PARTS[layout], export_filename: STEMS[layout] };
@@ -96,8 +116,9 @@ describe('ExportModal', () => {
 
 	it('starts on the first layout when the parts on screen are assembled, and says so', async () => {
 		await open();
-		expect(option('Export Layout', '3D print').checked).toBe(true);
+		expect(layoutSelect()!.value).toBe('print_flat');
 		expect(text()).toContain('Using "3D print" (switched from Assembled)');
+		expect(text()).not.toContain('On the bed.');
 		expect(filename().value).toBe('clamp');
 		expect(partNames()).toEqual(['Jaw', 'Lug', 'Pin']);
 		expect((await exportNow()).options).toEqual({
@@ -111,16 +132,16 @@ describe('ExportModal', () => {
 
 	it('starts on the layout on screen, with nothing to say about it', async () => {
 		await open({ layout: 'mill_back' });
-		expect(option('Export Layout', 'Mill, side 2').checked).toBe(true);
+		expect(layoutSelect()!.value).toBe('mill_back');
 		expect(text()).not.toContain('switched from');
 		expect(filename().value).toBe('clamp_mill_back');
-		expect(group('Parts')).toBeUndefined();
-		expect(group('File Output')).toBeUndefined();
+		expect(partsGroup()).toBeUndefined();
+		expect(fileOutputSelect()).toBeNull();
 	});
 
 	it('takes the file name and parts of another layout, but not over a typed name', async () => {
 		await open();
-		click(option('Export Layout', 'Assembled'));
+		choose(layoutSelect()!, '');
 		await vi.waitFor(() => expect(filename().value).toBe('clamp_assembled'));
 		flushSync();
 		expect(text()).not.toContain('switched from');
@@ -128,7 +149,7 @@ describe('ExportModal', () => {
 		expect((await exportNow()).options).not.toHaveProperty('layout');
 
 		typeFilename('mine');
-		click(option('Export Layout', 'Mill, side 2'));
+		choose(layoutSelect()!, 'mill_back');
 		await vi.waitFor(() => expect(submit().disabled).toBe(false));
 		flushSync();
 		expect(filename().value).toBe('mine');
@@ -137,22 +158,19 @@ describe('ExportModal', () => {
 
 		// The next time it opens it has a name of its own again.
 		typeFilename('mine');
-		studio.exportModalOpen = false;
-		flushSync();
-		studio.exportModalOpen = true;
-		flushSync();
+		reopen();
 		await vi.waitFor(() => expect(filename().value).toBe('clamp'));
 	});
 
 	it('shows the error of a layout that fails, until another is chosen', async () => {
 		await open();
-		click(option('Export Layout', 'Broken'));
+		choose(layoutSelect()!, 'broken');
 		await vi.waitFor(() => expect(text()).toContain('no such side'));
 		expect(text()).toContain('Export layout failed');
 		expect(text()).toContain('Plain words.');
 		expect(submit().disabled).toBe(true);
 		expect(studio.modelFailure).toBeNull();
-		click(option('Export Layout', '3D print'));
+		choose(layoutSelect()!, 'print_flat');
 		await vi.waitFor(() => expect(submit().disabled).toBe(false));
 		flushSync();
 		expect(text()).not.toContain('no such side');
@@ -162,10 +180,10 @@ describe('ExportModal', () => {
 		await open();
 		let finish!: (build: unknown) => void;
 		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
-		click(option('Export Layout', 'Mill, side 2'));
+		choose(layoutSelect()!, 'mill_back');
 		expect(submit().disabled).toBe(true);
 		const signal = mockApi.renderModel.mock.lastCall![2] as AbortSignal;
-		click(option('Export Layout', '3D print'));
+		choose(layoutSelect()!, 'print_flat');
 		expect(signal.aborted).toBe(true);
 		finish({ ok: true, parts: ['Late'], export_filename: 'late' });
 		await vi.waitFor(() => expect(submit().disabled).toBe(false));
@@ -185,17 +203,17 @@ describe('ExportModal', () => {
 		await studio.handleFileChanged('');
 		await vi.waitFor(() => expect(filename().value).toBe('clamp'));
 		flushSync();
-		expect(option('Export Layout', '3D print').checked).toBe(true);
+		expect(layoutSelect()!.value).toBe('print_flat');
 	});
 
 	it('exports only the parts that are ticked, and needs one', async () => {
 		// Also for a model without layouts.
 		await open({ layouts: [] });
-		expect(group('Export Layout')).toBeUndefined();
+		expect(layoutSelect()).toBeNull();
 		expect(text()).toContain('2 of 2 selected');
 		expect((await exportNow()).options).not.toHaveProperty('parts');
 
-		click(option('Parts', 'Jaw'));
+		click(partCheckbox('Jaw'));
 		expect(text()).toContain('1 of 2 selected');
 		expect((await exportNow()).options).toMatchObject({ parts: ['Lug'] });
 
@@ -210,32 +228,158 @@ describe('ExportModal', () => {
 	it('exports one file per part to a folder on the desktop', async () => {
 		studio.hasDesktop = true;
 		await open();
-		click(option('File Output', 'One file per part'));
-		expect(text()).toContain('_{part}.stl');
-		expect(text()).toContain('folder dialog');
-		const files = ['jaw', 'lug'].map((part) => ({ part, path: `/out/clamp_${part}.stl`, size: 10 }));
+		expect(submit().textContent?.trim()).toBe('Save as .3MF…');
+		expect(document.querySelector('#export-filename-input')).toBeNull();
+		choose(fileOutputSelect()!, 'per-part');
+		expect(filename().value).toBe('clamp');
+		expect(text()).toContain('_{part}.3mf');
+		expect(submit().textContent?.trim()).toBe('Save to Folder…');
+		const files = ['jaw', 'lug'].map((part) => ({ part, path: `/out/clamp_${part}.3mf`, size: 10 }));
 		const { options } = await exportNow({ ok: true, cancelled: false, output_dir: '/out', files });
 		expect(options).toMatchObject({ separate_files: true, filename: 'clamp' });
 		expect(text()).toContain('Exported 2 files to /out');
-		expect(text()).toContain('clamp_jaw.stl');
-		expect(text()).toContain('clamp_lug.stl');
-		expect(button('Reveal in File Manager')).toBeDefined();
-		expect(button('Open in Slicer')).toBeUndefined();
+		expect(text()).toContain('clamp_jaw.3mf');
+		expect(text()).toContain('clamp_lug.3mf');
+		expect(button('Reveal in File Manager', form())).toBeDefined();
+		expect(button('Open in Slicer', form())).toBeUndefined();
 
-		click(option('File Output', 'One file'));
-		await exportNow({ ok: true, cancelled: false, path: '/out/clamp.stl', size: 2048 });
-		expect(text()).toContain('clamp.stl (2 KB)');
-		expect(button('Open in Slicer')).toBeDefined();
+		choose(fileOutputSelect()!, 'one');
+		expect(document.querySelector('#export-filename-input')).toBeNull();
+		await exportNow({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		expect(text()).toContain('clamp.3mf (2 KB)');
+		expect(button('Open in Slicer', form())).toBeDefined();
 	});
 
 	it('exports one file per part as a zip from a server', async () => {
 		await open();
-		click(option('File Output', 'One file per part'));
+		expect(submit().textContent?.trim()).toBe('Download .3MF');
+		choose(fileOutputSelect()!, 'per-part');
 		expect(text()).toContain('.zip');
+		expect(submit().textContent?.trim()).toBe('Download .ZIP');
 		const { options } = await exportNow({ ok: true, cancelled: false, path: 'clamp.zip', size: 4096 });
 		expect(options).toMatchObject({ separate_files: true });
 		expect(text()).toContain('clamp.zip (4 KB)');
 		expect(button('Reveal in File Manager')).toBeUndefined();
+	});
+
+	it('leaves out what a model with one part does not need', async () => {
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: {}, parts: ['Clamp'], export_filename: 'clamp' });
+		await open({ layouts: [] });
+		expect(layoutSelect()).toBeNull();
+		expect(partsGroup()).toBeUndefined();
+		expect(fileOutputSelect()).toBeNull();
+		expect(formatSelect().value).toBe('3mf');
+		expect(qualitySelect()!.value).toBe('standard');
+	});
+
+	it('starts on .3mf, and keeps the format and quality of each model', async () => {
+		studio.config = { ...studio.config, export_quality: 'draft' };
+		await open();
+		expect(formatSelect().value).toBe('3mf');
+		expect(qualitySelect()!.value).toBe('draft');
+		expect(await exportNow()).toMatchObject({ format: '3mf', options: { quality: 'draft' } });
+
+		choose(formatSelect(), 'stl');
+		choose(qualitySelect()!, 'fine');
+		expect(await exportNow()).toMatchObject({ format: 'stl', options: { quality: 'fine' } });
+		// The settings keep the quality for other models.
+		expect(studio.config.export_quality).toBe('draft');
+
+		reopen();
+		expect(formatSelect().value).toBe('stl');
+		expect(qualitySelect()!.value).toBe('fine');
+
+		studio.exportModalOpen = false;
+		mockApi.getModel.mockResolvedValue(makeDetail(makeModel('lib/other'), 20));
+		await studio.selectModel('lib/other');
+		studio.exportModalOpen = true;
+		flushSync();
+		expect(formatSelect().value).toBe('3mf');
+		expect(qualitySelect()!.value).toBe('draft');
+	});
+
+	it('starts on the format saved before each model had its own', async () => {
+		localStorage.setItem('slidercad-export-format', 'step');
+		await open();
+		expect(formatSelect().value).toBe('step');
+		// An exact solid has no mesh.
+		expect(qualitySelect()).toBeNull();
+		expect((await exportNow()).options).toMatchObject({ quality: 'standard' });
+	});
+
+	it('shows custom deflection inputs only when Custom quality is chosen', async () => {
+		await open();
+		expect(document.querySelector('#export-linear-deflection')).toBeNull();
+		choose(qualitySelect()!, 'custom');
+		const linear = () => document.querySelector<HTMLInputElement>('#export-linear-deflection')!;
+		const type = (value: string) => {
+			linear().value = value;
+			linear().dispatchEvent(new Event('input', { bubbles: true }));
+			linear().dispatchEvent(new Event('change', { bubbles: true }));
+			flushSync();
+		};
+		type('0.02');
+		expect((await exportNow()).options).toMatchObject({ linear_deflection: 0.02, angular_deflection: 0.1 });
+
+		type('99');
+		click(submit());
+		expect(text()).toContain('Linear deflection must be between');
+
+		reopen();
+		expect(linear().value).toBe('0.02');
+	});
+
+	it('opens straight in the slicer on the desktop', async () => {
+		studio.hasDesktop = true;
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+		await open();
+		choose(layoutSelect()!, '');
+		await vi.waitFor(() => expect(submit().disabled).toBe(false));
+		flushSync();
+		click(partCheckbox('Jaw'));
+		click(button('Open in Slicer', footer())!);
+		await vi.waitFor(() => expect(text()).toContain('Opened clamp.3mf in slicer'));
+		const [, , format, , options] = mockApi.exportModel.mock.lastCall!;
+		expect(format).toBe('3mf');
+		expect(options).toEqual({
+			quality: 'standard',
+			parts: ['Lug'],
+			filename: 'clamp_assembled',
+			layout: undefined,
+			direct: true,
+		});
+		// Already opened in slicer, so no duplicate retry button inside the alert.
+		expect(button('Open in Slicer', form())).toBeUndefined();
+
+		choose(fileOutputSelect()!, 'per-part');
+		expect(button('Open in Slicer', footer())!.disabled).toBe(true);
+		expect(button('Open in Slicer', footer())!.title).toContain('needs One file');
+		expect(text()).toContain('needs One file');
+		choose(fileOutputSelect()!, 'one');
+		expect(button('Open in Slicer', footer())!.disabled).toBe(false);
+	});
+
+	it('says when the slicer did not open, until it does', async () => {
+		studio.hasDesktop = true;
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: false, path: '/out/clamp.3mf', size: 2048 });
+		mockApi.openInSlicer.mockRejectedValueOnce(new Error('no such program'));
+		await open();
+		click(button('Open in Slicer', footer())!);
+		await vi.waitFor(() => expect(text()).toContain("Exported, but couldn't open slicer"));
+		expect(text()).toContain('no such program');
+		expect(text()).toContain('Set Slicer Command in Settings → General');
+		expect(button('Reveal in File Manager', form())).toBeDefined();
+
+		mockApi.openInSlicer.mockResolvedValue({ ok: true });
+		click(button('Open in Slicer', form())!);
+		await vi.waitFor(() => expect(text()).toContain('Opened clamp.3mf in slicer'));
+		expect(text()).not.toContain('no such program');
+	});
+
+	it('has no slicer button from a server', async () => {
+		await open();
+		expect(button('Open in Slicer', footer())).toBeUndefined();
 	});
 
 	it('never calls an export layout just a layout, which is an arrangement of panes', async () => {

@@ -319,6 +319,11 @@ export interface ExportRequest {
 	 * or in a zip.
 	 */
 	separate_files?: boolean;
+	/**
+	 * direct writes a single temporary file in SliderCAD's pruned slicer cache folder without asking
+	 * where, in the desktop app only.
+	 */
+	direct?: boolean;
 }
 
 /**
