@@ -186,19 +186,37 @@ describe('the dock', () => {
 		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 	});
 
-	it('groups the tabs of a slot, and what was collapsed together', () => {
+	it('groups the tabs of a slot even while collapsed, and what was collapsed together', () => {
 		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
 		expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer']);
 
 		workspaceLayout.collapse(['readme']);
-		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params']);
-		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['readme']);
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		workspaceLayout.collapse(['params']);
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		workspaceLayout.show('params');
 		workspaceLayout.show('readme');
+
+		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
+		workspaceLayout.collapse(['readme']);
+		workspaceLayout.collapseColumn('params');
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['explorer', 'params']);
+		expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer', 'params']);
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['readme']);
 
 		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
 		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params']);
 		workspaceLayout.collapseColumn('params');
 		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+	});
+
+	it('keeps grouped icons contiguous in dockIcons even when dockOrder puts another icon between them', () => {
+		workspaceLayout.dockOrder = ['params', 'explorer', 'readme'];
+		expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+		expect(workspaceLayout.dockGroups()).toEqual([['params', 'readme'], ['explorer']]);
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
 	});
 });
 

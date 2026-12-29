@@ -234,19 +234,38 @@ describe('Pane', () => {
 		const icon = mountDock();
 		const item = (name: string) => icon(name).parentElement!;
 		expect(item('Explorer').className).not.toContain('--group');
+		expect(item('Parameters').classList).toContain('pane-dock__item--grouped');
 		expect(item('Parameters').classList).toContain('pane-dock__item--group-start');
+		expect(item('README').classList).toContain('pane-dock__item--grouped');
 		expect(item('README').classList).toContain('pane-dock__item--group-end');
 
 		item('Parameters').dispatchEvent(new PointerEvent('pointerenter'));
 		flushSync();
-		expect(item('README').classList).toContain('pane-dock__item--group-mate');
-		expect(item('Parameters').classList).not.toContain('pane-dock__item--group-mate');
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-hovered');
+		expect(item('README').classList).toContain('pane-dock__item--group-hovered');
 
+		// Even if saved dockOrder splits a group, dockIcons keeps its members adjacent and framed.
 		workspaceLayout.dockOrder = ['params', 'explorer', 'readme'];
 		flushSync();
-		expect(item('README').className).not.toContain('--group-end');
-		expect(item('README').classList).toContain('pane-dock__item--group-mate');
+		expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-start');
+		expect(item('README').classList).toContain('pane-dock__item--group-end');
 		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
+		flushSync();
+		expect(item('Parameters').classList).not.toContain('pane-dock__item--group-collapsed');
+
+		workspaceLayout.collapse(['readme']);
+		flushSync();
+		expect(item('Parameters').classList).toContain('pane-dock__item--grouped');
+		expect(item('README').classList).toContain('pane-dock__item--grouped');
+		expect(item('Parameters').classList).not.toContain('pane-dock__item--group-collapsed');
+		expect(item('README').classList).not.toContain('pane-dock__item--group-collapsed');
+
+		workspaceLayout.collapse(['params']);
+		flushSync();
+		expect(item('Parameters').classList).toContain('pane-dock__item--grouped');
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-collapsed');
+		expect(item('README').classList).toContain('pane-dock__item--group-collapsed');
 	});
 
 	it('collapses where it is dropped on the dock, and an icon dragged there only changes the order', () => {
@@ -265,7 +284,7 @@ describe('Pane', () => {
 		expect(workspaceLayout.isCollapsed('explorer')).toBe(false);
 		expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
 		drag(icon('README'), -10, 400);
-		expect(workspaceLayout.dockOrder).toEqual(['params', 'explorer', 'readme']);
+		expect(workspaceLayout.dockOrder).toEqual(['explorer', 'params', 'readme']);
 	});
 
 	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {

@@ -40,8 +40,6 @@ interface PaneInfo {
 	title: string;
 	/** What it is called in a sentence, after "the". */
 	noun: string;
-	/** The digit that with Ctrl or ⌘ shows it, or collapses it when it is on screen. */
-	digit: string;
 	minWidth: number;
 	/** The width it starts with. */
 	width: number;
@@ -50,11 +48,11 @@ interface PaneInfo {
 }
 
 export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 4 },
-	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
-	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 1 },
-	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 420, headerButtons: 1 },
-	terminal: { title: 'Terminal', noun: 'terminal', digit: '5', minWidth: 340, width: 420, headerButtons: 1 },
+	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 176, width: 280, headerButtons: 4 },
+	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320, headerButtons: 1 },
+	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, headerButtons: 1 },
+	agent: { title: 'AI Agent', noun: 'AI agent', minWidth: 340, width: 420, headerButtons: 1 },
+	terminal: { title: 'Terminal', noun: 'terminal', minWidth: 340, width: 420, headerButtons: 1 },
 };
 
 /** Those with a terminal. They run programs, so only the desktop app has them, never a browser. */

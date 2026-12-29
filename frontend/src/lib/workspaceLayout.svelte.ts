@@ -134,10 +134,27 @@ class WorkspaceLayout {
 		return isCollapsed(this.view.arrangement, pane);
 	}
 
-	/** The panes that share an open slot with this one, or that open together with it, itself included. */
+	/**
+	 * The panes grouped with this one in the dock, itself included: those collapsed together so they open as
+	 * one, or those sharing its slot (including any that are collapsed), plus any folded into that slot by a
+	 * narrow window.
+	 */
 	dockGroupOf(pane: PaneId): PaneId[] {
-		if (!this.isCollapsed(pane)) return this.tabsWith(pane);
-		return this.view.arrangement.collapsedGroups?.find((group) => group.includes(pane)) ?? [pane];
+		const collapsed = this.view.arrangement.collapsedGroups?.find(
+			(group) => group.length > 1 && group.includes(pane),
+		);
+		if (collapsed) return collapsed;
+		const inMultiCollapsed = (other: PaneId) =>
+			this.view.arrangement.collapsedGroups?.some((group) => group.length > 1 && group.includes(other)) ?? false;
+		const baseSlot = slotOf(this.view.arrangement, pane).panes;
+		const screenSlot = baseSlot.flatMap((member) =>
+			this.isCollapsed(member) ? [] : slotOf(this.screen, member).panes,
+		);
+		const members = new Set<PaneId>([...baseSlot, ...screenSlot]);
+		for (const member of [...members]) {
+			for (const peer of slotOf(this.view.arrangement, member).panes) members.add(peer);
+		}
+		return [...members].filter((other) => !inMultiCollapsed(other));
 	}
 
 	/** Collapses panes together, which leaves their room to those beside them. */
@@ -192,8 +209,27 @@ class WorkspaceLayout {
 		if (!reorders) this.shown = inFront(this.shown, moved);
 	}
 
-	/** The icons in the dock from the top, with one that is dragged where it would go. */
-	dockIcons = $derived(this.drag?.drop?.to.place === 'icon' ? this.drag.drop.to.order : this.dockOrder);
+	/** The dock icons partitioned into contiguous groups, keeping each group's members in their dock order. */
+	private groupedDockOrder = $derived.by(() => {
+		const groups: PaneId[][] = [];
+		const placed = new Set<PaneId>();
+		for (const pane of this.dockOrder) {
+			if (placed.has(pane)) continue;
+			const members = this.dockGroupOf(pane);
+			const group = this.dockOrder.filter((other) => members.includes(other) && !placed.has(other));
+			for (const member of group) placed.add(member);
+			groups.push(group);
+		}
+		return groups;
+	});
+
+	/** The icons in the dock from the top, with grouped panes kept together and any dragged icon where it would go. */
+	dockIcons = $derived(this.drag?.drop?.to.place === 'icon' ? this.drag.drop.to.order : this.groupedDockOrder.flat());
+
+	/** The dock's contiguous icon groups, in their current visual order. */
+	dockGroups(): PaneId[][] {
+		return this.groupedDockOrder;
+	}
 
 	/** Drags panes to a point in the workspace. `tabs` and `dock` are where those were before the drag. */
 	dragTo(panes: PaneId[], x: number, y: number, tabs: TabArea[], dock: Dock): void {

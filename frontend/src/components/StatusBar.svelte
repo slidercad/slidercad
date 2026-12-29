@@ -206,7 +206,7 @@
 				onclick={() => (studio.exportModalOpen = true)}
 			>
 				<LucideDownload class="h-3.5 w-3.5" aria-hidden="true" />
-				<span class="hidden @[360px]:inline">Export…</span>
+				<span class="hidden @[360px]:inline">Export</span>
 			</button>
 		{/if}
 	</div>

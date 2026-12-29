@@ -39,4 +39,16 @@ describe('pane shortcuts', () => {
 		expect(allPanesKeys({ hasDesktop: true, os: 'darwin' })).toBe('⌘0');
 		expect(allPanesKeys({ hasDesktop: false, os: 'linux' })).toBeUndefined();
 	});
+
+	it('follow the current dock icon order', () => {
+		const reordered = ['readme', 'explorer', 'params'] as const;
+		expect(paneForKey(new KeyboardEvent('keydown', { code: 'Digit1', ctrlKey: true }), reordered)).toBe('readme');
+		expect(paneForKey(new KeyboardEvent('keydown', { code: 'Digit2', ctrlKey: true }), reordered)).toBe('explorer');
+		expect(withPaneShortcut('Show README', 'readme', { hasDesktop: true, os: 'linux' }, reordered)).toBe(
+			'Show README (Ctrl+1)',
+		);
+		expect(withPaneShortcut('Show Explorer', 'explorer', { hasDesktop: true, os: 'darwin' }, reordered)).toBe(
+			'Show Explorer (⌘2)',
+		);
+	});
 });

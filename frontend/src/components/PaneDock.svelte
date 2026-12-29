@@ -15,11 +15,12 @@
 
 	/**
 	 * The strip at the left of the window with an icon for every pane, which shows whether that is on screen,
-	 * behind another's tab, or collapsed. Those of panes that share a slot, or open together, stand in one
-	 * frame while they are next to each other, and light up with the one pointed at wherever they are. A click brings a pane to the front, collapses the one that is there, or opens one
-	 * that is collapsed, with those that were collapsed together with it. Dragging an icon moves its pane, or
-	 * pushes the other icons aside. What is dropped here collapses. At the bottom, apart from them, is the
-	 * button for the settings. A pane that is hidden with the focus in it hands the focus to its icon.
+	 * behind another's tab, or collapsed. Panes that share a slot or open together stay grouped in one frame,
+	 * highlight together on hover, and move together when reordered in the dock. A click brings a pane to the
+	 * front, collapses the one that is there, or opens one that is collapsed, with those that were collapsed
+	 * together with it. Dragging an icon moves its pane, or reorders the dock. What is dropped here collapses.
+	 * At the bottom, apart from them, is the button for the settings. A pane that is hidden with the focus in
+	 * it hands the focus to its icon.
 	 */
 
 	let settingsTitle = $derived(
@@ -62,18 +63,23 @@
 			{@const group = workspaceLayout.dockGroupOf(pane)}
 			{@const joinsPrevious = group.includes(workspaceLayout.dockIcons[i - 1])}
 			{@const joinsNext = group.includes(workspaceLayout.dockIcons[i + 1])}
+			{@const framed = joinsPrevious || joinsNext}
+			{@const groupCollapsed = framed && group.every((member) => workspaceLayout.isCollapsed(member))}
+			{@const groupHovered = group.length > 1 && hoveredPane !== null && group.includes(hoveredPane)}
 			<div
 				animate:flip={{ duration: slideDuration() }}
 				role="presentation"
 				class="pane-dock__item"
+				class:pane-dock__item--grouped={framed}
 				class:pane-dock__item--group-start={joinsNext && !joinsPrevious}
 				class:pane-dock__item--group-mid={joinsNext && joinsPrevious}
 				class:pane-dock__item--group-end={joinsPrevious && !joinsNext}
-				class:pane-dock__item--group-mate={hoveredPane !== null
-					&& hoveredPane !== pane
-					&& group.includes(hoveredPane)}
+				class:pane-dock__item--group-collapsed={groupCollapsed}
+				class:pane-dock__item--group-hovered={groupHovered}
 				onpointerenter={() => (hoveredPane = pane)}
-				onpointerleave={() => (hoveredPane = null)}
+				onpointerleave={() => {
+					if (hoveredPane === pane) hoveredPane = null;
+				}}
 			>
 				<IconButton
 					id="pane-dock-{pane}"
@@ -85,6 +91,7 @@
 						`${state === 'visible' ? 'Hide' : 'Show'} ${PANES[pane].title}`,
 						pane,
 						studio,
+						workspaceLayout.dockIcons,
 					)}
 					pressed={state === 'visible'}
 					data-pane-state={state}

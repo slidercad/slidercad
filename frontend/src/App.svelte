@@ -120,8 +120,8 @@
 			return;
 		}
 
-		// Shows a pane or collapses it (Ctrl+1 to Ctrl+5). In a browser the keys switch between its own tabs.
-		const pane = studio.hasDesktop ? paneForKey(e) : undefined;
+		// Shows a pane or collapses it (Ctrl+1 to Ctrl+5, following the dock order). In a browser the keys switch tabs.
+		const pane = studio.hasDesktop ? paneForKey(e, workspaceLayout.dockIcons) : undefined;
 		if (pane) {
 			e.preventDefault();
 			studio.togglePane(pane);

@@ -468,21 +468,22 @@ dialog.studio-dialog {
 }
 
 /*
- * Active tab indicator in the theme's secondary colour, as an active tab is not the same as an active
- * element, which is in the primary one. The label itself stays
- * base-content: secondary and accent drop under the 4.5:1 text contrast ratio
- * in the light theme, while an underline only needs 3:1, which
- * secondary clears in all of them.
+ * Active tab indicator in the theme's primary colour, slightly slimmer than daisyUI's 3px default.
+ * The label itself stays base-content so it always clears the 4.5:1 text contrast ratio across themes.
  *
  * daisyUI draws the active line as a `border-top: 3px solid currentColor` on a
- * 3px border-box ::before, so the border colour is what is actually seen and
- * the background only shows while a deselected tab fades out. Both are set
- * here: --tab-border-color cannot be, because daisyUI reassigns it to a
+ * 3px border-box ::before, so both the height and border-top width/colour are
+ * overridden here: --tab-border-color cannot be, because daisyUI reassigns it to a
  * four-value shorthand on every .tab.
  */
+.tabs-border > .tab::before {
+	height: var(--tab-active-indicator-height);
+}
+
 .tabs-border > .tab.tab-active::before,
 .tabs-border > .tab[aria-selected='true']::before {
 	background-color: var(--tab-active-indicator-color);
+	border-top-width: var(--tab-active-indicator-height);
 	border-top-color: var(--tab-active-indicator-color);
 }
 
@@ -561,7 +562,8 @@ dialog.studio-dialog {
 		/* With the dock and the status bar, a frame around the app. */
 		--titlebar-bg: var(--nav-pane-title-bg);
 		--dialog-backdrop-color: rgb(0 0 0 / 0.55);
-		--tab-active-indicator-color: var(--color-secondary);
+		--tab-active-indicator-color: var(--color-primary);
+		--tab-active-indicator-height: calc(var(--spacing) * 0.5);
 		/* The lines that divide the window into panes and sections. Each theme sets its own below. */
 		--pane-line-color: var(--color-base-300);
 		--splitter-color: var(--pane-line-color);
@@ -582,22 +584,24 @@ dialog.studio-dialog {
 		--pane-dock-pad: var(--spacing);
 		--pane-dock-gap: var(--spacing);
 		--pane-dock-icon-on-bg: color-mix(in oklab, var(--color-base-content) 12%, transparent);
-		--pane-dock-icon-on-hover-bg: color-mix(in oklab, var(--color-base-content) 18%, transparent);
 		--pane-dock-icon-tabbed-bg: color-mix(in oklab, var(--color-base-content) 5%, transparent);
-		--pane-dock-icon-hover-bg: var(--list-item-hover-bg);
+		--pane-dock-icon-hover-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-dock-icon-tabbed-opacity: 0.78;
 		--pane-dock-icon-off-opacity: 0.45;
 		--pane-dock-icon-hover-opacity: 1;
 		/* The bar at the left edge of a pane's icon while the pane is on screen */
 		--pane-dock-icon-indicator-color: var(--color-primary);
-		--pane-dock-icon-indicator-width: calc(var(--spacing) * 0.5);
-		--pane-dock-icon-indicator-inset: calc(var(--spacing) * 1.25);
+		--pane-dock-icon-indicator-width: var(--border);
+		--pane-dock-icon-indicator-inset: calc(var(--spacing) * 1.5);
 		--pane-dock-icon-indicator-radius: var(--radius-field);
 		/* The frame around neighbouring icons whose panes share a slot, or open together */
 		--pane-dock-group-bg: color-mix(in oklab, var(--color-base-content) 5%, transparent);
 		--pane-dock-group-border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
+		--pane-dock-group-collapsed-border-color: color-mix(in oklab, var(--color-base-content) 12%, transparent);
+		--pane-dock-group-hover-bg: color-mix(in oklab, var(--color-primary) 8%, transparent);
+		--pane-dock-group-hover-border-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
+		--pane-dock-group-icon-hover-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--pane-dock-group-radius: var(--radius-field);
-		--pane-dock-group-mate-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
@@ -1212,16 +1216,20 @@ dialog.studio-dialog {
 		--btn-bg: var(--pane-dock-icon-tabbed-bg);
 	}
 
-	.pane-dock__icon:is(:hover, :focus-visible) {
-		--btn-bg: var(--pane-dock-icon-hover-bg);
-	}
-
 	.pane-dock__icon[aria-pressed='true'] {
 		--btn-bg: var(--pane-dock-icon-on-bg);
 	}
 
-	.pane-dock__icon[aria-pressed='true']:is(:hover, :focus-visible) {
-		--btn-bg: var(--pane-dock-icon-on-hover-bg);
+	.pane-dock__item--grouped .pane-dock__icon {
+		--btn-bg: transparent;
+	}
+
+	.pane-dock__icon:is(:hover, :focus-visible) {
+		--btn-bg: var(--pane-dock-icon-hover-bg);
+	}
+
+	.pane-dock__item--grouped .pane-dock__icon:is(:hover, :focus-visible) {
+		--btn-bg: var(--pane-dock-group-icon-hover-bg);
 	}
 }
 
@@ -3062,25 +3070,17 @@ dialog.studio-dialog {
 
 	.pane-dock__item {
 		position: relative;
-		border-radius: var(--pane-dock-group-radius);
-	}
-
-	.pane-dock__item--group-mate {
-		background-color: var(--pane-dock-group-mate-bg);
 	}
 
 	/* Each icon draws its part of the frame, just outside itself and down to the next one's part. */
-	.pane-dock__item:is(
-			.pane-dock__item--group-start,
-			.pane-dock__item--group-mid,
-			.pane-dock__item--group-end
-		)::before {
+	.pane-dock__item--grouped::before {
 		content: '';
 		position: absolute;
 		inset: 0 calc(-1 * var(--border));
 		border: 0 solid var(--pane-dock-group-border-color);
 		border-inline-width: var(--border);
 		background-color: var(--pane-dock-group-bg);
+		background-clip: padding-box;
 		pointer-events: none;
 	}
 
@@ -3098,6 +3098,16 @@ dialog.studio-dialog {
 		bottom: calc(-1 * var(--border));
 		border-bottom-width: var(--border);
 		border-radius: 0 0 var(--pane-dock-group-radius) var(--pane-dock-group-radius);
+	}
+
+	.pane-dock__item--group-collapsed::before {
+		border-color: var(--pane-dock-group-collapsed-border-color);
+		background-color: transparent;
+	}
+
+	.pane-dock__item--grouped.pane-dock__item--group-hovered::before {
+		border-color: var(--pane-dock-group-hover-border-color);
+		background-color: var(--pane-dock-group-hover-bg);
 	}
 
 	.pane-dock__icon[data-pane-state='visible']::before {

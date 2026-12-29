@@ -18,10 +18,11 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = fal
 	const dock: Dock = {
 		// All of the window beside the workspace, however little of it the icons take.
 		area: { left: -origin.left, top: 0, width: origin.left, height: origin.height },
-		icons: workspaceLayout.dockOrder.flatMap((pane) => {
+		icons: workspaceLayout.dockIcons.flatMap((pane) => {
 			const icon = document.getElementById(`pane-dock-${pane}`);
 			return icon ? [{ pane, area: areaOf(icon) }] : [];
 		}),
+		groups: workspaceLayout.dockGroups(),
 		isSource: byIcon,
 	};
 	return startDrag(evt, {

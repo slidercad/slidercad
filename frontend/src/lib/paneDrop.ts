@@ -45,6 +45,8 @@ export interface TabArea {
 export interface Dock {
 	area: Area;
 	icons: TabArea[];
+	/** Contiguous dock groups in visual order; icons in a group stay and move together. */
+	groups?: PaneId[][];
 	/** Whether what is dragged is one of its icons. */
 	isSource: boolean;
 }
@@ -74,7 +76,7 @@ export function dropAt(
 	dock: Dock,
 ): Drop | null {
 	if (x < 0) {
-		if (dock.isSource) return dropAmongIcons(moved[0], y, dock.icons);
+		if (dock.isSource) return dropAmongIcons(moved[0], y, dock.icons, dock.groups);
 		return { to: { place: 'dock' }, arrangement: collapsePanes(arrangement, moved), area: dock.area };
 	}
 
@@ -168,13 +170,50 @@ function dropAmongTabs(moved: PaneId[], x: number, panes: PaneId[], tabs: TabAre
 	return { place: 'tab', pane: (next ?? others[others.length - 1]).pane, before: next !== undefined };
 }
 
-/** In the place of the icon under the pointer, which makes room together with those between them. */
-function dropAmongIcons(moved: PaneId, y: number, icons: TabArea[]): Drop | null {
-	const under = icons.find(({ area }) => y <= area.top + area.height) ?? icons[icons.length - 1];
-	if (under.pane === moved) return null;
-	const order = icons.map(({ pane }) => pane).filter((pane) => pane !== moved);
-	order.splice(icons.indexOf(under), 0, moved);
-	return { to: { place: 'icon', order } };
+interface DockBlock {
+	panes: PaneId[];
+	bottom: number;
+	icons: TabArea[];
+}
+
+function dockBlocks(icons: TabArea[], groups?: PaneId[][]): DockBlock[] {
+	const byPane = new Map(icons.map((icon) => [icon.pane, icon]));
+	const lists = groups?.length ? groups : icons.map(({ pane }) => [pane]);
+	return lists.flatMap((panes) => {
+		const blockIcons = panes.flatMap((pane) => {
+			const icon = byPane.get(pane);
+			return icon ? [icon] : [];
+		});
+		if (blockIcons.length === 0) return [];
+		const bottom = Math.max(...blockIcons.map(({ area }) => area.top + area.height));
+		return [{ panes: blockIcons.map(({ pane }) => pane), bottom, icons: blockIcons }];
+	});
+}
+
+/**
+ * Reorders dock icons while keeping grouped icons together. Dragging onto another group moves the dragged
+ * icon's whole group past it; dragging within its own group reorders the icon inside that group.
+ */
+function dropAmongIcons(moved: PaneId, y: number, icons: TabArea[], groups?: PaneId[][]): Drop | null {
+	const blocks = dockBlocks(icons, groups);
+	const from = blocks.findIndex((block) => block.panes.includes(moved));
+	if (from === -1) return null;
+	const under = blocks.findIndex((block) => y <= block.bottom);
+	const to = under === -1 ? blocks.length - 1 : under;
+	if (to === from) {
+		const block = blocks[from];
+		if (block.icons.length <= 1) return null;
+		const target =
+			block.icons.find(({ area }) => y <= area.top + area.height) ?? block.icons[block.icons.length - 1];
+		if (target.pane === moved) return null;
+		const reordered = block.panes.filter((pane) => pane !== moved);
+		reordered.splice(block.icons.indexOf(target), 0, moved);
+		const order = blocks.flatMap((b, i) => (i === from ? reordered : b.panes));
+		return { to: { place: 'icon', order } };
+	}
+	const next = blocks.filter((_, i) => i !== from);
+	next.splice(to, 0, blocks[from]);
+	return { to: { place: 'icon', order: next.flatMap((block) => block.panes) } };
 }
 
 function dropInSlot(moved: PaneId[], y: number, { panes, area }: PlacedSlot): Destination | null {
