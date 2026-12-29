@@ -103,7 +103,6 @@ describe('dragging a row', () => {
 			models,
 			emptyFolders: [],
 			helpers: [],
-			folderOtherFiles: [],
 			libraryErrors: {},
 		});
 		document.body.innerHTML = `<div class="nav-pane__scroll">
@@ -182,5 +181,43 @@ describe('dragging a row', () => {
 		expect(explorer.isFolderCollapsed('folder:lib:parts2')).toBe(true);
 		vi.advanceTimersByTime(100);
 		expect(explorer.isFolderCollapsed('folder:lib:parts2')).toBe(false);
+	});
+
+	it('drops onto an expanded folder or library root when hovering over one of its children', () => {
+		document.body.innerHTML = `<div class="nav-pane__scroll">
+			<div data-drop-folder-key="lib:lib" data-drop-library-id="lib" data-drop-rel-path="">
+				<button id="root-model"></button>
+				<div data-drop-folder-key="folder:lib:parts2" data-drop-library-id="lib" data-drop-rel-path="parts2">
+					<button id="child-in-parts2"></button>
+				</div>
+			</div>
+			<button id="row"></button>
+		</div>`;
+		(document.querySelector('.nav-pane__scroll') as HTMLElement).setPointerCapture = () => {};
+		row = document.getElementById('row')!;
+		const rootModel = document.getElementById('root-model')!;
+		const childInParts2 = document.getElementById('child-in-parts2')!;
+		document.elementsFromPoint = (x) => (x === 100 ? [childInParts2] : x === 200 ? [rootModel] : []);
+
+		press();
+		pointer('pointermove', 100);
+		expect(explorer.dropTarget).toEqual({
+			folderKey: 'folder:lib:parts2',
+			libraryId: 'lib',
+			relPath: 'parts2',
+		});
+		pointer('pointermove', 200);
+		expect(explorer.dropTarget).toEqual({
+			folderKey: 'lib:lib',
+			libraryId: 'lib',
+			relPath: '',
+		});
+		pointer('pointerup', 200);
+		vi.runAllTimers();
+		expect(onDrop).toHaveBeenCalledWith(item, {
+			folderKey: 'lib:lib',
+			libraryId: 'lib',
+			relPath: '',
+		});
 	});
 });

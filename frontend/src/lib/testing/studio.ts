@@ -35,6 +35,7 @@ export const mockApi = {
 	applyRefactor: vi.fn(),
 	getItemContents: vi.fn(),
 	deleteItem: vi.fn(),
+	copyItem: vi.fn(),
 	openInEditor: vi.fn(),
 	revealFile: vi.fn(),
 	openInSlicer: vi.fn(),

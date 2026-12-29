@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
-from collections.abc import Collection, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,19 +22,6 @@ CACHE_DIRS = frozenset({"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_ca
 # Files an operating system drops into folders people look at, in lower case.
 OS_FILES = frozenset({".ds_store", "thumbs.db", "desktop.ini"})
 _BYTECODE_SUFFIXES = (".pyc", ".pyo")
-# Files a library keeps at its root about itself, which are not something to find in the Explorer.
-_LIBRARY_FILES = frozenset(
-    {
-        "library.json",
-        "README.md",
-        "AGENTS.md",
-        "LICENSE",
-        "LICENSE.md",
-        "LICENSE.txt",
-        "pyproject.toml",
-        "ruff.toml",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -137,35 +124,3 @@ def empty_folders(root: Path) -> list[str]:
 
     scan(str(root), "")
     return found
-
-
-def other_files(root: Path, listed: Collection[str], own: Collection[str], known: Collection[str]) -> dict[str, int]:
-    """How many files each folder the Explorer lists holds that it does not show, for those with any.
-
-    Folders and files are slash paths from `root`, whose own is "". `listed` are the folders the Explorer
-    lists; a folder it does not, such as assets/, has its files counted in the one that holds it. `own` are
-    the folders of single models and helpers, whose files belong to that row and are not counted. `known`
-    are the files the Explorer shows, with their presets files.
-    """
-    counts: dict[str, int] = {}
-
-    def scan(directory: str, rel: str, counted_in: str | None) -> None:
-        try:
-            items = _scan(directory)
-        except OSError:
-            return
-        for item in items:
-            path = f"{rel}/{item.name}" if rel else item.name
-            if item.name.startswith("."):
-                continue
-            if not _is_link(item) and item.is_dir(follow_symlinks=False):
-                if discovery.is_skipped_dir(item.name, at_root=not rel):
-                    continue
-                scan(item.path, path, path if path in listed else None if path in own else counted_in)
-            elif counted_in is not None and not (
-                path in known or item.name == "__init__.py" or item.name.lower() in OS_FILES or path in _LIBRARY_FILES
-            ):
-                counts[counted_in] = counts.get(counted_in, 0) + 1
-
-    scan(str(root), "", "")
-    return counts

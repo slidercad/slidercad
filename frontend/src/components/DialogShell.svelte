@@ -1,6 +1,6 @@
 <script lang="ts">
 	import XIcon from './XIcon.svelte';
-	import { onMount, tick, type Snippet } from 'svelte';
+	import { onMount, tick, type Component, type Snippet } from 'svelte';
 	import {
 		clampOffset,
 		clampSize,
@@ -16,7 +16,10 @@
 		open?: boolean;
 		title: string;
 		subtitle?: string;
+		subtitleIcon?: Component<{ class?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
 		subtitleMono?: string;
+		subtitleMonoIcon?: Component<{ class?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
+		subtitleMonoIconClass?: string;
 		busy?: boolean;
 		/** Tailwind width class for the default (not yet resized) panel. */
 		width?: string;
@@ -42,11 +45,14 @@
 		open = $bindable(false),
 		title,
 		subtitle = '',
+		subtitleIcon,
 		subtitleMono = '',
+		subtitleMonoIcon,
+		subtitleMonoIconClass = '',
 		busy = false,
 		width = 'w-[39rem]',
 		draggable = false,
-		resizable = false,
+		resizable = true,
 		storageKey = '',
 		onclose,
 		oncancel,
@@ -139,9 +145,11 @@
 	async function applyLayoutOnOpen() {
 		if (!hasInteractiveLayout) return;
 		offset = { x: 0, y: 0 };
-		if (!sizeLoaded) {
+		if (!canPersistSize) {
+			setInlineSize(null, null);
+		} else if (!sizeLoaded) {
 			sizeLoaded = true;
-			const stored = canPersistSize ? loadSize(sizeStorageKey(storageKey)) : null;
+			const stored = loadSize(sizeStorageKey(storageKey));
 			if (stored && stored.w !== null && stored.h !== null) {
 				const fitted = clampSize({ w: stored.w, h: stored.h }, viewport(), MIN_PANEL);
 				setInlineSize(fitted.w, fitted.h);
@@ -380,10 +388,22 @@
 			<div class="min-w-0">
 				<h2 id={titleId} class="text-base leading-tight font-bold">{title}</h2>
 				{#if subtitle}
-					<p class="mt-0.5 truncate text-xs opacity-70">{subtitle}</p>
+					<p class="mt-0.5 flex items-center gap-1.5 text-xs opacity-70">
+						{#if subtitleIcon}
+							{@const SubtitleIcon = subtitleIcon}
+							<SubtitleIcon class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+						{/if}
+						<span class="min-w-0 truncate">{subtitle}</span>
+					</p>
 				{/if}
 				{#if subtitleMono}
-					<p class="path-text mt-0.5 break-all">{subtitleMono}</p>
+					<p class="path-text mt-0.5 flex items-center gap-1.5">
+						{#if subtitleMonoIcon}
+							{@const MonoIcon = subtitleMonoIcon}
+							<MonoIcon class="h-3.5 w-3.5 shrink-0 {subtitleMonoIconClass}" aria-hidden="true" />
+						{/if}
+						<span class="min-w-0 truncate" title={subtitleMono}>{subtitleMono}</span>
+					</p>
 				{/if}
 			</div>
 			<IconButton

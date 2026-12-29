@@ -12,7 +12,7 @@ import {
 	type TreeNode,
 } from './modelTree';
 import { makeHelper } from './testing/studio';
-import type { FolderOtherFiles, Library, ModelInfo } from './types';
+import type { Library, ModelInfo } from './types';
 
 function makeModel(overrides: Partial<ModelInfo> & { id: string; name: string }): ModelInfo {
 	const [libId, ...rest] = overrides.id.split('/');
@@ -548,22 +548,5 @@ describe('helpers', () => {
 		expect(shape(tree({ showHelpers: true, roles: ['spec'] }))).toEqual([['CAD', [['Parts', ['M3']]]]]);
 		expect(shape(tree({ showHelpers: true, untagged: true }))).toEqual([['CAD', [['Parts', ['Box', 'M3']]]]]);
 		expect(shape(tree({ showHelpers: true, tags: ['screws'] }))).toEqual([]);
-	});
-});
-
-describe('other files', () => {
-	it('are counted on the library and folders listed, and do not list a folder themselves', () => {
-		const counts: FolderOtherFiles[] = [
-			{ library_id: 'cad', path: '', count: 3 },
-			{ library_id: 'cad', path: 'models', count: 1 },
-			{ library_id: 'cad', path: 'assets', count: 9 },
-			{ library_id: 'other', path: 'components', count: 5 },
-		];
-		const [library] = buildModelTree([CAD], conventional, {}, {}, [], [], counts);
-		expect(library.otherFileCount).toBe(3);
-		expect(library.children.map((n) => [asFolder(n).relPath, asFolder(n).otherFileCount])).toEqual([
-			['components', 0],
-			['models', 1],
-		]);
 	});
 });

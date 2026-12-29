@@ -7,6 +7,8 @@ import type {
 	CompleteSetupRequest,
 	ConfigResponse,
 	ConfigUpdate,
+	CopyItemRequest,
+	CopyItemResponse,
 	CreateFolderRequest,
 	CreateFolderResponse,
 	CreatePresetRequest,
@@ -698,4 +700,9 @@ export function deleteItem(
 	fingerprint: string,
 ): Promise<OkResponse> {
 	return post(libraryUrl(libraryId, '/items/delete'), { kind, target, fingerprint } satisfies DeleteItemRequest);
+}
+
+/** Copies a model (and its folder or sidecar presets) or a helper under a new name in the same folder. */
+export function copyItem(libraryId: string, payload: CopyItemRequest): Promise<CopyItemResponse> {
+	return post(libraryUrl(libraryId, '/items/copy'), payload);
 }

@@ -52,7 +52,7 @@ test('the presets arrow says what it opens, and whether it is open', async ({ ap
 test('a folder has a menu of its own, and a new model can go in it', async ({ app }) => {
 	await app.row('Components').click({ button: 'right' });
 	await expect(app.menu).toHaveAccessibleName('Actions for folder Components');
-	await app.menu.getByRole('menuitem', { name: 'Create New…' }).click();
+	await app.menu.getByRole('menuitem', { name: 'Create New' }).click();
 
 	const dialog = app.page.getByRole('dialog', { name: 'Create New' });
 	await dialog.getByLabel('Name').fill('test_clip');
@@ -62,14 +62,27 @@ test('a folder has a menu of its own, and a new model can go in it', async ({ ap
 	expect(existsSync(path.join(app.libraryDir, 'components', 'test_clip', 'test_clip.py'))).toBe(true);
 });
 
-test('a model dragged onto a folder moves there once confirmed', async ({ app }) => {
+test('a model dragged onto a folder moves directly when no imports change, and confirms when imports do', async ({
+	app,
+}) => {
+	// Gridfinity Bin has no importers, so dropping it onto Components moves it straight there.
 	await app.row('Gridfinity Bin').dragTo(app.row('Components'));
-
-	const dialog = app.page.getByRole('dialog', { name: 'Move Model' });
-	await expect(dialog.getByRole('radio', { name: 'components/', exact: true })).toBeChecked();
-	await dialog.getByRole('button', { name: /^Move( & Update Imports)?$/ }).click();
-	await expect(dialog).toBeHidden();
 	const moved = path.join(app.libraryDir, 'components', 'gridfinity_bin', 'gridfinity_bin.py');
-	expect(existsSync(moved)).toBe(true);
-	await expect(app.row('Gridfinity Bin')).toBeVisible();
+	await expect.poll(() => existsSync(moved)).toBe(true);
+	await expect(app.page.getByRole('dialog', { name: 'Move Model' })).toHaveCount(0);
+
+	// Dragging back onto the library header moves it directly back to the library root.
+	await app.row('Gridfinity Bin').dragTo(app.row('Demo Library'));
+	const restored = path.join(app.libraryDir, 'gridfinity_bin', 'gridfinity_bin.py');
+	await expect.poll(() => existsSync(restored)).toBe(true);
+
+	// Gridfinity Base is imported by Gridfinity Bin, so dragging it asks to confirm the import update.
+	await expect(app.row('Gridfinity Base')).toBeVisible();
+	await app.row('Gridfinity Base').dragTo(app.row('Specs'));
+	const dialog = app.page.getByRole('dialog', { name: 'Move Model' });
+	await expect(dialog.getByRole('radio', { name: 'specs/', exact: true })).toBeChecked();
+	await dialog.getByRole('button', { name: 'Move & Update Imports' }).click();
+	await expect(dialog).toBeHidden();
+	const movedBase = path.join(app.libraryDir, 'specs', 'gridfinity_base', 'gridfinity_base.py');
+	expect(existsSync(movedBase)).toBe(true);
 });

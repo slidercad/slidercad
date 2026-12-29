@@ -3014,6 +3014,74 @@ describe('StudioState export to slicer', () => {
 		expect(sent()).toMatchObject({ modelId: 'lib/clip', format: 'step' });
 	});
 
+	it('moves directly on drop when no imports or warnings are affected, and opens the dialog otherwise', async () => {
+		await open();
+		const item = {
+			kind: 'model' as const,
+			libraryId: 'lib',
+			label: 'Clamp',
+			modelId: 'lib/clamp',
+			currentParent: '',
+		};
+		const basePreview = {
+			ok: true,
+			can_apply: true,
+			changed: true,
+			source_path: 'clamp.py',
+			target_path: 'parts/clamp.py',
+			target_library_id: 'lib',
+			target_library_name: 'Lib',
+			moved_models: [{ old_id: 'lib/clamp', new_id: 'lib/parts/clamp' }],
+			companion_files: [],
+			rewrites: [],
+			read_only_importers: [],
+			unrewritable: [],
+			imports_checked: true,
+			fingerprint: 'fp-clean',
+			user_presets_count: 0,
+		};
+		mockApi.previewRefactor.mockResolvedValueOnce(basePreview);
+		mockApi.applyRefactor.mockResolvedValueOnce({
+			ok: true,
+			new_path: 'parts/clamp.py',
+			new_model_id: 'lib/parts/clamp',
+			moved_models: [{ old_id: 'lib/clamp', new_id: 'lib/parts/clamp' }],
+			updated_importers: [],
+		});
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [makeModel('lib/parts/clamp')] });
+		mockApi.getModel.mockResolvedValue(makeDetail(makeModel('lib/parts/clamp'), 20));
+
+		await state.dropExplorerItem(item, { libraryId: 'lib', relPath: 'parts' });
+		expect(state.moveTarget).toBeNull();
+		expect(mockApi.applyRefactor).toHaveBeenCalledWith('lib', {
+			kind: 'model',
+			model_id: 'lib/clamp',
+			target_library_id: 'lib',
+			target_folder: 'parts',
+			fingerprint: 'fp-clean',
+		});
+
+		mockApi.previewRefactor.mockResolvedValueOnce({
+			...basePreview,
+			fingerprint: 'fp-imports',
+			rewrites: [
+				{
+					library_id: 'lib',
+					library_name: 'Lib',
+					path: 'holder.py',
+					changes: [{ line: 1, before: 'import clamp', after: 'import parts.clamp' }],
+				},
+			],
+		});
+		await state.dropExplorerItem(item, { libraryId: 'lib', relPath: 'parts' });
+		expect(mockApi.applyRefactor).toHaveBeenCalledTimes(1);
+		expect(state.moveTarget).toMatchObject({
+			modelId: 'lib/clamp',
+			initialTargetLibraryId: 'lib',
+			initialTargetFolder: 'parts',
+		});
+	});
+
 	it('clears an export or slicer message after a few seconds and restores the build status', async () => {
 		vi.useFakeTimers();
 		try {

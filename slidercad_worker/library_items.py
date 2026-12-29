@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
+import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import errors, folder_imports, folders, library_isolation, presets
+from . import errors, folder_imports, folders, library_isolation, presets, rename, source_edit
 
 # How many of an item's files its description names; the rest are only counted.
 MAX_LISTED_FILES = 200
@@ -115,3 +117,114 @@ def describe_delete(libraries: library_isolation.Libraries, item: Item) -> dict[
         "fingerprint": fingerprint(item.paths),
         "trash_paths": [str(path) for path in item.paths],
     }
+
+
+def _rewrite_init_relative_import(init_path: Path, old_stem: str, new_stem: str) -> None:
+    """Update `from .<old_stem> import ...` inside a copied model folder's __init__.py."""
+    try:
+        src = source_edit.SourceFile.read(init_path)
+    except (OSError, SyntaxError, ValueError):
+        return
+    spans: list[source_edit.Span] = []
+    old_bytes = old_stem.encode("utf-8")
+    new_bytes = new_stem.encode("utf-8")
+    for node in src.tree.body:
+        if not isinstance(node, ast.ImportFrom) or node.level != 1:
+            continue
+        span = src.span(node)
+        if span is None:
+            continue
+        start, end = span
+        snippet = src.raw[start:end]
+        if node.module == old_stem:
+            target = b"." + old_bytes
+            pos = snippet.find(target)
+            if pos >= 0:
+                spans.append((start + pos + 1, start + pos + len(target), new_bytes))
+    if spans:
+        init_path.write_bytes(source_edit.apply_spans(src, spans, str(init_path)))
+
+
+def _update_copied_model_name(py_path: Path, display_name: str, new_stem: str) -> None:
+    """Set or update MODEL_NAME in a copied model file so its display label matches."""
+    try:
+        src = source_edit.SourceFile.read(py_path)
+    except (OSError, SyntaxError, ValueError):
+        return
+    edit = rename.model_name_edit(src, display_name, new_stem)
+    if edit is not None:
+        py_path.write_bytes(source_edit.apply_spans(src, [edit], str(py_path)))
+
+
+def copy_item(
+    libraries: library_isolation.Libraries,
+    models: Iterable[dict[str, Any]],
+    helpers: Iterable[dict[str, Any]],
+    library_id: str,
+    kind: str,
+    target: str,
+    new_name: str,
+    display_name: str | None = None,
+) -> Path:
+    """Copy a model (its folder or file + sidecar) or helper beside the original with a new stem."""
+    stem = new_name.strip()
+    if not stem or not rename.VALID_MODEL_STEM_RE.match(stem) or stem in ("__init__", "params"):
+        raise errors.refused(
+            400, "invalid_name", "File name must be a valid Python identifier (not __init__ or params)"
+        )
+    item = find(libraries, models, helpers, library_id, kind, target)
+    if item.lib.get("read_only"):
+        raise errors.refused(403, "library_read_only", "Cannot copy into a read-only library")
+    old_stem = item.py_file.stem
+    if stem == old_stem:
+        raise errors.refused(409, "already_exists", "Choose a different file name for the copy")
+
+    label = (display_name or "").strip()
+    if item.folder is not None:
+        dest_dir = item.folder.parent / stem
+        if dest_dir.exists() or dest_dir.is_symlink():
+            raise errors.refused(409, "already_exists", f"'{stem}' already exists in this folder")
+        entries = read_entries(item.folder)
+        if any(e.kind == "link" for e in entries):
+            raise errors.refused(403, "symlink_not_allowed", "Refusing to copy a folder containing symbolic links")
+        try:
+            dest_dir.mkdir(parents=False, exist_ok=False)
+            for entry in entries:
+                if entry.generated or entry.kind == "repository" or entry.kind != "file":
+                    continue
+                src_file = item.folder / entry.path
+                rel_dest = Path(f"{stem}.py") if entry.path == f"{old_stem}.py" else Path(entry.path)
+                dst_file = dest_dir / rel_dest
+                dst_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, dst_file)
+            dest_py = dest_dir / f"{stem}.py"
+            if kind == "model" and label:
+                _update_copied_model_name(dest_py, label, stem)
+            init_py = dest_dir / "__init__.py"
+            if init_py.is_file():
+                _rewrite_init_relative_import(init_py, old_stem, stem)
+            return dest_py
+        except BaseException:
+            shutil.rmtree(dest_dir, ignore_errors=True)
+            raise
+
+    dest_py = item.py_file.parent / f"{stem}.py"
+    if dest_py.exists() or dest_py.is_symlink():
+        raise errors.refused(409, "already_exists", f"'{stem}.py' already exists in this folder")
+    dest_sidecar = presets.sidecar_path(item.py_file.parent, stem) if item.sidecar is not None else None
+    if dest_sidecar is not None and (dest_sidecar.exists() or dest_sidecar.is_symlink()):
+        raise errors.refused(409, "already_exists", f"'{dest_sidecar.name}' already exists in this folder")
+    created: list[Path] = []
+    try:
+        shutil.copy2(item.py_file, dest_py)
+        created.append(dest_py)
+        if kind == "model" and label:
+            _update_copied_model_name(dest_py, label, stem)
+        if item.sidecar is not None and dest_sidecar is not None:
+            shutil.copy2(item.sidecar, dest_sidecar)
+            created.append(dest_sidecar)
+        return dest_py
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise

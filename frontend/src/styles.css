@@ -761,6 +761,7 @@ dialog.studio-dialog {
 		--nav-tree-dragging-opacity: 0.45;
 		--nav-tree-drop-target-bg: var(--pane-drop-area-bg);
 		--nav-tree-drop-target-outline: var(--border) solid var(--pane-drop-area-border-color);
+		--nav-tree-drop-target-guide-color: var(--pane-drop-area-border-color);
 		--nav-tree-drag-pill-offset: var(--pane-drag-label-offset);
 		--nav-tree-drag-pill-max-width: calc(var(--spacing) * 60);
 
@@ -886,6 +887,8 @@ dialog.studio-dialog {
 		--menu-item-icon-size: 0.875rem;
 		--menu-item-icon-opacity: 0.75;
 		--menu-item-check-color: var(--primary-text-color);
+		--menu-item-danger-color: var(--error-text-color);
+		--menu-item-danger-hover-bg: color-mix(in oklab, var(--color-error) 14%, transparent);
 		--menu-item-active-font-weight: 600;
 		--menu-item-disabled-opacity: 0.4;
 
@@ -1925,6 +1928,11 @@ dialog.studio-dialog {
 		outline-offset: calc(-1 * var(--border));
 	}
 
+	.nav-tree__folder--drop-target > .nav-tree__subtree::before {
+		width: 2px;
+		background-color: var(--nav-tree-drop-target-guide-color);
+	}
+
 	/* While a row is dragged, the list has the pointer. */
 	.nav-pane__scroll--dragging {
 		cursor: grabbing;
@@ -2358,6 +2366,15 @@ dialog.studio-dialog {
 	.menu-list__item--active:hover:not(:disabled),
 	.menu-list__item--active:focus-visible:not(:disabled) {
 		background-color: var(--list-item-active-hover-bg);
+	}
+
+	.menu-list__item--danger {
+		color: var(--menu-item-danger-color);
+	}
+
+	.menu-list__item--danger:hover:not(:disabled),
+	.menu-list__item--danger:focus-visible:not(:disabled) {
+		background-color: var(--menu-item-danger-hover-bg);
 	}
 
 	.menu-list__option--highlighted {

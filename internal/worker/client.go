@@ -397,6 +397,20 @@ func (m *Manager) DescribeItemDelete(ctx context.Context, libraryID, kind, targe
 		map[string]any{"library_id": libraryID, "kind": kind, "target": target})
 }
 
+// CopyItem duplicates a model (folder or file + sidecar) or helper beside the original.
+func (m *Manager) CopyItem(ctx context.Context, libraryID, kind, target, newName string, name *string) (*CopyItemResponse, error) {
+	body := map[string]any{
+		"library_id": libraryID,
+		"kind":       kind,
+		"target":     target,
+		"new_name":   newName,
+	}
+	if name != nil {
+		body["name"] = *name
+	}
+	return call[CopyItemResponse](ctx, m, http.MethodPost, "/items/copy", body)
+}
+
 // QualifyImports rewrites the plain imports of pyFile, a model copied out of sourceLibraryID, to that
 // library's namespace. moving lists the source library files (slash-separated, relative to it) that
 // move along with the model; imports of those stay plain.

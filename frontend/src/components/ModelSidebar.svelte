@@ -16,6 +16,7 @@
 	import NewFolderModal from './NewFolderModal.svelte';
 	import DeleteFolderModal from './DeleteFolderModal.svelte';
 	import ReadOnlyChangeNotice from './ReadOnlyChangeNotice.svelte';
+	import CopyItemModal, { type CopyableItem } from './CopyItemModal.svelte';
 	import DeleteItemModal from './DeleteItemModal.svelte';
 	import MoveItemModal from './MoveItemModal.svelte';
 	import RenameItemModal from './RenameItemModal.svelte';
@@ -66,6 +67,7 @@
 	let newFolderTarget = $state<{ libraryId: string; parent: string } | null>(null);
 	let renameModelTarget = $state<ModelInfo | null>(null);
 	let renameItemTarget = $state.raw<MovableItem | null>(null);
+	let copyItemTarget = $state.raw<CopyableItem | null>(null);
 	let editTagsTarget = $state<ModelInfo | null>(null);
 	let editTagsReadOnly = $derived(
 		Boolean(editTagsTarget && studio.readOnlyLibraryIds.has(editTagsTarget.library_id)),
@@ -164,6 +166,12 @@
 		studio.explorer.selectedRoles.length
 			+ (studio.explorer.filterUntagged ? 1 : studio.explorer.selectedTagSlugs.length),
 	);
+	// Dropping into the empty space below the tree lands in the last visible library's root.
+	let tailDropLibrary = $derived.by(() => {
+		const tree = studio.explorer.tree;
+		const last = tree[tree.length - 1];
+		return last?.kind === 'folder' && last.nodeType === 'library' && !last.error ? last : null;
+	});
 </script>
 
 <Pane pane="explorer" id="models-pane" bind:element={sidebarEl}>
@@ -422,6 +430,9 @@
 	<div
 		class="nav-pane__scroll flex-1"
 		class:nav-pane__scroll--dragging={studio.explorer.drag !== null}
+		data-drop-folder-key={tailDropLibrary?.key}
+		data-drop-library-id={tailDropLibrary?.libraryId}
+		data-drop-rel-path={tailDropLibrary ? '' : undefined}
 		bind:this={treeScrollEl}
 		{@attach scrollOffset}
 	>
@@ -451,7 +462,12 @@
 				{/if}
 			</div>
 		{:else}
-			<ModelTreeNodes nodes={studio.explorer.tree} onContextMenu={handleContextMenu} />
+			<ModelTreeNodes
+				nodes={studio.explorer.tree}
+				onContextMenu={handleContextMenu}
+				onRenameModel={(model) => (renameModelTarget = model)}
+				onRenameItem={(item) => (renameItemTarget = item)}
+			/>
 		{/if}
 	</div>
 </Pane>
@@ -478,6 +494,7 @@
 	onNewFolder={(libraryId, parent) => (newFolderTarget = { libraryId, parent })}
 	onRenameModel={(model) => (renameModelTarget = model)}
 	onRenameItem={(item) => (renameItemTarget = item)}
+	onCopyItem={(item) => (copyItemTarget = item)}
 	onEditTags={(model) => (editTagsTarget = model)}
 />
 
@@ -493,6 +510,7 @@
 <DeleteItemModal />
 <MoveItemModal />
 <RenameItemModal target={renameItemTarget} onClose={() => (renameItemTarget = null)} />
+<CopyItemModal target={copyItemTarget} onClose={() => (copyItemTarget = null)} />
 
 <AgentPromptModal />
 <LibraryReadmeModal />

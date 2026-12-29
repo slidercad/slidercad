@@ -115,9 +115,7 @@ type ModelsResponse struct {
 	EmptyFolders []EmptyFolder `json:"empty_folders,omitempty"`
 	// Helpers are the Python files that are not models, for others to import.
 	Helpers []HelperInfo `json:"helpers,omitempty"`
-	// FolderOtherFiles counts the files that the Explorer does not show, for the folders with any.
-	FolderOtherFiles []FolderOtherFiles `json:"folder_other_files,omitempty"`
-	Error            string             `json:"error,omitempty"`
+	Error   string       `json:"error,omitempty"`
 }
 
 // HelperInfo is what discovery knows about a Python file that is not a model.
@@ -135,17 +133,6 @@ type HelperInfo struct {
 	RelPath      string   `json:"rel_path"`
 	Description  string   `json:"description"`
 	Dir          string   `json:"dir"`
-}
-
-// FolderOtherFiles counts the files in a folder that are neither models nor helpers, nor belong to
-// one. A folder that holds only such files is not listed: its files count in the one it is in.
-//
-//ts:export
-type FolderOtherFiles struct {
-	LibraryID string `json:"library_id"`
-	// Path is from the library's root with forward slashes, "" for the root.
-	Path  string `json:"path"`
-	Count int    `json:"count"`
 }
 
 // EmptyFolder is a folder of a library with nothing in it but generated or OS files.
@@ -225,6 +212,15 @@ type ItemDescription struct {
 	ItemContents
 	// TrashPaths are the absolute paths to move to the trash.
 	TrashPaths []string `json:"trash_paths"`
+}
+
+// CopyItemResponse reports what copying a model or helper created.
+//
+//ts:export
+type CopyItemResponse struct {
+	OK         bool   `json:"ok"`
+	NewModelID string `json:"new_model_id,omitempty"`
+	NewPath    string `json:"new_path"`
 }
 
 // RefactorChange says what to rename or move, and to what. A field left out stays as it is.

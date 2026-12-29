@@ -13,7 +13,7 @@ import {
 import { readStored, writeStored } from './storage';
 import { computeExplorerTags, tagSlug, type ExplorerTagSummary, type TagSortMode } from './tags';
 import type { DropTarget, MovableItem } from './explorerDrag';
-import type { Config, EmptyFolder, FolderOtherFiles, HelperInfo, ModelInfo } from './types';
+import type { Config, EmptyFolder, HelperInfo, ModelInfo } from './types';
 
 const COLLAPSED_TREE_STORAGE_KEY = 'slidercad-tree-collapsed';
 const EXPLORER_TAG_SORT_STORAGE_KEY = 'slidercad-explorer-tag-sort';
@@ -45,7 +45,6 @@ interface ExplorerSource {
 	readonly models: ModelInfo[];
 	readonly emptyFolders: EmptyFolder[];
 	readonly helpers: HelperInfo[];
-	readonly folderOtherFiles: FolderOtherFiles[];
 	readonly libraryErrors: Record<string, string>;
 }
 
@@ -96,7 +95,7 @@ export class ExplorerState {
 	);
 
 	tree = $derived.by<TreeNode[]>(() => {
-		const { config, models, emptyFolders, helpers, folderOtherFiles, libraryErrors } = this.source;
+		const { config, models, emptyFolders, helpers, libraryErrors } = this.source;
 		return buildModelTree(
 			config.libraries,
 			models,
@@ -110,7 +109,6 @@ export class ExplorerState {
 			},
 			emptyFolders,
 			helpers,
-			folderOtherFiles,
 		);
 	});
 

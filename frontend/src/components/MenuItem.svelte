@@ -18,6 +18,8 @@
 		 * and checked. Leave unset for an action, which gets role="menuitem".
 		 */
 		selected?: boolean;
+		/** Highlights destructive actions (such as Delete) in the error tone. */
+		danger?: boolean;
 		disabled?: boolean;
 		title?: string;
 		/** Anything after the label, such as a NoticeDot. */
@@ -25,7 +27,17 @@
 		onclick: () => void;
 	}
 
-	let { label, icon: Icon, leading, selected, disabled = false, title, trailing, onclick }: Props = $props();
+	let {
+		label,
+		icon: Icon,
+		leading,
+		selected,
+		danger = false,
+		disabled = false,
+		title,
+		trailing,
+		onclick,
+	}: Props = $props();
 
 	let isChoice = $derived(selected !== undefined);
 </script>
@@ -34,7 +46,7 @@
 	type="button"
 	role={isChoice ? undefined : 'menuitem'}
 	aria-current={selected ? 'true' : undefined}
-	class="menu-list__item {selected ? 'menu-list__item--active' : ''}"
+	class="menu-list__item {selected ? 'menu-list__item--active' : ''} {danger ? 'menu-list__item--danger' : ''}"
 	{disabled}
 	{title}
 	{onclick}

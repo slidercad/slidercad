@@ -471,9 +471,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/{id}/folders/contents", s.handleFolderContents)
 	s.mux.HandleFunc("POST /api/libraries/{id}/folders/delete", s.handleDeleteFolder)
 
-	// Renaming, moving and deleting what is in a library
+	// Renaming, moving, copying and deleting what is in a library
 	s.mux.HandleFunc("GET /api/libraries/{id}/items/contents", s.handleItemContents)
 	s.mux.HandleFunc("POST /api/libraries/{id}/items/delete", s.handleDeleteItem)
+	s.mux.HandleFunc("POST /api/libraries/{id}/items/copy", s.handleCopyItem)
 	s.mux.HandleFunc("POST /api/libraries/{id}/refactor/preview", s.handleRefactorPreview)
 	s.mux.HandleFunc("POST /api/libraries/{id}/refactor/apply", s.handleRefactorApply)
 

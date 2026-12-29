@@ -13,7 +13,7 @@ import time
 import traceback
 from collections import OrderedDict
 from collections.abc import Callable
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from slidercad.bindings import validate_bindings
@@ -279,33 +279,7 @@ class WorkerState:
                 "library_errors": lib_errors,
                 "libraries": self.library_info(),
                 "empty_folders": empty_folders,
-                "folder_other_files": self.folder_other_files(empty_folders),
             }
-
-    def folder_other_files(self, empty_folders: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """How many files each folder in the Explorer holds that it does not show, for those with any."""
-        with self.lock:
-            found: list[dict[str, Any]] = []
-            for lib in self.libraries:
-                root: Path = lib["root"]
-                listed = {folder["path"] for folder in empty_folders if folder["library_id"] == lib["id"]}
-                own: set[str] = set()
-                known: set[str] = set()
-                for item in (*self.models.values(), *self.helpers):
-                    if item["library_id"] != lib["id"]:
-                        continue
-                    rel = PurePosixPath(item["rel_path"])
-                    known.add(str(rel))
-                    if "presets_path" in item:
-                        known.add(Path(item["presets_path"]).relative_to(root).as_posix())
-                    listed.update("/".join(item["folders"][:depth]) for depth in range(1, len(item["folders"]) + 1))
-                    if len(item["folders"]) < len(rel.parts) - 1:
-                        own.add(str(rel.parent))
-                found += [
-                    {"library_id": lib["id"], "path": path, "count": count}
-                    for path, count in sorted(folders.other_files(root, listed, own, known).items())
-                ]
-            return found
 
     def empty_folders(self) -> list[dict[str, Any]]:
         """The folders that hold nothing, which no model's path would show the Explorer."""
@@ -598,8 +572,8 @@ class WorkerState:
         try:
             file_refactor.apply(plan)
         finally:
-            # After a failure too: what was put back is not what was read before.
-            self._ast_cache.clear()
+            # _ast_cache is keyed by (mtime_ns, size), so untouched libraries stay warm while
+            # discover_models drops moved/removed paths and re-parses rewritten files.
             self._evict_project_modules()
             self.discover_models()
 
@@ -631,6 +605,31 @@ class WorkerState:
                 ],
                 "new_model_id": model["id"] if model else "",
                 "new_path": plan.target.relative_to(plan.target_lib["root"]).as_posix(),
+            }
+
+    def copy_item(
+        self,
+        library_id: str,
+        kind: str,
+        target: str,
+        new_name: str,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Copy a model or helper beside the original with a new stem and optional display name."""
+        with self.lock:
+            self.discover_models()
+            dest_py = library_items.copy_item(
+                self.libraries, self.models.values(), self.helpers, library_id, kind, target, new_name, name
+            )
+            self._evict_project_modules()
+            self.discover_models()
+            lib = self.libraries.get(library_id)
+            assert lib is not None
+            model = self._model_at(dest_py) if kind == "model" else None
+            return {
+                "ok": True,
+                "new_model_id": model["id"] if model else "",
+                "new_path": dest_py.relative_to(lib["root"]).as_posix(),
             }
 
     def rename_model(

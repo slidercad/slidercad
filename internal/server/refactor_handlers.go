@@ -136,7 +136,10 @@ func (s *Server) handleRefactorApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.Changed {
-		s.handlePyFileChanged("")
+		// The worker already evicted project modules and re-discovered models during ApplyRefactor,
+		// so only drop Go's cached schemas and notify connected clients.
+		s.worker.InvalidateSchemas()
+		s.broadcastSSE("file-changed", pathEvent{Path: ""})
 	}
 	writeJSON(w, http.StatusOK, result)
 }

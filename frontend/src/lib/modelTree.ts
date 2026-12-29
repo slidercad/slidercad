@@ -1,7 +1,7 @@
 import { BASE_PRESET_KEY, isCustomBaseLabel } from './presetSelection';
 import { joinPath } from './paths';
 import { isModelUntagged, matchModelTagSlugs, normalizeTags, tagSlug } from './tags';
-import type { EmptyFolder, FolderOtherFiles, HelperInfo, Library, ModelInfo, PresetSummary } from './types';
+import type { EmptyFolder, HelperInfo, Library, ModelInfo, PresetSummary } from './types';
 
 export interface TreeFolderNode {
 	kind: 'folder';
@@ -17,8 +17,6 @@ export interface TreeFolderNode {
 	error?: string;
 	children: TreeNode[];
 	modelCount: number;
-	/** How many files it holds that the Explorer never lists. */
-	otherFileCount: number;
 }
 
 interface TreePresetNode {
@@ -320,7 +318,6 @@ function createLibraryRoot(
 		error: libraryErrors[lib.id] || undefined,
 		children: [],
 		modelCount: 0,
-		otherFileCount: 0,
 	};
 }
 
@@ -397,7 +394,6 @@ function folderNode(
 				libraryId: lib.id,
 				children: [],
 				modelCount: 0,
-				otherFileCount: 0,
 			};
 			nodes.set(key, node);
 			parent.children.push(node);
@@ -438,7 +434,6 @@ export function buildModelTree(
 	filter: TreeFilter = {},
 	emptyFolders: readonly EmptyFolder[] = [],
 	helpers: readonly HelperInfo[] = [],
-	folderOtherFiles: readonly FolderOtherFiles[] = [],
 ): TreeFolderNode[] {
 	const { tokens } = parseSearch(filter.query);
 	const isSearching = tokens.length > 0;
@@ -581,12 +576,6 @@ export function buildModelTree(
 				if (empty.library_id !== lib.id || isInItemFolder(empty, items, groupNodes)) continue;
 				folderNode(rootNode, lib, empty.path.split('/'), empty.labels, groupNodes);
 			}
-		}
-
-		for (const { library_id, path, count } of folderOtherFiles) {
-			if (library_id !== lib.id) continue;
-			const folder = path ? groupNodes.get(`folder:${lib.id}:${path}`) : rootNode;
-			if (folder) folder.otherFileCount = count;
 		}
 
 		sortTreeChildren(rootNode.children);

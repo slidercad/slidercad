@@ -2,6 +2,7 @@
 	import { trashName } from '../lib/paths';
 	import { studio } from '../lib/studioState.svelte';
 	import TrashDialog from './TrashDialog.svelte';
+	import LucideFolder from '~icons/lucide/folder';
 
 	/** Confirms deleting a folder that has something in it, opened through `studio.folderDeletion`. */
 
@@ -21,6 +22,7 @@
 	title="Delete Folder"
 	{asked}
 	path={asked ? `${asked.path}/` : ''}
+	pathIcon={LucideFolder}
 	{action}
 	presetsNote="Your presets for these models are kept if you restore them from the {trash}."
 	changedCode="folder_changed"
@@ -43,7 +45,9 @@
 			<h3 class="font-semibold">Models ({contents.models.length})</h3>
 			<ul class="max-h-32 overflow-y-auto">
 				{#each contents.models as model (model.id)}
-					<li class="break-all">{model.name} <span class="font-mono opacity-55">{model.id}</span></li>
+					<li class="truncate" title="{model.name} ({model.id})">
+						{model.name} <span class="font-mono opacity-55">{model.id}</span>
+					</li>
 				{/each}
 			</ul>
 		</div>
@@ -52,9 +56,9 @@
 	{#if contents && contents.other_files.count > 0}
 		<div>
 			<h3 class="font-semibold">Other files ({contents.other_files.count})</h3>
-			<ul class="font-mono break-all">
+			<ul class="font-mono">
 				{#each contents.other_files.names as file (file)}
-					<li>{file}</li>
+					<li class="truncate" title={file}>{file}</li>
 				{/each}
 			</ul>
 			{#if unnamedFiles > 0}

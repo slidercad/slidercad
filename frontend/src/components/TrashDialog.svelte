@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import { ApiRequestError } from '../lib/api';
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
@@ -8,6 +8,7 @@
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import FileRefList from './FileRefList.svelte';
+	import LucideLayers from '~icons/lucide/layers';
 
 	/** Confirms deleting files of a library, after showing what goes with them and what imports from them. */
 	interface Props {
@@ -18,6 +19,8 @@
 			contents: Pick<FolderContents, 'repository' | 'imported_by' | 'imports_checked' | 'user_presets'>;
 		} | null;
 		path: string;
+		pathIcon?: Component<{ class?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
+		pathIconClass?: string;
 		/** The confirm button, or '' when there is nothing to confirm. */
 		action: string;
 		/** What becomes of the user's own presets, when there are any. */
@@ -33,8 +36,21 @@
 		children: Snippet;
 	}
 
-	let { title, asked, path, action, presetsNote, changedCode, onconfirm, onreread, onclose, intro, children }: Props =
-		$props();
+	let {
+		title,
+		asked,
+		path,
+		pathIcon,
+		pathIconClass = '',
+		action,
+		presetsNote,
+		changedCode,
+		onconfirm,
+		onreread,
+		onclose,
+		intro,
+		children,
+	}: Props = $props();
 
 	let cancelEl: HTMLButtonElement | undefined = $state();
 	let busy = $state(false);
@@ -78,7 +94,10 @@
 	open={asked !== null}
 	{title}
 	subtitle={libraryName}
+	subtitleIcon={LucideLayers}
 	subtitleMono={path}
+	subtitleMonoIcon={pathIcon}
+	subtitleMonoIconClass={pathIconClass}
 	{busy}
 	width="w-[32rem]"
 	draggable

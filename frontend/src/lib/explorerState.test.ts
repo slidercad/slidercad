@@ -11,7 +11,6 @@ function explore(...models: ModelInfo[]): ExplorerState {
 		models,
 		emptyFolders: [],
 		helpers: [makeHelper('lib', 'helpers/screws.py')],
-		folderOtherFiles: [],
 		libraryErrors: {},
 	});
 }

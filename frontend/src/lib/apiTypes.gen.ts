@@ -197,6 +197,25 @@ export interface ConfigUpdate {
 	check_for_updates?: boolean;
 }
 
+/** CopyItemRequest is the body of POST /api/libraries/{id}/items/copy. */
+export interface CopyItemRequest {
+	/** kind is "model" or "helper". */
+	kind: string;
+	/** target is a model ID for models, or a forward-slashed relative path for helpers. */
+	target: string;
+	/** new_name is the copied file/folder stem (without .py). */
+	new_name: string;
+	/** name is an optional display name (MODEL_NAME) for a copied model. */
+	name?: string;
+}
+
+/** CopyItemResponse reports what copying a model or helper created. */
+export interface CopyItemResponse {
+	ok: boolean;
+	new_model_id?: string;
+	new_path: string;
+}
+
 /** CreateFolderRequest is the body of POST /api/libraries/{id}/folders. */
 export interface CreateFolderRequest {
 	/** parent is the folder to make it in, from the library's root with forward slashes; "" for the root. */
@@ -414,17 +433,6 @@ export interface FolderImporter {
 export interface FolderModel {
 	id: string;
 	name: string;
-}
-
-/**
- * FolderOtherFiles counts the files in a folder that are neither models nor helpers, nor belong to
- * one. A folder that holds only such files is not listed: its files count in the one it is in.
- */
-export interface FolderOtherFiles {
-	library_id: string;
-	/** path is from the library's root with forward slashes, "" for the root. */
-	path: string;
-	count: number;
 }
 
 /** HelperInfo is what discovery knows about a Python file that is not a model. */
@@ -744,8 +752,6 @@ export interface ModelsResponse {
 	empty_folders: EmptyFolder[];
 	/** helpers are the Python files that are not models, for others to import. */
 	helpers: HelperInfo[];
-	/** folder_other_files counts the files that neither list shows, for the folders with any. */
-	folder_other_files: FolderOtherFiles[];
 	/**
 	 * libraries_with_readme has the IDs of the libraries with a README.md at their root. It is
 	 * absent when no library is configured.

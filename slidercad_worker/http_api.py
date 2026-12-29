@@ -293,6 +293,17 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                     )
                 )
                 return
+            if path == "/items/copy":
+                self._send_json(
+                    state.copy_item(
+                        str(body.get("library_id", "")),
+                        str(body.get("kind", "")),
+                        str(body.get("target", "")),
+                        str(body.get("new_name", "")),
+                        _optional(body, "name", str),
+                    )
+                )
+                return
             if path == "/refactor/preview":
                 self._send_json(state.preview_refactor(_refactor_request(body)))
                 return

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -66,61 +65,44 @@ def test_a_helper_that_changes_is_read_again(tmp_path: Path) -> None:
     assert payload(state)["helpers"] == []
 
 
-def test_other_files_are_counted_in_the_folder_the_explorer_shows(tmp_path: Path) -> None:
+def test_no_libraries_means_empty_lists() -> None:
+    answer = payload(WorkerState())
+    assert answer["models"] == answer["helpers"] == []
+
+
+def test_copy_model_folder_and_standalone(tmp_path: Path) -> None:
     root = tmp_path / "lib"
     write(
         root,
         {
-            # Nothing here counts: the library's own files, and generated or hidden ones.
-            **dict.fromkeys(("library.json", "README.md", "AGENTS.md", "LICENSE", "pyproject.toml", "ruff.toml"), ""),
-            **dict.fromkeys((".gitignore", "Thumbs.db", "__pycache__/a.pyc", "exports/a.stl", "build/x"), ""),
-            "notes.txt": "",
-            "assets/logo.svg": "",
-            "grid/bin.py": MODEL,
-            "grid/bin.presets.json": "{}",
-            "grid/maths.py": "X = 1\n",
-            "grid/__init__.py": "",
-            "grid/README.md": "",
-            "grid/assets/diagram.png": "",
-            "grid/assets/deep/other.png": "",
-            # A model's own folder is its row, not its parent's files.
-            "grid/lid/lid.py": MODEL,
-            "grid/lid/presets.json": "{}",
-            "grid/lid/README.md": "",
-            "grid/lid/images/lid.png": "",
-            # Nor when something else shows that folder.
-            "grid/lid/spare/hinge.py": MODEL,
-            "grid/lid/spare/hinge.step": "",
-            "clean/peg.py": MODEL,
-            "media/only.png": "",
+            "models/latch/latch.py": f'MODEL_NAME = "Latch"\n{MODEL}',
+            "models/latch/__init__.py": "from .latch import create\n",
+            "models/latch/presets.json": "{}",
+            "models/latch/README.md": "# Latch\n",
+            "models/latch/__pycache__/latch.cpython-312.pyc": "x",
+            "models/peg.py": MODEL,
+            "models/peg.presets.json": "{}",
+            "helpers/maths.py": "X = 1\n",
         },
     )
-    (root / "empty").mkdir()
-    answer = payload(worker(root))
-    assert answer["folder_other_files"] == [
-        {"library_id": "lib", "path": "", "count": 3},
-        {"library_id": "lib", "path": "grid", "count": 3},
-        {"library_id": "lib", "path": "grid/lid", "count": 2},
-        {"library_id": "lib", "path": "grid/lid/spare", "count": 1},
-    ]
-    assert [folder["path"] for folder in answer["empty_folders"]] == ["empty"]
+    state = worker(root)
 
+    copied = state.copy_item("lib", "model", "lib/models/latch", "latch_v2", "Latch V2")
+    assert copied == {"ok": True, "new_model_id": "lib/models/latch_v2", "new_path": "models/latch_v2/latch_v2.py"}
+    assert 'MODEL_NAME = "Latch V2"' in (root / "models/latch_v2/latch_v2.py").read_text()
+    assert "from .latch_v2 import create" in (root / "models/latch_v2/__init__.py").read_text()
+    assert (root / "models/latch_v2/README.md").is_file()
+    assert (root / "models/latch_v2/presets.json").is_file()
+    assert not (root / "models/latch_v2/__pycache__").exists()
+    assert not (root / "models/latch_v2/latch.py").exists()
 
-def test_a_link_counts_as_a_file(tmp_path: Path) -> None:
-    root = tmp_path / "lib"
-    write(root, {"a.py": MODEL})
-    (tmp_path / "outside").mkdir()
-    write(tmp_path / "outside", {"many.txt": "", "files.txt": ""})
-    try:
-        os.symlink(tmp_path / "outside", root / "linked", target_is_directory=True)
-    except OSError:
-        pytest.skip("symlinks unsupported here")
-    assert payload(worker(root))["folder_other_files"] == [{"library_id": "lib", "path": "", "count": 1}]
+    standalone = state.copy_item("lib", "model", "lib/models/peg", "peg_two", "Peg Two")
+    assert standalone == {"ok": True, "new_model_id": "lib/models/peg_two", "new_path": "models/peg_two.py"}
+    assert (root / "models/peg_two.presets.json").is_file()
 
-
-def test_no_libraries_means_empty_lists() -> None:
-    answer = payload(WorkerState())
-    assert answer["models"] == answer["helpers"] == answer["folder_other_files"] == []
+    helper_copy = state.copy_item("lib", "helper", "helpers/maths.py", "maths_two")
+    assert helper_copy == {"ok": True, "new_model_id": "", "new_path": "helpers/maths_two.py"}
+    assert (root / "helpers/maths_two.py").read_text() == "X = 1\n"
 
 
 @pytest.fixture
