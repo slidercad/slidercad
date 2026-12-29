@@ -154,17 +154,7 @@
 
 		if (mod && !e.altKey && key === 'e') {
 			e.preventDefault();
-			if (
-				studio.activeModel
-				&& studio.activeModelRenderable
-				&& !studio.activeModelBroken
-				&& !studio.rendering
-				&& !studio.exporting
-				&& !studio.modelLoading
-				&& studio.status.kind !== 'error'
-			) {
-				studio.exportModalOpen = true;
-			}
+			if (studio.canExport) studio.exportModalOpen = true;
 			return;
 		}
 

@@ -2867,6 +2867,46 @@ describe('StudioState export to slicer', () => {
 		expect(state.status).toEqual({ kind: 'message', message: 'Opened clamp.3mf in slicer' });
 	});
 
+	it('sends deflections only when the quality it exports with is custom', async () => {
+		localStorage.setItem(
+			'slidercad-export-model-prefs',
+			JSON.stringify({ 'lib/clamp': { quality: 'custom', linearDeflection: 0.02 } }),
+		);
+		await open();
+		await state.exportToSlicer({ quality: 'fine' });
+		expect(sent().options.quality).toBe('fine');
+		expect(sent().options).not.toHaveProperty('linear_deflection');
+		expect(sent().options).not.toHaveProperty('angular_deflection');
+
+		await state.exportToSlicer({ angular_deflection: 0.3 });
+		expect(sent().options).toMatchObject({ quality: 'custom', linear_deflection: 0.02, angular_deflection: 0.3 });
+	});
+
+	it('can export again after an export or the slicer failed, but not while the model is broken', async () => {
+		expect(state.canExport).toBe(false);
+		await open({ layouts });
+		expect(state.canExport).toBe(true);
+
+		mockApi.openInSlicer.mockRejectedValueOnce(new Error('no such program'));
+		const exporting = state.exportToSlicer();
+		expect(state.canExport).toBe(false);
+		await exporting;
+		expect(state.modelFailure?.stage).toBe('action');
+		expect(state.canExport).toBe(true);
+
+		for (const stage of ['build', 'layout']) {
+			mockApi.renderModel.mockResolvedValueOnce({ ok: false, error: 'broken', stage });
+			await state.triggerRender(false, true);
+			expect(state.modelFailure?.stage).toBe(stage);
+			expect(state.canExport).toBe(false);
+		}
+
+		mockApi.getModel.mockResolvedValue({ ok: false, error: 'cannot import' });
+		await state.selectModel('lib/other');
+		expect(state.modelFailure?.stage).toBe('load');
+		expect(state.canExport).toBe(false);
+	});
+
 	it('takes the export preferences along when a model is renamed', async () => {
 		localStorage.setItem('slidercad-export-model-prefs', JSON.stringify({ 'lib/clamp': { format: 'step' } }));
 		await open();

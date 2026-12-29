@@ -21,13 +21,6 @@
 
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
 	let hasModelError = $derived(studio.activeModelBroken);
-	let exportDisabled = $derived(
-		!studio.activeModel
-			|| !studio.activeModelRenderable
-			|| isBusy
-			// A failed export or slicer says nothing about the model, and may work the next time.
-			|| (studio.modelFailure !== null && studio.modelFailure.stage !== 'action'),
-	);
 	let slicerTitle = $derived.by(() => {
 		// The dialog changes what the model is exported as.
 		void studio.exportModalOpen;
@@ -176,6 +169,9 @@
 				>
 					Cancel
 				</button>
+			{:else if studio.exporting}
+				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
+				<span class="font-mono text-2xs whitespace-nowrap opacity-85">Exporting…</span>
 			{:else if studio.modelFailure}
 				<button
 					type="button"
@@ -264,7 +260,7 @@
 				<button
 					type="button"
 					class="btn h-6 min-h-0 gap-1 border border-base-300 btn-ghost px-2 btn-xs"
-					disabled={exportDisabled}
+					disabled={!studio.canExport}
 					title={slicerTitle}
 					aria-label="Export to slicer"
 					onclick={() => void studio.exportToSlicer()}
@@ -276,7 +272,7 @@
 			<button
 				type="button"
 				class="btn h-6 min-h-0 gap-1 px-2.5 btn-primary btn-xs"
-				disabled={exportDisabled}
+				disabled={!studio.canExport}
 				title="Export model (Ctrl+E)"
 				aria-label="Export model"
 				onclick={() => (studio.exportModalOpen = true)}

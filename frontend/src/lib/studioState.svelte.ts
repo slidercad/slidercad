@@ -569,6 +569,16 @@ export class StudioState {
 		}),
 	);
 
+	/** The active model can be exported now. A failed export or slicer says nothing about it, so it may try again. */
+	canExport = $derived(
+		this.activeModel !== null
+			&& this.activeModelRenderable
+			&& !this.rendering
+			&& !this.exporting
+			&& !this.modelLoading
+			&& (this.modelFailure === null || this.modelFailure.stage === 'action'),
+	);
+
 	private viewport: CadViewportController | null = null;
 	private pendingRender: {
 		modelId: string;
@@ -2197,15 +2207,21 @@ export class StudioState {
 			return { ok: false, error: 'Direct slicer export is only available in the desktop app.' };
 		}
 		const prefs = loadModelExportPrefs(modelId, this.defaultExportQuality);
-		const { format = prefs.format, ...options } = overrides;
+		const {
+			format = prefs.format,
+			quality = prefs.quality,
+			linear_deflection: linearDeflection = prefs.linearDeflection,
+			angular_deflection: angularDeflection = prefs.angularDeflection,
+			...options
+		} = overrides;
 		const layout = options.layout ?? this.defaultExportLayout;
 		// Left out, the name is the one the model gives this layout. The one in hand is for what is on screen.
 		const typedName = this.exportFilenameEdited && layout === this.activeLayout ? this.exportFilename.trim() : '';
 		this.exporting = true;
 		try {
 			const resp = await api.exportModel(modelId, this.params, format, true, {
-				...qualityOptions({ ...prefs, format }),
 				...options,
+				...qualityOptions({ format, quality, linearDeflection, angularDeflection }),
 				layout: layout || undefined,
 				filename: options.filename ?? (typedName || undefined),
 				direct: true,
