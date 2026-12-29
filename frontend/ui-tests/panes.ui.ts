@@ -21,18 +21,18 @@ test('a pane is dragged to a new place and is still there after a reload', async
 	};
 	await app.open('Gridfinity Bin');
 	const viewer = await page.locator('#cad-viewer-root canvas').first().elementHandle();
-	const parametersTab = page.getByRole('tab', { name: 'Parameters' });
+	const parametersTitle = app.parameters.getByTitle('Parameters', { exact: true });
 
 	// Escape puts it back.
 	const before = await boxOf(app.parameters);
-	await parametersTab.hover();
+	await parametersTitle.hover();
 	await page.mouse.down();
 	await page.mouse.move(400, 400, { steps: 5 });
 	await page.keyboard.press('Escape');
 	await page.mouse.up();
 	expect(await boxOf(app.parameters)).toEqual(before);
 
-	await drag(page, parametersTab, app.explorer, 0.5, 0.95);
+	await drag(page, parametersTitle, app.explorer, 0.5, 0.95);
 	await expectBelowExplorer();
 	expect(await page.evaluate(() => getSelection()?.toString()), 'dragging selected no text').toBe('');
 	expect(await viewer!.evaluate((el) => el.isConnected), 'the 3D view was not drawn anew').toBe(true);
@@ -53,6 +53,7 @@ test('a pane is dragged to a new place and is still there after a reload', async
 test('tabs are dragged into another order, or all together by their header', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
+	await app.pickFromLayoutMenu('Left Sidebar');
 	const tabs = page.getByRole('tablist', { name: 'Panes' }).getByRole('tab');
 	const [parametersTab, readmeTab] = ['Parameters', 'README'].map((name) => page.getByRole('tab', { name }));
 	await expect(tabs).toHaveText(['Parameters', 'README']);
@@ -68,13 +69,14 @@ test('tabs are dragged into another order, or all together by their header', asy
 
 	// The header beside them moves them all.
 	const row = await boxOf(page.getByRole('tablist', { name: 'Panes' }));
-	const explorer = await boxOf(app.explorer);
+	const view = await boxOf(page.locator('#cad-viewer-root'));
 	await page.mouse.move(row.x + row.width - 4, row.y + row.height / 2);
 	await page.mouse.down();
-	await page.mouse.move(explorer.x + explorer.width / 2, explorer.y + explorer.height * 0.95, { steps: 5 });
+	await page.mouse.move(view.x + view.width * 0.9, view.y + view.height / 2, { steps: 5 });
 	await page.mouse.up();
 	await expect(tabs).toHaveText(['Parameters', 'README']);
-	expect((await boxOf(app.parameters)).x).toBe(explorer.x);
+	const explorer = await boxOf(app.explorer);
+	expect((await boxOf(app.parameters)).x).toBeGreaterThan(explorer.x + explorer.width);
 });
 
 test('a collapsed pane leaves its room to the others, and comes back where it was', async ({ app }) => {
@@ -98,7 +100,7 @@ test('a collapsed pane leaves its room to the others, and comes back where it wa
 	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.2);
 	const [above, below] = [await boxOf(app.explorer), await boxOf(app.parameters)];
 	expect(above.y).toBeLessThan(below.y);
-	await app.explorer.getByText('Explorer', { exact: true }).dblclick();
+	await app.explorer.getByRole('button', { name: 'Hide Section' }).click();
 	await expect(app.explorer).toBeHidden();
 	await expect.poll(async () => (await boxOf(app.parameters)).y).toBe(above.y);
 	await app.dock.getByRole('button', { name: 'Explorer' }).click();
@@ -130,30 +132,25 @@ test('the dock collapses what is dropped on it, and its icons can be put in anot
 
 test('a layout is saved, picked again, renamed and deleted', async ({ app }) => {
 	const { page } = app;
-	const menuEntry = async (name: string) => {
-		await page.getByRole('button', { name: 'Layout view' }).click();
-		// Dialogs stay in the page when they are closed, and one of them lists the layouts too.
-		await page.getByText(name, { exact: true }).filter({ visible: true }).click();
-	};
 	await app.open('Gridfinity Bin');
-	await drag(page, page.getByRole('tab', { name: 'Parameters' }), app.explorer, 0.5, 0.95);
+	await drag(page, app.parameters.getByTitle('Parameters', { exact: true }), app.explorer, 0.5, 0.95);
 	await app.dock.getByRole('button', { name: 'Explorer' }).click();
 	const saved = await boxOf(app.parameters);
 
-	await menuEntry('Save Current Layout');
+	await app.pickFromLayoutMenu('Save Current Layout');
 	await page.getByRole('dialog', { name: 'Save Layout' }).getByLabel('Name').fill('Mine');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('dialog')).toBeHidden();
 
-	await menuEntry('Left and Right');
+	await app.pickFromLayoutMenu('Default');
 	await expect(app.explorer).toBeVisible();
 	await page.reload();
 	await expect(app.row('Gridfinity Bin')).toBeVisible();
-	await menuEntry('Mine');
+	await app.pickFromLayoutMenu('Mine');
 	await expect(app.explorer).toBeHidden();
 	await expect.poll(() => boxOf(app.parameters)).toEqual(saved);
 
-	await menuEntry('Manage Layouts');
+	await app.pickFromLayoutMenu('Manage Layouts');
 	await page.getByRole('button', { name: 'Rename Mine' }).click();
 	await page.getByLabel('New name for Mine').fill('Tall');
 	await page.keyboard.press('Enter');
@@ -165,6 +162,7 @@ test('a layout is saved, picked again, renamed and deleted', async ({ app }) => 
 test('tabs are all names or all icons, whichever is in front', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
+	await app.pickFromLayoutMenu('Left Sidebar');
 	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.5);
 	await expect(app.parameters).toBeHidden();
 
@@ -178,7 +176,7 @@ test('tabs are all names or all icons, whichever is in front', async ({ app }) =
 	]) {
 		await splitter.hover();
 		await page.mouse.down();
-		await page.mouse.move((await boxOf(splitter)).x - wider, 400);
+		await page.mouse.move((await boxOf(splitter)).x + wider, 400);
 		await page.mouse.up();
 		const before = await tabBoxes();
 		for (const name of names) {

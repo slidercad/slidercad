@@ -17,7 +17,7 @@ describe('saved layouts', () => {
 		studio.config = { ...studio.config, layouts: [] };
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 900;
-		layouts.pick({ name: 'Left and Right', arrangement: DEFAULT_ARRANGEMENT });
+		layouts.pick({ name: 'Default', arrangement: DEFAULT_ARRANGEMENT });
 	});
 
 	it('put the panes back as they were saved, with their sizes and what was collapsed', async () => {
@@ -55,7 +55,7 @@ describe('saved layouts', () => {
 		await layouts.delete('Wide');
 		expect(saveLayouts).toHaveBeenLastCalledWith([]);
 		expect(names()).toEqual([]);
-		expect(layouts.inUse?.name).toBe('Left and Right');
+		expect(layouts.inUse?.name).toBe('Default');
 	});
 
 	it('stay as they were when they cannot be saved', async () => {
@@ -90,6 +90,6 @@ describe('saved layouts', () => {
 	});
 
 	it('cannot take the name of one the desktop app has of its own', () => {
-		expect(layouts.isBuiltIn('left stack and  wide right')).toBe(true);
+		expect(layouts.isBuiltIn('ai  focus')).toBe(true);
 	});
 });

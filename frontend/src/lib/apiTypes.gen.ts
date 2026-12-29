@@ -1363,6 +1363,32 @@ export interface SkillsStatusResponse {
 	dismissed_hash?: string;
 }
 
+/** TerminalSessionInfo is the shell session that runs, or ran last. */
+export interface TerminalSessionInfo {
+	/** id tells sessions apart. Output belongs to the session of the last TerminalState before it. */
+	id: number;
+	shell_label: string;
+	/** The library is left out when the shell started in the home folder. */
+	library_id?: string;
+	library_name?: string;
+	/** folder is where the shell started. */
+	folder: string;
+	/** started_at is in Unix milliseconds. */
+	started_at: number;
+	running: boolean;
+	/** How it ended: stopped by SliderCAD, or by itself with an exit code. */
+	stopped: boolean;
+	exit_code: number;
+}
+
+/** TerminalState is what the Terminal pane shows besides the terminal's text. */
+export interface TerminalState {
+	/** session is the one running, or the last one until another starts. */
+	session: TerminalSessionInfo | null;
+	/** error is a sentence saying why the last start failed. */
+	error?: string;
+}
+
 /** ThemeColors are the user's own accent colours for one theme, as "#rrggbb". Empty means the theme's own. */
 export interface ThemeColors {
 	primary?: string;

@@ -4,7 +4,7 @@
 	import { dropdownMenu } from '../lib/dropdownMenu';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 
-	/** What the AI Agent pane's session runs with, by its icon and name, which open a menu to change it. */
+	/** What the session of a pane with a terminal runs with or in, by its icon and name, which open a menu to change it. */
 	interface Props {
 		icon: Component<SVGAttributes<SVGSVGElement>>;
 		/** What it picks, such as "Library". */

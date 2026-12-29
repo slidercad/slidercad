@@ -27,7 +27,7 @@
 </script>
 
 {#if session}
-	<div class="agent-toolbar">
+	<div class="terminal-toolbar">
 		<AgentPicker icon={LucideBot} label="Agent" value={session.agent_label}>
 			{#each agentSession.byLastUse as agent (agent.id)}
 				<li>

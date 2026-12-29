@@ -5,7 +5,7 @@
 	import Alert from './Alert.svelte';
 	import PythonTraceback from './PythonTraceback.svelte';
 
-	/** The details of the open model's failure or warning, above the status bar, with a button to copy them. */
+	/** The details of the open model's failure or warning, over the bottom of the 3D view, with a button to copy them. */
 	interface Props {
 		variant: 'error' | 'warning';
 		title: string;
@@ -26,11 +26,7 @@
 	const COPY_CLASS = { error: 'hover:bg-error/15', warning: 'hover:bg-warning/15' };
 </script>
 
-<div
-	class="status-drawer absolute right-2 bottom-full left-2 z-20 overflow-y-auto rounded-box border bg-base-100 shadow-lg {DRAWER_CLASS[
-		variant
-	]}"
->
+<div class="status-drawer overflow-y-auto rounded-box border bg-base-100 shadow-lg {DRAWER_CLASS[variant]}">
 	<Alert {variant} {title} class="rounded-box border-0 select-text" {onDismiss}>
 		{#snippet action()}
 			<button

@@ -1,15 +1,16 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentCommand, AgentListener } from './agentStream';
+import type { AgentCommand } from './agentSession.svelte';
 import type { AgentState } from './types';
 import { collapsePanes } from './layout';
 import type { Drop } from './paneDrop';
+import type { SharedCommand, StreamListener } from './terminalStream';
 import type { Library } from './types';
 
-const sent: AgentCommand[] = [];
-let page: AgentListener;
-vi.mock('./agentStream', () => ({
-	connectToAgent: (listener: AgentListener) => {
+const sent: (AgentCommand | SharedCommand)[] = [];
+let page: StreamListener<AgentState>;
+vi.mock('./terminalStream', () => ({
+	connectToStream: (_name: string, listener: StreamListener<AgentState>) => {
 		page = listener;
 		return { input: () => {}, command: (command: AgentCommand) => sent.push(command), close: () => {} };
 	},

@@ -1,6 +1,7 @@
 import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_ARRANGEMENT, type PaneId } from '../lib/layout';
+import { TABBED_ARRANGEMENT } from '../lib/testing/arrangements';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import Pane from './Pane.svelte';
 import PaneDock from './PaneDock.svelte';
@@ -26,6 +27,7 @@ function mountDock() {
 
 const isHidden = (pane: HTMLElement) => pane.classList.contains('workspace-pane--hidden');
 const tabs = (pane: HTMLElement) => [...pane.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+const sectionButton = (pane: HTMLElement) => pane.querySelector<HTMLButtonElement>('button[aria-label="Hide Section"]');
 const columnButton = (pane: HTMLElement) =>
 	pane.querySelector<HTMLButtonElement>('button[aria-label="Collapse Column"]');
 const header = (pane: HTMLElement) => pane.querySelector<HTMLElement>('.nav-pane__title-row')!;
@@ -47,7 +49,7 @@ describe('Pane', () => {
 	beforeEach(() => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 900;
-		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 		workspaceLayout.show('params');
 	});
 
@@ -82,7 +84,7 @@ describe('Pane', () => {
 		expect(workspaceLayout.drag?.panes).toEqual(['readme']);
 		// The layout shows it there already, but it is the user's own only once they let go.
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
-		expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
+		expect(workspaceLayout.arrangement).toBe(TABBED_ARRANGEMENT);
 		pointer('pointerup', readme, 100, 850);
 		expect(workspaceLayout.drag).toBeNull();
 		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
@@ -175,7 +177,7 @@ describe('Pane', () => {
 		expect(isHidden(explorer)).toBe(false);
 	});
 
-	it('is brought forward or collapsed from the dock, where the icon of every open pane is lit', async () => {
+	it('is brought forward or collapsed from the dock, where only the icon of a pane on screen is lit', async () => {
 		const panes = (['explorer', 'params', 'readme'] as const).map(mountPane);
 		const [explorer, params, readme] = panes;
 		const icon = mountDock();
@@ -185,13 +187,18 @@ describe('Pane', () => {
 			button.click();
 			await tick();
 		};
-		expect(lit()).toEqual([true, true, true]);
+		const states = () =>
+			['Explorer', 'Parameters', 'README'].map((name) => icon(name).getAttribute('data-pane-state'));
+		expect(lit()).toEqual([true, true, false]);
+		expect(states()).toEqual(['visible', 'visible', 'tabbed']);
+		expect(icon('Parameters').title).toBe('Hide Parameters');
+		expect(icon('README').title).toBe('Show README');
 		await click(icon('README'));
 		expect(panes.map(isHidden)).toEqual([false, true, false]);
-		expect(lit()).toEqual([true, true, true]);
+		expect(states()).toEqual(['visible', 'tabbed', 'visible']);
 		await click(icon('README'));
 		expect(panes.map(isHidden)).toEqual([false, false, true]);
-		expect(lit()).toEqual([true, true, false]);
+		expect(states()).toEqual(['visible', 'visible', 'collapsed']);
 
 		await click(icon('README'));
 		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
@@ -200,8 +207,65 @@ describe('Pane', () => {
 		await click(columnButton(explorer)!);
 		expect(lit()).toEqual([false, false, false]);
 		await click(icon('Parameters'));
-		expect(lit()).toEqual([true, true, true]);
+		expect(states()).toEqual(['visible', 'visible', 'tabbed']);
 		expect(panes.map(isHidden)).toEqual([false, false, true]);
+	});
+
+	it('has a button to hide its section in every slot of a stack, and only there', async () => {
+		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		const [explorer, params, readme] = (['explorer', 'params', 'readme'] as const).map(mountPane);
+		const buttons = () =>
+			[explorer, params, readme].map((pane) => [sectionButton(pane), columnButton(pane)].map(Boolean));
+		expect(buttons()).toEqual([
+			[false, true],
+			[true, true],
+			[true, false],
+		]);
+		sectionButton(readme)!.click();
+		await tick();
+		expect(isHidden(readme)).toBe(true);
+		expect(isHidden(params)).toBe(false);
+		expect(sectionButton(params)).toBeNull();
+	});
+
+	it('is framed in the dock with neighbours it shares a slot with, and lit when one is pointed at', () => {
+		// Another test may have moved the icons.
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
+		const icon = mountDock();
+		const item = (name: string) => icon(name).parentElement!;
+		expect(item('Explorer').className).not.toContain('--group');
+		expect(item('Parameters').classList).toContain('pane-dock__item--grouped');
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-start');
+		expect(item('README').classList).toContain('pane-dock__item--grouped');
+		expect(item('README').classList).toContain('pane-dock__item--group-end');
+
+		item('Parameters').dispatchEvent(new PointerEvent('pointerenter'));
+		flushSync();
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-hovered');
+		expect(item('README').classList).toContain('pane-dock__item--group-hovered');
+
+		// Even if saved dockOrder splits a group, dockIcons keeps its members adjacent and framed.
+		workspaceLayout.dockOrder = ['params', 'explorer', 'readme'];
+		flushSync();
+		expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-start');
+		expect(item('README').classList).toContain('pane-dock__item--group-end');
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
+		flushSync();
+		expect(item('Parameters').classList).not.toContain('pane-dock__item--group-collapsed');
+
+		workspaceLayout.collapse(['readme']);
+		flushSync();
+		expect(item('Parameters').classList).toContain('pane-dock__item--grouped');
+		expect(item('README').classList).toContain('pane-dock__item--grouped');
+		expect(item('Parameters').classList).not.toContain('pane-dock__item--group-collapsed');
+		expect(item('README').classList).not.toContain('pane-dock__item--group-collapsed');
+
+		workspaceLayout.collapse(['params']);
+		flushSync();
+		expect(item('Parameters').classList).toContain('pane-dock__item--grouped');
+		expect(item('Parameters').classList).toContain('pane-dock__item--group-collapsed');
+		expect(item('README').classList).toContain('pane-dock__item--group-collapsed');
 	});
 
 	it('collapses where it is dropped on the dock, and an icon dragged there only changes the order', () => {
@@ -220,7 +284,7 @@ describe('Pane', () => {
 		expect(workspaceLayout.isCollapsed('explorer')).toBe(false);
 		expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
 		drag(icon('README'), -10, 400);
-		expect(workspaceLayout.dockOrder).toEqual(['params', 'explorer', 'readme']);
+		expect(workspaceLayout.dockOrder).toEqual(['explorer', 'params', 'readme']);
 	});
 
 	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {
@@ -235,7 +299,7 @@ describe('Pane', () => {
 			expect(workspaceLayout.drag).not.toBeNull();
 			finish();
 			expect(workspaceLayout.drag).toBeNull();
-			expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
+			expect(workspaceLayout.arrangement).toBe(TABBED_ARRANGEMENT);
 		}
 	});
 

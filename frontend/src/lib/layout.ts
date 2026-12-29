@@ -6,7 +6,7 @@
 
 import { inDesktopWindow } from './desktopWindow';
 
-export type PaneId = 'explorer' | 'params' | 'readme' | 'agent';
+export type PaneId = 'explorer' | 'params' | 'readme' | 'agent' | 'terminal';
 
 export interface Slot {
 	/** Shown as tabs, in this order, when there are several. */
@@ -40,34 +40,43 @@ interface PaneInfo {
 	title: string;
 	/** What it is called in a sentence, after "the". */
 	noun: string;
-	/** The digit that with Ctrl or ⌘ shows it, or collapses it when it is on screen. */
-	digit: string;
 	minWidth: number;
 	/** The width it starts with. */
 	width: number;
-	/** The most buttons its header can have, besides the one that collapses its column. */
+	/** The most buttons its header can have, besides those that hide its section and collapse its column. */
 	headerButtons: number;
 }
 
 export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', digit: '1', minWidth: 176, width: 280, headerButtons: 4 },
-	params: { title: 'Parameters', noun: 'parameters', digit: '2', minWidth: 220, width: 320, headerButtons: 1 },
-	readme: { title: 'README', noun: 'README', digit: '3', minWidth: 320, width: 360, headerButtons: 1 },
-	agent: { title: 'AI Agent', noun: 'AI agent', digit: '4', minWidth: 340, width: 520, headerButtons: 1 },
+	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 176, width: 280, headerButtons: 4 },
+	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320, headerButtons: 1 },
+	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, headerButtons: 1 },
+	agent: { title: 'AI Agent', noun: 'AI agent', minWidth: 340, width: 420, headerButtons: 1 },
+	terminal: { title: 'Terminal', noun: 'terminal', minWidth: 340, width: 420, headerButtons: 1 },
 };
 
-/** The panes this window has. The AI agent runs programs, so only the desktop app has it, never a browser. */
-export const PANE_IDS = (Object.keys(PANES) as PaneId[]).filter((pane) => pane !== 'agent' || inDesktopWindow());
+/** Those with a terminal. They run programs, so only the desktop app has them, never a browser. */
+const TERMINAL_PANES: readonly PaneId[] = ['agent', 'terminal'];
+
+/** The panes this window has. */
+export const PANE_IDS = (Object.keys(PANES) as PaneId[]).filter(
+	(pane) => !TERMINAL_PANES.includes(pane) || inDesktopWindow(),
+);
 
 /**
  * What a slot with several tabs asks for, whichever panes they are, so putting them in another order
- * resizes nothing. At its least it has room for their icons and the most buttons a header can have.
+ * resizes nothing. At its least it has room for their icons and the most buttons a header can have, besides
+ * the one that hides its section.
  */
 const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
 	2: { minWidth: 220, width: 320 },
 	3: { minWidth: 256, width: 320 },
 	4: { minWidth: 292, width: 320 },
+	5: { minWidth: 328, width: 328 },
 };
+
+/** What the button that hides a section takes in its header, which it has when its column has other slots. */
+const SECTION_BUTTON_WIDTH = 26;
 
 export const SPLITTER_SIZE = 1;
 const VIEWPORT_MIN_WIDTH = 420;
@@ -90,36 +99,42 @@ export interface NamedLayout {
 	arrangement: Arrangement;
 }
 
-/** SliderCAD's own layouts, the default first. They are named for where they have panes, not for which ones. */
-const OWN_LAYOUTS: NamedLayout[] = [
+interface OwnLayout extends NamedLayout {
+	/** Without the AI agent it would be another of these. */
+	desktopOnly?: boolean;
+}
+
+/** SliderCAD's own layouts, the default first. */
+const OWN_LAYOUTS: OwnLayout[] = [
 	{
-		name: 'Left and Right',
-		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params', 'readme'])] },
+		name: 'Default',
+		arrangement: { left: [newColumn(['explorer'])], right: [newColumn(['params'], ['agent', 'readme'])] },
 	},
 	{
-		name: 'Left Stack and Right',
-		arrangement: { left: [newColumn(['explorer'], ['readme'])], right: [newColumn(['params'])] },
-	},
-	{
-		name: 'Single Column',
+		name: 'Left Sidebar',
 		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [] },
 	},
 	{
-		name: 'Left Stack and Wide Right',
+		name: 'AI Focus',
 		arrangement: { left: [newColumn(['explorer'], ['params', 'readme'])], right: [newColumn(['agent'])] },
+		desktopOnly: true,
 	},
 ];
 
 /** Also of those a browser does not offer, so that no saved layout takes one and then doubles it on the desktop. */
 export const BUILT_IN_NAMES = OWN_LAYOUTS.map((layout) => layout.name);
 
-/** Those this window can show all of. */
-export const BUILT_IN_LAYOUTS: NamedLayout[] = withEveryPane(
-	OWN_LAYOUTS.filter(({ arrangement }) => panesOf(arrangement).every((pane) => PANE_IDS.includes(pane))),
-);
+/** Those this window offers, with the panes it has. */
+export const BUILT_IN_LAYOUTS: NamedLayout[] = OWN_LAYOUTS.filter(
+	({ desktopOnly }) => !desktopOnly || inDesktopWindow(),
+).map(({ name, arrangement }) => ({ name, arrangement: withStartingWidths(withPanesOfWindow(arrangement)) }));
 
-function withEveryPane(layouts: NamedLayout[]): NamedLayout[] {
-	return layouts.map(({ name, arrangement }) => ({ name, arrangement: withPanesOfWindow(arrangement) }));
+/** An arrangement whose columns have the widths they start with, whatever panes were taken out of them. */
+function withStartingWidths(arrangement: Arrangement): Arrangement {
+	const [left, right] = SIDES.map((side) =>
+		arrangement[side].map((column) => ({ ...column, width: columnWidth(column, 'width') })),
+	);
+	return { ...arrangement, left, right };
 }
 
 /**
@@ -187,13 +202,16 @@ export function sameArrangement(a: Arrangement, b: Arrangement): boolean {
 
 /** The width a column starts with, or the least it can have. */
 export function columnWidth({ slots }: Pick<Column, 'slots'>, size: 'width' | 'minWidth'): number {
-	return Math.max(...slots.map((slot) => slotWidth(slot, size)));
+	const extra = size === 'minWidth' && slots.length > 1 ? SECTION_BUTTON_WIDTH : 0;
+	return Math.max(...slots.map((slot) => slotWidth(slot, size, extra)));
 }
 
-/** Text in a terminal does not wrap well, so the AI agent asks for its own width whatever its tabs are. */
-function slotWidth({ panes }: Slot, size: 'width' | 'minWidth'): number {
-	const { [size]: width } = TABS_WIDTH[panes.length] ?? PANES[panes[0]];
-	return panes.includes('agent') ? Math.max(width, PANES.agent[size]) : width;
+/** Text in a terminal does not wrap well, so a pane with one asks for its own width whatever its tabs are. */
+function slotWidth({ panes }: Slot, size: 'width' | 'minWidth', tabsExtra: number): number {
+	const tabs = TABS_WIDTH[panes.length];
+	const width = tabs ? tabs[size] + tabsExtra : PANES[panes[0]][size];
+	const terminals = panes.filter((pane) => TERMINAL_PANES.includes(pane));
+	return Math.max(width, ...terminals.map((pane) => PANES[pane][size]));
 }
 
 export function sum(values: number[]): number {
@@ -386,8 +404,6 @@ export interface WorkspaceGrid {
 	columnSplitters: { side: Side; column: number; name: string; placement: Placement }[];
 	/** The horizontal splitter under each slot but the last, numbered by the slot above it. */
 	slotSplitters: { side: Side; column: number; slot: number; name: string; placement: Placement }[];
-	/** The panes in the window's bottom right corner, which leave room for the resize grip. */
-	corner: PaneId[];
 }
 
 /** Lays out an arrangement whose widths are those on screen. */
@@ -428,15 +444,7 @@ export function workspaceGrid(screen: Arrangement, workspaceHeight: number): Wor
 		placeSplitter('right', i);
 		placeColumn('right', i);
 	}
-	const outermost = screen.right[0]?.slots ?? [];
-	return {
-		templateColumns: tracks.join(' '),
-		viewport,
-		panes,
-		columnSplitters,
-		slotSplitters,
-		corner: outermost[outermost.length - 1]?.panes ?? [],
-	};
+	return { templateColumns: tracks.join(' '), viewport, panes, columnSplitters, slotSplitters };
 }
 
 /** The inline style for a placement; with no height, the element reaches the bottom of the workspace. */

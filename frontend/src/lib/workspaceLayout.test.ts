@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_ARRANGEMENT, PANE_IDS, type PaneId } from './layout';
+import { TABBED_ARRANGEMENT } from './testing/arrangements';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 const widths = () => workspaceLayout.grid.templateColumns.match(/\d{3}px/g)?.map(parseFloat);
@@ -9,7 +10,7 @@ describe('the width of a pane that is moved', () => {
 	beforeEach(() => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 901;
-		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 		workspaceLayout.show('params');
 	});
 
@@ -51,7 +52,7 @@ describe('the width of a pane that is moved', () => {
 describe('the height of a pane that is moved', () => {
 	it('is half of the slot it is dropped on, whatever it had before', () => {
 		workspaceLayout.height = 901;
-		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 		const drop = () => workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
 		const height = () => workspaceLayout.placementOf('explorer').height;
 		drop();
@@ -75,7 +76,7 @@ describe('collapsing', () => {
 	beforeEach(() => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 901;
-		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 		workspaceLayout.show('params');
 	});
 
@@ -178,6 +179,58 @@ describe('collapsing', () => {
 	});
 });
 
+describe('the dock', () => {
+	beforeEach(() => {
+		workspaceLayout.width = 1600;
+		workspaceLayout.height = 901;
+		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
+	});
+
+	it('groups the tabs of a slot even while collapsed, and what was collapsed together', () => {
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer']);
+
+		workspaceLayout.collapse(['readme']);
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		workspaceLayout.collapse(['params']);
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		workspaceLayout.show('params');
+		workspaceLayout.show('readme');
+
+		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
+		workspaceLayout.collapse(['readme']);
+		workspaceLayout.collapseColumn('params');
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['explorer', 'params']);
+		expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer', 'params']);
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['readme']);
+
+		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params']);
+		workspaceLayout.collapseColumn('params');
+		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+	});
+
+	it('keeps grouped icons contiguous in dockIcons even when dockOrder puts another icon between them', () => {
+		workspaceLayout.dockOrder = ['params', 'explorer', 'readme'];
+		expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+		expect(workspaceLayout.dockGroups()).toEqual([['params', 'readme'], ['explorer']]);
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
+	});
+});
+
+describe('a stacked pane', () => {
+	it('has another slot on screen above or below it', () => {
+		workspaceLayout.width = 1600;
+		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		const stacked = () => PANE_IDS.filter((pane) => workspaceLayout.isStacked(pane));
+		expect(stacked()).toEqual(['params', 'readme']);
+		workspaceLayout.collapse(['readme']);
+		expect(stacked()).toEqual([]);
+	});
+});
+
 describe('a drag', () => {
 	const dock = { area: { left: -36, top: 0, width: 36, height: 901 }, icons: [], isSource: false };
 	const dragTo = (pane: PaneId, x: number, y: number) => workspaceLayout.dragTo([pane], x, y, [], dock);
@@ -185,7 +238,7 @@ describe('a drag', () => {
 	beforeEach(() => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 901;
-		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 		workspaceLayout.show('params');
 	});
 
@@ -196,7 +249,7 @@ describe('a drag', () => {
 		expect(during.panes.readme).toMatchObject({ column: 1, top: 451 });
 		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
 		workspaceLayout.endDrag(true);
-		expect(workspaceLayout.arrangement).toBe(DEFAULT_ARRANGEMENT);
+		expect(workspaceLayout.arrangement).toBe(TABBED_ARRANGEMENT);
 		expect(workspaceLayout.isOnScreen('readme')).toBe(false);
 
 		dragTo('readme', 100, 850);

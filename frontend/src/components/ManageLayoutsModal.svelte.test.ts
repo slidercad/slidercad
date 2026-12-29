@@ -70,7 +70,7 @@ describe('ManageLayoutsModal', () => {
 	it('says why a name cannot be taken on the box itself', async () => {
 		await press('Rename Mine');
 		const input = document.querySelector('input')!;
-		input.value = 'Single Column';
+		input.value = 'Left Sidebar';
 		input.dispatchEvent(new Event('input', { bubbles: true }));
 		flushSync();
 		const hint = document.getElementById(input.getAttribute('aria-describedby') ?? '');

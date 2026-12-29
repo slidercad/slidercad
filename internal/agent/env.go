@@ -19,14 +19,14 @@ var usualFolders = []string{
 	".opencode/bin",
 }
 
-// searchFolders returns where to look for agents: what the user's shell has on PATH, what SliderCAD
+// searchFolders returns where to look for programs: what the user's shell has on PATH, what SliderCAD
 // itself was started with, and the usual folders.
 func searchFolders(shellPath string) []string {
 	folders := append(filepath.SplitList(shellPath), filepath.SplitList(os.Getenv("PATH"))...)
 	if home, err := os.UserHomeDir(); err == nil {
 		for _, folder := range usualFolders {
 			folder = filepath.Join(home, filepath.FromSlash(folder))
-			if info, err := os.Stat(folder); err == nil && info.IsDir() {
+			if isFolder(folder) {
 				folders = append(folders, folder)
 			}
 		}
@@ -50,8 +50,8 @@ func searchFolders(shellPath string) []string {
 	})
 }
 
-// cliFolder returns the folder of the slidercad-cli that ships with this app, so an agent finds the
-// command by name even where no installer put it on PATH. Empty in a build without one.
+// cliFolder returns the folder of the slidercad-cli that ships with this app, so a program in a pane
+// finds the command by name even where no installer put it on PATH. Empty in a build without one.
 func cliFolder() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -80,8 +80,8 @@ var otherTerminals = []string{
 	"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
 }
 
-// environment is what an agent starts with: SliderCAD's own environment, in the pane's terminal and
-// with the folders that were searched for agents on PATH.
+// environment is what an agent or a shell starts with: SliderCAD's own environment, in the pane's
+// terminal and with the folders of searchFolders on PATH.
 func environment(base []string, folders []string) []string {
 	env := slices.DeleteFunc(slices.Clone(base), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")

@@ -1,10 +1,12 @@
 import { WAILS_RUNTIME_URL } from './desktopWindow';
-import type { AgentState } from './types';
 
 /**
- * The connection to the AI agent SliderCAD runs, over a Wails stream. Only the desktop window has one:
- * it does not go through the HTTP API. internal/agent/manager.go is the other end.
+ * The connection to the program SliderCAD runs in a pane's terminal, over a Wails stream. Only the desktop
+ * window has one: it does not go through the HTTP API. internal/agent/pane.go is the other end.
  */
+
+/** The stream of each pane that has a terminal. */
+export type StreamName = 'agent' | 'terminal';
 
 /** A terminal's size, in characters. */
 export interface TerminalSize {
@@ -12,11 +14,8 @@ export interface TerminalSize {
 	rows: number;
 }
 
-export type AgentCommand =
-	| { type: 'look' }
-	| { type: 'stop' }
-	| ({ type: 'resize' } & TerminalSize)
-	| ({ type: 'start'; agent: string; library: string; continue: boolean } & TerminalSize);
+/** The commands every such pane has besides its own. */
+export type SharedCommand = { type: 'stop' } | ({ type: 'resize' } & TerminalSize);
 
 // The first byte of every message says what the rest is.
 const INPUT = 'i'.charCodeAt(0);
@@ -38,33 +37,36 @@ function message(kind: number, data: Uint8Array): Uint8Array<ArrayBuffer> {
 export const inputMessage = (data: string | Uint8Array) =>
 	message(INPUT, typeof data === 'string' ? encoder.encode(data) : data);
 
-export const commandMessage = (command: AgentCommand) => message(COMMAND, encoder.encode(JSON.stringify(command)));
+export const commandMessage = (command: object) => message(COMMAND, encoder.encode(JSON.stringify(command)));
 
-export interface AgentListener {
-	onState(state: AgentState): void;
-	/** What the agent printed before this connection. It comes once, after the first state. */
+export interface StreamListener<State> {
+	onState(state: State): void;
+	/** What the program printed before this connection. It comes once, after the first state. */
 	onHistory(output: Uint8Array): void;
 	onOutput(output: Uint8Array): void;
 }
 
-export function readMessage(data: ArrayBuffer, listener: AgentListener): void {
+export function readMessage<State>(data: ArrayBuffer, listener: StreamListener<State>): void {
 	const bytes = new Uint8Array(data);
 	if (bytes[0] === OUTPUT) listener.onOutput(bytes.subarray(1));
 	else if (bytes[0] === HISTORY) listener.onHistory(bytes.subarray(1));
-	else if (bytes[0] === STATE) listener.onState(JSON.parse(decoder.decode(bytes.subarray(1))) as AgentState);
+	else if (bytes[0] === STATE) listener.onState(JSON.parse(decoder.decode(bytes.subarray(1))) as State);
 }
 
-export interface AgentConnection {
+export interface StreamConnection<Command> {
 	/** Sends what the user typed. Lost while there is no connection, like the command. */
 	input(data: string | Uint8Array): void;
-	command(command: AgentCommand): void;
+	command(command: SharedCommand | Command): void;
 	close(): void;
 }
 
 const RETRY_MS = 1000;
 
-/** Connects to SliderCAD's agent, and again whenever the connection is lost. */
-export function connectToAgent(listener: AgentListener): AgentConnection {
+/** Connects to a pane's program, and again whenever the connection is lost. */
+export function connectToStream<State, Command extends { type: string }>(
+	name: StreamName,
+	listener: StreamListener<State>,
+): StreamConnection<Command> {
 	let socket: WebSocket | undefined;
 	let retry: ReturnType<typeof setTimeout> | undefined;
 	let closed = false;
@@ -75,7 +77,7 @@ export function connectToAgent(listener: AgentListener): AgentConnection {
 			Stream: (name: string) => WebSocket;
 		};
 		if (closed) return;
-		socket = Stream('agent');
+		socket = Stream(name);
 		socket.onmessage = (event) => readMessage(event.data as ArrayBuffer, listener);
 		socket.onclose = tryAgain;
 	}

@@ -144,21 +144,28 @@ func (p *page) waitForOutput(text string) {
 func connect(t *testing.T, m *Manager) *page {
 	t.Helper()
 	p := &page{t: t, incoming: make(chan []byte, 16)}
+	serve(p, func() { m.Serve(p) })
+	return p
+}
+
+// serve runs a manager's end of a page's connection until the test ends.
+func serve(p *page, run func()) {
 	served := make(chan struct{})
 	go func() {
-		m.Serve(p)
+		run()
 		close(served)
 	}()
-	t.Cleanup(func() {
+	p.t.Cleanup(func() {
 		close(p.incoming)
 		<-served
 	})
-	return p
 }
 
 const startCommand = `{"type":"start","agent":"claude","library":"mine","cols":90,"rows":30}`
 
-func newTestManager(t *testing.T) *Manager {
+// newTestStore returns settings of the test's own, with a library whose folder exists and one whose does not.
+// Programs the test starts are fake agents.
+func newTestStore(t *testing.T) *config.Store {
 	t.Helper()
 	home := t.TempDir()
 	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"} {
@@ -181,6 +188,12 @@ func newTestManager(t *testing.T) *Manager {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return store
+}
+
+func newTestManager(t *testing.T) *Manager {
+	t.Helper()
+	store := newTestStore(t)
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

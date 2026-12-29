@@ -61,7 +61,7 @@ slidercad/
 ├── embed.go                 # Embedded frontend/dist, app icon, slidercad_worker, python/ slidercad SDK, demo library, slidercad-modeling skill
 ├── cmd/slidercad-cli/       # Launcher that runs slidercad_cli with SliderCAD's Python
 ├── internal/
-│   ├── agent/               # The user's AI agent in a terminal, for the AI Agent pane (desktop only)
+│   ├── agent/               # The user's AI agent and shell, for the AI Agent and Terminal panes (desktop only)
 │   ├── config/              # Atomic config.json persistence
 │   ├── desktop/             # Platform shells; the only package importing Wails
 │   │   ├── app_wails.go     #   Wails v3 desktop bindings (//go:build !server)

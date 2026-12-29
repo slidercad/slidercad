@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { agentSession, endedWell } from '../lib/agentSession.svelte';
-	import { errorMessage } from '../lib/errors';
+	import { agentSession } from '../lib/agentSession.svelte';
 	import { studio } from '../lib/studioState.svelte';
-	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
+	import { loadTerminal } from '../lib/terminalLoader.svelte';
 	import LucidePower from '~icons/lucide/power';
 	import AgentSkillNotice from './AgentSkillNotice.svelte';
 	import AgentStart from './AgentStart.svelte';
@@ -19,41 +17,18 @@
 	 * the desktop app has this pane.
 	 */
 
-	let onScreen = $derived(workspaceLayout.isOpen('agent'));
 	let session = $derived(agentSession.session);
-	let ended = $derived(session !== null && !session.running && !agentSession.starting);
-	let failed = $derived(ended && session !== null && !endedWell(session));
 
-	/** Nothing in the terminal to see, so what starts a session is in its place. */
-	let idle = $derived(!session || (ended && !failed));
-
-	/** The terminal loads when the pane is first shown or a request is written, which names the agent. It stays. */
-	let Terminal = $state.raw<typeof import('./AgentTerminal.svelte').default>();
-	let loadError = $state('');
-
-	$effect(() => {
-		if (!studio.hasDesktop || !(onScreen || studio.agentPrompt)) return;
-		if (!Terminal) void load();
-	});
-
-	async function load() {
-		try {
-			Terminal = (await import('./AgentTerminal.svelte')).default;
-		} catch (err) {
-			loadError = errorMessage(err);
-		}
-	}
-
-	$effect(() => {
-		if (onScreen) agentSession.unseen = false;
-	});
-	$effect(() => {
-		if (workspaceLayout.opened?.pane === 'agent') untrack(() => agentSession.open());
-	});
+	/** Also loaded for a request that is being written, as it names the agent. */
+	const terminal = loadTerminal(
+		agentSession,
+		() => import('./AgentTerminal.svelte'),
+		() => studio.agentPrompt !== null,
+	);
 </script>
 
 {#snippet restartButtons()}
-	<div class="agent-start__buttons">
+	<div class="terminal-start__buttons">
 		{#if session?.can_continue}
 			<ToolbarButton
 				label="Resume Last Session"
@@ -82,9 +57,9 @@
 			<AgentToolbar />
 		{/if}
 	{/snippet}
-	{#if agentSession.error || loadError}
+	{#if agentSession.error || terminal.error}
 		<div class="nav-pane__notice">
-			<Alert variant="error">{agentSession.error || loadError}</Alert>
+			<Alert variant="error">{agentSession.error || terminal.error}</Alert>
 		</div>
 	{/if}
 	<AgentSkillNotice />
@@ -98,21 +73,25 @@
 			</Alert>
 		</div>
 	{/if}
-	{#if session && failed}
+	{#if session && agentSession.failed}
 		<div class="nav-pane__notice">
 			<Alert variant="warning" title="{session.agent_label} ended with an error (code {session.exit_code}).">
 				{@render restartButtons()}
 			</Alert>
 		</div>
 	{/if}
-	<div class="agent-terminal" class:agent-terminal--idle={idle} class:agent-terminal--failed={failed}>
-		{#if Terminal}
-			<Terminal />
+	<div
+		class="pty-terminal"
+		class:pty-terminal--idle={agentSession.idle}
+		class:pty-terminal--failed={agentSession.failed}
+	>
+		{#if terminal.Terminal}
+			<terminal.Terminal />
 		{/if}
 		{#if !session}
 			<AgentStart />
-		{:else if idle}
-			<div class="agent-start">
+		{:else if agentSession.idle}
+			<div class="terminal-start">
 				<p role="status">{session.agent_label} has ended.</p>
 				{@render restartButtons()}
 			</div>

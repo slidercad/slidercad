@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-// command runs an agent as the leader of a new session, with the pane's terminal as its own. Without
+// command runs an agent or a shell as the leader of a new session, with the pane's terminal as its own. Without
 // that, neither Ctrl+C nor a new size reaches it.
 func command(path string, args []string) *exec.Cmd {
 	cmd := exec.Command(path, args...)

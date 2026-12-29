@@ -15,7 +15,6 @@ test("a component's README opens beside the model, and back returns to the same 
 	const back = page.getByRole('button', { name: 'Back', exact: true });
 	await expect(back).toBeDisabled();
 
-	await page.getByRole('tab', { name: 'README' }).click();
 	const link = page.getByRole('link', { name: 'The magnets' });
 	await link.click();
 	await expect(page.getByRole('heading', { name: 'Disc' })).toBeInViewport();
@@ -27,14 +26,15 @@ test("a component's README opens beside the model, and back returns to the same 
 	await expect(page.getByRole('heading', { name: 'Disc' })).toBeInViewport();
 
 	await back.click();
-	await back.click();
-	await expect(page.getByRole('tab', { name: 'Parameters' })).toHaveAttribute('aria-selected', 'true');
+	await expect(link).toBeInViewport();
 	await expect(back).toBeDisabled();
 });
 
 test("a mouse's back button returns the parameters to where they were scrolled", async ({ app }) => {
 	await app.page.setViewportSize({ width: 1400, height: 500 });
 	await app.open('Gridfinity Bin');
+	// The README opens in front of the parameters there.
+	await app.pickFromLayoutMenu('Left Sidebar');
 	const book = app.parameters.getByRole('button', { name: 'Open the README at Overhang' });
 	await book.click();
 	await expect(book).toBeHidden();

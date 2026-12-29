@@ -39,6 +39,13 @@ class App {
 		return this.explorer.locator('.nav-tree__row').filter({ has: this.page.getByText(name, { exact: true }) });
 	}
 
+	/** Picks an entry of the title bar's layout menu. */
+	async pickFromLayoutMenu(name: string): Promise<void> {
+		await this.page.getByRole('button', { name: 'Layout view' }).click();
+		// Dialogs stay in the page when they are closed, and one of them lists the layouts too.
+		await this.page.getByText(name, { exact: true }).filter({ visible: true }).click();
+	}
+
 	/** Opens a model and waits until it is drawn. */
 	async open(name: string): Promise<void> {
 		await this.row(name).click();
