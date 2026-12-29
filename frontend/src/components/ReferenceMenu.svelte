@@ -5,7 +5,7 @@
 	import LucideEye from '~icons/lucide/eye';
 	import LucideEyeOff from '~icons/lucide/eye-off';
 
-	/** The status bar's switch and menu for how the model's reference geometry is drawn: whether, and how solid. */
+	/** The 3D view's switch and menu for how the model's reference geometry is drawn: whether, and how solid. */
 	let open = $state(false);
 	let menuEl: HTMLDivElement | undefined = $state();
 	let toggleLabel = $derived(studio.showReference ? 'Hide reference geometry' : 'Show reference geometry');
@@ -66,10 +66,10 @@
 {/snippet}
 
 <div class="relative" bind:this={menuEl}>
-	<div class="join {studio.showReference ? '' : 'opacity-60'}" role="group" aria-label="Reference geometry">
+	<div class="viewport-overlay" role="group" aria-label="Reference geometry">
 		<button
 			type="button"
-			class="btn join-item h-6 min-h-0 border border-base-300 btn-ghost px-1.5 btn-xs"
+			class="viewport-overlay__button reference-menu__button"
 			aria-pressed={studio.showReference}
 			aria-label={toggleLabel}
 			title={toggleLabel}
@@ -83,14 +83,14 @@
 		</button>
 		<button
 			type="button"
-			class="btn join-item h-6 min-h-0 gap-1 border border-base-300 btn-ghost px-1.5 btn-xs"
+			class="viewport-overlay__button reference-menu__button"
 			aria-haspopup="dialog"
 			aria-expanded={open}
 			aria-label="Reference display options"
 			title="Reference geometry display options"
 			onclick={() => (open = !open)}
 		>
-			<span class="hidden @[360px]:inline">Reference</span>
+			<span class="hidden @[560px]:inline">Reference</span>
 			<LucideChevronUp
 				class="h-3 w-3 opacity-60 transition-transform {open ? 'rotate-180' : ''}"
 				aria-hidden="true"

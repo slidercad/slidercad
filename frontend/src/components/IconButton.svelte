@@ -26,6 +26,7 @@
 		children?: Snippet;
 		onclick: () => void;
 		onpointerdown?: (evt: PointerEvent) => void;
+		[data: `data-${string}`]: string | undefined;
 	}
 
 	let {
@@ -42,6 +43,7 @@
 		children,
 		onclick,
 		onpointerdown,
+		...data
 	}: Props = $props();
 </script>
 
@@ -55,6 +57,7 @@
 	{disabled}
 	{onclick}
 	{onpointerdown}
+	{...data}
 >
 	{#if Icon}
 		<Icon aria-hidden="true" />

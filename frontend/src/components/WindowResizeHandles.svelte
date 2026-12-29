@@ -29,7 +29,7 @@
 		onmousedown={(e) => beginResize('s-resize', e)}
 	></div>
 
-	<!-- Bottom-right corner resize grip (inner panes reserve bottom/right clearance when visible) -->
+	<!-- Bottom-right corner resize grip (the status bar leaves room for it) -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="window-resize__corner fixed z-30 flex cursor-nwse-resize items-end justify-end p-[2px] text-base-content/35 transition-colors select-none hover:text-base-content/80"

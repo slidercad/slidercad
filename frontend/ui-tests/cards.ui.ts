@@ -18,7 +18,7 @@ test('a pane shows its scrollbar only while it is pointed at', async ({ app }) =
 	const scroller = app.parameters.locator('.nav-pane__scroll');
 	await app.page.locator('#cad-viewer-root').hover();
 	await expect(scroller).toHaveCSS('--pane-scrollbar-color', 'rgba(0, 0, 0, 0)');
-	await app.parameters.getByRole('tab', { name: 'Parameters' }).hover();
+	await app.parameters.getByTitle('Parameters', { exact: true }).hover();
 	await expect(scroller).not.toHaveCSS('--pane-scrollbar-color', 'rgba(0, 0, 0, 0)');
 });
 

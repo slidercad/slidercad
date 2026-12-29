@@ -22,7 +22,6 @@ test('a README heading link scrolls the README, not the app', async ({ app }) =>
 	// Short enough that the Explorer's list is taller than the window.
 	await app.page.setViewportSize({ width: 1400, height: 300 });
 	await app.open('Gridfinity Bin');
-	await app.page.getByRole('tab', { name: 'README' }).click();
 	await app.page.getByRole('link', { name: 'Jump to the end' }).click();
 	await expect(app.page.getByRole('heading', { name: 'The End' })).toBeInViewport();
 	expect(await app.page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
@@ -36,7 +35,6 @@ test('a parameter the README explains opens it at that section', async ({ app })
 	);
 	await app.open('Gridfinity Bin');
 	await app.page.getByRole('button', { name: 'Open the README at Overhang' }).click();
-	await expect(app.page.getByRole('tab', { name: 'README' })).toHaveAttribute('aria-selected', 'true');
 	const heading = app.page.getByRole('heading', { name: 'Overhang' });
 	await expect(heading).toBeInViewport();
 	await expect(heading).toHaveAttribute('aria-current', 'true');

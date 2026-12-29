@@ -3,8 +3,8 @@
 	import { PANES, placementStyle, type PaneId } from '../lib/layout';
 	import { startPaneDrag } from '../lib/paneDrag';
 	import { studio } from '../lib/studioState.svelte';
-	import { shouldShowWindowResizeHandles } from '../lib/windowResize';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
+	import LucideMinus from '~icons/lucide/minus';
 	import LucidePanelLeftClose from '~icons/lucide/panel-left-close';
 	import LucidePanelRightClose from '~icons/lucide/panel-right-close';
 	import IconButton from './IconButton.svelte';
@@ -14,8 +14,9 @@
 	 * One of the workspace's panes, in its place in the workspace's grid. Its header has the tabs of the
 	 * slot it is in, or its title when it has the slot to itself. Dragging a tab moves that pane, and
 	 * dragging the header anywhere else moves the slot with all its tabs. A double-click on it collapses the
-	 * slot, and the button in the highest header of a column collapses all of that. Behind another tab or
-	 * collapsed, the pane stays mounted and laid out, so it keeps its scroll position.
+	 * slot, as does its button when the column has other slots, and the button in the highest header of a
+	 * column collapses all of that. Behind another tab or collapsed, the pane stays mounted and laid out, so
+	 * it keeps its scroll position.
 	 */
 	interface Props {
 		pane: PaneId;
@@ -33,13 +34,12 @@
 	let tabs = $derived(workspaceLayout.tabsWith(pane));
 	let onRight = $derived(workspaceLayout.sideOf(pane) === 'right');
 	let hasColumnButton = $derived(workspaceLayout.isAtTop(pane));
+	let isStacked = $derived(workspaceLayout.isStacked(pane));
 	/** As many as any of its tabs has, so that every tab leaves the tabs the same room. */
 	let reservedButtons = $derived(
-		tabs.length > 1 ? Math.max(...tabs.map((tab) => PANES[tab].headerButtons)) + Number(hasColumnButton) : 0,
-	);
-	let atResizeGrip = $derived(
-		workspaceLayout.grid.corner.includes(pane)
-			&& shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
+		tabs.length > 1
+			? Math.max(...tabs.map((tab) => PANES[tab].headerButtons)) + Number(isStacked) + Number(hasColumnButton)
+			: 0,
 	);
 	let placement = $derived(workspaceLayout.placementOf(pane));
 	let cancelDrag: (() => void) | undefined;
@@ -88,7 +88,6 @@
 	aria-label={PANES[pane].title}
 	class="workspace-pane bg-base-100"
 	class:workspace-pane--hidden={!workspaceLayout.isOnScreen(pane)}
-	class:workspace-pane--corner={atResizeGrip}
 	class:workspace-pane--right={onRight}
 	class:workspace-pane--lowest={placement.height === undefined}
 	style={placementStyle(placement)}
@@ -116,6 +115,9 @@
 				{/if}
 				<div class="nav-pane__actions" style:--buttons={reservedButtons}>
 					{@render actions?.()}
+					{#if isStacked}
+						<IconButton icon={LucideMinus} label="Hide Section" title="Hide section" onclick={collapse} />
+					{/if}
 					{#if hasColumnButton}
 						<IconButton
 							icon={onRight ? LucidePanelRightClose : LucidePanelLeftClose}

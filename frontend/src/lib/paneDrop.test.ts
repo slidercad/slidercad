@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { collapsePanes, DEFAULT_ARRANGEMENT, movePanes, type Arrangement, type PaneId } from './layout';
+import { collapsePanes, movePanes, type Arrangement, type PaneId } from './layout';
 import { dropAt, type Dock, type Drop, type TabArea } from './paneDrop';
+import { TABBED_ARRANGEMENT } from './testing/arrangements';
 
 const WORKSPACE = { width: 1600, height: 900 };
 const DOCK: Dock = { area: { left: -36, top: 0, width: 36, height: 900 }, icons: [], isSource: false };
@@ -16,7 +17,7 @@ function landing(drop: Drop | null) {
 	return drop && { to: drop.to, area: 'area' in drop ? drop.area : undefined };
 }
 
-function drop(pane: PaneId, x: number, y: number, from: Arrangement = DEFAULT_ARRANGEMENT, width = WORKSPACE.width) {
+function drop(pane: PaneId, x: number, y: number, from: Arrangement = TABBED_ARRANGEMENT, width = WORKSPACE.width) {
 	return landing(dropAt(from, [pane], x, y, { ...WORKSPACE, width }, TABS, DOCK));
 }
 
@@ -43,7 +44,7 @@ describe('dropAt', () => {
 			to: { place: 'column', side: 'right', outside: 'params' },
 			area: { left: 1320, top: 0, width: 280, height: 900 },
 		});
-		const outermost = movePanes(DEFAULT_ARRANGEMENT, ['readme'], {
+		const outermost = movePanes(TABBED_ARRANGEMENT, ['readme'], {
 			place: 'column',
 			side: 'left',
 			outside: 'explorer',
@@ -82,7 +83,7 @@ describe('dropAt', () => {
 	});
 
 	it('finds the slot under the pointer in a split column', () => {
-		const split = movePanes(DEFAULT_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
+		const split = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
 		expect(drop('explorer', 1400, 200, split)?.to).toEqual({ place: 'tab', pane: 'params' });
 		expect(drop('explorer', 1400, 700, split)?.to).toEqual({ place: 'tab', pane: 'readme' });
 	});
@@ -96,7 +97,7 @@ describe('dropAt', () => {
 	});
 
 	it('leaves what is collapsed out of it', () => {
-		expect(drop('readme', 5, 450, collapsePanes(DEFAULT_ARRANGEMENT, ['explorer']))).toEqual({
+		expect(drop('readme', 5, 450, collapsePanes(TABBED_ARRANGEMENT, ['explorer']))).toEqual({
 			to: { place: 'column', side: 'left' },
 			area: { left: 0, top: 0, width: 360, height: 900 },
 		});
@@ -104,7 +105,7 @@ describe('dropAt', () => {
 
 	it('takes all the tabs of a slot together, and nowhere in the slot itself', () => {
 		const together = (x: number, y: number) =>
-			landing(dropAt(DEFAULT_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, DOCK));
+			landing(dropAt(TABBED_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, DOCK));
 		expect(together(300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
 			area: { left: 281, top: 0, width: 320, height: 900 },
@@ -125,8 +126,8 @@ describe('dropAt', () => {
 	});
 
 	it('refuses a place the window has no room for', () => {
-		expect(drop('readme', 300, 450, DEFAULT_ARRANGEMENT, 1138)).toBeNull();
-		expect(drop('readme', 300, 450, DEFAULT_ARRANGEMENT, 1139)).not.toBeNull();
+		expect(drop('readme', 300, 450, TABBED_ARRANGEMENT, 1138)).toBeNull();
+		expect(drop('readme', 300, 450, TABBED_ARRANGEMENT, 1139)).not.toBeNull();
 	});
 });
 
@@ -135,7 +136,7 @@ describe('dropAt in a window too narrow for the columns it has', () => {
 	const WIDTH = 800;
 	const tabs = [tab('params', 592, 80), tab('readme', 684, 50)];
 	const drop = (pane: PaneId, x: number, y: number) =>
-		landing(dropAt(DEFAULT_ARRANGEMENT, [pane], x, y, { ...WORKSPACE, width: WIDTH }, tabs, DOCK));
+		landing(dropAt(TABBED_ARRANGEMENT, [pane], x, y, { ...WORKSPACE, width: WIDTH }, tabs, DOCK));
 
 	it('still takes what needs no more room, such as another order of tabs', () => {
 		expect(drop('readme', 600, 10)?.to).toEqual({ place: 'tab', pane: 'params', before: true });
@@ -153,7 +154,7 @@ describe('dropAt in the dock', () => {
 		pane,
 		area: { left: -32, top: 5 + i * 28, width: 26, height: 26 },
 	}));
-	const drop = (moved: PaneId[], x: number, y: number, isSource: boolean, from = DEFAULT_ARRANGEMENT) =>
+	const drop = (moved: PaneId[], x: number, y: number, isSource: boolean, from = TABBED_ARRANGEMENT) =>
 		landing(dropAt(from, moved, x, y, WORKSPACE, TABS, { ...DOCK, icons, isSource }));
 
 	it('collapses what comes from the screen, wherever it is dropped there', () => {
@@ -173,7 +174,7 @@ describe('dropAt in the dock', () => {
 	});
 
 	it('lets an icon take its pane to a place in the workspace, collapsed or not', () => {
-		const collapsed = collapsePanes(DEFAULT_ARRANGEMENT, ['explorer']);
+		const collapsed = collapsePanes(TABBED_ARRANGEMENT, ['explorer']);
 		expect(drop(['explorer'], 1400, 450, true, collapsed)?.to).toEqual({ place: 'tab', pane: 'readme' });
 		expect(drop(['readme'], 300, 450, true)?.to).toEqual({ place: 'column', side: 'left' });
 	});

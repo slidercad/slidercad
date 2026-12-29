@@ -1,8 +1,8 @@
 import { vi } from 'vitest';
 import type { CadViewportController } from '../cadViewer';
-import { DEFAULT_ARRANGEMENT } from '../layout';
 import type { HelperInfo, ModelDetailResponse, ModelInfo, RefactorPreview, ParamsRecord, Preset } from '../types';
 import { workspaceLayout } from '../workspaceLayout.svelte';
+import { TABBED_ARRANGEMENT } from './arrangements';
 
 /** Stands in for the API client's calls, in files that have `vi.mock('./api', mockedApi)` in the form below. */
 export const mockApi = {
@@ -169,6 +169,6 @@ export function makeViewport(parts: Partial<CadViewportController> = {}): CadVie
 /** Puts the README back in a tab behind the parameters, with room to move it. */
 export function resetPanes(): void {
 	workspaceLayout.width = 1600;
-	workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+	workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
 	workspaceLayout.show('params');
 }

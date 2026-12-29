@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { CadViewportController } from '../lib/cadViewer';
+	import { Copier } from '../lib/copier.svelte';
 	import { missingSdkName } from '../lib/modelFailure';
+	import { statusDrawer } from '../lib/statusDrawer.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import BrandLogo from './BrandLogo.svelte';
-	import ExportLayoutSwitcher from './ExportLayoutSwitcher.svelte';
 	import MissingSdkNameNotice from './MissingSdkNameNotice.svelte';
-	import ViewportStatusBar from './ViewportStatusBar.svelte';
+	import StatusDrawer from './StatusDrawer.svelte';
+	import ViewportBottomBar from './ViewportBottomBar.svelte';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
 
 	let containerEl: HTMLDivElement | undefined = $state();
@@ -16,6 +18,28 @@
 	let cancelled = false;
 	/** A slidercad name the failed model imports that this SliderCAD's SDK does not have. */
 	let missingSdk = $derived(studio.modelFailure ? missingSdkName(studio.modelFailure) : null);
+
+	const errorCopier = new Copier();
+	const warningCopier = new Copier();
+
+	// A new failure opens its details; one that is fixed takes them away.
+	let failureKey = $derived.by(() => {
+		const failure = studio.modelFailure;
+		return failure ? `${failure.stage}\n${failure.message}\n${failure.traceback}` : '';
+	});
+	$effect(() => {
+		statusDrawer.errorOpen = failureKey !== '';
+		errorCopier.reset();
+	});
+
+	let warningKey = $derived(`${statusDrawer.warning}\n${statusDrawer.warningTraceback}`);
+	$effect(() => {
+		void warningKey;
+		warningCopier.reset();
+	});
+	$effect(() => {
+		if (!statusDrawer.warning) statusDrawer.warningOpen = false;
+	});
 
 	async function mountController() {
 		if (!containerEl) return;
@@ -156,8 +180,30 @@
 			</div>
 		{/if}
 
-		<ExportLayoutSwitcher />
-	</div>
+		{#if studio.modelFailure && statusDrawer.errorOpen}
+			<StatusDrawer
+				variant="error"
+				title={studio.modelFailure.title}
+				summary={studio.modelFailure.summary}
+				message={studio.modelFailure.message}
+				traceback={studio.modelFailure.traceback}
+				copier={errorCopier}
+				onDismiss={() => (statusDrawer.errorOpen = false)}
+			/>
+		{/if}
 
-	<ViewportStatusBar />
+		{#if statusDrawer.warning && statusDrawer.warningOpen}
+			<StatusDrawer
+				variant="warning"
+				title="Preview Warning"
+				message={statusDrawer.warning}
+				traceback={statusDrawer.warningTraceback}
+				copier={warningCopier}
+				onDismiss={() => (statusDrawer.warningOpen = false)}
+			/>
+		{/if}
+
+		<!-- After the details, so that what opens from it is over them. -->
+		<ViewportBottomBar />
+	</div>
 </main>

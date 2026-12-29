@@ -557,8 +557,8 @@ dialog.studio-dialog {
 		/* App-wide */
 		--app-font-family: var(--font-sans);
 		--app-bg: var(--color-base-100);
-		--titlebar-height: 2.5rem;
-		/* With the dock, a frame around the app. */
+		--titlebar-height: 2.25rem;
+		/* With the dock and the status bar, a frame around the app. */
 		--titlebar-bg: var(--nav-pane-title-bg);
 		--dialog-backdrop-color: rgb(0 0 0 / 0.55);
 		--tab-active-indicator-color: var(--color-secondary);
@@ -577,13 +577,27 @@ dialog.studio-dialog {
 		/* How much of the line lights up, its faded ends included */
 		--splitter-glow-length: 80%;
 		--splitter-hover-delay: 60ms;
-		/* The strip of icons for collapsed panes. Its background is the title bar's. */
+		/* The strip with an icon for every pane. Its background is the title bar's. */
 		--pane-dock-bg: var(--nav-pane-title-bg);
 		--pane-dock-pad: var(--spacing);
 		--pane-dock-gap: var(--spacing);
 		--pane-dock-icon-on-bg: color-mix(in oklab, var(--color-base-content) 12%, transparent);
-		--pane-dock-icon-off-opacity: 0.5;
-		--pane-dock-icon-off-hover-opacity: 0.75;
+		--pane-dock-icon-on-hover-bg: color-mix(in oklab, var(--color-base-content) 18%, transparent);
+		--pane-dock-icon-tabbed-bg: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+		--pane-dock-icon-hover-bg: var(--list-item-hover-bg);
+		--pane-dock-icon-tabbed-opacity: 0.78;
+		--pane-dock-icon-off-opacity: 0.45;
+		--pane-dock-icon-hover-opacity: 1;
+		/* The bar at the left edge of a pane's icon while the pane is on screen */
+		--pane-dock-icon-indicator-color: var(--color-primary);
+		--pane-dock-icon-indicator-width: calc(var(--spacing) * 0.5);
+		--pane-dock-icon-indicator-inset: calc(var(--spacing) * 1.25);
+		--pane-dock-icon-indicator-radius: var(--radius-field);
+		/* The frame around neighbouring icons whose panes share a slot, or open together */
+		--pane-dock-group-bg: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+		--pane-dock-group-border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
+		--pane-dock-group-radius: var(--radius-field);
+		--pane-dock-group-mate-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
@@ -791,33 +805,36 @@ dialog.studio-dialog {
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
 		--viewer-line-color: var(--field-border-color);
-		--viewport-status-bar-pad-x: 0.75rem;
-		--viewport-status-bar-grip-gap: var(--spacing);
-		--viewport-status-bar-bg: color-mix(in oklab, var(--color-base-200) 60%, transparent);
-		/* Between the status bar and the details it opens above itself */
-		--status-drawer-offset: calc(var(--spacing) * 2);
+		--status-bar-height: 1.875rem;
+		--status-bar-bg: var(--titlebar-bg);
+		--status-bar-pad-x: 0.75rem;
+		--status-bar-grip-gap: var(--spacing);
+		/* Between the bottom of the 3D view and the details of a failure or warning */
+		--status-drawer-offset: var(--viewport-stage-pad);
 
-		/* ExportLayoutSwitcher: the segmented control at the bottom of the 3D view */
-		--export-layout-switcher-offset: calc(var(--spacing) * 3);
-		--export-layout-switcher-height: calc(var(--spacing) * 7.5);
-		--export-layout-switcher-pad: calc(var(--spacing) * 0.75);
-		--export-layout-switcher-gap: calc(var(--spacing) * 0.5);
-		--export-layout-switcher-bg: color-mix(in oklab, var(--color-base-200) 82%, transparent);
-		--export-layout-switcher-backdrop-filter: blur(var(--blur-sm));
-		--export-layout-switcher-border-color: var(--dropdown-border-color);
-		--export-layout-switcher-radius: calc(var(--export-layout-switcher-height) / 2);
-		--export-layout-switcher-shadow: var(--shadow-sm);
-		--export-layout-switcher-font-size: var(--text-xs);
+		/* The controls over the bottom of the 3D view: ExportLayoutSwitcher and ReferenceMenu */
+		--viewport-overlay-offset: calc(var(--spacing) * 3);
+		--viewport-overlay-bar-gap: calc(var(--spacing) * 2);
+		--viewport-overlay-height: calc(var(--spacing) * 7.5);
+		--viewport-overlay-pad: calc(var(--spacing) * 0.75);
+		--viewport-overlay-gap: calc(var(--spacing) * 0.5);
+		--viewport-overlay-bg: color-mix(in oklab, var(--color-base-200) 82%, transparent);
+		--viewport-overlay-backdrop-filter: blur(var(--blur-sm));
+		--viewport-overlay-border-color: var(--dropdown-border-color);
+		--viewport-overlay-radius: calc(var(--viewport-overlay-height) / 2);
+		--viewport-overlay-shadow: var(--shadow-sm);
+		--viewport-overlay-font-size: var(--text-xs);
+		--viewport-overlay-button-opacity: 0.75;
+		--viewport-overlay-button-hover-bg: var(--list-item-hover-bg);
+		--viewport-overlay-button-transition-duration: var(--default-transition-duration);
 		--export-layout-switcher-button-pad-x: calc(var(--spacing) * 3);
-		--export-layout-switcher-button-radius: var(--export-layout-switcher-radius);
-		--export-layout-switcher-button-opacity: 0.75;
-		--export-layout-switcher-button-hover-bg: var(--list-item-hover-bg);
 		/* Tinted, as the bases are too close in the dark themes to tell the chosen one by them alone */
 		--export-layout-switcher-button-active-bg: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
 		--export-layout-switcher-button-active-border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
 		--export-layout-switcher-button-active-shadow: var(--shadow-xs);
 		--export-layout-switcher-button-active-font-weight: var(--font-weight-medium);
-		--export-layout-switcher-button-transition-duration: var(--default-transition-duration);
+		--reference-menu-button-pad-x: calc(var(--spacing) * 1.5);
+		--reference-menu-button-gap: var(--spacing);
 
 		/* Export dialog: wider inline label column so "Filename prefix" fits on one line */
 		--export-form-label-width: 6.75rem;
@@ -1183,16 +1200,28 @@ dialog.studio-dialog {
 	}
 }
 
-/* daisyUI's fill for a button that is pressed is too close to the dock's own. Like the tabs, this has to be in
-   utilities to win. */
+/* daisyUI's fills for a button that is pointed at or pressed are too close to the dock's own. Like the tabs,
+   these have to be in utilities to win. */
 @layer utilities {
 	.pane-dock__icon {
 		--btn-bg: transparent;
 		--btn-border: transparent;
 	}
 
+	.pane-dock__icon[data-pane-state='tabbed'] {
+		--btn-bg: var(--pane-dock-icon-tabbed-bg);
+	}
+
+	.pane-dock__icon:is(:hover, :focus-visible) {
+		--btn-bg: var(--pane-dock-icon-hover-bg);
+	}
+
 	.pane-dock__icon[aria-pressed='true'] {
 		--btn-bg: var(--pane-dock-icon-on-bg);
+	}
+
+	.pane-dock__icon[aria-pressed='true']:is(:hover, :focus-visible) {
+		--btn-bg: var(--pane-dock-icon-on-hover-bg);
 	}
 }
 
@@ -2040,7 +2069,6 @@ dialog.studio-dialog {
 
 	.workspace--cards .nav-pane__sections > .nav-pane__section,
 	.workspace--cards .explorer-filter-drawer,
-	.workspace--cards .viewport-status-bar,
 	.param-group--card {
 		border: var(--border) solid var(--pane-card-border-color);
 		border-radius: var(--pane-card-radius);
@@ -2049,10 +2077,6 @@ dialog.studio-dialog {
 	.workspace--cards .nav-pane__sections > .nav-pane__section,
 	.workspace--cards .explorer-filter-drawer {
 		background-color: var(--pane-card-section-bg);
-	}
-
-	.workspace--cards .viewport-status-bar {
-		background-color: var(--pane-card-bg);
 	}
 
 	.param-group--card {
@@ -2117,10 +2141,6 @@ dialog.studio-dialog {
 		padding-bottom: var(--pane-card-margin);
 	}
 
-	.workspace--cards .workspace-pane--corner {
-		padding-bottom: var(--window-resize-corner-size);
-	}
-
 	.workspace--cards .workspace-pane__content {
 		flex: 0 1 auto;
 		overflow: hidden;
@@ -2141,10 +2161,6 @@ dialog.studio-dialog {
 	/* When it can be resized, its splitter is in the gap below it. */
 	.workspace--cards .explorer-filter-drawer {
 		margin: var(--pane-card-margin) var(--pane-card-margin) 0;
-	}
-
-	.workspace--cards .viewport-status-bar {
-		margin: 0 var(--viewport-stage-pad) var(--viewport-stage-pad);
 	}
 
 	/*
@@ -2458,68 +2474,97 @@ dialog.studio-dialog {
 		padding: var(--viewport-stage-pad);
 	}
 
-	.viewport-status-bar {
+	.status-bar {
+		min-height: var(--status-bar-height);
 		border-top: var(--border) solid var(--pane-line-color);
-		background-color: var(--viewport-status-bar-bg);
-		padding-inline: var(--viewport-status-bar-pad-x);
+		background-color: var(--status-bar-bg);
+		padding-inline: var(--status-bar-pad-x);
+	}
+
+	/* It reaches the window's bottom right corner, so it leaves room for the resize grip. */
+	.status-bar--resize-grip {
+		padding-right: calc(var(--window-resize-corner-size) + var(--status-bar-grip-gap));
 	}
 
 	.status-drawer {
-		margin-bottom: var(--status-drawer-offset);
-	}
-
-	/* The details of a layout that failed open above the switcher, which is the way back from it. */
-	.viewport-stage:has(.export-layout-switcher) + .viewport-status-bar {
-		--status-drawer-offset: calc(var(--export-layout-switcher-height) + var(--export-layout-switcher-offset) * 2);
-	}
-
-	/* Spans the 3D view, to be centred in it, and lets the pointer through beside the control. */
-	.export-layout-switcher {
 		position: absolute;
 		inset-inline: var(--viewport-stage-pad);
-		bottom: var(--export-layout-switcher-offset);
+		bottom: var(--status-drawer-offset);
 		z-index: 10;
-		display: flex;
-		justify-content: center;
+	}
+
+	/* Details open above the controls there: the switcher is the way back from a layout that failed. */
+	.viewport-stage:has(.viewport-bottom-bar) {
+		--status-drawer-offset: calc(var(--viewport-overlay-height) + var(--viewport-overlay-offset) * 2);
+	}
+
+	/*
+	 * Spans the 3D view and lets the pointer through beside its controls. What is in the middle is centred
+	 * while there is room, then moves aside for what is at the end, and last gets narrower and scrolls.
+	 */
+	.viewport-bottom-bar {
+		position: absolute;
+		inset-inline: var(--viewport-stage-pad);
+		bottom: var(--viewport-overlay-offset);
+		z-index: 10;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr);
+		gap: var(--viewport-overlay-bar-gap);
 		pointer-events: none;
 	}
 
-	.export-layout-switcher__group {
+	.viewport-bottom-bar__center {
+		grid-column: 2;
+		min-width: 0;
+	}
+
+	.viewport-bottom-bar__end {
+		grid-column: 3;
+		justify-self: end;
+	}
+
+	.viewport-overlay {
 		display: flex;
 		max-width: 100%;
-		height: var(--export-layout-switcher-height);
-		gap: var(--export-layout-switcher-gap);
-		overflow-x: auto;
-		border: var(--border) solid var(--export-layout-switcher-border-color);
-		border-radius: var(--export-layout-switcher-radius);
-		background-color: var(--export-layout-switcher-bg);
-		backdrop-filter: var(--export-layout-switcher-backdrop-filter);
-		padding: var(--export-layout-switcher-pad);
-		box-shadow: var(--export-layout-switcher-shadow);
+		height: var(--viewport-overlay-height);
+		gap: var(--viewport-overlay-gap);
+		border: var(--border) solid var(--viewport-overlay-border-color);
+		border-radius: var(--viewport-overlay-radius);
+		background-color: var(--viewport-overlay-bg);
+		backdrop-filter: var(--viewport-overlay-backdrop-filter);
+		padding: var(--viewport-overlay-pad);
+		box-shadow: var(--viewport-overlay-shadow);
 		pointer-events: auto;
 	}
 
-	.export-layout-switcher__button {
+	.viewport-overlay__button {
 		flex-shrink: 0;
 		border: var(--border) solid transparent;
-		border-radius: var(--export-layout-switcher-button-radius);
-		padding-inline: var(--export-layout-switcher-button-pad-x);
-		font-size: var(--export-layout-switcher-font-size);
+		border-radius: var(--viewport-overlay-radius);
+		font-size: var(--viewport-overlay-font-size);
 		white-space: nowrap;
-		opacity: var(--export-layout-switcher-button-opacity);
+		opacity: var(--viewport-overlay-button-opacity);
 		cursor: pointer;
 		transition-property: background-color, border-color, box-shadow, opacity;
-		transition-duration: var(--export-layout-switcher-button-transition-duration);
+		transition-duration: var(--viewport-overlay-button-transition-duration);
 	}
 
-	.export-layout-switcher__button:hover {
-		background-color: var(--export-layout-switcher-button-hover-bg);
+	.viewport-overlay__button:hover {
+		background-color: var(--viewport-overlay-button-hover-bg);
 		opacity: 1;
 	}
 
-	.export-layout-switcher__button:focus-visible {
+	.viewport-overlay__button:focus-visible {
 		outline: var(--focus-ring-width) solid var(--focus-ring-color);
 		opacity: 1;
+	}
+
+	.export-layout-switcher {
+		overflow-x: auto;
+	}
+
+	.export-layout-switcher__button {
+		padding-inline: var(--export-layout-switcher-button-pad-x);
 	}
 
 	.export-layout-switcher__button[aria-pressed='true'] {
@@ -2528,6 +2573,13 @@ dialog.studio-dialog {
 		box-shadow: var(--export-layout-switcher-button-active-shadow);
 		font-weight: var(--export-layout-switcher-button-active-font-weight);
 		opacity: 1;
+	}
+
+	.reference-menu__button {
+		display: flex;
+		align-items: center;
+		gap: var(--reference-menu-button-gap);
+		padding-inline: var(--reference-menu-button-pad-x);
 	}
 
 	.export-form {
@@ -3008,12 +3060,66 @@ dialog.studio-dialog {
 		border-radius: var(--pane-card-radius);
 	}
 
-	.pane-dock__icon[aria-pressed='false'] {
+	.pane-dock__item {
+		position: relative;
+		border-radius: var(--pane-dock-group-radius);
+	}
+
+	.pane-dock__item--group-mate {
+		background-color: var(--pane-dock-group-mate-bg);
+	}
+
+	/* Each icon draws its part of the frame, just outside itself and down to the next one's part. */
+	.pane-dock__item:is(
+			.pane-dock__item--group-start,
+			.pane-dock__item--group-mid,
+			.pane-dock__item--group-end
+		)::before {
+		content: '';
+		position: absolute;
+		inset: 0 calc(-1 * var(--border));
+		border: 0 solid var(--pane-dock-group-border-color);
+		border-inline-width: var(--border);
+		background-color: var(--pane-dock-group-bg);
+		pointer-events: none;
+	}
+
+	.pane-dock__item:is(.pane-dock__item--group-start, .pane-dock__item--group-mid)::before {
+		bottom: calc(-1 * var(--pane-dock-gap));
+	}
+
+	.pane-dock__item--group-start::before {
+		top: calc(-1 * var(--border));
+		border-top-width: var(--border);
+		border-radius: var(--pane-dock-group-radius) var(--pane-dock-group-radius) 0 0;
+	}
+
+	.pane-dock__item--group-end::before {
+		bottom: calc(-1 * var(--border));
+		border-bottom-width: var(--border);
+		border-radius: 0 0 var(--pane-dock-group-radius) var(--pane-dock-group-radius);
+	}
+
+	.pane-dock__icon[data-pane-state='visible']::before {
+		content: '';
+		position: absolute;
+		inset-block: var(--pane-dock-icon-indicator-inset);
+		left: 0;
+		width: var(--pane-dock-icon-indicator-width);
+		border-radius: var(--pane-dock-icon-indicator-radius);
+		background-color: var(--pane-dock-icon-indicator-color);
+	}
+
+	.pane-dock__icon[data-pane-state='tabbed'] {
+		opacity: var(--pane-dock-icon-tabbed-opacity);
+	}
+
+	.pane-dock__icon[data-pane-state='collapsed'] {
 		opacity: var(--pane-dock-icon-off-opacity);
 	}
 
-	.pane-dock__icon[aria-pressed='false']:is(:hover, :focus-visible) {
-		opacity: var(--pane-dock-icon-off-hover-opacity);
+	.pane-dock__icon[data-pane-state]:is(:hover, :focus-visible) {
+		opacity: var(--pane-dock-icon-hover-opacity);
 	}
 
 	/* Over the panes, the 3D view and the splitters between them. */
@@ -3061,15 +3167,6 @@ dialog.studio-dialog {
 	.pane-drag-label--nowhere,
 	.nav-tree__drag-pill--nowhere {
 		opacity: var(--pane-drag-label-nowhere-opacity);
-	}
-
-	/* What is in the window's bottom right corner leaves room for the resize grip. */
-	.workspace-pane--corner {
-		padding-bottom: var(--window-resize-corner-size);
-	}
-
-	.workspace-viewport--corner .viewport-status-bar {
-		padding-right: calc(var(--window-resize-corner-size) + var(--viewport-status-bar-grip-gap));
 	}
 
 	.refactor-change {

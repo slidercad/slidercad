@@ -24,6 +24,7 @@
 	import SaveLayoutModal from './components/SaveLayoutModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
 	import Splitter from './components/Splitter.svelte';
+	import StatusBar from './components/StatusBar.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { reportOpenModel } from './lib/api';
@@ -32,14 +33,10 @@
 	import { noteBeforeSlide } from './lib/paneMotion';
 	import { studio } from './lib/studioState.svelte';
 	import { isTextEntry } from './lib/textEntry';
-	import { shouldShowWindowResizeHandles } from './lib/windowResize';
 	import { workspaceLayout } from './lib/workspaceLayout.svelte';
 
 	let workspaceEl: HTMLDivElement | undefined = $state();
 	let grid = $derived(workspaceLayout.grid);
-	let showWindowResizeHandles = $derived(
-		shouldShowWindowResizeHandles(studio.hasDesktop, studio.os, studio.windowMaximized),
-	);
 
 	function dialogOpen(): boolean {
 		return (
@@ -272,11 +269,7 @@
 			{#if PANE_IDS.includes('agent')}
 				<AgentPane />
 			{/if}
-			<div
-				class="workspace-viewport"
-				class:workspace-viewport--corner={showWindowResizeHandles && grid.corner.length === 0}
-				style={placementStyle(grid.viewport)}
-			>
+			<div class="workspace-viewport" style={placementStyle(grid.viewport)}>
 				<CadViewport />
 			</div>
 
@@ -306,6 +299,8 @@
 		<PaneDragPreview />
 	</div>
 </div>
+
+<StatusBar />
 
 <OnboardingModal />
 <SettingsModal />

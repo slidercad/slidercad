@@ -14,8 +14,9 @@
 	import NoticeDot from './NoticeDot.svelte';
 
 	/**
-	 * The strip at the left of the window with an icon for every pane, lit while the pane is open: in front, or
-	 * behind another's tab. A click brings a pane to the front, collapses the one that is there, or opens one
+	 * The strip at the left of the window with an icon for every pane, which shows whether that is on screen,
+	 * behind another's tab, or collapsed. Those of panes that share a slot, or open together, stand in one
+	 * frame while they are next to each other, and light up with the one pointed at wherever they are. A click brings a pane to the front, collapses the one that is there, or opens one
 	 * that is collapsed, with those that were collapsed together with it. Dragging an icon moves its pane, or
 	 * pushes the other icons aside. What is dropped here collapses. At the bottom, apart from them, is the
 	 * button for the settings. A pane that is hidden with the focus in it hands the focus to its icon.
@@ -28,7 +29,13 @@
 				? 'Settings (agent skill update available)'
 				: 'Settings',
 	);
+	let hoveredPane = $state<PaneId | null>(null);
 	let cancelDrag: (() => void) | undefined;
+
+	function paneState(pane: PaneId): 'visible' | 'tabbed' | 'collapsed' {
+		if (workspaceLayout.isCollapsed(pane)) return 'collapsed';
+		return workspaceLayout.isOnScreen(pane) ? 'visible' : 'tabbed';
+	}
 
 	onDestroy(() => cancelDrag?.());
 
@@ -50,16 +57,37 @@
 
 <div class="pane-dock" class:pane-dock--cards={studio.sectionStyle === 'cards'}>
 	<div class="pane-dock__panes" role="toolbar" aria-label="Panes" aria-orientation="vertical">
-		{#each workspaceLayout.dockIcons as pane (pane)}
-			<div animate:flip={{ duration: slideDuration() }}>
+		{#each workspaceLayout.dockIcons as pane, i (pane)}
+			{@const state = paneState(pane)}
+			{@const group = workspaceLayout.dockGroupOf(pane)}
+			{@const joinsPrevious = group.includes(workspaceLayout.dockIcons[i - 1])}
+			{@const joinsNext = group.includes(workspaceLayout.dockIcons[i + 1])}
+			<div
+				animate:flip={{ duration: slideDuration() }}
+				role="presentation"
+				class="pane-dock__item"
+				class:pane-dock__item--group-start={joinsNext && !joinsPrevious}
+				class:pane-dock__item--group-mid={joinsNext && joinsPrevious}
+				class:pane-dock__item--group-end={joinsPrevious && !joinsNext}
+				class:pane-dock__item--group-mate={hoveredPane !== null
+					&& hoveredPane !== pane
+					&& group.includes(hoveredPane)}
+				onpointerenter={() => (hoveredPane = pane)}
+				onpointerleave={() => (hoveredPane = null)}
+			>
 				<IconButton
 					id="pane-dock-{pane}"
 					icon={PANE_ICONS[pane]}
 					size="titlebar"
 					class="pane-dock__icon"
 					label={PANES[pane].title}
-					title={withPaneShortcut(PANES[pane].title, pane, studio)}
-					pressed={!workspaceLayout.isCollapsed(pane)}
+					title={withPaneShortcut(
+						`${state === 'visible' ? 'Hide' : 'Show'} ${PANES[pane].title}`,
+						pane,
+						studio,
+					)}
+					pressed={state === 'visible'}
+					data-pane-state={state}
 					onclick={() => studio.togglePane(pane)}
 					onpointerdown={(evt) => {
 						if (evt.button === 0) cancelDrag = startPaneDrag(evt, [pane], { byIcon: true });
@@ -77,6 +105,7 @@
 		title={settingsTitle}
 		size="titlebar"
 		class="pane-dock__icon"
+		pressed={studio.settingsOpen}
 		onclick={() => (studio.settingsOpen = true)}
 	>
 		{#if studio.hasPendingAppUpdate || studio.hasPendingSkillUpdate}

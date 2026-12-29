@@ -54,7 +54,7 @@ class WorkspaceLayout {
 	/** Every pane, in the order of their icons in the dock. It is no part of a layout, so that they stay put. */
 	dockOrder = $state.raw<PaneId[]>(loadDockOrder());
 	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
-	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'readme', 'agent']);
+	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'agent', 'readme']);
 	width = $state(1200);
 	height = $state(760);
 
@@ -134,6 +134,12 @@ class WorkspaceLayout {
 		return isCollapsed(this.view.arrangement, pane);
 	}
 
+	/** The panes that share an open slot with this one, or that open together with it, itself included. */
+	dockGroupOf(pane: PaneId): PaneId[] {
+		if (!this.isCollapsed(pane)) return this.tabsWith(pane);
+		return this.view.arrangement.collapsedGroups?.find((group) => group.includes(pane)) ?? [pane];
+	}
+
 	/** Collapses panes together, which leaves their room to those beside them. */
 	collapse(panes: PaneId[]): void {
 		this.setArrangement(collapsePanes(this.arrangement, panes));
@@ -142,6 +148,11 @@ class WorkspaceLayout {
 	/** Whether a pane is in the highest slot of its column on screen, whose header has the column's button. */
 	isAtTop(pane: PaneId): boolean {
 		return this.grid.panes[pane]?.top === 0;
+	}
+
+	/** Whether a pane's column on screen has other slots above or below its own. */
+	isStacked(pane: PaneId): boolean {
+		return !this.isCollapsed(pane) && columnOf(this.screen, pane).slots.length > 1;
 	}
 
 	/** Collapses every pane in the column that this one is in on screen. */

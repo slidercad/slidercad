@@ -247,8 +247,8 @@ panel). Defining an optional `reference(params)` function alongside
 see that mating hardware in the 3D viewport:
 
 - Rendered in **translucent slate gray** by default, or with the colour and
-  opacity the model gives it. The **Reference** menu in the viewport status bar
-  shows, hides and fades it.
+  opacity the model gives it. The **Reference** menu at the bottom right of the
+  3D view shows, hides and fades it.
 - **Excluded from the printable bounding box** readout.
 - **Never included in exports** (`.stl`, `.step`, `.3mf`), because `create`
   returns only the printable solid.
