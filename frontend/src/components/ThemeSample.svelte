@@ -20,11 +20,11 @@
 	import ThemeSampleSection from './ThemeSampleSection.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
+	import LucideChevronRight from '~icons/lucide/chevron-right';
 	import LucideComponent from '~icons/lucide/component';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideLock from '~icons/lucide/lock';
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
-	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideSettings from '~icons/lucide/settings';
 	import LucideTable2 from '~icons/lucide/table-2';
@@ -172,20 +172,23 @@
 		{:else}
 			<!-- Collapsed by default so every theme's header is the same height and the sections line up. -->
 			<details>
-				<summary class="hint theme-sample__report-summary">
-					{report.measured} measured,
-					{#if report.failures.length > 0 || report.unmeasured.length > 0}
-						<span class="tone-text--error font-semibold">
-							{report.failures.length} under target{report.unmeasured.length > 0
-								? `, ${report.unmeasured.length} unmeasured`
-								: ''}
-						</span>
-					{:else}
-						all at target
-					{/if}
-					{report.acceptedBelowTarget.length > 0
-						? `(${report.acceptedBelowTarget.length} accepted below target)`
-						: ''}
+				<summary class="hint disclosure__summary">
+					<LucideChevronRight class="disclosure__chevron" aria-hidden="true" />
+					<span>
+						{report.measured} measured,
+						{#if report.failures.length > 0 || report.unmeasured.length > 0}
+							<span class="tone-text--error font-semibold">
+								{report.failures.length} under target{report.unmeasured.length > 0
+									? `, ${report.unmeasured.length} unmeasured`
+									: ''}
+							</span>
+						{:else}
+							all at target
+						{/if}
+						{report.acceptedBelowTarget.length > 0
+							? `(${report.acceptedBelowTarget.length} accepted below target)`
+							: ''}
+					</span>
 				</summary>
 				<ul class="hint theme-sample__failures">
 					{#each report.failures as failure (failure.label)}
@@ -289,9 +292,6 @@
 				<RowBadge>Script</RowBadge>
 				<ContrastSample label="row icon muted" kind="icon" inner>
 					<RowIcon icon={LucideLock} title="Read-only" />
-				</ContrastSample>
-				<ContrastSample label="row icon info" kind="icon" inner>
-					<RowIcon icon={LucidePenLine} title="Customized" tone="info" />
 				</ContrastSample>
 				<ContrastSample label="row icon warning" kind="icon" inner>
 					<RowIcon icon={LucideTriangleAlert} title="Warning" tone="warning" />

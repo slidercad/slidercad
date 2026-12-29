@@ -29,17 +29,14 @@ describe('ModelTreeNodes preset icons', () => {
 		document.body.innerHTML = '';
 	});
 
-	it('marks a personal preset quietly', () => {
-		const text = 'Your personal preset';
+	it('marks a user preset quietly', () => {
+		const text = 'User preset';
 		expect(iconsOf({ source: 'user' })).toEqual([{ label: text, tooltip: text, tone: 'row-icon--muted' }]);
 	});
 
-	it.each([
-		['library', 'wide'],
-		['base', 'base'],
-	])('marks a customized %s preset as such', (kind, key) => {
-		const text = `Customized ${kind} preset (your overrides sit on top). Right-click to revert.`;
-		expect(iconsOf({ key, user_layer: true })).toEqual([{ label: text, tooltip: text, tone: 'row-icon--info' }]);
+	it.each(['wide', 'base'])('marks a modified %s preset quietly as a library preset', (key) => {
+		const text = 'Library preset has user modifications';
+		expect(iconsOf({ key, user_layer: true })).toEqual([{ label: text, tooltip: text, tone: 'row-icon--muted' }]);
 	});
 
 	it('leaves an unmodified library preset unmarked', () => {

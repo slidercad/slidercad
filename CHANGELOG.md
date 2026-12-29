@@ -10,7 +10,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Changed
 
-- **The Explorer tells presets you customized from presets of your own.** A library or base preset with your changes on top has a coloured pen, and its tooltip says which of the two it is; your own presets keep the person icon.
+- **The Explorer distinguishes modified library presets from user presets.** A library preset with user modifications shows a pen icon, while user presets keep the person icon.
+- **Revert Preset and Update Preset show before/after parameter values.** Confirming a preset revert or update now lists each changed parameter and component preset before saving or reverting.
 
 ### Fixed
 

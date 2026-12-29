@@ -10,13 +10,15 @@
 		icon: Component;
 		/** Shown on hover and read out by a screen reader. */
 		title: string;
-		/** `muted` for quiet facts (read-only), `info` for one to notice, or a problem's colour. */
-		tone?: 'muted' | 'info' | 'warning' | 'error';
+		/** `muted` for quiet facts (read-only), or a problem's colour. */
+		tone?: 'muted' | 'warning' | 'error';
+		/** Extra class on the icon itself (for per-glyph optical sizing). */
+		class?: string;
 	}
 
-	let { icon: Icon, title, tone = 'muted' }: Props = $props();
+	let { icon: Icon, title, tone = 'muted', class: className = '' }: Props = $props();
 </script>
 
 <span class="inline-flex shrink-0" {title}>
-	<Icon class="row-icon row-icon--{tone}" role="img" aria-label={title} />
+	<Icon class="row-icon row-icon--{tone} {className}" role="img" aria-label={title} />
 </span>

@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
+	import { updatePresetDiff } from '../lib/paramDiff';
 	import { pathBasename } from '../lib/paths';
 	import { studio, type PresetScope } from '../lib/studioState.svelte';
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
+	import ParamDiffTable from './ParamDiffTable.svelte';
 	import PresetScopeField from './PresetScopeField.svelte';
 	import PresetSourceBadges from './PresetSourceBadges.svelte';
+	import LucideChevronRight from '~icons/lucide/chevron-right';
 
 	/**
 	 * Save (Ctrl+S) on a library or base preset: says where the update goes, the library or the
@@ -26,6 +29,19 @@
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
 
 	const submitLabel = $derived(scope === 'library' ? 'Update Library Preset' : 'Update User Preset');
+	const diffRows = $derived(
+		preset
+			? updatePresetDiff(
+					preset,
+					scope,
+					studio.params,
+					studio.selectedComponentPresets,
+					studio.defaults,
+					studio.fields,
+					studio.components,
+				)
+			: [],
+	);
 
 	let isOpen = $derived(studio.updatePresetModalOpen && Boolean(studio.activeModel && preset));
 
@@ -96,17 +112,21 @@
 				<p class="hint">Saves the current values into this preset, keeping its name, description, and tags.</p>
 			</div>
 
+			{#if diffRows.length > 0}
+				<ParamDiffTable rows={diffRows} />
+			{/if}
+
 			<PresetScopeField
 				bind:scope
 				{libraryBlocked}
-				userHint="Saves your personal customizations."
+				userHint="Saves to user presets."
 				libraryHint="Updates the library's preset."
 			/>
 
 			{#if scope === 'library'}
 				<Alert variant="warning" title="Overwrites library preset">
 					<p>
-						Updates the library's own preset{#if preset.user_layer}, taking in your customizations to it{/if}.
+						Updates the library's preset{#if preset.user_layer}, merging in the user modifications{/if}.
 						{#if resetsVerification}
 							Its verification status will reset to <strong>Unverified</strong> (any note is preserved).
 						{/if}
@@ -125,8 +145,9 @@
 
 			{#if studio.canUpdateSource}
 				<details bind:open={advancedOpen}>
-					<summary class="cursor-pointer py-1 text-xs opacity-75 select-none hover:opacity-100">
-						Advanced
+					<summary class="disclosure__summary py-1 text-xs opacity-75 hover:opacity-100">
+						<LucideChevronRight class="disclosure__chevron" aria-hidden="true" />
+						<span>Advanced</span>
 					</summary>
 					<div class="mt-2 space-y-2.5 rounded-box border border-base-300 bg-base-200/60 p-2.5">
 						<div class="flex items-center justify-between gap-3">

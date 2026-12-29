@@ -9,6 +9,7 @@
 	import type { PythonCandidate, SetupProbeResponse } from '../lib/types';
 	import Alert from './Alert.svelte';
 	import DiagnosticsButton from './DiagnosticsButton.svelte';
+	import LucideChevronRight from '~icons/lucide/chevron-right';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import Badge from './Badge.svelte';
 	import PathInput from './PathInput.svelte';
@@ -571,7 +572,10 @@
 				<div class="border-t border-base-300/70 pt-2">
 					<div class="flex items-start justify-between gap-2">
 						<details class="min-w-0 flex-1" bind:open={interpreterPickerOpen}>
-							<summary class="hint cursor-pointer py-1 select-none"> Change interpreter </summary>
+							<summary class="hint disclosure__summary py-1">
+								<LucideChevronRight class="disclosure__chevron" aria-hidden="true" />
+								<span>Change interpreter</span>
+							</summary>
 							<div class="pt-1">
 								{@render interpreterSelect()}
 							</div>

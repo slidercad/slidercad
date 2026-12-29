@@ -17,12 +17,23 @@
 		busyLabel: string;
 		/** For an action that loses something: the confirm button is red. */
 		danger?: boolean;
+		width?: string;
 		run: (preset: Preset) => Promise<void>;
 		children: Snippet<[Preset]>;
 		extra?: Snippet<[Preset]>;
 	}
 
-	let { action, title, confirmLabel, busyLabel, danger = false, run, children, extra }: Props = $props();
+	let {
+		action,
+		title,
+		confirmLabel,
+		busyLabel,
+		danger = false,
+		width = 'w-[28rem]',
+		run,
+		children,
+		extra,
+	}: Props = $props();
 
 	let busy = $state(false);
 	let formError = $state('');
@@ -61,15 +72,7 @@
 	}
 </script>
 
-<DialogShell
-	{open}
-	{title}
-	subtitle={studio.activeModel?.name ?? ''}
-	{busy}
-	width="w-[28rem]"
-	draggable
-	onclose={closeModal}
->
+<DialogShell {open} {title} subtitle={studio.activeModel?.name ?? ''} {busy} {width} draggable onclose={closeModal}>
 	{#if preset}
 		<div class="space-y-3 text-xs">
 			<p>{@render children(preset)}</p>

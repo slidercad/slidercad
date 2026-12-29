@@ -183,7 +183,7 @@
 			<PresetScopeField
 				bind:scope
 				libraryBlocked={studio.activeLibraryReadOnly ? READ_ONLY_LIBRARY_HINT : ''}
-				userHint="Your personal preset."
+				userHint="Saves as a user preset."
 				libraryHint="Adds a preset to the library."
 			/>
 

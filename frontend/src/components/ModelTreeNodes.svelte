@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { TreeNode } from '../lib/modelTree';
-	import { BASE_PRESET_KEY } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
@@ -181,13 +180,11 @@
 				{#if node.preset.user_layer}
 					<RowIcon
 						icon={LucidePenLine}
-						tone="info"
-						title="Customized {node.preset.key === BASE_PRESET_KEY
-							? 'base'
-							: 'library'} preset (your overrides sit on top). Right-click to revert."
+						class="row-icon__pen-line"
+						title="Library preset has user modifications"
 					/>
 				{:else if node.preset.source === 'user'}
-					<RowIcon icon={LucideUser} title="Your personal preset" />
+					<RowIcon icon={LucideUser} title="User preset" />
 				{/if}
 				{#if studio.preferredPresetOf(node.model) === node.preset.key}
 					<RowIcon icon={LucidePin} title="Preferred: the model opens with this preset" />

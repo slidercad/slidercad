@@ -1040,7 +1040,6 @@ dialog.studio-dialog {
 		/* RowIcon: a bare status icon at the end of a list row (read-only padlock, a problem) */
 		--row-icon-size: calc(var(--spacing) * 3.5);
 		--row-icon-opacity: 0.55;
-		--row-icon-info-color: var(--info-text-color);
 		--row-icon-warning-color: var(--warning-text-color);
 		--row-icon-error-color: var(--error-text-color);
 	}
@@ -1229,10 +1228,6 @@ dialog.studio-dialog {
 		font-weight: 600;
 	}
 
-	.theme-sample__report-summary {
-		cursor: pointer;
-	}
-
 	.theme-sample__failures {
 		list-style: disc inside;
 	}
@@ -1361,6 +1356,32 @@ dialog.studio-dialog {
 
 	.param-group:not([open]) > .param-group__header > .param-group__chevron {
 		rotate: -90deg;
+	}
+
+	/* Compact disclosure summary (Advanced, Other agents, Change interpreter, traceback): replaces
+	   the oversized native <summary> triangle with a crisp chevron sized to the label. */
+	.disclosure__summary {
+		display: inline-flex;
+		align-items: center;
+		gap: calc(var(--spacing) * 1);
+		cursor: pointer;
+		list-style: none;
+		user-select: none;
+	}
+
+	.disclosure__summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.disclosure__chevron {
+		flex: none;
+		width: calc(var(--spacing) * 3);
+		height: calc(var(--spacing) * 3);
+		transition: rotate 120ms ease;
+	}
+
+	details[open] > .disclosure__summary > .disclosure__chevron {
+		rotate: 90deg;
 	}
 
 	.param-group__body {
@@ -1698,12 +1719,21 @@ dialog.studio-dialog {
 		stroke-width: calc(2 / 1.2);
 	}
 
-	.row-icon--muted {
-		opacity: var(--row-icon-opacity);
+	/*
+	 * Lucide's pen-line fills its 24x24 box corner-to-corner, while pin and user sit
+	 * inside a narrower frame; 0.85 brings its visual size down to match theirs, and
+	 * the stroke adjustment keeps its lines the same weight.
+	 */
+	.row-icon__pen-line {
+		scale: 0.85;
 	}
 
-	.row-icon--info {
-		color: var(--row-icon-info-color);
+	.row-icon__pen-line path {
+		stroke-width: calc(2 / 0.85);
+	}
+
+	.row-icon--muted {
+		opacity: var(--row-icon-opacity);
 	}
 
 	.row-icon--warning {
