@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path"
@@ -133,49 +134,68 @@ func (s *Server) changeableFolder(lib config.Library, folder string) (string, er
 	if err := ensureNoSymlinkTree(lib.Path, dir); err != nil {
 		return "", err
 	}
-	// A read-only library may sit inside this one.
+	return dir, s.ensureNotReadOnly(dir)
+}
+
+// ensureNotReadOnly refuses a path in a read-only library, which may sit inside another one.
+func (s *Server) ensureNotReadOnly(path string) error {
 	for _, other := range s.cfgStore.Get().Libraries {
 		if !other.ReadOnly {
 			continue
 		}
-		if root, err := os.Stat(other.Path); err == nil && isAtOrBelow(dir, root) {
-			return "", refuseReadOnlyLibrary(other)
+		if root, err := os.Stat(other.Path); err == nil && isAtOrBelow(path, root) {
+			return refuseReadOnlyLibrary(other)
 		}
 	}
-	return dir, nil
+	return nil
 }
 
-// folderToDelete is changeableFolder for a folder about to go, which may be neither a library nor
-// hold one.
-func (s *Server) folderToDelete(libraryID, folder string) (string, error) {
+// ensureRemovable checks that a file or folder of lib may go from where it is, to the trash or
+// elsewhere: it is inside the library, reached through no link, in no read-only library, and neither
+// a library nor holding one.
+func (s *Server) ensureRemovable(lib config.Library, path string) error {
+	if !isPathInside(path, lib.Path) || config.SamePath(path, lib.Path) {
+		return refuse(http.StatusForbidden, "forbidden_path", "%s is not inside the library", path)
+	}
+	if err := ensureNoSymlinkTree(lib.Path, path); err != nil {
+		return err
+	}
+	if err := s.ensureNotReadOnly(path); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	for _, other := range s.cfgStore.Get().Libraries {
+		// Both as configured and resolved: taking away a link on the way to a library breaks it too.
+		roots := []string{other.Path}
+		if resolved, err := filepath.EvalSymlinks(other.Path); err == nil {
+			roots = append(roots, resolved)
+		}
+		if slices.ContainsFunc(roots, func(root string) bool { return isAtOrBelow(root, info) }) {
+			return refuse(http.StatusConflict, "folder_holds_library",
+				"This folder holds the library %q. Remove it in Manage Libraries first.", other.Name)
+		}
+	}
+	return nil
+}
+
+// removableFolder is changeableFolder for a folder about to be deleted or moved.
+func (s *Server) removableFolder(libraryID, folder string) (string, error) {
 	lib, err := s.writableLibrary(libraryID)
 	if err != nil {
 		return "", err
 	}
 	if folder == "" {
 		return "", refuse(http.StatusBadRequest, "invalid_folder",
-			"A library's own folder cannot be deleted. Remove the library in Manage Libraries.")
+			"This is the library's own folder. Change or remove the library in Manage Libraries.")
 	}
 	dir, err := s.changeableFolder(lib, folder)
 	if err != nil {
 		return "", err
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return "", err
-	}
-	for _, other := range s.cfgStore.Get().Libraries {
-		// Both as configured and resolved: deleting a link on the way to a library breaks it too.
-		roots := []string{other.Path}
-		if resolved, err := filepath.EvalSymlinks(other.Path); err == nil {
-			roots = append(roots, resolved)
-		}
-		if slices.ContainsFunc(roots, func(root string) bool { return isAtOrBelow(root, info) }) {
-			return "", refuse(http.StatusConflict, "folder_holds_library",
-				"This folder holds the library %q. Remove it in Manage Libraries first.", other.Name)
-		}
-	}
-	return dir, nil
+	return dir, s.ensureRemovable(lib, dir)
 }
 
 func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +258,7 @@ func (s *Server) describeFolder(
 
 func (s *Server) handleFolderContents(w http.ResponseWriter, r *http.Request) {
 	id, folder := r.PathValue("id"), r.URL.Query().Get("path")
-	if _, err := s.folderToDelete(id, folder); err != nil {
+	if _, err := s.removableFolder(id, folder); err != nil {
 		writeFailure(w, err, "folder_unreadable")
 		return
 	}
@@ -265,7 +285,7 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if _, err := s.folderToDelete(id, req.Path); err != nil {
+	if _, err := s.removableFolder(id, req.Path); err != nil {
 		writeFailure(w, err, "folder_delete_failed")
 		return
 	}
@@ -313,7 +333,7 @@ func (s *Server) removeFolder(
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
 	// The libraries may have changed while the worker read the folder.
-	dir, err := s.folderToDelete(libraryID, folder)
+	dir, err := s.removableFolder(libraryID, folder)
 	if err != nil {
 		return removed, err
 	}
@@ -321,28 +341,52 @@ func (s *Server) removeFolder(
 		return removed, err
 	}
 
-	// As for a library update: fsnotify holds a handle on every watched folder, and a worker
-	// whose Python lives in the folder holds that open too.
-	s.watcher.Stop()
-	defer s.watchLibraries()
+	defer s.holdLibraryFiles()()
 	if description.Empty {
 		return removed, removeEmptyFolder(removed.dir, description.Leftovers)
 	}
-	if s.workerPythonInside(removed.dir) {
-		s.worker.Stop()
-		removed.workerStopped = true
+	removed.workerStopped = s.stopWorkerInside(removed.dir)
+	if err := moveToTrash(trash, removed.dir); err != nil {
+		return removed, err
 	}
-	err = trash.MoveToTrash(removed.dir)
+	ids := make([]string, 0, len(description.Models))
+	for _, model := range description.Models {
+		ids = append(ids, model.ID)
+	}
+	markUserPresetsDeleted(ids)
+	return removed, nil
+}
+
+// stopWorkerInside stops the worker when its Python lives in dir, which it holds open, and reports
+// whether it did.
+func (s *Server) stopWorkerInside(dir string) bool {
+	if !s.workerPythonInside(dir) {
+		return false
+	}
+	s.worker.Stop()
+	return true
+}
+
+// moveToTrash moves a file or folder to the trash, and makes sure that it is gone.
+func moveToTrash(trash DesktopTrash, path string) error {
+	err := trash.MoveToTrash(path)
 	if err == nil {
-		if _, statErr := os.Lstat(removed.dir); !errors.Is(statErr, fs.ErrNotExist) {
-			err = errors.New("the folder is still there")
+		if _, statErr := os.Lstat(path); !errors.Is(statErr, fs.ErrNotExist) {
+			err = errors.New("it is still there")
 		}
 	}
 	if err != nil {
-		return removed, refuse(http.StatusInternalServerError, "trash_failed",
-			"Could not move the folder to the %s: %v", trashName(), err)
+		return refuse(http.StatusInternalServerError, "trash_failed",
+			"Could not move %s to the %s: %v", filepath.Base(path), trashName(), err)
 	}
-	return removed, nil
+	return nil
+}
+
+// markUserPresetsDeleted keeps the user's presets for deleted models from going to other models.
+func markUserPresetsDeleted(modelIDs []string) {
+	if err := presets.MarkUserPresetsDeleted(modelIDs); err != nil {
+		log.Printf("Marking the user presets of deleted models: %v", err)
+	}
 }
 
 // removeEmptyFolder deletes dir for good: only what the worker listed as left over in it, one

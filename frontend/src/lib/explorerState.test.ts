@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ExplorerState } from './explorerState.svelte';
-import { collectPresetModelNodes } from './modelTree';
-import { makeModel } from './testing/studio';
+import { collectFolderKeys, collectPresetModelNodes } from './modelTree';
+import { makeHelper, makeModel } from './testing/studio';
 import type { ModelInfo } from './types';
 
 function explore(...models: ModelInfo[]): ExplorerState {
 	const libraries = [{ id: 'lib', name: 'Lib', path: '/lib' }];
-	return new ExplorerState({ config: { libraries }, models, emptyFolders: [], libraryErrors: {} });
+	return new ExplorerState({
+		config: { libraries },
+		models,
+		emptyFolders: [],
+		helpers: [makeHelper('lib', 'helpers/screws.py')],
+		libraryErrors: {},
+	});
 }
 
 describe('ExplorerState', () => {
@@ -73,6 +79,27 @@ describe('ExplorerState', () => {
 		expect(explore().tagSort).toBe('count');
 		explorer.toggleTagSort();
 		expect(explorer.tagSort).toBe('alpha');
+	});
+
+	it('shows helpers when asked, remembers that, and does not take it for a filter', () => {
+		const explorer = explore(makeModel('lib/bin'));
+		expect(explorer.hasHelpers).toBe(true);
+		expect(explorer.showHelpers).toBe(false);
+		expect(collectFolderKeys(explorer.tree)).toEqual(['lib:lib']);
+
+		explorer.toggleShowHelpers();
+		expect(collectFolderKeys(explorer.tree)).toEqual(['lib:lib', 'folder:lib:helpers']);
+		expect(explorer.isFiltering).toBe(false);
+		expect(explorer.hasActiveFilterDrawer).toBe(false);
+		expect(explore().showHelpers).toBe(true);
+
+		explorer.collapseAll();
+		explorer.revealHelper('lib', 'helpers/screws.py');
+		expect(explorer.isFolderCollapsed('folder:lib:helpers')).toBe(false);
+		expect(explorer.revealRequest).toEqual({ helperKey: 'helper:lib:helpers/screws.py' });
+
+		explorer.toggleShowHelpers();
+		expect(explore().showHelpers).toBe(false);
 	});
 
 	it('tracks per-node collapse overrides with defaultCollapsed', () => {

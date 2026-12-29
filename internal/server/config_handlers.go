@@ -62,7 +62,7 @@ func (s *Server) buildConfigResponse(cfg config.Config, workerErr error) configR
 // sameLibraries reports whether two library lists give the worker the same thing to serve.
 func sameLibraries(a, b []config.Library) bool {
 	return slices.EqualFunc(a, b, func(x, y config.Library) bool {
-		return x.ID == y.ID && x.Name == y.Name && x.Path == y.Path
+		return x.ID == y.ID && x.Name == y.Name && x.Path == y.Path && x.ReadOnly == y.ReadOnly
 	})
 }
 

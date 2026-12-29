@@ -8,8 +8,8 @@ from __future__ import annotations
 import ast
 import os
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
-from pathlib import Path
+from collections.abc import Collection, Container, Iterator, Mapping, Sequence
+from pathlib import Path, PurePath
 from typing import Any
 
 from . import presets
@@ -487,6 +487,34 @@ def _spec_problem(tree: ast.Module, stem: str, functions: Collection[str], param
     return ""
 
 
+def _docstring_line(tree: ast.Module) -> str:
+    """The first line of the module's docstring, or ""."""
+    return (ast.get_docstring(tree) or "").partition("\n")[0].strip()
+
+
+def is_unit_test(filename: str, tree: ast.Module) -> bool:
+    """Whether a file is a Python test suite: named test_*.py, and using pytest or unittest or defining tests.
+
+    A maker's model such as test_bracket.py or test_parametric_model.py is not one.
+    """
+
+    def is_framework(module: str) -> bool:
+        return module.partition(".")[0] in ("pytest", "unittest")
+
+    if not filename.startswith("test_"):
+        return False
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+            return True
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test") and not node.name.endswith("Params"):
+            return True
+        if isinstance(node, ast.Import) and any(is_framework(alias.name) for alias in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and is_framework(node.module or ""):
+            return True
+    return False
+
+
 def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     """Statically classify a .py file, or return None if it is not a CAD model."""
     try:
@@ -521,34 +549,9 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
             elif declared_name == "__role__":
                 role = declared_value
 
-    # Skip actual Python test suites named test_*.py (imports pytest/unittest or defines def test_*/class Test*),
-    # while still discovering maker CAD models like test_bracket.py or test_parametric_model.py.
-    if py_file.name.startswith("test_"):
-        is_unit_test = False
-        for node in tree.body:
-            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
-                is_unit_test = True
-                break
-            if isinstance(node, ast.ClassDef) and node.name.startswith("Test") and not node.name.endswith("Params"):
-                is_unit_test = True
-                break
-            if isinstance(node, ast.Import) and any(
-                a.name in ("pytest", "unittest") or a.name.startswith(("pytest.", "unittest.")) for a in node.names
-            ):
-                is_unit_test = True
-                break
-            if (
-                isinstance(node, ast.ImportFrom)
-                and node.module
-                and (node.module in ("pytest", "unittest") or node.module.startswith(("pytest.", "unittest.")))
-            ):
-                is_unit_test = True
-                break
-        if is_unit_test:
-            return None
+    if is_unit_test(py_file.name, tree):
+        return None
 
-    docstring = ast.get_docstring(tree) or ""
-    first_line = docstring.splitlines()[0].strip() if docstring else ""
     stem = py_file.stem
 
     if role == HELPER_ROLE:
@@ -560,7 +563,7 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     info: dict[str, Any] = {
         "parametric": True,
         "parse_error": "",
-        "description": first_line,
+        "description": _docstring_line(tree),
         "model_name": model_name,
         "params_class": "",
         "entrypoint": "",
@@ -595,6 +598,75 @@ def inspect_script_ast(py_file: Path) -> dict[str, Any] | None:
     return None
 
 
+def item_folders(rel: PurePath) -> list[str]:
+    """The folders the Explorer shows the file at `rel`, a path from the library root, in.
+
+    The <name>/ of a <name>/<name>.py is not one of them, at any depth: it is the item's own folder.
+    """
+    parents = list(rel.parts[:-1])
+    return parents[:-1] if parents and parents[-1] == rel.stem else parents
+
+
+def local_id(rel: PurePath) -> str:
+    """What identifies the file at `rel` in its library: its path without `.py`, and without its own folder."""
+    return "/".join([*item_folders(rel), rel.stem])
+
+
+def unique_id(base: str, taken: Container[str]) -> str:
+    """`base`, or with a number after it when a library has two files of the same ID, as foo.py and foo/foo.py."""
+    candidate, suffix = base, 2
+    while candidate in taken:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    return candidate
+
+
+def _location(py_file: Path, library_id: str, library_name: str, library_root: Path) -> dict[str, Any]:
+    """What a model's or helper's path alone says about it."""
+    rel = py_file.relative_to(library_root)
+    folders = item_folders(rel)
+    return {
+        "id": f"{library_id}/{local_id(rel)}",
+        "local_id": local_id(rel),
+        "library_id": library_id,
+        "library_name": library_name,
+        "folders": folders,
+        "folder_labels": [humanize_name(seg) for seg in folders],
+        "path": str(py_file),
+        "rel_path": rel.as_posix(),
+        "dir": str(py_file.parent),
+    }
+
+
+def read_helper_file(py_file: Path, cache: dict[str, tuple[int, int, dict[str, str] | None]]) -> dict[str, str] | None:
+    """What a .py file that is no model says about itself, or None for a unit test or an unreadable file.
+
+    Reused from `cache` while the file's mtime and size hold.
+    """
+    try:
+        st = py_file.stat()
+        cached = cache.get(str(py_file))
+        if cached is not None and cached[:2] == (st.st_mtime_ns, st.st_size):
+            return cached[2]
+        tree = ast.parse(py_file.read_text(encoding="utf-8-sig"), filename=str(py_file))
+    except (OSError, ValueError, SyntaxError):
+        return None
+    source = None if is_unit_test(py_file.name, tree) else {"description": _docstring_line(tree)}
+    cache[str(py_file)] = (st.st_mtime_ns, st.st_size, source)
+    return source
+
+
+def build_helper_info(
+    py_file: Path, library_id: str, library_name: str, library_root: Path, source: Mapping[str, str]
+) -> dict[str, Any]:
+    """A helper's metadata: Python code for a library's other files to import, which is not a model."""
+    return {
+        **_location(py_file, library_id, library_name, library_root),
+        "name": humanize_name(py_file.stem),
+        "description": source["description"],
+    }
+
+
 def build_model_info(
     py_file: Path,
     library_id: str,
@@ -604,41 +676,21 @@ def build_model_info(
 ) -> dict[str, Any]:
     """Assemble a model's discovery metadata from its path and static analysis.
 
-    No directory name carries meaning. `local_id` is the file's path below the
-    library root with `.py` dropped, so a model's identity never depends on
-    which folder it happens to sit in. Role is declared via `__role__`.
+    No directory name carries meaning. Role is declared via `__role__`.
     """
-    rel = py_file.relative_to(library_root)
-    stem = py_file.stem
-    parent_dirs = list(rel.parts[:-1])
-    # Collapse the canonical <name>/<name>.py directory wrapper at any depth.
-    if parent_dirs and parent_dirs[-1] == stem:
-        folders = parent_dirs[:-1]
-    else:
-        folders = parent_dirs
-
-    local_id = "/".join([*folders, stem])
-    model_id = f"{library_id}/{local_id}"
-    presets_path = presets.sidecar_path(py_file.parent, stem)
+    location = _location(py_file, library_id, library_name, library_root)
+    presets_path = presets.sidecar_path(py_file.parent, py_file.stem)
 
     info = {
-        "id": model_id,
-        "local_id": local_id,
-        "library_id": library_id,
-        "library_name": library_name,
+        **location,
         "role": ast_info.get("role") or "model",
-        "folders": folders,
-        "folder_labels": [humanize_name(seg) for seg in folders],
-        "name": ast_info.get("model_name") or humanize_name(stem),
-        "path": str(py_file),
-        "rel_path": rel.as_posix(),
+        "name": ast_info.get("model_name") or humanize_name(py_file.stem),
         "presets_path": str(presets_path),
         "description": ast_info["description"],
         "params_class": ast_info["params_class"],
         "entrypoint": ast_info["entrypoint"],
         "parse_error": ast_info["parse_error"],
         "diagnostics": ast_info["diagnostics"],
-        "dir": str(py_file.parent),
     }
     if ast_info.get("has_preview"):
         info["has_preview"] = True

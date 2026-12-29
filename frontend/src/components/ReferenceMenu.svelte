@@ -5,9 +5,10 @@
 	import LucideEye from '~icons/lucide/eye';
 	import LucideEyeOff from '~icons/lucide/eye-off';
 
-	/** The status bar's menu for how the model's reference geometry is drawn: whether, and how solid. */
+	/** The status bar's switch and menu for how the model's reference geometry is drawn: whether, and how solid. */
 	let open = $state(false);
 	let menuEl: HTMLDivElement | undefined = $state();
+	let toggleLabel = $derived(studio.showReference ? 'Hide reference geometry' : 'Show reference geometry');
 
 	$effect(() => {
 		if (!open) return;
@@ -26,10 +27,26 @@
 	});
 </script>
 
-{#snippet opacitySlider(id: string, label: string, value: number, valueText: string, onChange: (value: number) => void)}
+{#snippet opacitySlider(
+	id: string,
+	label: string,
+	value: number,
+	valueText: string,
+	onChange: (value: number) => void,
+	color?: string,
+)}
 	<div class="space-y-1 {studio.showReference ? '' : 'opacity-45'}">
 		<div class="flex items-center justify-between gap-2">
-			<label for={id} class="text-xs">{label}</label>
+			<label for={id} class="flex min-w-0 items-center gap-1.5 text-xs">
+				{#if color}
+					<span
+						class="h-2.5 w-2.5 shrink-0 rounded-full border border-(--field-border-color)"
+						style:background-color={color}
+						aria-hidden="true"
+					></span>
+				{/if}
+				<span class="truncate" title={label}>{label}</span>
+			</label>
 			<span class="path-text tabular-nums">
 				{valueText}
 			</span>
@@ -49,31 +66,43 @@
 {/snippet}
 
 <div class="relative" bind:this={menuEl}>
-	<button
-		type="button"
-		class="btn h-6 min-h-0 gap-1 px-2 btn-xs {studio.showReference
-			? 'border border-base-300 btn-ghost'
-			: 'btn-ghost opacity-60'}"
-		aria-haspopup="true"
-		aria-expanded={open}
-		title="Reference geometry display options"
-		onclick={() => (open = !open)}
-	>
-		{#if studio.showReference}
-			<LucideEye class="h-3.5 w-3.5" aria-hidden="true" />
-		{:else}
-			<LucideEyeOff class="h-3.5 w-3.5" aria-hidden="true" />
-		{/if}
-		<span class="hidden @[360px]:inline">Reference</span>
-		<LucideChevronUp
-			class="h-3 w-3 opacity-60 transition-transform {open ? 'rotate-180' : ''}"
-			aria-hidden="true"
-		/>
-	</button>
+	<div class="join {studio.showReference ? '' : 'opacity-60'}" role="group" aria-label="Reference geometry">
+		<button
+			type="button"
+			class="btn join-item h-6 min-h-0 border border-base-300 btn-ghost px-1.5 btn-xs"
+			aria-pressed={studio.showReference}
+			aria-label={toggleLabel}
+			title={toggleLabel}
+			onclick={() => studio.toggleShowReference()}
+		>
+			{#if studio.showReference}
+				<LucideEye class="h-3.5 w-3.5" aria-hidden="true" />
+			{:else}
+				<LucideEyeOff class="h-3.5 w-3.5" aria-hidden="true" />
+			{/if}
+		</button>
+		<button
+			type="button"
+			class="btn join-item h-6 min-h-0 gap-1 border border-base-300 btn-ghost px-1.5 btn-xs"
+			aria-haspopup="dialog"
+			aria-expanded={open}
+			aria-label="Reference display options"
+			title="Reference geometry display options"
+			onclick={() => (open = !open)}
+		>
+			<span class="hidden @[360px]:inline">Reference</span>
+			<LucideChevronUp
+				class="h-3 w-3 opacity-60 transition-transform {open ? 'rotate-180' : ''}"
+				aria-hidden="true"
+			/>
+		</button>
+	</div>
 
 	{#if open}
 		<div
-			class="absolute right-0 bottom-full z-30 mb-2 w-56 space-y-2.5 rounded-box border border-(--dropdown-border-color) bg-base-100 p-3 shadow-(--dropdown-shadow)"
+			class="absolute right-0 bottom-full z-30 mb-2 {studio.referenceParts.length > 1
+				? 'w-64'
+				: 'w-56'} space-y-2.5 rounded-box border border-(--dropdown-border-color) bg-base-100 p-3 shadow-(--dropdown-shadow)"
 			role="dialog"
 			aria-label="Reference geometry options"
 		>
@@ -131,6 +160,25 @@
 					`${Math.round(studio.referenceEdgeOpacity * 100)}%`,
 					(value) => studio.setReferenceEdgeOpacity(value),
 				)}
+			{/if}
+
+			{#if studio.referenceParts.length > 1}
+				<div class="space-y-2 border-t border-base-300 pt-2.5" role="group" aria-label="Parts">
+					<span class="hint font-semibold">Parts</span>
+					<div class="max-h-44 space-y-2 overflow-y-auto pr-1">
+						{#each studio.referenceParts as part, index (part.id)}
+							{@const opacity = studio.effectiveReferenceOpacities[part.id]}
+							{@render opacitySlider(
+								`reference-part-opacity-${index}`,
+								part.name,
+								opacity,
+								`${Math.round(opacity * 100)}%`,
+								(value) => studio.setReferencePartOpacity(part.id, value),
+								part.color,
+							)}
+						{/each}
+					</div>
+				</div>
 			{/if}
 		</div>
 	{/if}

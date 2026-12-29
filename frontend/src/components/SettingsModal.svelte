@@ -248,7 +248,7 @@
 		>
 			<FormField label="Default STL / 3MF Quality" for="settings-export-quality">
 				{#snippet help()}Mesh detail used when exporting STL or 3MF files. You can still change it for each
-					export.{/snippet}
+					model in the Export dialog.{/snippet}
 				<select
 					id="settings-export-quality"
 					bind:value={exportQuality}

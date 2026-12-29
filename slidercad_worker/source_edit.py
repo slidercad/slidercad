@@ -9,6 +9,7 @@ line endings -- as the author left it.
 from __future__ import annotations
 
 import ast
+import bisect
 import codecs
 import hashlib
 import itertools
@@ -55,6 +56,10 @@ class SourceFile:
         if lineno - 1 < len(self._line_starts):
             return self._line_starts[lineno - 1]
         return len(self.raw)
+
+    def line_at(self, offset: int) -> int:
+        """The number of the line that the byte at `offset` is on."""
+        return bisect.bisect_right(self._line_starts, offset)
 
     def offset(self, lineno: int, col: int) -> int:
         return self.line_start(lineno) + col
@@ -208,7 +213,7 @@ def format_params_dict_literal(params_dict: dict[str, Any], indent: str) -> str:
     return "\n".join(lines)
 
 
-def _replace_with_retry(
+def replace_with_retry(
     src: Path,
     dst: Path,
     attempts: int = 8,
@@ -242,7 +247,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
         os.chmod(tmp_path, st_mode)
-        _replace_with_retry(tmp_path, path)
+        replace_with_retry(tmp_path, path)
     finally:
         try:
             tmp_path.unlink(missing_ok=True)

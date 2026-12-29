@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { CadViewportController } from '../cadViewer';
 import { DEFAULT_ARRANGEMENT } from '../layout';
-import type { ModelDetailResponse, ModelInfo, ParamsRecord, Preset } from '../types';
+import type { HelperInfo, ModelDetailResponse, ModelInfo, RefactorPreview, ParamsRecord, Preset } from '../types';
 import { workspaceLayout } from '../workspaceLayout.svelte';
 
 /** Stands in for the API client's calls, in files that have `vi.mock('./api', mockedApi)` in the form below. */
@@ -31,6 +31,11 @@ export const mockApi = {
 	createFolder: vi.fn(),
 	getFolderContents: vi.fn(),
 	deleteFolder: vi.fn(),
+	previewRefactor: vi.fn(),
+	applyRefactor: vi.fn(),
+	getItemContents: vi.fn(),
+	deleteItem: vi.fn(),
+	copyItem: vi.fn(),
 	openInEditor: vi.fn(),
 	revealFile: vi.fn(),
 	openInSlicer: vi.fn(),
@@ -71,6 +76,58 @@ export function makeModel(id: string, parts: Partial<ModelInfo> = {}): ModelInfo
 		entrypoint: 'create',
 		dir: `/${libraryId}/${localId}`,
 		...parts,
+	};
+}
+
+/** A helper by its path in a library: `makeHelper('lib', 'helpers/screws.py')`. */
+export function makeHelper(libraryId: string, relPath: string, parts: Partial<HelperInfo> = {}): HelperInfo {
+	const folders = relPath.split('/').slice(0, -1);
+	const localId = relPath.replace(/\.py$/, '');
+	return {
+		id: `${libraryId}/${localId}`,
+		local_id: localId,
+		library_id: libraryId,
+		library_name: 'Lib',
+		folders,
+		folder_labels: folders,
+		name: localId.split('/').pop()!,
+		path: `/${libraryId}/${relPath}`,
+		rel_path: relPath,
+		description: '',
+		dir: `/${[libraryId, ...folders].join('/')}`,
+		...parts,
+	};
+}
+
+/** What moving lib/box.py to parts/ would do, with no import to change. */
+export function makeRefactorPreview(parts: Partial<RefactorPreview> = {}): RefactorPreview {
+	return {
+		ok: true,
+		can_apply: true,
+		changed: true,
+		source_path: 'box.py',
+		target_path: 'parts/box.py',
+		target_library_id: 'lib',
+		target_library_name: 'Lib',
+		moved_models: [],
+		companion_files: [],
+		rewrites: [],
+		read_only_importers: [],
+		unrewritable: [],
+		imports_checked: true,
+		fingerprint: 'abc',
+		user_presets_count: 0,
+		...parts,
+	};
+}
+
+/** What happy-dom lacks of a dialog. */
+export function supportDialogs(): void {
+	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+		this.open = true;
+	};
+	HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+		this.open = false;
 	};
 }
 

@@ -170,6 +170,10 @@ type Server struct {
 
 	reconcileMu   sync.Mutex
 	reconciledSet string
+	// reconcilePauses counts the changes to library files under way, and reconcileEpoch those that ended:
+	// a model list from during or before one does not say which models are gone.
+	reconcilePauses int
+	reconcileEpoch  int
 
 	version string
 
@@ -320,9 +324,10 @@ func librarySpecs(cfg config.Config) []worker.LibrarySpec {
 	specs := make([]worker.LibrarySpec, 0, len(cfg.Libraries))
 	for _, lib := range cfg.Libraries {
 		specs = append(specs, worker.LibrarySpec{
-			ID:   lib.ID,
-			Name: lib.Name,
-			Path: lib.Path,
+			ID:       lib.ID,
+			Name:     lib.Name,
+			Path:     lib.Path,
+			ReadOnly: lib.ReadOnly,
 		})
 	}
 	return specs
@@ -466,6 +471,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/{id}/folders/contents", s.handleFolderContents)
 	s.mux.HandleFunc("POST /api/libraries/{id}/folders/delete", s.handleDeleteFolder)
 
+	// Renaming, moving, copying and deleting what is in a library
+	s.mux.HandleFunc("GET /api/libraries/{id}/items/contents", s.handleItemContents)
+	s.mux.HandleFunc("POST /api/libraries/{id}/items/delete", s.handleDeleteItem)
+	s.mux.HandleFunc("POST /api/libraries/{id}/items/copy", s.handleCopyItem)
+	s.mux.HandleFunc("POST /api/libraries/{id}/refactor/preview", s.handleRefactorPreview)
+	s.mux.HandleFunc("POST /api/libraries/{id}/refactor/apply", s.handleRefactorApply)
+
 	// Native OS Dialogs
 	s.mux.HandleFunc("POST /api/dialogs/project", s.handleDialogProject)
 	s.mux.HandleFunc("POST /api/dialogs/python", s.handleDialogPython)
@@ -580,6 +592,17 @@ func writeFailure(w http.ResponseWriter, err error, code string) {
 	writeError(w, http.StatusInternalServerError, code, err.Error())
 }
 
+// writeRequestError answers with why the worker did not do what it was asked: its own status and code
+// when it refused, else the given code.
+func writeRequestError(w http.ResponseWriter, err error, code string) {
+	var failed *worker.RequestError
+	if !errors.As(err, &failed) {
+		writeFailure(w, err, code)
+		return
+	}
+	writeWorkerError(w, failed.Status, cmp.Or(failed.Code, code), failed.Message, failed.ErrorDetail)
+}
+
 // writeCancelled answers a request whose work the user stopped, which is not a failure.
 func writeCancelled(w http.ResponseWriter, message string) {
 	writeJSON(w, http.StatusOK, cancelledResponse{Cancelled: true, Error: message})
@@ -677,6 +700,25 @@ func (s *Server) watchLibraries() {
 		if err := s.watcher.Watch(roots); err != nil {
 			log.Printf("Not watching libraries: %v", err)
 		}
+	}
+}
+
+// holdLibraryFiles keeps the rest of the server off the libraries' files while a caller, who holds
+// libraryOpMu, moves or deletes some of them. It returns what ends that.
+//
+// The watcher stops, as fsnotify holds a handle on every watched folder, which Windows then refuses to
+// move. User presets are not matched up with models until the change is over and theirs are settled too.
+func (s *Server) holdLibraryFiles() (release func()) {
+	s.reconcileMu.Lock()
+	s.reconcilePauses++
+	s.reconcileMu.Unlock()
+	s.watcher.Stop()
+	return func() {
+		s.watchLibraries()
+		s.reconcileMu.Lock()
+		s.reconcilePauses--
+		s.reconcileEpoch++
+		s.reconcileMu.Unlock()
 	}
 }
 

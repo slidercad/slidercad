@@ -76,11 +76,11 @@
 			</MenuItem>
 		</li>
 		<li>
-			<MenuItem icon={LucidePlus} label="Save Current Layout…" onclick={() => (layouts.dialog = 'save')} />
+			<MenuItem icon={LucidePlus} label="Save Current Layout" onclick={() => (layouts.dialog = 'save')} />
 		</li>
 		{#if layouts.saved.length > 0}
 			<li>
-				<MenuItem icon={LucideListChecks} label="Manage Layouts…" onclick={() => (layouts.dialog = 'manage')} />
+				<MenuItem icon={LucideListChecks} label="Manage Layouts" onclick={() => (layouts.dialog = 'manage')} />
 			</li>
 		{/if}
 	</ul>

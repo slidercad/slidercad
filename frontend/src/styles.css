@@ -756,6 +756,34 @@ dialog.studio-dialog {
 		--nav-tree-preset-toggle-radius: var(--radius-field);
 		--nav-tree-preset-count-font-size: var(--text-3xs);
 		--nav-tree-preset-count-opacity: 0.7;
+		--nav-tree-helper-opacity: 0.65;
+		/* Dragging a row to another folder */
+		--nav-tree-dragging-opacity: 0.45;
+		--nav-tree-drop-target-bg: var(--pane-drop-area-bg);
+		--nav-tree-drop-target-outline: var(--border) solid var(--pane-drop-area-border-color);
+		--nav-tree-drop-target-guide-color: var(--pane-drop-area-border-color);
+		--nav-tree-drag-pill-offset: var(--pane-drag-label-offset);
+		--nav-tree-drag-pill-max-width: calc(var(--spacing) * 60);
+
+		/* RefactorPreviewSummary: an import as it is and as it will be */
+		--refactor-change-gap: calc(var(--spacing) * 2);
+		--refactor-change-font-family: var(--font-mono);
+		--refactor-change-font-size: var(--text-2xs);
+		--refactor-change-line-opacity: var(--hint-opacity);
+		--refactor-change-old-color: var(--error-text-color);
+		--refactor-change-new-color: var(--success-text-color);
+
+		/* MoveItemModal: the folders to pick from */
+		--move-destinations-max-height: calc(var(--spacing) * 56);
+		--move-destinations-border-color: var(--field-border-color);
+		--move-destinations-radius: var(--radius-field);
+		--move-destinations-font-size: var(--text-xs);
+		--move-destinations-gap: calc(var(--spacing) * 2);
+		--move-destinations-pad-x: calc(var(--spacing) * 3);
+		--move-destinations-pad-y: var(--spacing);
+		--move-destinations-library-bg: var(--nav-pane-band-bg);
+		--move-destinations-hover-bg: var(--list-item-hover-bg);
+		--move-destinations-picked-bg: var(--list-item-active-bg);
 
 		/* Window chrome */
 		--window-resize-edge-size: 5px;
@@ -771,22 +799,28 @@ dialog.studio-dialog {
 
 		/* ExportLayoutSwitcher: the segmented control at the bottom of the 3D view */
 		--export-layout-switcher-offset: calc(var(--spacing) * 3);
-		--export-layout-switcher-height: calc(var(--spacing) * 8);
+		--export-layout-switcher-height: calc(var(--spacing) * 7.5);
 		--export-layout-switcher-pad: calc(var(--spacing) * 0.75);
 		--export-layout-switcher-gap: calc(var(--spacing) * 0.5);
-		--export-layout-switcher-bg: var(--color-base-100);
+		--export-layout-switcher-bg: color-mix(in oklab, var(--color-base-200) 82%, transparent);
+		--export-layout-switcher-backdrop-filter: blur(var(--blur-sm));
 		--export-layout-switcher-border-color: var(--dropdown-border-color);
-		--export-layout-switcher-radius: var(--radius-field);
-		--export-layout-switcher-shadow: var(--shadow-md);
+		--export-layout-switcher-radius: calc(var(--export-layout-switcher-height) / 2);
+		--export-layout-switcher-shadow: var(--shadow-sm);
 		--export-layout-switcher-font-size: var(--text-xs);
-		--export-layout-switcher-button-pad-x: calc(var(--spacing) * 2.5);
-		--export-layout-switcher-button-radius: calc(
-			var(--export-layout-switcher-radius) - var(--export-layout-switcher-pad)
-		);
+		--export-layout-switcher-button-pad-x: calc(var(--spacing) * 3);
+		--export-layout-switcher-button-radius: var(--export-layout-switcher-radius);
 		--export-layout-switcher-button-opacity: 0.75;
 		--export-layout-switcher-button-hover-bg: var(--list-item-hover-bg);
-		--export-layout-switcher-button-active-bg: var(--list-item-active-bg);
+		/* Tinted, as the bases are too close in the dark themes to tell the chosen one by them alone */
+		--export-layout-switcher-button-active-bg: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
+		--export-layout-switcher-button-active-border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+		--export-layout-switcher-button-active-shadow: var(--shadow-xs);
 		--export-layout-switcher-button-active-font-weight: var(--font-weight-medium);
+		--export-layout-switcher-button-transition-duration: var(--default-transition-duration);
+
+		/* Export dialog: wider inline label column so "Filename prefix" fits on one line */
+		--export-form-label-width: 6.75rem;
 
 		/* Parameters: height and text of a parameter's inline controls (input, steppers, reset, select) */
 		--param-group-pad-x: var(--nav-pane-gutter);
@@ -853,6 +887,8 @@ dialog.studio-dialog {
 		--menu-item-icon-size: 0.875rem;
 		--menu-item-icon-opacity: 0.75;
 		--menu-item-check-color: var(--primary-text-color);
+		--menu-item-danger-color: var(--error-text-color);
+		--menu-item-danger-hover-bg: color-mix(in oklab, var(--color-error) 14%, transparent);
 		--menu-item-active-font-weight: 600;
 		--menu-item-disabled-opacity: 0.4;
 
@@ -1917,6 +1953,35 @@ dialog.studio-dialog {
 		background-color: var(--list-item-active-ancestor-bg);
 	}
 
+	.nav-tree__row--helper {
+		opacity: var(--nav-tree-helper-opacity);
+	}
+
+	.nav-tree__row--helper:is(:hover, :focus-visible) {
+		opacity: 1;
+	}
+
+	.nav-tree__row--dragging {
+		opacity: var(--nav-tree-dragging-opacity);
+	}
+
+	/* An image, so that a library's band keeps the opaque colour it needs beneath it. */
+	.nav-tree__row--drop-target {
+		background-image: linear-gradient(var(--nav-tree-drop-target-bg), var(--nav-tree-drop-target-bg));
+		outline: var(--nav-tree-drop-target-outline);
+		outline-offset: calc(-1 * var(--border));
+	}
+
+	.nav-tree__folder--drop-target > .nav-tree__subtree::before {
+		width: 2px;
+		background-color: var(--nav-tree-drop-target-guide-color);
+	}
+
+	/* While a row is dragged, the list has the pointer. */
+	.nav-pane__scroll--dragging {
+		cursor: grabbing;
+	}
+
 	/*
    * The header band of a section in a pane: a library in the Explorer, a group
    * in the parameters. It runs edge to edge on the pane's rail, and is opaque
@@ -2347,6 +2412,15 @@ dialog.studio-dialog {
 		background-color: var(--list-item-active-hover-bg);
 	}
 
+	.menu-list__item--danger {
+		color: var(--menu-item-danger-color);
+	}
+
+	.menu-list__item--danger:hover:not(:disabled),
+	.menu-list__item--danger:focus-visible:not(:disabled) {
+		background-color: var(--menu-item-danger-hover-bg);
+	}
+
 	.menu-list__option--highlighted {
 		background-color: var(--list-item-hover-bg);
 	}
@@ -2419,6 +2493,7 @@ dialog.studio-dialog {
 		border: var(--border) solid var(--export-layout-switcher-border-color);
 		border-radius: var(--export-layout-switcher-radius);
 		background-color: var(--export-layout-switcher-bg);
+		backdrop-filter: var(--export-layout-switcher-backdrop-filter);
 		padding: var(--export-layout-switcher-pad);
 		box-shadow: var(--export-layout-switcher-shadow);
 		pointer-events: auto;
@@ -2426,12 +2501,15 @@ dialog.studio-dialog {
 
 	.export-layout-switcher__button {
 		flex-shrink: 0;
+		border: var(--border) solid transparent;
 		border-radius: var(--export-layout-switcher-button-radius);
 		padding-inline: var(--export-layout-switcher-button-pad-x);
 		font-size: var(--export-layout-switcher-font-size);
 		white-space: nowrap;
 		opacity: var(--export-layout-switcher-button-opacity);
 		cursor: pointer;
+		transition-property: background-color, border-color, box-shadow, opacity;
+		transition-duration: var(--export-layout-switcher-button-transition-duration);
 	}
 
 	.export-layout-switcher__button:hover {
@@ -2445,9 +2523,15 @@ dialog.studio-dialog {
 	}
 
 	.export-layout-switcher__button[aria-pressed='true'] {
+		border-color: var(--export-layout-switcher-button-active-border-color);
 		background-color: var(--export-layout-switcher-button-active-bg);
+		box-shadow: var(--export-layout-switcher-button-active-shadow);
 		font-weight: var(--export-layout-switcher-button-active-font-weight);
 		opacity: 1;
+	}
+
+	.export-form {
+		--form-field-inline-label-width: var(--export-form-label-width);
 	}
 
 	.agent-skills__secondary {
@@ -2951,6 +3035,20 @@ dialog.studio-dialog {
 		   translation is of the label's own size. */
 		translate: min(var(--pane-drag-label-offset), var(--room-x) - 100%)
 			min(var(--pane-drag-label-offset), var(--room-y) - 100%);
+	}
+
+	.nav-tree__drag-pill {
+		position: fixed;
+		z-index: 20;
+		max-width: var(--nav-tree-drag-pill-max-width);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		translate: var(--nav-tree-drag-pill-offset) var(--nav-tree-drag-pill-offset);
+		pointer-events: none;
+	}
+
+	.pane-drag-label,
+	.nav-tree__drag-pill {
 		border: var(--border) solid var(--pane-drag-label-border-color);
 		border-radius: var(--pane-drag-label-radius);
 		background-color: var(--pane-drag-label-bg);
@@ -2960,7 +3058,8 @@ dialog.studio-dialog {
 		box-shadow: var(--dropdown-shadow);
 	}
 
-	.pane-drag-label--nowhere {
+	.pane-drag-label--nowhere,
+	.nav-tree__drag-pill--nowhere {
 		opacity: var(--pane-drag-label-nowhere-opacity);
 	}
 
@@ -2971,5 +3070,73 @@ dialog.studio-dialog {
 
 	.workspace-viewport--corner .viewport-status-bar {
 		padding-right: calc(var(--window-resize-corner-size) + var(--viewport-status-bar-grip-gap));
+	}
+
+	.refactor-change {
+		display: flex;
+		gap: var(--refactor-change-gap);
+		font-family: var(--refactor-change-font-family);
+		font-size: var(--refactor-change-font-size);
+		word-break: break-all;
+	}
+
+	.refactor-change__line {
+		opacity: var(--refactor-change-line-opacity);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.refactor-change__old,
+	.refactor-change__new {
+		display: block;
+		text-decoration: none;
+	}
+
+	.refactor-change__old {
+		color: var(--refactor-change-old-color);
+	}
+
+	.refactor-change__new {
+		color: var(--refactor-change-new-color);
+	}
+
+	.refactor-change__old::before {
+		content: '- ';
+	}
+
+	.refactor-change__new::before {
+		content: '+ ';
+	}
+
+	.move-destinations {
+		position: relative;
+		max-height: var(--move-destinations-max-height);
+		overflow-y: auto;
+		border: var(--border) solid var(--move-destinations-border-color);
+		border-radius: var(--move-destinations-radius);
+		font-size: var(--move-destinations-font-size);
+	}
+
+	.move-destinations__library {
+		position: sticky;
+		top: 0;
+		background-color: var(--move-destinations-library-bg);
+		padding: var(--move-destinations-pad-y) var(--move-destinations-pad-x);
+		font-weight: 600;
+	}
+
+	.move-destinations__folder {
+		display: flex;
+		align-items: center;
+		gap: var(--move-destinations-gap);
+		padding: var(--move-destinations-pad-y) var(--move-destinations-pad-x);
+		cursor: pointer;
+	}
+
+	.move-destinations__folder:hover {
+		background-color: var(--move-destinations-hover-bg);
+	}
+
+	.move-destinations__folder:has(:checked) {
+		background-color: var(--move-destinations-picked-bg);
 	}
 }

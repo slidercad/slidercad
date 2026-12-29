@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from slidercad_worker import discovery, model_loader, rename
+from slidercad_worker import discovery, model_loader
 from slidercad_worker.state import WorkerState
 
 CAD_IMPORT = "from build123d import *\n"
@@ -321,7 +321,8 @@ def test_renaming_a_model_file_leaves_its_code_alone(tmp_path: Path) -> None:
     (folder / "hook.py").write_text(source, encoding="utf-8")
     (folder / "presets.json").write_text("{}", encoding="utf-8")
 
-    moved = rename.apply(folder / "hook.py", tmp_path, "Old", None, "clip")
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(tmp_path)}])
+    moved = Path(state.rename_model("lib/hook", file_stem="clip")["path"])
     assert moved == tmp_path / "clip" / "clip.py"
     assert moved.read_text(encoding="utf-8") == source
     assert (tmp_path / "clip" / "presets.json").is_file() and not folder.exists()
@@ -329,7 +330,7 @@ def test_renaming_a_model_file_leaves_its_code_alone(tmp_path: Path) -> None:
     flat = tmp_path / "peg.py"
     flat.write_text(source, encoding="utf-8")
     (tmp_path / "peg.presets.json").write_text("{}", encoding="utf-8")
-    moved = rename.apply(flat, tmp_path, "Old", "New", "pin")
+    moved = Path(state.rename_model("lib/peg", name="New", file_stem="pin")["path"])
     assert moved == tmp_path / "pin.py"
     assert moved.read_text(encoding="utf-8") == source.replace('"Old"', '"New"')
     assert (tmp_path / "pin.presets.json").is_file()

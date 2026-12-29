@@ -55,6 +55,7 @@ func (f *scopedFile) save() error {
 	if f.owner != "" {
 		f.Model = f.owner
 	}
+	f.DeletedAt = ""
 	return writePresetFile(f.path, f.PresetFile)
 }
 

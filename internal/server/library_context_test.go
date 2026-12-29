@@ -233,6 +233,10 @@ func TestReadOnlyLibraryRefusesWrites(t *testing.T) {
 		{"library model tags", http.MethodPut, modelPath(model, "/tags"), `{"scope":"library","tags":["demo"]}`},
 		{"source defaults", http.MethodPost, modelPath(model, "/update-defaults"), `{"params":{},"dry_run":true}`},
 		{"model rename", http.MethodPost, modelPath(model, "/rename"), `{"name":"Other"}`},
+		{"refactor preview", http.MethodPost, "/api/libraries/ro/refactor/preview", `{"kind":"model","model_id":"ro/widget/widget","new_name":"x"}`},
+		{"refactor", http.MethodPost, "/api/libraries/ro/refactor/apply", `{"kind":"folder","rel_path":"widget","new_name":"x","fingerprint":"f"}`},
+		{"item contents", http.MethodGet, "/api/libraries/ro/items/contents?kind=model&target=ro/widget/widget", ``},
+		{"item delete", http.MethodPost, "/api/libraries/ro/items/delete", `{"kind":"model","target":"ro/widget/widget","fingerprint":"f"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

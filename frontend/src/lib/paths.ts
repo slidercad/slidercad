@@ -145,6 +145,11 @@ export function revealActionLabel(os?: string): string {
 	}
 }
 
+/** What the system calls the place deleted files go. */
+export function trashName(os?: string): string {
+	return os?.toLowerCase() === 'windows' ? 'Recycle Bin' : 'Trash';
+}
+
 export interface FolderTarget {
 	label: string;
 	path: string;

@@ -67,7 +67,14 @@
 
 <main class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-base-100">
 	<div class="viewport-stage relative min-h-0 min-w-0 flex-1">
-		<div id="cad-viewer-root" bind:this={containerEl}></div>
+		<div
+			id="cad-viewer-root"
+			class:opacity-0={!studio.hasMesh}
+			class:pointer-events-none={!studio.hasMesh}
+			aria-hidden={!studio.hasMesh || undefined}
+			inert={!studio.hasMesh}
+			bind:this={containerEl}
+		></div>
 
 		{#if contextLost}
 			<div

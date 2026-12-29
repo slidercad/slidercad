@@ -104,9 +104,12 @@ supported and neither is privileged.
 - **The one rule that follows a file**: if a file's name appears in an `import`
   statement, its folder is part of its name, so moving it means updating its
   importers. Role has nothing to do with it — a component nobody imports moves
-  freely, and a model another model imports does not. Every folder on an import
-  path must also be a valid Python identifier, while a model's own folders may
-  be named anything, because models are loaded by path rather than imported.
+  freely, and a model another model imports does not. Renaming or moving through
+  SliderCAD updates the importers in every editable library it has registered,
+  and in no others (see [1.1](#11-cross-library-namespaced-imports--libraryjson)
+  for what that means for a published library). Every folder on an import path
+  must also be a valid Python identifier, while a model's own folders may be
+  named anything, because models are loaded by path rather than imported.
 - Non-CAD helper modules (no `create` entrypoint and no
   `build123d`/`ocp_vscode`/`show` usage) are ignored during discovery wherever
   they live.
@@ -129,6 +132,13 @@ the module (`from components import pull_tab`), whose name is easily hidden by a
 variable. When a component has no `__init__.py` that re-exports its names, the
 module path repeats the name: `components.pull_tab.pull_tab`.
 
+- **A published library's import paths are part of its public API.** Renaming or
+  moving an exported component, spec or helper breaks every downstream library
+  that imports it across the library boundary. SliderCAD's import rewriting only
+  updates files in the editable libraries registered in that copy of the app: it
+  lists the importers it finds in read-only libraries without changing them, and
+  cannot know about libraries on other people's computers. Settle these paths
+  before publishing, and treat a later change to one as a breaking change.
 - **Default namespace**: Each registered library is exposed under its
   `library.json` `"id"` if present, or its sanitized registered library slug
   (`-` → `_`) otherwise.
@@ -1081,9 +1091,13 @@ which one holds anything else, such as a word where `tags` takes a list.
 - **Moving a model**: library presets travel with the file. A user-scope file is
   keyed by a path, so when discovery no longer reports the ID it records, it is
   adopted by a discovered model in the same library with the same file stem and
-  no user presets of its own. Only an unambiguous match is adopted, and a file
-  holding presets is never deleted — an unmatched file stays on disk until its
-  model reappears.
+  no user presets of its own. Only an unambiguous match is adopted, and an
+  unmatched file stays on disk until its model reappears.
+- **Deleting a model**: when a model is deleted through SliderCAD, its
+  user-scope file is kept and marked with `"deleted_at"` (RFC 3339, UTC). No
+  other model adopts a marked file. If a model with the same ID reappears,
+  restored from the Trash for example, the mark is cleared and its presets, tags
+  and pins are back. Otherwise the file is removed 90 days after the delete.
 - **Read-only libraries**: a library with `"read_only": true` in SliderCAD's
   `config.json` takes user-scope presets only, including the user's changes to
   its presets. SliderCAD refuses to write its library preset files (including

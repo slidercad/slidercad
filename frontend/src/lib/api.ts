@@ -2,14 +2,18 @@ import type {
 	AdoptLibraryRequest,
 	AppearanceUpdate,
 	AppUpdateStatus,
+	ApplyRefactorRequest,
 	CliStatus,
 	CompleteSetupRequest,
 	ConfigResponse,
 	ConfigUpdate,
+	CopyItemRequest,
+	CopyItemResponse,
 	CreateFolderRequest,
 	CreateFolderResponse,
 	CreatePresetRequest,
 	DeleteFolderRequest,
+	DeleteItemRequest,
 	DiagnosticsReport,
 	DiagnosticsSaveRequest,
 	DiagnosticsSaveResponse,
@@ -29,6 +33,7 @@ import type {
 	InstallEnvRequest,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
+	ItemContents,
 	LayoutsUpdate,
 	LibrariesStatusResponse,
 	Library,
@@ -51,6 +56,9 @@ import type {
 	PresetVerificationRequest,
 	ReadmeResponse,
 	ReadOnlyLibraryChange,
+	RefactorPreview,
+	RefactorRequest,
+	RefactorResult,
 	RenameModelRequest,
 	RenameModelResponse,
 	RenamePresetRequest,
@@ -665,4 +673,36 @@ export function getFolderContents(libraryId: string, path: string): Promise<Fold
 /** Deletes a folder that still holds what `fingerprint` was given for. */
 export function deleteFolder(libraryId: string, path: string, fingerprint: string): Promise<OkResponse> {
 	return post(libraryUrl(libraryId, '/folders/delete'), { path, fingerprint } satisfies DeleteFolderRequest);
+}
+
+/** What renaming or moving a model, helper or folder of a library would do. */
+export function previewRefactor(libraryId: string, payload: RefactorRequest): Promise<RefactorPreview> {
+	return post(libraryUrl(libraryId, '/refactor/preview'), payload);
+}
+
+/** Does what the preview with this fingerprint said, unless the files have changed since. */
+export function applyRefactor(libraryId: string, payload: ApplyRefactorRequest): Promise<RefactorResult> {
+	return post(libraryUrl(libraryId, '/refactor/apply'), payload);
+}
+
+export type DeletableKind = 'model' | 'helper';
+
+/** `target` is a model's ID, or a helper's path from the library's root. */
+export function getItemContents(libraryId: string, kind: DeletableKind, target: string): Promise<ItemContents> {
+	return get(libraryUrl(libraryId, `/items/contents?kind=${kind}&target=${encodeURIComponent(target)}`));
+}
+
+/** Moves a model or helper to the trash if it still has the files `fingerprint` was given for. */
+export function deleteItem(
+	libraryId: string,
+	kind: DeletableKind,
+	target: string,
+	fingerprint: string,
+): Promise<OkResponse> {
+	return post(libraryUrl(libraryId, '/items/delete'), { kind, target, fingerprint } satisfies DeleteItemRequest);
+}
+
+/** Copies a model (and its folder or sidecar presets) or a helper under a new name in the same folder. */
+export function copyItem(libraryId: string, payload: CopyItemRequest): Promise<CopyItemResponse> {
+	return post(libraryUrl(libraryId, '/items/copy'), payload);
 }

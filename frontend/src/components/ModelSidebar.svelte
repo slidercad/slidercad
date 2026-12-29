@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import type { MovableItem } from '../lib/explorerDrag';
 	import type { ExplorerRole } from '../lib/modelTree';
 	import { scrollOffset } from '../lib/scrollOffset';
 	import { readStored, writeStored } from '../lib/storage';
@@ -15,6 +16,10 @@
 	import NewFolderModal from './NewFolderModal.svelte';
 	import DeleteFolderModal from './DeleteFolderModal.svelte';
 	import ReadOnlyChangeNotice from './ReadOnlyChangeNotice.svelte';
+	import CopyItemModal, { type CopyableItem } from './CopyItemModal.svelte';
+	import DeleteItemModal from './DeleteItemModal.svelte';
+	import MoveItemModal from './MoveItemModal.svelte';
+	import RenameItemModal from './RenameItemModal.svelte';
 	import RenameModelModal from './RenameModelModal.svelte';
 	import DeletePresetModal from './DeletePresetModal.svelte';
 	import EditTagsModal from './EditTagsModal.svelte';
@@ -26,6 +31,7 @@
 	import LucideArrowDownWideNarrow from '~icons/lucide/arrow-down-wide-narrow';
 	import LucideBox from '~icons/lucide/box';
 	import LucideComponent from '~icons/lucide/component';
+	import LucideFileCode2 from '~icons/lucide/file-code-2';
 	import LucideFilePlus from '~icons/lucide/file-plus';
 	import LucideFolderPlus from '~icons/lucide/folder-plus';
 	import LucideListFilter from '~icons/lucide/list-filter';
@@ -60,6 +66,8 @@
 	/** Where the New Folder dialog makes its folder; closed while there is nowhere. */
 	let newFolderTarget = $state<{ libraryId: string; parent: string } | null>(null);
 	let renameModelTarget = $state<ModelInfo | null>(null);
+	let renameItemTarget = $state.raw<MovableItem | null>(null);
+	let copyItemTarget = $state.raw<CopyableItem | null>(null);
 	let editTagsTarget = $state<ModelInfo | null>(null);
 	let editTagsReadOnly = $derived(
 		Boolean(editTagsTarget && studio.readOnlyLibraryIds.has(editTagsTarget.library_id)),
@@ -97,15 +105,15 @@
 		if (!req) return;
 		void tick().then(() => {
 			if (!treeScrollEl) return;
-			const rows = treeScrollEl.querySelectorAll<HTMLElement>('button[data-model-id], button[data-folder-key]');
-			for (const row of rows) {
-				const sought =
-					'modelId' in req ? row.dataset.modelId === req.modelId : row.dataset.folderKey === req.folderKey;
-				if (sought) {
-					row.scrollIntoView({ block: 'nearest' });
-					break;
-				}
-			}
+			const [attribute, key] =
+				'modelId' in req
+					? ['data-model-id', req.modelId]
+					: 'folderKey' in req
+						? ['data-folder-key', req.folderKey]
+						: ['data-helper-key', req.helperKey];
+			treeScrollEl
+				.querySelector(`button[${attribute}="${CSS.escape(key)}"]`)
+				?.scrollIntoView({ block: 'nearest' });
 		});
 	});
 
@@ -158,6 +166,12 @@
 		studio.explorer.selectedRoles.length
 			+ (studio.explorer.filterUntagged ? 1 : studio.explorer.selectedTagSlugs.length),
 	);
+	// Dropping into the empty space below the tree lands in the last visible library's root.
+	let tailDropLibrary = $derived.by(() => {
+		const tree = studio.explorer.tree;
+		const last = tree[tree.length - 1];
+		return last?.kind === 'folder' && last.nodeType === 'library' && !last.error ? last : null;
+	});
 </script>
 
 <Pane pane="explorer" id="models-pane" bind:element={sidebarEl}>
@@ -212,7 +226,7 @@
 					placeholder={studio.config.libraries.length > 1
 						? 'Filter libraries, models, tags...'
 						: 'Filter models, tags, folders...'}
-					title="Search models, presets, and tags (Ctrl/Cmd+F · Supports tag:<name>, is:component, is:spec, is:model, is:preset)"
+					title="Search models, presets, and tags (Ctrl/Cmd+F · Supports tag:<name>, is:component, is:spec, is:model, is:preset, is:helper)"
 					class="input-bordered input min-w-0 flex-1 input-xs"
 				/>
 				<IconButton
@@ -283,9 +297,9 @@
 
 	{#if studio.hasLibraries && studio.explorer.filterDrawerOpen}
 		<div class="explorer-filter-drawer shrink-0" class:explorer-filter-drawer--resizable={hasTagContent}>
-			{#if studio.explorer.availableRoles.length > 1}
+			{#if studio.explorer.availableRoles.length > 1 || studio.explorer.hasHelpers}
 				<div class="explorer-filter-drawer__roles" role="group" aria-label="Filter by type">
-					{#each studio.explorer.availableRoles as role (role)}
+					{#each studio.explorer.availableRoles.length > 1 ? studio.explorer.availableRoles : [] as role (role)}
 						{@const meta = ROLE_META[role]}
 						{@const RoleIcon = meta.icon}
 						{@const active = studio.explorer.selectedRoles.includes(role)}
@@ -300,6 +314,19 @@
 							<span>{meta.label}</span>
 						</button>
 					{/each}
+					{#if studio.explorer.hasHelpers}
+						<button
+							type="button"
+							class="explorer-tag-chip"
+							class:explorer-tag-chip--active={studio.explorer.showHelpers}
+							aria-pressed={studio.explorer.showHelpers}
+							title="List helpers too: Python files for models to import"
+							onclick={() => studio.explorer.toggleShowHelpers()}
+						>
+							<LucideFileCode2 class="h-3 w-3 shrink-0" aria-hidden="true" />
+							<span>Show helpers</span>
+						</button>
+					{/if}
 				</div>
 			{/if}
 
@@ -400,7 +427,15 @@
 		</div>
 	{/if}
 
-	<div class="nav-pane__scroll flex-1" bind:this={treeScrollEl} {@attach scrollOffset}>
+	<div
+		class="nav-pane__scroll flex-1"
+		class:nav-pane__scroll--dragging={studio.explorer.drag !== null}
+		data-drop-folder-key={tailDropLibrary?.key}
+		data-drop-library-id={tailDropLibrary?.libraryId}
+		data-drop-rel-path={tailDropLibrary ? '' : undefined}
+		bind:this={treeScrollEl}
+		{@attach scrollOffset}
+	>
 		{#if !studio.hasLibraries}
 			<div class="nav-pane__notice nav-pane__notice--text">No model libraries configured yet.</div>
 		{:else if studio.modelsError}
@@ -427,10 +462,27 @@
 				{/if}
 			</div>
 		{:else}
-			<ModelTreeNodes nodes={studio.explorer.tree} onContextMenu={handleContextMenu} />
+			<ModelTreeNodes
+				nodes={studio.explorer.tree}
+				onContextMenu={handleContextMenu}
+				onRenameModel={(model) => (renameModelTarget = model)}
+				onRenameItem={(item) => (renameItemTarget = item)}
+			/>
 		{/if}
 	</div>
 </Pane>
+
+{#if studio.explorer.drag}
+	{@const { x, y } = studio.explorer.dragPoint}
+	<div
+		class="nav-tree__drag-pill"
+		class:nav-tree__drag-pill--nowhere={!studio.explorer.dropTarget}
+		style="left: {x}px; top: {y}px;"
+		aria-hidden="true"
+	>
+		{studio.explorer.drag.item.label}
+	</div>
+{/if}
 
 <ExplorerContextMenu
 	open={contextMenu.open}
@@ -441,6 +493,8 @@
 	onNewModel={openNewModel}
 	onNewFolder={(libraryId, parent) => (newFolderTarget = { libraryId, parent })}
 	onRenameModel={(model) => (renameModelTarget = model)}
+	onRenameItem={(item) => (renameItemTarget = item)}
+	onCopyItem={(item) => (copyItemTarget = item)}
 	onEditTags={(model) => (editTagsTarget = model)}
 />
 
@@ -453,6 +507,10 @@
 
 <NewFolderModal target={newFolderTarget} onClose={() => (newFolderTarget = null)} />
 <DeleteFolderModal />
+<DeleteItemModal />
+<MoveItemModal />
+<RenameItemModal target={renameItemTarget} onClose={() => (renameItemTarget = null)} />
+<CopyItemModal target={copyItemTarget} onClose={() => (copyItemTarget = null)} />
 
 <AgentPromptModal />
 <LibraryReadmeModal />

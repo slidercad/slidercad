@@ -28,13 +28,14 @@ from . import (
     dynamic,
     errors,
     export,
+    file_refactor,
     folder_imports,
     folders,
     library_isolation,
+    library_items,
     memory,
     model_loader,
     qualify_imports,
-    rename,
     schema,
     tessellate,
     update_defaults,
@@ -150,6 +151,8 @@ class WorkerState:
         self.library_errors: dict[str, str] = {}
         # Discovered models by id, rebuilt by every discover_models().
         self.models: dict[str, dict[str, Any]] = {}
+        # The Python files that are not models, for others to import: found by the same scans.
+        self.helpers: list[dict[str, Any]] = []
         # Imported model modules by id, and what each plain script passed to show().
         self.loaded_modules: dict[str, Any] = {}
         self._script_captures: dict[str, list[Any]] = {}
@@ -164,6 +167,7 @@ class WorkerState:
         # Per-file discovery results; see discovery.read_model_file.
         self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
         self._last_good_ast: dict[str, dict[str, Any]] = {}
+        self._helper_cache: dict[str, tuple[int, int, dict[str, str] | None]] = {}
         if libraries:
             self.configure(libraries)
 
@@ -216,12 +220,8 @@ class WorkerState:
             # only on /reload.
             self.libraries.refresh_manifests()
             self.models.clear()
+            self.helpers.clear()
             self.library_errors.clear()
-            if not self.libraries:
-                self._ast_cache.clear()
-                self._last_good_ast.clear()
-                return [], {}
-
             found: list[dict[str, Any]] = []
             seen_files: set[str] = set()
             for lib in self.libraries:
@@ -231,31 +231,31 @@ class WorkerState:
                     continue
 
                 lib_models: list[dict[str, Any]] = []
+                lib_helpers: list[dict[str, Any]] = []
                 for py_file in discovery.iter_model_files(root):
                     seen_files.add(str(py_file))
                     ast_info = discovery.read_model_file(py_file, self._ast_cache, self._last_good_ast)
                     if ast_info is None:
+                        source = discovery.read_helper_file(py_file, self._helper_cache)
+                        if source is not None:
+                            lib_helpers.append(
+                                discovery.build_helper_info(py_file, lib["id"], lib["name"], root, source)
+                            )
                         continue
                     meta = discovery.build_model_info(py_file, lib["id"], lib["name"], root, ast_info)
-
-                    # Guard against rare intra-library ID collision (e.g. foo/foo.py vs foo.py)
-                    base_id = meta["id"]
-                    unique_id = base_id
-                    suffix = 2
-                    while unique_id in self.models:
-                        unique_id = f"{base_id}_{suffix}"
-                        suffix += 1
-                    meta["id"] = unique_id
-                    self.models[unique_id] = meta
+                    meta["id"] = discovery.unique_id(meta["id"], self.models)
+                    self.models[meta["id"]] = meta
                     lib_models.append(meta)
 
                 lib_models.sort(key=discovery.explorer_sort_key)
                 found.extend(lib_models)
+                lib_helpers.sort(key=discovery.explorer_sort_key)
+                self.helpers.extend(lib_helpers)
 
-            for stale_key in [k for k in self._ast_cache if k not in seen_files]:
-                del self._ast_cache[stale_key]
-            for stale_key in [k for k in self._last_good_ast if k not in seen_files]:
-                del self._last_good_ast[stale_key]
+            cache: dict[str, Any]
+            for cache in (self._ast_cache, self._last_good_ast, self._helper_cache):
+                for stale_key in [k for k in cache if k not in seen_files]:
+                    del cache[stale_key]
 
             return found, dict(self.library_errors)
 
@@ -267,12 +267,14 @@ class WorkerState:
         """
         with self.lock:
             models, lib_errors = scan()
+            empty_folders = self.empty_folders()
             return {
                 "ok": True,
                 "models": models,
+                "helpers": list(self.helpers),
                 "library_errors": lib_errors,
                 "libraries": self.library_info(),
-                "empty_folders": self.empty_folders(),
+                "empty_folders": empty_folders,
             }
 
     def empty_folders(self) -> list[dict[str, Any]]:
@@ -342,6 +344,13 @@ class WorkerState:
                 "leftovers": [entry.path for entry in contents] if empty else [],
                 "fingerprint": folders.fingerprint(contents),
             }
+
+    def describe_item_delete(self, library_id: str, kind: str, target: str) -> dict[str, Any]:
+        """What deleting a model (`target` is its ID) or a helper (its path in the library) takes with it."""
+        with self.lock:
+            self.discover_models()
+            item = library_items.find(self.libraries, self.models.values(), self.helpers, library_id, kind, target)
+            return library_items.describe_delete(self.libraries, item)
 
     def library_info(self) -> dict[str, dict[str, Any]]:
         """Each library's library.json reading and its unmet `requires`, by library id.
@@ -551,54 +560,100 @@ class WorkerState:
                     return {"ok": True, "fields": {}, "error": str(exc)}
                 return {"ok": True, "fields": dynamic.evaluate(plan, root, spec_presets, model_id)}
 
+    def _plan_refactor(self, request: file_refactor.Request) -> file_refactor.Plan:
+        self.discover_models()
+        return file_refactor.plan(self.libraries, self.models.values(), self.helpers, request)
+
+    def _carry_out(self, plan: file_refactor.Plan) -> None:
+        try:
+            file_refactor.apply(plan)
+        finally:
+            # _ast_cache is keyed by (mtime_ns, size), so untouched libraries stay warm while
+            # discover_models drops moved/removed paths and re-parses rewritten files.
+            self._evict_project_modules()
+            self.discover_models()
+
+    def _model_at(self, path: Path) -> dict[str, Any] | None:
+        return next((meta for meta in self.models.values() if Path(meta["path"]) == path), None)
+
+    def preview_refactor(self, request: file_refactor.Request) -> dict[str, Any]:
+        """What renaming or moving a model, helper or folder would do (see file_refactor). Changes nothing."""
+        with self.lock:
+            return self._plan_refactor(request).preview()
+
+    def apply_refactor(self, request: file_refactor.Request, fingerprint: str) -> dict[str, Any]:
+        """Do what preview_refactor described, provided that everything is still as it was then."""
+        with self.lock:
+            plan = self._plan_refactor(request)
+            if plan.changed and not fingerprint:
+                raise errors.refused(400, "invalid_request", "The fingerprint of the preview is required")
+            if plan.changed and fingerprint != plan.fingerprint:
+                raise errors.refused(409, "refactor_changed", "The files have changed. Check the change again.")
+            if plan.changed:
+                self._carry_out(plan)
+            model = self._model_at(plan.relocate(plan.py_file)) if plan.py_file else None
+            return {
+                "ok": True,
+                "changed": plan.changed,
+                "moved_models": plan.moved_models,
+                "rewritten_files": [
+                    {key: ref[key] for key in ("library_id", "library_name", "path")} for ref in plan.rewrites
+                ],
+                "new_model_id": model["id"] if model else "",
+                "new_path": plan.target.relative_to(plan.target_lib["root"]).as_posix(),
+            }
+
+    def copy_item(
+        self,
+        library_id: str,
+        kind: str,
+        target: str,
+        new_name: str,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """Copy a model or helper beside the original with a new stem and optional display name."""
+        with self.lock:
+            self.discover_models()
+            dest_py = library_items.copy_item(
+                self.libraries, self.models.values(), self.helpers, library_id, kind, target, new_name, name
+            )
+            self._evict_project_modules()
+            self.discover_models()
+            lib = self.libraries.get(library_id)
+            assert lib is not None
+            model = self._model_at(dest_py) if kind == "model" else None
+            return {
+                "ok": True,
+                "new_model_id": model["id"] if model else "",
+                "new_path": dest_py.relative_to(lib["root"]).as_posix(),
+            }
+
     def rename_model(
         self,
         model_id: str,
         name: str | None = None,
         file_stem: str | None = None,
     ) -> dict[str, Any]:
-        """Rename a model's display name and/or file (see rename.apply), then rediscover it."""
+        """Rename a model's display name, its file, or both, along with the imports of it."""
         with self.lock:
-            meta = self.get_model_meta(model_id)
-            py_file = Path(meta["path"]).resolve()
-            lib_entry = self.libraries.get(meta.get("library_id", ""))
-            lib_root = lib_entry["root"].resolve() if isinstance(lib_entry, dict) else None
-
-            new_py_file = rename.apply(py_file, lib_root, meta["name"], name, file_stem)
-            if new_py_file is None:
-                return {
-                    "ok": True,
-                    "old_model_id": model_id,
-                    "model_id": model_id,
-                    "name": meta["name"],
-                    "rel_path": meta["rel_path"],
-                    "path": str(py_file),
-                    "changed": False,
-                }
-
-            self.evict_model(model_id)
-            self._ast_cache.clear()
-            self.models.clear()
-            self._render_cache.clear()
-            self.discover_models()
-
-            resolved_new = new_py_file.resolve()
-            new_meta: dict[str, Any] | None = None
-            for cand in self.models.values():
-                if Path(cand["path"]).resolve() == resolved_new:
-                    new_meta = cand
-                    break
-            if new_meta is None:
+            library_id = self.get_model_meta(model_id)["library_id"]
+            plan = self._plan_refactor(
+                file_refactor.Request("model", library_id, model_id, name=name, new_name=file_stem)
+            )
+            if plan.changed:
+                self._carry_out(plan)
+            assert plan.py_file is not None
+            meta = self._model_at(plan.relocate(plan.py_file))
+            if meta is None:
                 raise errors.HttpError(500, "Renamed model could not be re-discovered")
-
             return {
                 "ok": True,
                 "old_model_id": model_id,
-                "model_id": new_meta["id"],
-                "name": new_meta["name"],
-                "rel_path": new_meta["rel_path"],
-                "path": new_meta["path"],
-                "changed": True,
+                "model_id": meta["id"],
+                "name": meta["name"],
+                "rel_path": meta["rel_path"],
+                "path": meta["path"],
+                "changed": plan.changed,
             }
 
     def qualify_imports(self, path: str, source_library_id: str, moving: list[str]) -> dict[str, Any]:

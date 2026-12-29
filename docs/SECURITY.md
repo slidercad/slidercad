@@ -28,14 +28,14 @@ workstation:
       validation.
     - Desktop helper endpoints (`/api/desktop/open-editor`, `reveal-file`,
       `open-slicer`) validate symlink-resolved paths against configured library
-      roots and export directories and execute commands directly without a
-      shell. `filepath.EvalSymlinks` resolves POSIX symlinks but leaves a
-      Windows junction in place, so the resolved target is additionally rejected
-      when it is still a directory link; a path _through_ a junction already
-      fails to resolve. A junction planted inside a configured root therefore
-      cannot redirect these actions outside it. `open-editor` takes a folder
-      only when an editor command is set, so the system's default action never
-      runs on one.
+      roots, export directories, and SliderCAD's slicer cache directory, and
+      execute commands directly without a shell. `filepath.EvalSymlinks`
+      resolves POSIX symlinks but leaves a Windows junction in place, so the
+      resolved target is additionally rejected when it is still a directory
+      link; a path _through_ a junction already fails to resolve. A junction
+      planted inside a configured root therefore cannot redirect these actions
+      outside it. `open-editor` takes a folder only when an editor command is
+      set, so the system's default action never runs on one.
     - `POST /api/cli/install` (macOS, desktop-only) links `slidercad-cli` into
       `/usr/local/bin` with administrator rights that macOS asks for itself. It
       takes nothing from the request: the server derives the target from the
@@ -62,6 +62,20 @@ workstation:
       are refused, and where Windows would still delete for good what it cannot
       recycle, it first asks the user in its own dialog. `-tags server` builds
       have no trash and delete empty folders only.
+    - Models, helpers and folders are renamed and moved
+      (`/api/libraries/{id}/refactor/preview` and `/apply`, and
+      `/api/models/{id}/rename`) only within and between libraries that are not
+      read-only, never through a directory link, over an existing file, or in a
+      way that takes along another configured library. The change also edits the
+      imports of what moved, in Python files of any library that is not
+      read-only. `/apply` refuses unless everything still matches the preview it
+      was given, checks the syntax of every edited file before writing the
+      first, and puts all of them back if a step fails.
+    - A model or helper (`/api/libraries/{id}/items/delete`, desktop-only) is
+      deleted under the same rules as a folder that is not empty: only while its
+      files still match what the user was shown, and only by moving them to the
+      Trash. The worker names the files, and the server checks that each one is
+      inside the library and not reached through a link.
     - Scaffolding writes (demo library, new model,
       `/api/libraries/init-context`, workspace `AGENTS.md`) refuse to write
       through a directory link, rejecting POSIX symlinks and Windows junctions

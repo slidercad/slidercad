@@ -7,7 +7,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from slidercad_worker import discovery, folder_imports
+from slidercad_worker import folder_imports
 from slidercad_worker.state import WorkerState
 
 from . import evaluate, picks, presets, workspace
@@ -35,13 +35,6 @@ def _first_line(text: str | None) -> str:
     return (text or "").strip().partition("\n")[0].strip()
 
 
-def _parse(path: Path) -> ast.Module | None:
-    try:
-        return ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-    except (OSError, UnicodeDecodeError, SyntaxError):
-        return None
-
-
 def _model_item(meta: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": str(meta["id"]),
@@ -55,33 +48,16 @@ def _model_item(meta: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _is_helper_file(rel: Path) -> bool:
-    """Whether the file at `rel` in a library is an item of it when discovery does not take it for a model."""
-    if rel.name.startswith("_") or rel.name == "setup.py":
-        return False
-    return len(rel.parts) == 1 or rel.parts[0] not in discovery.ROOT_ONLY_SKIP_DIRS
-
-
-def _helper_id(rel: Path, library_id: str) -> str:
-    folders = rel.parts[:-1]
-    # <name>/<name>.py goes by its folder, as a model does.
-    if folders and folders[-1] == rel.stem:
-        folders = folders[:-1]
-    return "/".join([library_id, *folders, rel.stem])
-
-
-def _helper_item(path: Path, library_id: str, library_root: Path) -> dict[str, Any]:
-    rel = path.relative_to(library_root)
-    tree = _parse(path)
+def _helper_item(helper: Mapping[str, Any]) -> dict[str, Any]:
     return {
-        "id": _helper_id(rel, library_id),
+        "id": str(helper["id"]),
         "kind": "helper",
-        "name": discovery.humanize_name(path.stem),
-        "description": _first_line(ast.get_docstring(tree)) if tree else "",
-        "file": rel.as_posix(),
-        "path": str(path),
-        "library_id": library_id,
-        "error": "" if tree else "Not valid Python",
+        "name": str(helper["name"]),
+        "description": str(helper["description"]),
+        "file": str(helper["rel_path"]),
+        "path": str(helper["path"]),
+        "library_id": str(helper["library_id"]),
+        "error": "",
     }
 
 
@@ -90,16 +66,16 @@ def items_in(state: WorkerState, library: Mapping[str, Any], folder: Path | None
     library_id, root = str(library["id"]), Path(library["root"])
     folder = folder or root
     items: list[dict[str, Any]] = []
-    model_paths: set[Path] = set()
     for meta in state.models.values():
         path = Path(meta["path"])
         if meta["library_id"] == library_id and path.is_relative_to(folder):
-            model_paths.add(path)
             items.append(_model_item(meta))
     # A file that discovery does not take for a model is there for the others to import.
-    for path in discovery.iter_model_files(folder, library_root=root):
-        if path not in model_paths and _is_helper_file(path.relative_to(root)):
-            items.append(_helper_item(path, library_id, root))
+    items.extend(
+        _helper_item(helper)
+        for helper in state.helpers
+        if helper["library_id"] == library_id and Path(helper["path"]).is_relative_to(folder)
+    )
     order = [kind.key for kind in KINDS]
     return sorted(items, key=lambda item: (order.index(item["kind"]), item["id"].lower()))
 
@@ -150,15 +126,9 @@ def used_by(state: WorkerState, item: Mapping[str, Any]) -> list[str]:
     has_own_folder = path.stem == path.parent.name and path.parent != library_root
     found, _complete = folder_imports.importers(state.libraries, path.parent if has_own_folder else path)
 
-    model_ids = {(meta["library_id"], meta["rel_path"]): str(meta["id"]) for meta in state.models.values()}
-    ids: set[str] = set()
-    for importer in found:
-        library_id, rel_path = importer["library_id"], importer["path"]
-        if model_id := model_ids.get((library_id, rel_path)):
-            ids.add(model_id)
-        elif _is_helper_file(Path(rel_path)):
-            ids.add(_helper_id(Path(rel_path), library_id))
-    return sorted(ids)
+    ids = {(meta["library_id"], meta["rel_path"]): str(meta["id"]) for meta in (*state.models.values(), *state.helpers)}
+    importers = [(importer["library_id"], importer["path"]) for importer in found]
+    return sorted({ids[importer] for importer in importers if importer in ids})
 
 
 def _model_default(
@@ -282,9 +252,12 @@ def _links(
 
 def public_definitions(path: Path) -> list[dict[str, str]]:
     """The functions and classes a helper offers: signature and the first line of the docstring."""
-    tree = _parse(path)
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return []
     definitions: list[dict[str, str]] = []
-    for node in tree.body if tree else ():
+    for node in tree.body:
         if not isinstance(node, (ast.FunctionDef, ast.ClassDef)) or node.name.startswith("_"):
             continue
         signature = f"class {node.name}"

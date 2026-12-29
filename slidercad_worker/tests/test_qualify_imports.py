@@ -105,12 +105,11 @@ def test_a_file_that_moves_along_stays_plain(source_root: Path) -> None:
     assert rewrite(source_root, "from components import tab\n", moving) == "from components import tab\n"
 
 
-def test_importing_moving_and_staying_files_in_one_statement_is_refused(source_root: Path) -> None:
+def test_importing_moving_and_staying_files_in_one_statement_splits_it(source_root: Path) -> None:
     moving = {(source_root / "components" / "tab.py").resolve()}
-    model = source_root.parent / "model.py"
-    model.write_text("from components import tab, clip\n")
-    with pytest.raises(errors.HttpError):
-        qualify_imports.plan(model, source_root, NS, moving)
+    assert rewrite(source_root, "from components import tab, clip\n", moving) == (
+        "from components import tab\nfrom shop.components import clip\n"
+    )
 
 
 def test_a_library_name_the_environment_provides_is_not_qualified(source_root: Path) -> None:

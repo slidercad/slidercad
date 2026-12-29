@@ -1,12 +1,11 @@
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { expect, it, vi } from 'vitest';
+import { supportDialogs } from '../lib/testing/studio';
 import DialogShell from './DialogShell.svelte';
 
 // WebKit has no closedby, so DialogShell watches for a press outside itself.
 it('takes a press outside as Escape where the browser does not', async () => {
-	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-		this.open = true;
-	};
+	supportDialogs();
 	const onclose = vi.fn();
 	const oncancel = vi.fn();
 	const children = createRawSnippet(() => ({ render: () => '<p>Body</p>' }));

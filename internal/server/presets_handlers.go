@@ -207,9 +207,10 @@ func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, preferredPresetResponse{OK: true, PreferredKey: presets.PreferredKey(modelID, schema.Model.Dir)})
 }
 
-func nonNilStrings(s []string) []string {
+// nonNil gives an empty list for nil, which JSON would otherwise send as null.
+func nonNil[T any](s []T) []T {
 	if s == nil {
-		return []string{}
+		return []T{}
 	}
 	return s
 }
