@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Fixed
+
+- **SliderCAD no longer takes more and more memory as you work.** Every change to a slider left some of the last model behind, which could add up to a gigabyte in a long session. It is now freed as you go.
+
 ## [0.16.0] - 2026-12-28
 
 **Upgrading from 0.15.** Model files change in this release. Your settings, libraries and presets carry over, but a model, component or spec of your own needs a few names changed before its sliders come back. SliderCAD shows what to write above the parameters of each file, `slidercad-cli check <folder>` lists it for a whole library, and your AI agent can do it for you once its skill is up to date. In each file:

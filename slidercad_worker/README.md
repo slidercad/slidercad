@@ -46,6 +46,7 @@ runs in this one interpreter; it hands the actual work to the modules below.
 | `source_edit`        | Shared machinery for source edits: `SourceFile`, `apply_spans`, literal formatting, atomic writes.                                       |
 | `tessellate`         | Turning build results into the mesh payload the viewer draws.                                                                            |
 | `export`             | Writing STL / STEP / 3MF, quality presets, export file names.                                                                            |
+| `memory`             | Freeing build123d's shapes and OCCT's heap between builds.                                                                               |
 
 `library.json` itself, and which library meets a `requires` entry, are read by
 the SDK's `slidercad._manifest`, so the app, the CLI and standalone scripts

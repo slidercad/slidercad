@@ -31,6 +31,7 @@ from . import (
     folder_imports,
     folders,
     library_isolation,
+    memory,
     model_loader,
     qualify_imports,
     rename,
@@ -157,6 +158,8 @@ class WorkerState:
         self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
+        # Builds so far, which paces memory.reclaim_after_build().
+        self._build_count = 0
         self._render_cache = RenderCache()
         # Per-file discovery results; see discovery.read_model_file.
         self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
@@ -191,14 +194,7 @@ class WorkerState:
         self._dynamic_plans.clear()
         self.last_build.clear()
         self._render_cache.clear()
-        ocp_tess_mod = sys.modules.get("ocp_tessellate.tessellator")
-        if ocp_tess_mod is not None:
-            ocp_cache = getattr(ocp_tess_mod, "cache", None)
-            if ocp_cache is not None and hasattr(ocp_cache, "clear"):
-                try:
-                    ocp_cache.clear()
-                except Exception:
-                    pass
+        memory.reclaim_full()
         importlib.invalidate_caches()
 
     def reload_project(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -737,6 +733,8 @@ class WorkerState:
                 "meta": meta,
                 "export_filename": export_stem,
             }
+            self._build_count += 1
+            memory.reclaim_after_build(self._build_count)
             return meta, result, build_ms, export_stem
 
     def _assembled(self, model_id: str, params_dict: dict[str, Any]) -> tuple[Any, float, str]:
@@ -878,6 +876,7 @@ class WorkerState:
                     result, meta["name"], cache_prefix=cache_prefix
                 )
             tess_ms = (time.perf_counter() - t1) * 1000.0
+            preview_result = None  # drawn, so its shapes need not outlive this
             payload: dict[str, Any] = {
                 "ok": True,
                 "cached": False,
