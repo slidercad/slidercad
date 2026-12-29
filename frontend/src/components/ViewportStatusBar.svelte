@@ -5,6 +5,7 @@
 	import LucideCircleAlert from '~icons/lucide/circle-alert';
 	import LucideCode from '~icons/lucide/code';
 	import LucideDownload from '~icons/lucide/download';
+	import LucideExternalLink from '~icons/lucide/external-link';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
@@ -19,13 +20,6 @@
 
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
 	let hasModelError = $derived(studio.activeModelBroken);
-	let exportDisabled = $derived(
-		!studio.activeModel
-			|| !studio.activeModelRenderable
-			|| isBusy
-			|| hasModelError
-			|| studio.status.kind === 'error',
-	);
 	let revealLabel = $derived(revealActionLabel(studio.os));
 
 	let activeFilename = $derived.by(() => {
@@ -167,6 +161,9 @@
 				>
 					Cancel
 				</button>
+			{:else if studio.exporting}
+				<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
+				<span class="font-mono text-2xs whitespace-nowrap opacity-85">Exporting…</span>
 			{:else if studio.modelFailure}
 				<button
 					type="button"
@@ -183,30 +180,11 @@
 				</button>
 			{:else if studio.status.kind === 'message'}
 				<span
-					class="tone-text--success max-w-[min(18rem,32cqi)] truncate text-2xs font-medium select-text"
+					class="tone-text--success max-w-full truncate text-2xs font-medium select-text"
 					title={studio.status.message}
 				>
 					{studio.status.message}
 				</span>
-				{#if studio.lastExportPath && studio.hasDesktop}
-					<button
-						type="button"
-						class="btn h-6 min-h-0 shrink-0 border border-base-300 btn-ghost px-1.5 btn-xs"
-						title={revealLabel}
-						onclick={() => void studio.revealLastExport()}
-					>
-						Reveal
-					</button>
-					{#if !studio.lastExportIsDir}
-						<button
-							type="button"
-							class="btn h-6 min-h-0 shrink-0 border border-base-300 btn-ghost px-1.5 btn-xs"
-							onclick={() => void studio.openLastExportInSlicer()}
-						>
-							Open in Slicer
-						</button>
-					{/if}
-				{/if}
 			{:else if studio.status.kind === 'ok'}
 				<div class="path-text hidden min-w-0 items-center gap-1.5 select-text @[460px]:flex">
 					{#if studio.status.bbox}
@@ -246,15 +224,28 @@
 			{/if}
 		</div>
 
-		<!-- Right cluster: reference display menu & primary Export modal trigger -->
+		<!-- Right cluster: reference display menu, one-click slicer export & primary Export modal trigger -->
 		<div class="flex items-center gap-1.5 justify-self-end">
 			{#if studio.activeModelHasPreview && !hasModelError && !studio.activeLayout}
 				<ReferenceMenu />
 			{/if}
+			{#if studio.hasDesktop}
+				<button
+					type="button"
+					class="btn h-6 min-h-0 gap-1 border border-base-300 btn-ghost px-2 btn-xs"
+					disabled={!studio.canExport}
+					title="Open in slicer"
+					aria-label="Open in slicer"
+					onclick={() => void studio.exportToSlicer()}
+				>
+					<LucideExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+					<span class="hidden @[480px]:inline">Slicer</span>
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="btn h-6 min-h-0 gap-1 px-2.5 btn-primary btn-xs"
-				disabled={exportDisabled}
+				disabled={!studio.canExport}
 				title="Export model (Ctrl+E)"
 				aria-label="Export model"
 				onclick={() => (studio.exportModalOpen = true)}

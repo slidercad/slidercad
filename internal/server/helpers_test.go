@@ -163,6 +163,7 @@ func setIsolatedTestEnv(t *testing.T) string {
 	t.Setenv("USERPROFILE", base)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "xdg-config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "xdg-data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(base, "xdg-cache"))
 	t.Setenv("AppData", filepath.Join(base, "appdata"))
 	t.Setenv("LOCALAPPDATA", filepath.Join(base, "localappdata"))
 	return base

@@ -58,7 +58,7 @@
 
 	const titleId = $props.id();
 
-	const MIN_PANEL: Size = { w: 448, h: 320 };
+	const MIN_PANEL: Size = { w: 448, h: 192 };
 
 	let dialogEl: HTMLDialogElement | undefined = $state();
 	let panelEl: HTMLDivElement | undefined = $state();
@@ -361,7 +361,7 @@
 		bind:this={panelEl}
 		tabindex="-1"
 		class="flex flex-col rounded-box border border-base-300 bg-base-100 shadow-lg {width} max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] overflow-hidden outline-none {resizable
-			? 'min-h-[min(20rem,calc(100vh-2rem))] min-w-[min(28rem,calc(100vw-2rem))]'
+			? 'min-h-[min(12rem,calc(100vh-2rem))] min-w-[min(28rem,calc(100vw-2rem))]'
 			: ''}"
 		style:resize={resizable ? 'both' : undefined}
 	>

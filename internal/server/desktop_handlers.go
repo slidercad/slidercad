@@ -206,12 +206,15 @@ func splitCommandTokens(raw string) ([]string, error) {
 	return tokens, nil
 }
 
-// containmentRoots resolves the folders a desktop action may touch: the libraries, and the export
-// folder when includeExports is set. A folder that does not exist is left out.
+// containmentRoots resolves the folders a desktop action may touch: the libraries, plus the export
+// and slicer cache folders when includeExports is set. A folder that does not exist is left out.
 func containmentRoots(cfg config.Config, includeExports bool) []string {
 	folders := cfg.LibraryRoots()
 	if includeExports {
 		folders = append(folders, cfg.ExportDir)
+		if slicerDir, err := config.SlicerCacheDir(); err == nil && slicerDir != "" {
+			folders = append(folders, slicerDir)
+		}
 	}
 	var roots []string
 	for _, folder := range folders {

@@ -12,11 +12,14 @@ import {
 	clampReferenceOpacity,
 	DEFAULT_REFERENCE_EDGE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
+	extractReferenceParts,
 	isReferenceDisplayCustomized,
 	modelReferenceOpacities,
 	referenceOpacityRange,
 	uniformOpacities,
+	type ReferencePartInfo,
 } from './referenceDisplay';
+import { loadModelExportPrefs, qualityOptions, renameModelExportPrefs } from './exportPrefs';
 import { modelFailure } from './modelFailure';
 import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
@@ -193,6 +196,12 @@ export interface ItemDeletion {
 	target: string;
 	contents: ItemContents;
 }
+
+/** What to export straight to the slicer. What is left out is as the model was last exported. */
+export type DirectSlicerExportOptions = Omit<ExportOptions, 'direct' | 'separate_files'> & { format?: ExportFormat };
+
+/** An export to the slicer. The file stays where it is when the slicer does not open, and slicerError says why. */
+export type DirectSlicerExportResult = ExportResult & { openedInSlicer?: boolean; slicerError?: string };
 
 /** What the export dialog has to know of an export layout: its separate parts, and what to call the file. */
 export interface LayoutExportInfo {
@@ -385,7 +394,10 @@ export class StudioState {
 	defaultExportFilename = $state('');
 	exportFilename = $state('');
 	exportFilenameEdited = $state(false);
-	exportQuality = $state<ExportQuality>('standard');
+	/** The mesh quality for models that have none of their own yet, from the settings. */
+	defaultExportQuality = $derived<ExportQuality>(this.config.export_quality ?? 'standard');
+	/** The layout an export starts on. The assembled parts are seldom what is made, so they give way to the first. */
+	defaultExportLayout = $derived(this.activeLayout || (this.layouts[0]?.key ?? ''));
 	/** The last exported file, or the folder that one file per part went in. */
 	lastExportPath = $state('');
 	lastExportIsDir = $state(false);
@@ -535,25 +547,43 @@ export class StudioState {
 	rendering = $derived(this.buildStartedAt !== null);
 	exporting = $state(false);
 	hasMesh = $state(false);
-	/** The opacity the active model gives each reference part on screen, by part ID. */
-	private modelReferenceOpacities = $state<Record<string, number>>({});
-	referencePartIds = $derived(Object.keys(this.modelReferenceOpacities));
+	/** The reference parts on screen, as the active model has them. */
+	referenceParts = $state<ReferencePartInfo[]>([]);
+	referencePartIds = $derived(this.referenceParts.map(({ id }) => id));
 	observedHasPreview = $state(false);
 	showReference = $state(true);
-	/** Reference opacity picked in the Reference menu, by model. Kept only until the app closes. */
-	private referenceOpacityOverrides = $state<Record<string, number>>({});
-	private referenceOpacityOverride = $derived(this.referenceOpacityOverrides[this.activeModelId ?? ''] ?? null);
-	/** Lowest and highest reference opacity on screen; they differ when the model's parts do. */
-	referenceOpacity = $derived(
-		this.referenceOpacityOverride === null
-			? referenceOpacityRange(this.modelReferenceOpacities)
-			: { min: this.referenceOpacityOverride, max: this.referenceOpacityOverride },
+	/** Opacities picked in the Reference menu, by model: a model-wide override and/or per-part overrides. Kept only until the app closes. */
+	private referenceOpacityOverrides = $state<Record<string, { all?: number; parts: Record<string, number> }>>({});
+	private activeReferenceOverride = $derived(
+		this.referenceOpacityOverrides[this.activeModelId ?? ''] ?? { parts: {} },
 	);
+	/** Overridden opacities resolved for the reference parts currently on screen, by part ID. */
+	private activeReferenceOverrides = $derived.by<Record<string, number>>(() => {
+		const { all, parts } = this.activeReferenceOverride;
+		const resolved: Record<string, number> = {};
+		for (const id of this.referencePartIds) {
+			if (id in parts) resolved[id] = parts[id];
+			else if (all !== undefined) resolved[id] = all;
+		}
+		return resolved;
+	});
+	/** The opacity of each reference part on screen, by part ID. */
+	effectiveReferenceOpacities = $derived<Record<string, number>>(
+		Object.fromEntries(
+			this.referenceParts.map(({ id, defaultOpacity }) => [
+				id,
+				this.activeReferenceOverrides[id] ?? defaultOpacity,
+			]),
+		),
+	);
+	/** Lowest and highest reference opacity on screen; they differ when the parts do. */
+	referenceOpacity = $derived(referenceOpacityRange(this.effectiveReferenceOpacities));
 	showReferenceEdges = $state(DEFAULT_SHOW_REFERENCE_EDGES);
 	referenceEdgeOpacity = $state(DEFAULT_REFERENCE_EDGE_OPACITY);
 	referenceDisplayCustomized = $derived(
 		isReferenceDisplayCustomized(
-			this.referenceOpacityOverride !== null,
+			this.activeReferenceOverride.all !== undefined
+				|| this.referencePartIds.some((id) => id in this.activeReferenceOverride.parts),
 			this.showReferenceEdges,
 			this.referenceEdgeOpacity,
 		),
@@ -562,6 +592,8 @@ export class StudioState {
 		Boolean(this.activeModel?.has_preview) || this.observedHasPreview || this.referencePartIds.length > 0,
 	);
 	status = $state<StatusState>({ kind: 'idle' });
+	/** Whether the latest build of the active model failed; kept separate from `status` so side-action errors cannot hide it. */
+	private buildFailed = $state(false);
 
 	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
 	modelFailure = $derived(
@@ -572,6 +604,18 @@ export class StudioState {
 			modelLoadSummary: this.modelLoadSummary,
 			status: this.status,
 		}),
+	);
+
+	/** The active model can be exported now. A failed export or slicer says nothing about it, so it may try again. */
+	canExport = $derived(
+		this.activeModel !== null
+			&& this.activeModelRenderable
+			&& !this.activeModelBroken
+			&& !this.buildFailed
+			&& !this.rendering
+			&& !this.exporting
+			&& !this.modelLoading
+			&& (this.modelFailure === null || this.modelFailure.stage === 'action'),
 	);
 
 	private viewport: CadViewportController | null = null;
@@ -596,6 +640,8 @@ export class StudioState {
 	private inFlightRenderWithPreview: boolean | null = null;
 	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
+	private statusMessageTimer: ReturnType<typeof setTimeout> | null = null;
+	private statusBeforeMessage: StatusState | null = null;
 	private unsubscribeSSE: (() => void) | null = null;
 	private initialized = false;
 	private fileReloadInFlight: Promise<void> | null = null;
@@ -619,7 +665,7 @@ export class StudioState {
 		const { modelId, shapes, resetCamera } = this.pendingRender;
 		this.pendingRender = null;
 		this.hasMesh = true;
-		this.viewport.renderShapes(modelId, shapes, resetCamera, this.referencePartIds, this.referenceOpacityOverride);
+		this.viewport.renderShapes(modelId, shapes, resetCamera, this.referencePartIds, this.activeReferenceOverrides);
 	}
 
 	toggleShowReference(): void {
@@ -633,12 +679,24 @@ export class StudioState {
 		}
 	}
 
-	/** Overrides the opacity of all the active model's reference geometry. */
+	/** Overrides the opacity of all the active model's reference geometry, including parts added in later builds. */
 	setReferenceOpacity(opacity: number): void {
 		if (!this.activeModelId) return;
 		const clamped = clampReferenceOpacity(opacity);
-		this.referenceOpacityOverrides[this.activeModelId] = clamped;
+		this.referenceOpacityOverrides[this.activeModelId] = { all: clamped, parts: {} };
 		this.viewport?.setReferenceOpacities(uniformOpacities(this.referencePartIds, clamped));
+	}
+
+	/** Overrides the opacity of one of the active model's reference parts. */
+	setReferencePartOpacity(partId: string, opacity: number): void {
+		if (!this.activeModelId) return;
+		const clamped = clampReferenceOpacity(opacity);
+		const prev = this.activeReferenceOverride;
+		this.referenceOpacityOverrides[this.activeModelId] = {
+			...prev,
+			parts: { ...prev.parts, [partId]: clamped },
+		};
+		this.viewport?.setReferenceOpacities({ [partId]: clamped });
 	}
 
 	toggleShowReferenceEdges(): void {
@@ -654,7 +712,7 @@ export class StudioState {
 
 	resetReferenceDisplay(): void {
 		delete this.referenceOpacityOverrides[this.activeModelId ?? ''];
-		this.viewport?.setReferenceOpacities(this.modelReferenceOpacities);
+		this.viewport?.setReferenceOpacities(modelReferenceOpacities(this.referenceParts));
 		this.setReferenceEdgeOpacity(DEFAULT_REFERENCE_EDGE_OPACITY);
 		if (this.showReferenceEdges !== DEFAULT_SHOW_REFERENCE_EDGES) {
 			this.toggleShowReferenceEdges();
@@ -1060,6 +1118,7 @@ export class StudioState {
 			clearTimeout(this.reloadBadgeTimer);
 			this.reloadBadgeTimer = null;
 		}
+		this.clearStatusMessageTimer();
 		this.unsubscribeSSE?.();
 		this.unsubscribeSSE = null;
 		this.initialized = false;
@@ -1126,11 +1185,6 @@ export class StudioState {
 		this.exportFilenameEdited = false;
 	}
 
-	setExportQuality(quality: ExportQuality): void {
-		this.exportQuality = quality;
-		this.config = { ...this.config, export_quality: quality };
-	}
-
 	async loadConfig(): Promise<void> {
 		try {
 			const resp = await api.getConfig();
@@ -1139,7 +1193,6 @@ export class StudioState {
 			if (resp.config_error) {
 				this.configProblem = { error: resp.config_error, backupPath: resp.corrupt_backup_path ?? '' };
 			}
-			this.exportQuality = resp.config.export_quality ?? 'standard';
 			if (resp.config.theme) {
 				this.applyThemeDom(resp.config.theme);
 			}
@@ -1228,6 +1281,7 @@ export class StudioState {
 		this.setLastExport('');
 		this.nameExport('');
 		this.lastRendered = null;
+		this.clearStatusMessageTimer();
 		this.status = { kind: 'idle' };
 		this.clearModel(null);
 	}
@@ -1243,6 +1297,7 @@ export class StudioState {
 		this.presets = [];
 		this.preferredKey = '';
 		this.observedHasPreview = false;
+		this.buildFailed = false;
 		this.clearGeometry();
 		this.setModelLoadFailure(failure);
 	}
@@ -1271,7 +1326,7 @@ export class StudioState {
 	/** Takes the model out of the 3D view, and forgets a build that waits for the view to be there. */
 	private clearGeometry(): void {
 		this.hasMesh = false;
-		this.modelReferenceOpacities = {};
+		this.referenceParts = [];
 		this.renderParts = [];
 		this.pendingRender = null;
 		this.viewport?.clear();
@@ -1286,7 +1341,6 @@ export class StudioState {
 	async applySavedConfig(resp: ConfigResponse): Promise<void> {
 		const before = this.config.libraries;
 		this.takeConfig(resp);
-		if (resp.config.export_quality) this.exportQuality = resp.config.export_quality;
 
 		const { libraries } = this.config;
 		const pathOf = (id: string) => libraries.find((library) => library.id === id)?.path;
@@ -1386,7 +1440,7 @@ export class StudioState {
 			this.closeModelModals();
 			this.clearHistory();
 			this.nullableGroupMemory.clear();
-			this.modelReferenceOpacities = {};
+			this.referenceParts = [];
 			this.observedHasPreview = false;
 			this.setLayouts([]);
 			this.renderParts = [];
@@ -1395,6 +1449,7 @@ export class StudioState {
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
+		this.buildFailed = false;
 		this.setModelLoadFailure();
 		this.setLastExport('');
 		this.nameExport('');
@@ -1714,6 +1769,7 @@ export class StudioState {
 		if (!this.activeModelRenderable) {
 			this.abandonBuild();
 			this.hasMesh = false;
+			this.buildFailed = false;
 			this.pendingRender = null;
 			this.lastRendered = null;
 			this.viewport?.clear();
@@ -1785,7 +1841,7 @@ export class StudioState {
 		this.renderParts = this.keepLayoutExportInfo(buildKey, build).parts;
 
 		const referenceIds = build.reference_part_ids ?? [];
-		this.modelReferenceOpacities = modelReferenceOpacities(build.shapes, referenceIds);
+		this.referenceParts = extractReferenceParts(build.shapes, referenceIds);
 		if (build.has_preview || referenceIds.length > 0) this.observedHasPreview = true;
 
 		if (build.shapes) {
@@ -1793,6 +1849,7 @@ export class StudioState {
 			this.renderPending();
 		}
 
+		this.buildFailed = false;
 		this.status = {
 			kind: 'ok',
 			buildKey,
@@ -1807,6 +1864,7 @@ export class StudioState {
 
 	private showBuildFailure(failure: Failure, buildKey: string): void {
 		this.lastRendered = null;
+		this.buildFailed = true;
 		this.clearGeometry();
 		this.status = { kind: 'error', ...failure, buildKey };
 	}
@@ -2161,45 +2219,129 @@ export class StudioState {
 		return resp;
 	}
 
+	/** Whether `modelId` is still open and no newer build has started since `renderSeq`. */
+	private exportStillCurrent(modelId: string, renderSeq: number): boolean {
+		return this.isCurrentModel(modelId) && this.latestRenderSeq === renderSeq;
+	}
+
 	async exportActiveModel(format: ExportFormat, options: ExportOptions = {}): Promise<ExportResult> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			return { ok: false, error: 'No active model selected' };
 		}
+		const renderSeq = this.latestRenderSeq;
 		this.exporting = true;
 		try {
 			const resp = await api.exportModel(modelId, this.params, format, this.hasDesktop, {
 				...options,
-				quality: options.quality ?? this.exportQuality,
+				quality: options.quality ?? this.defaultExportQuality,
 				filename: options.filename ?? (this.exportFilename.trim() || undefined),
 			});
-			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'));
+			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'), modelId, renderSeq);
 			if (resp.cancelled) return resp;
+			if (!this.isCurrentModel(modelId)) return resp;
 			if (resp.output_dir) {
 				this.setLastExport(resp.output_dir, true);
-				const count = resp.files?.length ?? 0;
-				const folder = pathBasename(resp.output_dir) || resp.output_dir;
-				this.status = {
-					kind: 'message',
-					message: `Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`,
-				};
+				if (this.exportStillCurrent(modelId, renderSeq)) {
+					const count = resp.files?.length ?? 0;
+					const folder = pathBasename(resp.output_dir) || resp.output_dir;
+					this.flashStatusMessage(`Exported ${count} ${count === 1 ? 'file' : 'files'} to ${folder}`);
+				}
 				return resp;
 			}
 			this.setLastExport((this.hasDesktop && resp.path) || '');
-			const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
-			const kb = Math.ceil((resp.size ?? 0) / 1024);
-			this.status = { kind: 'message', message: `Exported ${name} (${kb} KB)` };
+			if (this.exportStillCurrent(modelId, renderSeq)) {
+				const name = pathBasename(resp.path ?? '') || `${modelId}.${format}`;
+				const kb = Math.ceil((resp.size ?? 0) / 1024);
+				this.flashStatusMessage(`Exported ${name} (${kb} KB)`);
+			}
 			return resp;
 		} catch (err) {
-			return this.showExportFailure(failureOf(err));
+			return this.showExportFailure(failureOf(err), modelId, renderSeq);
 		} finally {
 			this.exporting = false;
 		}
 	}
 
-	private showExportFailure(failure: Failure): ExportResult {
-		this.setLastExport('');
-		this.status = { kind: 'error', action: 'Export failed', ...failure };
+	/**
+	 * Writes one temporary file to the slicer cache and opens it in the slicer. On its own it takes the format and
+	 * quality the model was last exported with, and the layout and name an export would start from.
+	 */
+	async exportToSlicer(overrides: DirectSlicerExportOptions = {}): Promise<DirectSlicerExportResult> {
+		const modelId = this.activeModelId;
+		if (!this.hasDesktop || !modelId) {
+			return { ok: false, error: 'Direct slicer export is only available in the desktop app.' };
+		}
+		const renderSeq = this.latestRenderSeq;
+		const prefs = loadModelExportPrefs(modelId, this.defaultExportQuality);
+		const {
+			format = prefs.format,
+			quality = prefs.quality,
+			linear_deflection: linearDeflection = prefs.linearDeflection,
+			angular_deflection: angularDeflection = prefs.angularDeflection,
+			...options
+		} = overrides;
+		const layout = options.layout ?? this.defaultExportLayout;
+		// Left out, the name is the one the model gives this layout. The one in hand is for what is on screen.
+		const typedName = this.exportFilenameEdited && layout === this.activeLayout ? this.exportFilename.trim() : '';
+		this.exporting = true;
+		try {
+			const resp = await api.exportModel(modelId, this.params, format, true, {
+				...options,
+				...qualityOptions({ format, quality, linearDeflection, angularDeflection }),
+				layout: layout || undefined,
+				filename: options.filename ?? (typedName || undefined),
+				direct: true,
+			});
+			if (!resp.ok || !resp.path) {
+				return this.showExportFailure(failureIn(resp, 'Export failed'), modelId, renderSeq);
+			}
+			const { path, size } = resp;
+			if (this.isCurrentModel(modelId)) this.setLastExport(path);
+			const slicerError = await this.openInSlicer(path, "Exported, but couldn't open slicer", modelId, renderSeq);
+			return slicerError
+				? { ok: true, path, size, openedInSlicer: false, slicerError }
+				: { ok: true, path, size, openedInSlicer: true };
+		} catch (err) {
+			return this.showExportFailure(failureOf(err), modelId, renderSeq);
+		} finally {
+			this.exporting = false;
+		}
+	}
+
+	/**
+	 * Opens an exported file in the slicer. The status bar says so, or why not, as `failedAction`. Returns what went
+	 * wrong, '' when nothing did.
+	 */
+	private async openInSlicer(
+		path: string,
+		failedAction: string,
+		modelId: string,
+		renderSeq: number,
+	): Promise<string> {
+		try {
+			throwIfRefused(await api.openInSlicer(path), 'Failed to open in slicer');
+			if (this.exportStillCurrent(modelId, renderSeq)) {
+				this.flashStatusMessage(`Opened ${pathBasename(path)} in slicer`);
+			}
+			return '';
+		} catch (err) {
+			let error = errorMessage(err);
+			if (!this.config.slicer_command?.trim()) {
+				error += "\nSet Slicer Command in Settings → General to your slicer's program.";
+			}
+			if (this.exportStillCurrent(modelId, renderSeq)) {
+				this.status = { kind: 'error', action: failedAction, error };
+			}
+			return error;
+		}
+	}
+
+	private showExportFailure(failure: Failure, modelId: string, renderSeq: number): ExportResult {
+		if (this.isCurrentModel(modelId)) this.setLastExport('');
+		if (this.exportStillCurrent(modelId, renderSeq)) {
+			this.status = { kind: 'error', action: 'Export failed', ...failure };
+		}
 		return { ok: false, ...failure };
 	}
 
@@ -2361,6 +2503,9 @@ export class StudioState {
 	private followModels(newIds: ReadonlyMap<string, string>): void {
 		const follow = (id: string) => newIds.get(id) ?? id;
 		this.navigation.renameModels(follow);
+		for (const [oldId, newId] of newIds) {
+			if (oldId !== newId) renameModelExportPrefs(oldId, newId);
+		}
 		if (this.readmeModelId) this.readmeModelId = follow(this.readmeModelId);
 		const unsaved = [...this.paramMemory];
 		this.paramMemory.clear();
@@ -2408,13 +2553,39 @@ export class StudioState {
 		);
 	}
 
-	async openLastExportInSlicer(): Promise<void> {
-		if (!this.hasDesktop || !this.lastExportPath || this.lastExportIsDir) return;
-		await this.reportFailure(
-			"Couldn't open the slicer",
-			api.openInSlicer(this.lastExportPath),
-			'Failed to open in slicer',
-		);
+	/** Returns what went wrong, '' when nothing did. */
+	async openLastExportInSlicer(): Promise<string> {
+		const modelId = this.activeModelId;
+		if (!this.hasDesktop || !modelId || !this.lastExportPath || this.lastExportIsDir) return '';
+		return this.openInSlicer(this.lastExportPath, "Couldn't open the slicer", modelId, this.latestRenderSeq);
+	}
+
+	private clearStatusMessageTimer(): void {
+		if (this.statusMessageTimer) {
+			clearTimeout(this.statusMessageTimer);
+			this.statusMessageTimer = null;
+		}
+		this.statusBeforeMessage = null;
+	}
+
+	/** Shows a brief status message, then restores the previous build status (dimensions and timing). */
+	private flashStatusMessage(message: string): void {
+		const previous = this.status.kind === 'message' ? this.statusBeforeMessage : this.status;
+		if (this.statusMessageTimer) clearTimeout(this.statusMessageTimer);
+		this.statusBeforeMessage = previous;
+		this.status = { kind: 'message', message };
+		// Read back through $state so the identity check compares the same proxy reference.
+		const shown = this.status;
+		const modelId = this.activeModelId;
+		const renderSeq = this.latestRenderSeq;
+		this.statusMessageTimer = setTimeout(() => {
+			this.statusMessageTimer = null;
+			const restore = this.statusBeforeMessage;
+			this.statusBeforeMessage = null;
+			if (this.status === shown && this.activeModelId === modelId && this.latestRenderSeq === renderSeq) {
+				this.status = restore ?? { kind: 'idle' };
+			}
+		}, 4000);
 	}
 
 	private flashReloadBadge(): void {
@@ -2467,11 +2638,13 @@ export class StudioState {
 			const resp = await api.getModel(modelId);
 			if (!this.isCurrentModel(modelId)) return;
 			if (!resp.ok || !resp.model) {
+				this.buildFailed = true;
 				this.status = { kind: 'error', ...failureIn(resp, 'Failed to reload model schema') };
 				return;
 			}
 			if (resp.model.parse_error) {
 				this.activeModel = resp.model;
+				this.buildFailed = true;
 				this.status = { kind: 'error', ...failureIn(resp, resp.model.parse_error) };
 				return;
 			}
@@ -2503,7 +2676,10 @@ export class StudioState {
 
 			await this.triggerRender(false, true);
 		} catch (err) {
-			if (this.isCurrentModel(modelId)) this.status = { kind: 'error', ...failureOf(err) };
+			if (this.isCurrentModel(modelId)) {
+				this.buildFailed = true;
+				this.status = { kind: 'error', ...failureOf(err) };
+			}
 		}
 	}
 
