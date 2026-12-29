@@ -125,6 +125,28 @@ workstation:
       otherwise the Enter could approve something the agent was asking.
     - Programs in the terminal cannot write to the clipboard, and a link in it
       opens only when clicked, and only if it is `https`.
+- **Terminal Pane (desktop only):** The pane runs the user's own shell, with the
+  user's permissions and no limits added, as any terminal does.
+    - Nothing starts by itself. There is one shell at a time, and it starts only
+      when the user opens the pane or starts it there, never because SliderCAD
+      started. The login shell that is asked for its `PATH` runs at the first
+      start, not before.
+    - It uses a Wails stream of its own (`terminal`), never the HTTP API, and
+      `-tags server` builds do not contain the code.
+    - SliderCAD chooses the shell: `$SHELL` on Linux and macOS, or one the
+      system comes with if that is not a program; PowerShell on Windows, or the
+      Command Prompt without it. The page can name a configured library by its
+      ID to start in, and SliderCAD looks up the folder. Without one it starts
+      in the first library whose folder exists, or else the home folder. The
+      page cannot send a command to run, an argument or a path; after that it
+      passes on what the user types.
+    - Stopping the shell, starting another or quitting SliderCAD ends the shell
+      and the jobs in its terminal, including those that ignore being asked. As
+      in any terminal, a program that detached itself into a session of its own
+      keeps running on Linux and macOS.
+    - As in the AI Agent pane, programs cannot write to the clipboard, and a
+      link opens only when clicked, and only if it is `https`.
+    - **Ask** never writes to this pane.
 - **Outbound Update Checks:** Besides downloads the user starts (the starter
   library, `uv`, Python packages), the desktop app asks `api.github.com` for the
   latest SliderCAD release, and for the latest commit of each library downloaded
@@ -228,6 +250,8 @@ do.
   separate program with its own account, and what you ask it goes to its maker
   under their terms. SliderCAD keeps the latest part of what it prints in memory
   to show it, and saves none of it.
+- **Your terminal is your own.** What the shell in the Terminal pane prints is
+  kept the same way: the latest part, in memory only, never saved or logged.
 - **No telemetry.** SliderCAD has no server. It sends no usage data, crash
   reports, or diagnostics anywhere. Its own network traffic is all listed under
   _Outbound Update Checks_ above: GitHub, and the Python and packages that `uv`
@@ -245,8 +269,8 @@ do.
       setting up Python printed, and what the Python worker prints, which
       includes what your models print or raise.
     - **What is not:** SliderCAD does not write your model source, parameter
-      values, requests or your AI agent's output there, though a traceback or a
-      message from your model can quote them.
+      values, requests, or the output of your AI agent or terminal there, though
+      a traceback or a message from your model can quote them.
     - **Sharing:** nothing is ever sent. **Settings → Help → Save Diagnostics…**
       shows one text file made of your settings (`config.json`), your Python and
       CAD package versions and the latest logs, with your home folder written as

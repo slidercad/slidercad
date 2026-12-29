@@ -120,14 +120,18 @@ func New(opts Options) *application.App {
 	if wd, ok := opts.Dialogs.(*wailsDialogs); ok {
 		wd.app = app
 	}
-	connectAgentPane(app, agent.NewManager(opts.Config))
+	connectPane(app, "agent", agent.NewManager(opts.Config))
+	connectPane(app, "terminal", agent.NewTerminalManager(opts.Config))
 	return app
 }
 
-// connectAgentPane gives the page the user's AI agent over a Wails stream. That stays inside the
-// webview: unlike the HTTP API, no browser or other program can reach it, in any build.
-func connectAgentPane(app *application.App, manager *agent.Manager) {
-	app.HandleStream("agent", func(conn *application.StreamConn) {
+// connectPane gives the page the program of a pane, the user's AI agent or shell, over a Wails stream. That
+// stays inside the webview: unlike the HTTP API, no browser or other program can reach it, in any build.
+func connectPane(app *application.App, stream string, manager interface {
+	Serve(agent.Conn)
+	Close()
+}) {
+	app.HandleStream(stream, func(conn *application.StreamConn) {
 		defer conn.Close()
 		manager.Serve(conn)
 	})
@@ -148,7 +152,7 @@ func AttachWindow(app *application.App, srv *server.Server) {
 		URL:              "/",
 		Mac: application.MacWindow{
 			TitleBar:                application.MacTitleBarHiddenInset,
-			InvisibleTitleBarHeight: 40,
+			InvisibleTitleBarHeight: 36,
 		},
 		Windows: application.WindowsWindow{
 			NonClientRegionSupport: true,

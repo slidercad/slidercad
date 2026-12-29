@@ -1,9 +1,10 @@
 // Package agent runs the user's own AI coding agent in a terminal for the AI Agent pane. The agent is
 // the one already installed, with its own sign-in, settings and history: SliderCAD finds it, starts
-// it in a library's folder, and passes what it prints and what the user types back and forth.
+// it in a library's folder, and passes what it prints and what the user types back and forth. The
+// Terminal pane runs the user's shell the same way.
 //
 // A session can run anything the user can, so nothing here is reachable over HTTP. The desktop shell
-// connects the pane through the webview, and server builds do not compile this package at all.
+// connects the panes through the webview, and server builds do not compile this package at all.
 package agent
 
 import (
@@ -48,18 +49,25 @@ type installed struct {
 func findAgents(folders []string) []installed {
 	var found []installed
 	for _, agent := range known {
-		for _, folder := range folders {
-			if !filepath.IsAbs(folder) {
-				continue
-			}
-			// With a full path LookPath only checks the file, adding .exe or .cmd on Windows.
-			if path, err := exec.LookPath(filepath.Join(folder, agent.command)); err == nil && !isInstaller(path) {
-				found = append(found, installed{Agent: agent, path: path})
-				break
-			}
+		if path := findProgram(folders, agent.command); path != "" {
+			found = append(found, installed{Agent: agent, path: path})
 		}
 	}
 	return found
+}
+
+// findProgram returns the program of that name in the first folder that has it, in full, or "".
+func findProgram(folders []string, name string) string {
+	for _, folder := range folders {
+		if !filepath.IsAbs(folder) {
+			continue
+		}
+		// With a full path LookPath only checks the file, adding .exe or .cmd on Windows.
+		if path, err := exec.LookPath(filepath.Join(folder, name)); err == nil && !isInstaller(path) {
+			return path
+		}
+	}
+	return ""
 }
 
 // isInstaller reports whether a program only offers to install the agent it is named after. VS Code puts

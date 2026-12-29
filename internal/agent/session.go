@@ -14,10 +14,10 @@ import (
 
 const (
 	readSize = 32 << 10
-	// stopGrace is how long an agent has to save its work after it is asked to end.
+	// stopGrace is how long a program has to save its work after it is asked to end.
 	stopGrace = 2 * time.Second
-	// The last output can arrive just after the agent exits. It is all here once none has come for
-	// drainQuiet, and what comes after drainLimit is from something else the agent left running.
+	// The last output can arrive just after the program exits. It is all here once none has come for
+	// drainQuiet, and what comes after drainLimit is from something else the program left running.
 	drainQuiet = 60 * time.Millisecond
 	drainLimit = time.Second
 )
@@ -33,18 +33,18 @@ func (s size) clamped() size {
 	return size{Cols: min(max(s.Cols, 20), 1000), Rows: min(max(s.Rows, 5), 1000)}
 }
 
-// session is one agent running in a terminal of its own.
+// session is one program, an agent or the user's shell, running in a terminal of its own.
 type session struct {
 	pty  xpty.Pty
 	cmd  *exec.Cmd
 	tree *proctree.Tree
-	// lastOutput is when the agent last printed something, in Unix nanoseconds.
+	// lastOutput is when the program last printed something, in Unix nanoseconds.
 	lastOutput atomic.Int64
-	// exited closes once the agent and what it started have ended. Its last output may still be on its way.
+	// exited closes once the program and what it started have ended. Its last output may still be on its way.
 	exited chan struct{}
 	// inputDone and outputDone close once the terminal is no longer written to, and no longer read.
 	inputDone, outputDone chan struct{}
-	// done closes once the agent has exited and all it printed was passed on.
+	// done closes once the program has exited and all it printed was passed on.
 	done     chan struct{}
 	exitCode int
 	// stopped is set when SliderCAD ended it.
@@ -52,9 +52,9 @@ type session struct {
 
 	// mu guards what follows, and keeps the terminal from closing during a resize.
 	mu sync.Mutex
-	// changed is signalled when there is input, and when the agent has exited.
+	// changed is signalled when there is input, and when the program has exited.
 	changed *sync.Cond
-	// input is what the user typed that the agent has not been given yet.
+	// input is what the user typed that the program has not been given yet.
 	input []byte
 	// closing is set before the terminal closes. On Windows a closed one must not be used again.
 	closing bool
@@ -104,7 +104,7 @@ func (s *session) read(output func([]byte)) {
 	}
 }
 
-// wait closes the terminal once the agent has exited. Its output does not end by itself: SliderCAD holds
+// wait closes the terminal once the program has exited. Its output does not end by itself: SliderCAD holds
 // the terminal open too.
 func (s *session) wait() {
 	_ = xpty.WaitProcess(context.Background(), s.cmd)
@@ -125,7 +125,7 @@ func (s *session) wait() {
 		}
 		time.Sleep(drainQuiet / 4)
 	}
-	// Something that got away from the agent may hold the terminal open. Closing it ends a write that is
+	// Something that got away from the program may hold the terminal open. Closing it ends a write that is
 	// stuck, and usually a read.
 	waitAtMost(drainLimit, s.inputDone)
 	_ = s.pty.Close()
@@ -140,7 +140,7 @@ func waitAtMost(limit time.Duration, done <-chan struct{}) {
 	}
 }
 
-// write takes what the user typed, for passInput. It does not wait for the agent to read it.
+// write takes what the user typed, for passInput. It does not wait for the program to read it.
 func (s *session) write(input []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,7 +148,7 @@ func (s *session) write(input []byte) {
 	s.changed.Signal()
 }
 
-// passInput gives the agent what the user typed, until it exits.
+// passInput gives the program what the user typed, until it exits.
 func (s *session) passInput() {
 	defer close(s.inputDone)
 	for {
@@ -162,7 +162,7 @@ func (s *session) passInput() {
 		if closing {
 			return
 		}
-		// It fails only once the agent has gone, which the page is told of anyway.
+		// It fails only once the program has gone, which the page is told of anyway.
 		_, _ = s.pty.Write(input)
 	}
 }
@@ -176,7 +176,7 @@ func (s *session) resize(dimensions size) {
 	}
 }
 
-// hasExited reports whether the agent has ended. Its last output may still be on its way.
+// hasExited reports whether the program has ended. Its last output may still be on its way.
 func (s *session) hasExited() bool {
 	select {
 	case <-s.exited:
@@ -186,7 +186,7 @@ func (s *session) hasExited() bool {
 	}
 }
 
-// stop ends the agent and everything it started, and returns when they have gone.
+// stop ends the program and everything it started, and returns when they have gone.
 func (s *session) stop() {
 	if !s.hasExited() {
 		s.stopped.Store(true)
