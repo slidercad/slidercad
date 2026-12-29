@@ -72,7 +72,7 @@ describe('StudioState', () => {
 
 		state.attachViewport(fakeViewport);
 		expect(state.hasMesh).toBe(true);
-		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], null);
+		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], {});
 	});
 
 	it('clears viewport and resets hasMesh on clearActiveModel and selectModel failure', async () => {
@@ -1145,23 +1145,24 @@ describe('StudioState agent skill update badge', () => {
 		const ids = ['/lug/Bar', '/lug/Magnet'];
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes, reference_part_ids: ids });
 		await state.selectModel('lib/lug');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, null);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, {});
 		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 1 });
 
 		state.setReferenceOpacity(0.15);
 		expect(state.referenceOpacity).toEqual({ min: 0.15, max: 0.15 });
-		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Bar': 0.15, '/lug/Magnet': 0.15 });
+		const uniform = { '/lug/Bar': 0.15, '/lug/Magnet': 0.15 };
+		expect(setReferenceOpacities).toHaveBeenLastCalledWith(uniform);
 
 		// A rebuild keeps the override, another model does not get it, and coming back finds it again
 		await state.triggerRender(false, true);
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, 0.15);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, uniform);
 		const other = { ...makeModel('lib/other'), has_preview: true };
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(other, 20));
 		await state.selectModel('lib/other');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, null);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, {});
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
 		await state.selectModel('lib/lug');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, 0.15);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, uniform);
 
 		state.setReferenceEdgeOpacity(0.1);
 		expect(state.referenceEdgeOpacity).toBe(0.1);
@@ -1175,6 +1176,17 @@ describe('StudioState agent skill update badge', () => {
 		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Bar': 0.25, '/lug/Magnet': 1 });
 		expect(setReferenceEdgeOpacity).toHaveBeenLastCalledWith(ids, 0.2);
 		expect(setReferenceEdges).toHaveBeenLastCalledWith(ids, true);
+
+		// One part on its own, on top of the model's opacity for the others
+		state.setReferencePartOpacity('/lug/Magnet', 0.601);
+		expect(setReferenceOpacities).toHaveBeenLastCalledWith({ '/lug/Magnet': 0.6 });
+		expect(state.effectiveReferenceOpacities).toEqual({ '/lug/Bar': 0.25, '/lug/Magnet': 0.6 });
+		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 0.6 });
+		expect(state.referenceDisplayCustomized).toBe(true);
+		await state.triggerRender(false, true);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, { '/lug/Magnet': 0.6 });
+		state.resetReferenceDisplay();
+		expect(state.referenceDisplayCustomized).toBe(false);
 	});
 });
 

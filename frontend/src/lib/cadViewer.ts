@@ -63,7 +63,7 @@ export interface ViewerDisplayPrefs {
 function applyReferenceDisplayToShapes(
 	shapes: unknown,
 	referencePartIds: string[],
-	opacityOverride: number | null,
+	opacityOverrides: Record<string, number>,
 	showReference: boolean,
 	showReferenceEdges: boolean,
 ): unknown {
@@ -76,7 +76,7 @@ function applyReferenceDisplayToShapes(
 	const visit = (node: unknown): unknown => {
 		if (!node || typeof node !== 'object') return node;
 		const rec = node as Record<string, unknown>;
-		const isRef = typeof rec.id === 'string' && refSet.has(rec.id);
+		const refId = typeof rec.id === 'string' && refSet.has(rec.id) ? rec.id : null;
 		let nextParts = rec.parts;
 		let partsChanged = false;
 		if (Array.isArray(rec.parts)) {
@@ -89,12 +89,12 @@ function applyReferenceDisplayToShapes(
 				nextParts = mapped;
 			}
 		}
-		if (!isRef && !partsChanged) return node;
+		if (refId === null && !partsChanged) return node;
 		const cloned: Record<string, unknown> = { ...rec };
 		if (partsChanged) cloned.parts = nextParts;
-		if (isRef) {
+		if (refId !== null) {
 			// Without an override, the part keeps the opacity its model gave it.
-			if (opacityOverride !== null) cloned.alpha = opacityOverride;
+			if (refId in opacityOverrides) cloned.alpha = opacityOverrides[refId];
 			cloned.state = refState;
 		}
 		return cloned;
@@ -738,7 +738,7 @@ export class CadViewportController {
 		shapes: unknown,
 		resetCamera = false,
 		referencePartIds: string[] = [],
-		referenceOpacityOverride: number | null = null,
+		referenceOpacityOverrides: Record<string, number> = {},
 	): void {
 		this.ensureInitialized();
 		if (!this.viewer) return;
@@ -896,7 +896,7 @@ export class CadViewportController {
 			const renderedShapes = applyReferenceDisplayToShapes(
 				shapes,
 				referencePartIds,
-				referenceOpacityOverride,
+				referenceOpacityOverrides,
 				this.prefs.showReference,
 				this.prefs.showReferenceEdges,
 			);

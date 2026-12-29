@@ -1,7 +1,17 @@
 /** The opacity the worker gives reference geometry whose model sets no colour. */
 const DEFAULT_REFERENCE_OPACITY = 0.25;
+/** And the colour. */
+const DEFAULT_REFERENCE_COLOR = '#8c94a3';
 export const DEFAULT_SHOW_REFERENCE_EDGES = true;
 export const DEFAULT_REFERENCE_EDGE_OPACITY = 0.2;
+
+/** A reference part as the Reference menu lists it, with what the model gives it. */
+export interface ReferencePartInfo {
+	id: string;
+	name: string;
+	color: string;
+	defaultOpacity: number;
+}
 
 export function clampReferenceOpacity(value: number): number {
 	if (!Number.isFinite(value)) return DEFAULT_REFERENCE_OPACITY;
@@ -16,19 +26,31 @@ export function uniformOpacities(partIds: string[], opacity: number): Record<str
 	return opacities;
 }
 
-/** The opacity the model gives each of its reference parts, by part ID, read from a render's shapes. */
-export function modelReferenceOpacities(shapes: unknown, referencePartIds: string[]): Record<string, number> {
-	const opacities = uniformOpacities(referencePartIds, DEFAULT_REFERENCE_OPACITY);
+/** The reference parts in a render's shapes, in the order of `referencePartIds`. */
+export function extractReferenceParts(shapes: unknown, referencePartIds: string[]): ReferencePartInfo[] {
+	const wanted = new Set(referencePartIds);
+	const nodes = new Map<string, Record<string, unknown>>();
 	const visit = (node: unknown): void => {
 		if (!node || typeof node !== 'object') return;
-		const { id, alpha, parts } = node as Record<string, unknown>;
-		if (typeof id === 'string' && id in opacities && typeof alpha === 'number') {
-			opacities[id] = alpha;
-		}
-		if (Array.isArray(parts)) parts.forEach(visit);
+		const shape = node as Record<string, unknown>;
+		if (typeof shape.id === 'string' && wanted.has(shape.id)) nodes.set(shape.id, shape);
+		if (Array.isArray(shape.parts)) shape.parts.forEach(visit);
 	};
 	visit(shapes);
-	return opacities;
+	return referencePartIds.map((id) => {
+		const { name, color, alpha } = nodes.get(id) ?? {};
+		return {
+			id,
+			name: typeof name === 'string' && name ? name : id.slice(id.lastIndexOf('/') + 1),
+			color: typeof color === 'string' && color ? color : DEFAULT_REFERENCE_COLOR,
+			defaultOpacity: typeof alpha === 'number' ? alpha : DEFAULT_REFERENCE_OPACITY,
+		};
+	});
+}
+
+/** The opacity the model gives each of its reference parts, by part ID. */
+export function modelReferenceOpacities(parts: ReferencePartInfo[]): Record<string, number> {
+	return Object.fromEntries(parts.map(({ id, defaultOpacity }) => [id, defaultOpacity]));
 }
 
 /** The lowest and highest of a model's reference opacities, which differ when its parts do. */

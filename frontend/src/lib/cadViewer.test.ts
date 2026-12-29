@@ -508,6 +508,7 @@ describe('CadViewportController', () => {
 			parts: [
 				{ id: '/root/partA', alpha: 1.0, state: [1, 1] },
 				{ id: '/root/partB', alpha: 0.3, state: [1, 1] },
+				{ id: '/root/partC', alpha: 0.5, state: [1, 1] },
 			],
 		};
 		ctrl.renderShapes('lib/lug', rawShapes, true, ['/root/partB']);
@@ -525,10 +526,13 @@ describe('CadViewportController', () => {
 			needsUpdate: true,
 		});
 
-		// An override replaces the model's opacity without changing the input payload
-		ctrl.renderShapes('lib/lug', rawShapes, false, ['/root/partB'], 0.8);
+		// An override replaces one reference part's opacity, no other's, without changing the input payload
+		ctrl.renderShapes('lib/lug', rawShapes, false, ['/root/partB', '/root/partC'], {
+			'/root/partA': 0.1,
+			'/root/partB': 0.8,
+		});
 		const overridden = v.lastRenderArgs!.shapes as { parts: Array<{ alpha: number }> };
-		expect(overridden.parts.map((p) => p.alpha)).toEqual([1.0, 0.8]);
+		expect(overridden.parts.map((p) => p.alpha)).toEqual([1.0, 0.8, 0.5]);
 		expect(rawShapes.parts[1].alpha).toBe(0.3);
 
 		// Live opacity update mutates the Three.js ObjectGroup and triggers redraw

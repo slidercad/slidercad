@@ -60,7 +60,7 @@ test('export layouts switch in the 3D view, fail alone, and follow the file', as
 	await expect(app.row('Clip Pair')).toBeVisible({ timeout: 30_000 });
 	const switcher = app.page.getByRole('group', { name: 'Export Layout' });
 	const layout = (name: string) => switcher.getByRole('button', { name, exact: true });
-	const referenceMenu = app.page.getByRole('button', { name: /reference/i });
+	const referenceMenu = app.page.getByRole('group', { name: 'Reference geometry' });
 	const exportButton = app.page.getByRole('button', { name: 'Export model' });
 
 	await app.open('Gridfinity Bin');
