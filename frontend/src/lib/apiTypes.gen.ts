@@ -1184,8 +1184,7 @@ export interface SkillTarget {
 }
 
 /** SkillTargetStatus describes how an installed copy compares with the bundled skill. */
-export type SkillTargetStatus =
-	'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';
+export type SkillTargetStatus = 'not_installed' | 'up_to_date' | 'update_available' | 'modified' | 'symlink' | 'missing';
 
 export interface SkillsStatusResponse {
 	targets: SkillTarget[];
