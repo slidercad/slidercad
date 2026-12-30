@@ -43,7 +43,6 @@
 	// Before the workspace is updated, as the README is removed rather than hidden.
 	$effect.pre(() => {
 		const hidden = PANE_IDS.filter((pane) => !workspaceLayout.isOnScreen(pane));
-		if (workspaceLayout.drag) return;
 		const held = document.activeElement?.closest<HTMLElement>('[data-workspace-pane]');
 		const pane = held?.dataset.workspacePane as PaneId | undefined;
 		if (!held || !pane || !hidden.includes(pane)) return;

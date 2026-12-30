@@ -6,9 +6,16 @@
 	/** While a pane is dragged: its name at the pointer, and its place in the layout lit up, or the dock. */
 	let drag = $derived(workspaceLayout.drag);
 	let area = $derived(drag?.drop && 'area' in drag.drop ? drag.drop.area : undefined);
+	/** Where the drag last lit up. It stays there, faded out, while a drop would do nothing. */
+	let lastArea = $state.raw<Area | undefined>(undefined);
 	let { x, y } = $derived(workspaceLayout.pointer);
 	/** How far the pointer is from the right and bottom edges, which the name stays within. */
 	let room = $derived(`--room-x: ${workspaceLayout.width - x}px; --room-y: ${workspaceLayout.height - y}px;`);
+
+	$effect.pre(() => {
+		if (!drag) lastArea = undefined;
+		else if (area) lastArea = area;
+	});
 
 	function areaStyle({ left, top, width, height }: Area): string {
 		return `left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px;`;
@@ -16,8 +23,13 @@
 </script>
 
 {#if drag}
-	{#if area}
-		<div class="pane-drop-area" style={areaStyle(area)} aria-hidden="true"></div>
+	{#if lastArea}
+		<div
+			class="pane-drop-area"
+			class:pane-drop-area--hidden={!area}
+			style={areaStyle(lastArea)}
+			aria-hidden="true"
+		></div>
 	{/if}
 	<div
 		class="pane-drag-label"

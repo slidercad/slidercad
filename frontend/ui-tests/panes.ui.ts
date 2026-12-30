@@ -3,13 +3,18 @@ import { expect, test } from './app';
 
 const boxOf = async (element: Locator) => (await element.boundingBox())!;
 
-/** Drags a pane by its title or tab to a point given as a share of another element's width and height. */
-async function drag(page: Page, handle: Locator, onto: Locator, across: number, down: number): Promise<void> {
+/** Takes a pane by its title or tab to a point given as a share of another element's width and height. */
+async function hold(page: Page, handle: Locator, onto: Locator, across: number, down: number): Promise<void> {
 	await handle.hover();
 	await page.mouse.down();
 	const { x, y, width, height } = await boxOf(onto);
 	await page.mouse.move(x + width * across, y + height * down, { steps: 5 });
-	await page.mouse.up();
+}
+
+/** The same, and lets go of it there. */
+async function drag(...to: Parameters<typeof hold>): Promise<void> {
+	await hold(...to);
+	await to[0].mouse.up();
 }
 
 test('a pane is dragged to a new place and is still there after a reload', async ({ app }) => {
@@ -50,6 +55,73 @@ test('a pane is dragged to a new place and is still there after a reload', async
 	await expectBelowExplorer();
 });
 
+test('panes stay where they are during a drag, which shows where the dragged one would land', async ({ app }) => {
+	const { page } = app;
+	await app.open('Gridfinity Bin');
+	const panes = [app.explorer, app.parameters, page.locator('#cad-viewer-root')];
+	const boxes = () => Promise.all(panes.map(boxOf));
+	const dropArea = page.locator('.pane-drop-area');
+	const title = app.explorer.getByText('Explorer', { exact: true });
+	const before = await boxes();
+	const [explorer, parameters] = before;
+
+	await hold(page, title, app.parameters, 0.5, 0.9);
+	await expect(dropArea).toBeVisible();
+	const landing = await boxOf(dropArea);
+	expect([landing.x, landing.width]).toEqual([parameters.x, parameters.width]);
+	expect(landing.y).toBeGreaterThan(parameters.y);
+	expect(await boxes()).toEqual(before);
+	await expect(app.explorer).toHaveCSS('opacity', '0.45');
+	await expect(app.parameters).toHaveCSS('opacity', '1');
+
+	// Back where it came from, a drop would do nothing.
+	await page.mouse.move(explorer.x + explorer.width / 2, explorer.y + explorer.height / 2, { steps: 5 });
+	await expect(dropArea).toHaveCSS('opacity', '0');
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	await expect(dropArea).toHaveCount(0);
+	await expect(app.explorer).toHaveCSS('opacity', '1');
+	expect(await boxes()).toEqual(before);
+
+	await drag(page, title, app.parameters, 0.5, 0.9);
+	await expect.poll(() => boxOf(app.explorer)).toEqual(landing);
+	await expect(app.explorer).toHaveCSS('opacity', '1');
+});
+
+for (const section_style of ['full-width', 'cards']) {
+	test.describe(`with sections drawn as ${section_style}`, () => {
+		test.use({ settings: { section_style } });
+
+		test('two stacked panes swap places by dragging either past the other', async ({ app }) => {
+			const { page } = app;
+			await app.open('Gridfinity Bin');
+			const title = (pane: Locator, name: string) => pane.getByTitle(name, { exact: true });
+			const explorerTitle = title(app.explorer, 'Explorer');
+			const parametersTitle = title(app.parameters, 'Parameters');
+			await drag(page, parametersTitle, app.explorer, 0.5, 0.95);
+			const boxes = async () => [await boxOf(app.explorer), await boxOf(app.parameters)];
+			const before = await boxes();
+			const [upper, lower] = before;
+			expect(upper.y).toBeLessThan(lower.y);
+
+			// The one below to the top of the other, just under its header.
+			await hold(page, parametersTitle, app.explorer, 0.5, 0.2);
+			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(upper);
+			expect(await boxes()).toEqual(before);
+			await page.mouse.up();
+			await expect.poll(boxes).toEqual([lower, upper]);
+
+			// And the one above, now the parameters, to the bottom of the other.
+			await hold(page, parametersTitle, app.explorer, 0.5, 0.9);
+			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(lower);
+			expect(await boxes()).toEqual([lower, upper]);
+			await page.mouse.up();
+			await expect.poll(boxes).toEqual(before);
+			await expect(explorerTitle).toBeVisible();
+		});
+	});
+}
+
 test('tabs are dragged into another order, or all together by their header', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
@@ -59,7 +131,11 @@ test('tabs are dragged into another order, or all together by their header', asy
 	await expect(tabs).toHaveText(['Parameters', 'README']);
 	const before = await boxOf(app.parameters);
 
-	await drag(page, readmeTab, parametersTab, 0.2, 0.5);
+	// They change places before the tab is let go of.
+	await hold(page, readmeTab, parametersTab, 0.2, 0.5);
+	await expect(tabs).toHaveText(['README', 'Parameters']);
+	await expect(page.locator('.pane-drop-area')).toHaveCount(0);
+	await page.mouse.up();
 	await expect(tabs).toHaveText(['README', 'Parameters']);
 	await expect(app.parameters).toBeVisible();
 	expect(await boxOf(app.parameters)).toEqual(before);

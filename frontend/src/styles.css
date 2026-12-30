@@ -601,10 +601,15 @@ dialog.studio-dialog {
 		--pane-dock-group-hover-border-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
 		--pane-dock-group-icon-hover-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--pane-dock-group-radius: var(--radius-field);
-		/* Dragging a pane: the place it would take, and its name at the pointer */
+		/* Dragging a pane: the place it would take, the pane itself, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
 		--pane-drop-area-radius: var(--radius-box);
+		--pane-drop-area-transition-duration: var(--default-transition-duration);
+		--pane-drop-area-transition-timing: var(--ease-out);
+		--pane-dragging-opacity: 0.45;
+		--pane-dragging-transition-duration: var(--default-transition-duration);
+		--pane-dragging-transition-timing: var(--ease-out);
 		--pane-drag-label-bg: var(--color-base-100);
 		--pane-drag-label-border-color: var(--dropdown-border-color);
 		--pane-drag-label-radius: var(--radius-field);
@@ -1098,6 +1103,13 @@ dialog.studio-dialog {
 		--row-icon-opacity: 0.55;
 		--row-icon-warning-color: var(--warning-text-color);
 		--row-icon-error-color: var(--error-text-color);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		:root,
+		[data-theme^='slider-'] {
+			--pane-drop-area-transition-duration: 0s;
+			--pane-dragging-transition-duration: 0s;
+		}
 	}
 
 	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
@@ -2177,7 +2189,9 @@ dialog.studio-dialog {
 		overflow-y: scroll;
 		scrollbar-color: auto;
 		--pane-scrollbar-color: transparent;
-		transition: --pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease;
+		transition:
+			--pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease,
+			opacity var(--pane-dragging-transition-duration) var(--pane-dragging-transition-timing);
 		padding-bottom: var(--pane-card-margin);
 		scroll-padding-block: var(--nav-pane-fade-size) var(--pane-card-margin);
 		mask-image: linear-gradient(
@@ -2933,6 +2947,20 @@ dialog.studio-dialog {
 		visibility: hidden;
 	}
 
+	/* What is dragged stays in its place, dimmed: a whole slot, a tab, or the pane of a tab under its header.
+	   With :where, what is in a pane keeps any transition of its own. */
+	.workspace-pane,
+	:where(.workspace-pane__content > :not(.nav-pane__header)),
+	.nav-pane__tabs > .tab {
+		transition: opacity var(--pane-dragging-transition-duration) var(--pane-dragging-transition-timing);
+	}
+
+	.workspace-pane--dragging,
+	.workspace-pane--dragging-body .workspace-pane__content > :not(.nav-pane__header),
+	.nav-pane__tab--dragging {
+		opacity: var(--pane-dragging-opacity);
+	}
+
 	/* The body of a pane with a terminal, and over that what starts a session, before the first and after one. */
 	.pty-terminal {
 		position: relative;
@@ -3139,6 +3167,17 @@ dialog.studio-dialog {
 		border: var(--border) solid var(--pane-drop-area-border-color);
 		border-radius: var(--pane-drop-area-radius);
 		background-color: var(--pane-drop-area-bg);
+		transition-property: left, top, width, height, opacity;
+		transition-duration: var(--pane-drop-area-transition-duration);
+		transition-timing-function: var(--pane-drop-area-transition-timing);
+
+		@starting-style {
+			opacity: 0;
+		}
+	}
+
+	.pane-drop-area--hidden {
+		opacity: 0;
 	}
 
 	.pane-drag-label {

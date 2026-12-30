@@ -64,7 +64,8 @@ const SPLIT_SHARE = 0.3;
  * screen. Under the header, the middle takes a tab after the others, and the top and bottom split the slot
  * in half. Past the left side of the workspace is the dock.
  *
- * All of this goes by where things were as the drag began. What is on screen moves to show the result.
+ * All of this goes by where things were as the drag began. They stay there until the drop: only the tabs of
+ * a slot and the icons in the dock change their order meanwhile.
  */
 export function dropAt(
 	arrangement: Arrangement,
@@ -156,7 +157,9 @@ function slotsIn({ column, area }: PlacedColumn): PlacedSlot[] {
 	const heights = slotHeights(column, area.height);
 	let top = 0;
 	return column.slots.map(({ panes }, i) => {
-		const slot = { panes, area: { ...area, top, height: heights[i] } };
+		// The lowest reaches the bottom, as in the grid: heights in whole px may leave some over.
+		const height = i === heights.length - 1 ? area.height - top : heights[i];
+		const slot = { panes, area: { ...area, top, height } };
 		top += heights[i] + SPLITTER_SIZE;
 		return slot;
 	});

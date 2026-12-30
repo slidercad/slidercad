@@ -242,31 +242,95 @@ describe('a drag', () => {
 		workspaceLayout.show('params');
 	});
 
-	it('shows the layout that letting go leaves, and is undone when it is cancelled', () => {
-		dragTo('readme', 100, 850);
-		const during = workspaceLayout.grid;
-		expect(during.panes.explorer).toMatchObject({ column: 1, height: 450 });
-		expect(during.panes.readme).toMatchObject({ column: 1, top: 451 });
-		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+	/** Everything that places the panes on screen and in the dock. */
+	const shown = () => ({
+		grid: workspaceLayout.grid,
+		panes: PANE_IDS.map((pane) => [
+			workspaceLayout.tabsWith(pane),
+			workspaceLayout.placementOf(pane),
+			workspaceLayout.isCollapsed(pane),
+			workspaceLayout.isOnScreen(pane),
+			workspaceLayout.dockGroupOf(pane),
+		]),
+		dockIcons: workspaceLayout.dockIcons,
+	});
+	const area = () => {
+		const drop = workspaceLayout.drag?.drop;
+		return drop && 'area' in drop ? drop.area : undefined;
+	};
+
+	it('leaves every pane where it is until it ends, and says where the dragged one would land', () => {
+		const before = shown();
+		for (const [x, y, landing] of [
+			[100, 100, { left: 0, top: 0, width: 320, height: 450 }],
+			[100, 450, { left: 0, top: 0, width: 320, height: 901 }],
+			[100, 850, { left: 0, top: 451, width: 320, height: 450 }],
+			[5, 450, { left: 0, top: 0, width: 320, height: 901 }],
+			[300, 450, { left: 281, top: 0, width: 320, height: 901 }],
+			[1400, 450, undefined],
+			[-10, 450, dock.area],
+		] as const) {
+			dragTo('params', x, y);
+			expect(area(), `${x}, ${y}`).toEqual(landing);
+			expect(shown(), `${x}, ${y}`).toEqual(before);
+		}
 		workspaceLayout.endDrag(true);
 		expect(workspaceLayout.arrangement).toBe(TABBED_ARRANGEMENT);
-		expect(workspaceLayout.isOnScreen('readme')).toBe(false);
-
-		dragTo('readme', 100, 850);
-		workspaceLayout.endDrag();
-		expect(workspaceLayout.grid).toEqual(during);
-		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+		expect(shown()).toEqual(before);
 	});
 
-	it('lays the panes out anew only when it would end elsewhere', () => {
+	it('lays the panes out as it showed once it ends', () => {
+		dragTo('readme', 100, 850);
+		const landing = area()!;
+		workspaceLayout.endDrag();
+		expect(workspaceLayout.grid.panes.explorer).toMatchObject({ column: 1, height: 450 });
+		expect(workspaceLayout.grid.panes.readme).toMatchObject({ column: 1, top: landing.top });
+		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
+
+		dragTo('readme', -10, 450);
+		expect(workspaceLayout.isCollapsed('readme')).toBe(false);
+		workspaceLayout.endDrag();
+		expect(workspaceLayout.isCollapsed('readme')).toBe(true);
+	});
+
+	it('shows another order of the tabs in a slot at once, with the same one in front', () => {
+		const tabs = (['params', 'readme'] as const).map((pane, i) => ({
+			pane,
+			area: { left: 1292 + i * 92, top: 8, width: 80, height: 24 },
+		}));
+		workspaceLayout.dragTo(['readme'], 1300, 10, tabs, dock);
+		expect(workspaceLayout.isTabReorder).toBe(true);
+		expect(workspaceLayout.tabsWith('params')).toEqual(['readme', 'params']);
+		expect(workspaceLayout.isOnScreen('params')).toBe(true);
+		workspaceLayout.dragTo(['readme'], 100, 10, tabs, dock);
+		expect(workspaceLayout.isTabReorder).toBe(false);
+		expect(workspaceLayout.tabsWith('params')).toEqual(['params', 'readme']);
+		workspaceLayout.endDrag(true);
+	});
+
+	it('shows another order of the icons in the dock at once, which drags no pane', () => {
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
+		const icons = (['explorer', 'params', 'readme'] as const).map((pane, i) => ({
+			pane,
+			area: { left: -32, top: 5 + i * 28, width: 26, height: 26 },
+		}));
+		const source = { ...dock, icons, groups: workspaceLayout.dockGroups(), isSource: true };
+		workspaceLayout.dragTo(['explorer'], -20, 80, [], source);
+		expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+		expect(workspaceLayout.isDraggingPane('explorer')).toBe(false);
+		workspaceLayout.dragTo(['explorer'], 1400, 450, [], source);
+		expect(workspaceLayout.dockIcons).toEqual(['explorer', 'params', 'readme']);
+		expect(workspaceLayout.isDraggingPane('explorer')).toBe(true);
+		workspaceLayout.endDrag(true);
+		expect(workspaceLayout.isDraggingPane('explorer')).toBe(false);
+	});
+
+	it('is replaced only when it would end elsewhere', () => {
 		dragTo('readme', 100, 850);
 		const { drag } = workspaceLayout;
 		dragTo('readme', 110, 840);
 		expect(workspaceLayout.drag).toBe(drag);
 		expect(workspaceLayout.pointer).toEqual({ x: 110, y: 840 });
-		expect([workspaceLayout.isOnScreen('readme'), workspaceLayout.isOpen('readme')]).toEqual([true, false]);
-		dragTo('readme', -10, 840);
-		expect(workspaceLayout.isCollapsed('readme')).toBe(true);
 		workspaceLayout.endDrag(true);
 	});
 });

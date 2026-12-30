@@ -4,6 +4,7 @@
 	import { PANE_ICONS } from '../lib/paneIcons';
 	import { slideDuration } from '../lib/paneMotion';
 	import { hasNotice } from '../lib/paneNotices';
+	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 
 	/**
@@ -25,6 +26,9 @@
 	 */
 	let order = $derived(tabs.join(' '));
 	let steadyTabs = $derived(order.split(' ') as PaneId[]);
+
+	/** The whole pane is dimmed then, with its tabs. */
+	let isSlotDragged = $derived(workspaceLayout.isDraggingSlot(front));
 
 	let row: HTMLDivElement | undefined = $state();
 	/** Sizes in px, none until the row has been drawn. */
@@ -69,6 +73,7 @@
 			aria-selected={selected}
 			aria-label={PANES[tab].title}
 			class="tab text-xs font-semibold tracking-wider uppercase {selected ? 'tab-active' : ''}"
+			class:nav-pane__tab--dragging={!isSlotDragged && workspaceLayout.isDraggingPane(tab)}
 			title={PANES[tab].title}
 			data-pane={tab}
 			onclick={() => onSelect(tab)}

@@ -22,7 +22,7 @@ export function loadTerminal<Terminal>(
 ) {
 	let Terminal = $state.raw<Terminal>();
 	let error = $state('');
-	const onScreen = $derived(workspaceLayout.isOpen(session.pane));
+	const onScreen = $derived(workspaceLayout.isOnScreen(session.pane));
 	const wanted = $derived(studio.hasDesktop && (onScreen || needed()));
 
 	$effect(() => {

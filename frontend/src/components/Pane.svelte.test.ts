@@ -30,6 +30,17 @@ const tabs = (pane: HTMLElement) => [...pane.querySelectorAll<HTMLButtonElement>
 const sectionButton = (pane: HTMLElement) => pane.querySelector<HTMLButtonElement>('button[aria-label="Hide Section"]');
 const columnButton = (pane: HTMLElement) =>
 	pane.querySelector<HTMLButtonElement>('button[aria-label="Collapse Column"]');
+/** What is dimmed: a pane, its body under the header, or a tab. */
+const dimmed = () =>
+	[
+		...document.querySelectorAll<HTMLElement>(
+			'.workspace-pane--dragging, .workspace-pane--dragging-body, .nav-pane__tab--dragging',
+		),
+	].map((element) => {
+		if (element.dataset.pane) return `${element.dataset.pane} tab`;
+		const part = element.classList.contains('workspace-pane--dragging') ? 'pane' : 'body';
+		return `${element.dataset.workspacePane} ${part}`;
+	});
 const header = (pane: HTMLElement) => pane.querySelector<HTMLElement>('.nav-pane__title-row')!;
 /** Once a drag has begun the workspace has the pointer, as what was pressed may be drawn elsewhere by now. */
 const pointer = (type: string, pressed: EventTarget, clientX: number, clientY: number) => {
@@ -82,8 +93,8 @@ describe('Pane', () => {
 		expect(workspaceLayout.drag).toBeNull();
 		pointer('pointermove', readme, 100, 850);
 		expect(workspaceLayout.drag?.panes).toEqual(['readme']);
-		// The layout shows it there already, but it is the user's own only once they let go.
-		expect(workspaceLayout.tabsWith('readme')).toEqual(['readme']);
+		// It moves only once they let go.
+		expect(workspaceLayout.tabsWith('readme')).toEqual(['params', 'readme']);
 		expect(workspaceLayout.arrangement).toBe(TABBED_ARRANGEMENT);
 		pointer('pointerup', readme, 100, 850);
 		expect(workspaceLayout.drag).toBeNull();
@@ -285,6 +296,65 @@ describe('Pane', () => {
 		expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
 		drag(icon('README'), -10, 400);
 		expect(workspaceLayout.dockOrder).toEqual(['explorer', 'params', 'readme']);
+	});
+
+	it('is dimmed with its header while all of its slot is dragged', () => {
+		const [explorer, params] = (['explorer', 'params'] as const).map(mountPane);
+		for (const [pane, handle] of [
+			[explorer, header(explorer)],
+			[params, params.querySelector('[role="tablist"]')!],
+		] as const) {
+			pointer('pointerdown', handle, 700, 10);
+			expect(dimmed()).toEqual([]);
+			pointer('pointermove', handle, 700, 450);
+			expect(dimmed()).toEqual([`${pane.dataset.workspacePane} pane`]);
+			pointer('pointerup', handle, 700, 450);
+			expect(dimmed()).toEqual([]);
+			workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
+			flushSync();
+		}
+	});
+
+	it('has only its tab dimmed while that is dragged from behind another or among the others', () => {
+		const [params, readme] = tabs(mountPane('params'));
+		params.getBoundingClientRect = () => new DOMRect(1292, 8, 80, 24);
+		readme.getBoundingClientRect = () => new DOMRect(1384, 8, 50, 24);
+		pointer('pointerdown', readme, 1400, 20);
+		pointer('pointermove', readme, 100, 850);
+		expect(dimmed()).toEqual(['readme tab']);
+		pointer('pointermove', readme, 1300, 20);
+		expect(workspaceLayout.isTabReorder).toBe(true);
+		expect(dimmed()).toEqual(['readme tab']);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		flushSync();
+		expect(dimmed()).toEqual([]);
+	});
+
+	it('is dimmed under its header while its tab is dragged out, and not while that changes places', () => {
+		const [params, readme] = tabs(mountPane('params'));
+		params.getBoundingClientRect = () => new DOMRect(1292, 8, 80, 24);
+		readme.getBoundingClientRect = () => new DOMRect(1384, 8, 50, 24);
+		pointer('pointerdown', params, 1300, 20);
+		pointer('pointermove', params, 1420, 20);
+		expect(workspaceLayout.isTabReorder).toBe(true);
+		expect(dimmed()).toEqual(['params tab']);
+		pointer('pointermove', params, 100, 850);
+		expect(dimmed()).toEqual(['params body', 'params tab']);
+		pointer('pointerup', params, 100, 850);
+		expect(dimmed()).toEqual([]);
+	});
+
+	it('is dimmed by its icon only once that has left the dock', () => {
+		mountPane('explorer');
+		const icon = mountDock()('Explorer');
+		pointer('pointerdown', icon, -20, 10);
+		pointer('pointermove', icon, -10, 400);
+		expect(dimmed()).toEqual([]);
+		pointer('pointermove', icon, 700, 400);
+		expect(dimmed()).toEqual(['explorer pane']);
+		pointer('pointermove', icon, -10, 400);
+		expect(dimmed()).toEqual([]);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 	});
 
 	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {

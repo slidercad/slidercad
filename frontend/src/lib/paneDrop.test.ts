@@ -62,7 +62,7 @@ describe('dropAt', () => {
 		});
 		expect(drop('params', 100, 850)).toEqual({
 			to: { place: 'below', pane: 'explorer' },
-			area: { ...whole, top: 450, height: 449 },
+			area: { ...whole, top: 450, height: 450 },
 		});
 	});
 
@@ -86,6 +86,26 @@ describe('dropAt', () => {
 		const split = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
 		expect(drop('explorer', 1400, 200, split)?.to).toEqual({ place: 'tab', pane: 'params' });
 		expect(drop('explorer', 1400, 700, split)?.to).toEqual({ place: 'tab', pane: 'readme' });
+	});
+
+	it('swaps the slots of a stacked column, from anywhere under the header in the far part of the other', () => {
+		const stacked = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
+		const upper = { left: 1280, top: 0, width: 320, height: 449 };
+		// The slots start at 0 and 450. In cards the header reaches to 41.
+		for (const y of [41, 160]) {
+			expect(drop('readme', 1440, y, stacked)).toEqual({ to: { place: 'above', pane: 'params' }, area: upper });
+		}
+		for (const y of [780, 899]) {
+			expect(drop('params', 1440, y, stacked)).toEqual({
+				to: { place: 'below', pane: 'readme' },
+				area: { ...upper, top: 450, height: 450 },
+			});
+		}
+		// The near part would leave them as they are, and the header and the middle take a tab.
+		expect(drop('readme', 1440, 440, stacked)).toBeNull();
+		expect(drop('params', 1440, 500, stacked)).toBeNull();
+		expect(drop('readme', 1440, 20, stacked)?.to).toMatchObject({ place: 'tab', pane: 'params' });
+		expect(drop('readme', 1440, 220, stacked)?.to).toEqual({ place: 'tab', pane: 'params' });
 	});
 
 	it('refuses a place the pane is already in', () => {
