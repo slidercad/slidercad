@@ -25,6 +25,13 @@ func Attach(process *os.Process) *Tree {
 // HideConsole does nothing: only Windows opens a console window for a program.
 func HideConsole(*exec.Cmd) {}
 
+// Detach gives cmd, made with a context, a session of its own: it has no terminal to ask anything in, and
+// ending the context sends stop to everything it started too.
+func Detach(cmd *exec.Cmd, stop syscall.Signal) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, stop) }
+}
+
 // End asks the tree to end, as closing its terminal would, and kills it when the grace period is over.
 // done closes once its process has exited and Close was called.
 func (t *Tree) End(done <-chan struct{}, grace time.Duration) {

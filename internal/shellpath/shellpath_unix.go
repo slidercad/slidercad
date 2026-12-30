@@ -1,6 +1,7 @@
 //go:build !windows
 
-package agent
+// Package shellpath finds the PATH the user has in a terminal.
+package shellpath
 
 import (
 	"bytes"
@@ -10,15 +11,17 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/proctree"
 )
 
 // shellPathTimeout is how long the shell may take to start. Some set up a lot, and one that waits for
 // an answer never finishes.
 const shellPathTimeout = 10 * time.Second
 
-// loginShellPath asks the user's own shell for its PATH, which an app opened from the desktop does not
+// LoginPATH asks the user's own shell for its PATH, which an app opened from the desktop does not
 // have. It returns "" when the shell does not say.
-func loginShellPath(ctx context.Context) string {
+func LoginPATH(ctx context.Context) string {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		return ""
@@ -28,8 +31,7 @@ func loginShellPath(ctx context.Context) string {
 	// Startup files set PATH for login shells in some setups and for interactive ones in others.
 	// `env` prints it the same way whatever the shell's own syntax for lists is.
 	cmd := exec.CommandContext(ctx, shell, "-l", "-i", "-c", "/usr/bin/env")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	proctree.Detach(cmd, syscall.SIGKILL)
 	// Something a startup file left running may hold the output open.
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer

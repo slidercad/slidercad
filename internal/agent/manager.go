@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/shellpath"
 )
 
 // State is what the pane shows besides the terminal's text.
@@ -75,7 +76,7 @@ type Manager struct {
 
 func NewManager(store *config.Store) *Manager {
 	m := &Manager{store: store, look: func(ctx context.Context) ([]installed, []string) {
-		folders := searchFolders(loginShellPath(ctx))
+		folders := searchFolders(shellpath.LoginPATH(ctx))
 		return findAgents(folders), folders
 	}}
 	m.name, m.state, m.replace = "AI Agent", m.currentState, m.replaceSession
