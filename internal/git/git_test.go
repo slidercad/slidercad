@@ -275,18 +275,18 @@ func TestNestedLibrary(t *testing.T) {
 
 func TestCommitDeletedAndRenamedFiles(t *testing.T) {
 	root := newRepo(t, map[string]string{
-		"gone.py": "a\n", "staged gone.py": "b\n", "old.py": strings.Repeat("c\n", 9), "[a]*.py": "d\n", "a.py": "e\n", "kept.py": "f\n",
+		"gone.py": "a\n", "staged gone.py": "b\n", "old.py": strings.Repeat("c\n", 9), "[a].py": "d\n", "a.py": "e\n", "kept.py": "f\n",
 	})
 	remove(t, root, "gone.py")
 	testutil.Git(t, root, "rm", "staged gone.py")
 	testutil.Git(t, root, "mv", "old.py", "new.py")
 	// The first file's name is a pattern that matches the second.
-	write(t, root, map[string]string{"[a]*.py": "d2\n", "a.py": "e2\n"})
+	write(t, root, map[string]string{"[a].py": "d2\n", "a.py": "e2\n"})
 	s := New()
-	if _, err := s.Commit(t.Context(), root, "m", []string{"gone.py", "staged gone.py", "new.py", "[a]*.py"}); err != nil {
+	if _, err := s.Commit(t.Context(), root, "m", []string{"gone.py", "staged gone.py", "new.py", "[a].py"}); err != nil {
 		t.Fatal(err)
 	}
-	wantGit(t, root, "[a]*.py\na.py\nkept.py\nnew.py", "ls-tree", "-r", "--name-only", "HEAD")
+	wantGit(t, root, "[a].py\na.py\nkept.py\nnew.py", "ls-tree", "-r", "--name-only", "HEAD")
 	wantChanges(t, statusOf(t, s, root), FileChange{Path: "a.py", Status: Modified, Unstaged: true})
 
 	// Taken out of git but kept on disk: commit --only would put it back.
