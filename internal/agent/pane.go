@@ -137,11 +137,21 @@ func (p *pane[Info]) receive(out *outbox, handle func(pageCommand)) {
 			}
 			handle(cmd)
 		}
+		// The page gets nothing more on this connection. Ending it has the page connect again.
+		if p.isClosed(out) {
+			break
+		}
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.closeOutbox(out)
+}
+
+func (p *pane[Info]) isClosed(out *outbox) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return out.closed
 }
 
 // deliver sends a connection its messages, in order.
@@ -159,9 +169,17 @@ func (p *pane[Info]) deliver(out *outbox) {
 		out.messages[0] = nil // or the array keeps what was sent in memory
 		out.messages = out.messages[1:]
 		p.mu.Unlock()
-		// It fails only once the page has gone, and the next one gets everything again.
-		_ = out.conn.Send(message)
+		err := out.conn.Send(message)
 		p.mu.Lock()
+		if out.closed {
+			return
+		}
+		if err != nil {
+			// The next connection gets everything again.
+			log.Printf("%s pane: stream send failed: %v", p.name, err)
+			p.closeOutbox(out)
+			return
+		}
 		out.size -= len(message)
 		p.changed.Broadcast()
 	}
@@ -212,29 +230,31 @@ func (p *pane[Info]) start(cmd pageCommand) {
 	if problem == "" {
 		return
 	}
+	log.Printf("%s pane: %s", p.name, problem)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.problem = problem
 	p.sendState()
 }
 
-// run starts process as the pane's session, or returns a sentence saying why it could not. label is the
-// program's name. Call it with startMu held, once the session before has ended.
-func (p *pane[Info]) run(process *exec.Cmd, dimensions size, label string, info *Info) (problem string) {
+// run starts process as the pane's session, or returns a sentence saying why it could not. started
+// describes the program in it. Call it with startMu held, once the session before has ended.
+func (p *pane[Info]) run(process *exec.Cmd, dimensions size, started program, info *Info) (problem string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
 		return "SliderCAD is closing."
 	}
 	// Its output waits for mu, so the page hears of the session first.
-	s, err := startSession(process, dimensions, func(output []byte) { p.print(info, output) })
+	s, err := startSession(p.name, process, dimensions, func(output []byte) { p.print(info, output) })
 	if err != nil {
-		return fmt.Sprintf("Could not start %s: %v", label, err)
+		return fmt.Sprintf("Could not start %s: %v", started.name, err)
 	}
+	log.Printf("%s pane: started %s", p.name, started)
 	p.nextID++
 	p.current, p.info, p.history = s, info, nil
 	p.sendState()
-	go p.watch(s, info)
+	go p.watch(s, started, info)
 	return ""
 }
 
@@ -263,7 +283,7 @@ func (p *pane[Info]) print(info *Info, output []byte) {
 }
 
 // watch tells the page when a session ends.
-func (p *pane[Info]) watch(s *session, info *Info) {
+func (p *pane[Info]) watch(s *session, started program, info *Info) {
 	<-s.exited
 	p.mu.Lock()
 	// Its last output must be read before its terminal closes, however far behind the page is.
@@ -276,7 +296,11 @@ func (p *pane[Info]) watch(s *session, info *Info) {
 	if p.current == s {
 		p.current = nil
 	}
-	p.ended(info, s.stopped.Load(), s.exitCode)
+	stopped := s.stopped.Load()
+	if s.exitCode != 0 && !stopped {
+		log.Printf("%s pane: %s ended with exit code %d", p.name, started, s.exitCode)
+	}
+	p.ended(info, stopped, s.exitCode)
 	if p.info == info {
 		p.sendState()
 	}

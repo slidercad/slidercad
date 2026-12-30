@@ -18,18 +18,10 @@ vi.mock('../lib/terminalStream', () => ({
 	connectToStream: (_name: string, listener: StreamListener<TerminalState>) => {
 		page.listener = listener;
 		return {
-			input: (data: unknown) => input.push(data),
-			command: (command: TerminalCommand) => sent.push(command),
+			input: (data: unknown) => input.push(data) > 0,
+			command: (command: TerminalCommand) => sent.push(command) > 0,
 			close: () => {},
 		};
-	},
-}));
-// It needs WebGL, which the tests do not have.
-vi.mock('@xterm/addon-webgl', () => ({
-	WebglAddon: class {
-		activate() {}
-		dispose() {}
-		onContextLoss() {}
 	},
 }));
 
@@ -104,6 +96,9 @@ describe('TerminalPane', () => {
 		receive({ session: null, error: 'Could not start zsh: no such file' });
 		expect(text()).toContain('Could not start zsh');
 		expect(button('Start Terminal')).toBeDefined();
+		page.listener!.onError!('Lost the connection to the terminal.');
+		flushSync();
+		expect(text()).toContain('Lost the connection to the terminal.');
 	});
 
 	it('starts a shell when the user opens it', async () => {

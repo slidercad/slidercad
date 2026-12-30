@@ -14,6 +14,10 @@ export interface AgentInfo {
 	can_continue: boolean;
 	/** reloads_skills is set when a running session notices a changed skill. */
 	reloads_skills: boolean;
+	/** path is its program, with the home folder as "~". */
+	path?: string;
+	/** version is what the program says of its version. Left out when it does not say. */
+	version?: string;
 }
 
 /** AgentSessionInfo is the agent that runs, or ran last. */
@@ -22,6 +26,10 @@ export interface AgentSessionInfo {
 	id: number;
 	agent_id: string;
 	agent_label: string;
+	/** agent_path is the program that was started, as in AgentInfo. */
+	agent_path?: string;
+	/** agent_version is that program's, as in AgentInfo. */
+	agent_version?: string;
 	can_continue: boolean;
 	library_id: string;
 	library_name: string;

@@ -9,10 +9,12 @@ import type { Library } from './types';
 
 const sent: (AgentCommand | SharedCommand)[] = [];
 let page: StreamListener<AgentState>;
+let online = true;
 vi.mock('./terminalStream', () => ({
 	connectToStream: (_name: string, listener: StreamListener<AgentState>) => {
 		page = listener;
-		return { input: () => {}, command: (command: AgentCommand) => sent.push(command), close: () => {} };
+		const send = (command: AgentCommand) => online && sent.push(command) > 0;
+		return { input: () => online, command: send, close: () => {} };
 	},
 }));
 
@@ -66,6 +68,7 @@ async function started() {
 describe('agentSession', () => {
 	beforeEach(() => {
 		sent.length = 0;
+		online = true;
 		localStorage.clear();
 	});
 
@@ -261,6 +264,32 @@ describe('agentSession', () => {
 		page.onHistory(Uint8Array.of(104, 105));
 		const last = (mock: { mock: { invocationCallOrder: number[] } }) => Math.max(...mock.mock.invocationCallOrder);
 		expect(last(terminal.clear)).toBeGreaterThan(last(terminal.replay));
+	});
+
+	it('says so when a start does not reach SliderCAD, and can start again', async () => {
+		const { agentSession } = await setup();
+		page.onState(found);
+		online = false;
+		await agentSession.start('claude');
+		expect(agentSession.starting).toBe(false);
+		expect(agentSession.error).toContain('Could not reach the terminal stream');
+		online = true;
+		page.onOpen!();
+		expect(agentSession.error).toBe('');
+		void agentSession.start('claude');
+		expect(await started()).toHaveLength(1);
+	});
+
+	it('shows what is wrong with the connection until that works again, also while an agent starts', async () => {
+		const { agentSession } = await setup();
+		page.onState(found);
+		void agentSession.start('claude');
+		for (const works of [() => page.onOpen!(), () => page.onState(found), () => page.onHistory(new Uint8Array())]) {
+			page.onError!('Lost the connection');
+			expect(agentSession.error).toBe('Lost the connection');
+			works();
+			expect(agentSession.error).toBe('');
+		}
 	});
 
 	it('can start again after a start that failed', async () => {

@@ -5,7 +5,10 @@ package shellpath
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/slidercad/slidercad/internal/testutil"
 )
 
 func TestLoginPATH(t *testing.T) {
@@ -20,7 +23,11 @@ func TestLoginPATH(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	t.Setenv("SHELL", filepath.Join(t.TempDir(), "missing"))
+	logged := testutil.CaptureLog(t)
 	if got := LoginPATH(t.Context()); got != "" {
 		t.Errorf("a missing shell gave %q", got)
+	}
+	if !strings.Contains(logged(), "Could not read PATH from login shell "+os.Getenv("SHELL")) {
+		t.Errorf("log: %s", logged())
 	}
 }

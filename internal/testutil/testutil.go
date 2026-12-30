@@ -2,11 +2,13 @@
 package testutil
 
 import (
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/proctree"
@@ -35,6 +37,33 @@ func WriteFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// CaptureLog keeps what is logged until the test ends, and returns a function that reads it.
+func CaptureLog(t *testing.T) func() string {
+	t.Helper()
+	var logged syncBuffer
+	before := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(before) })
+	return logged.String
+}
+
+type syncBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *syncBuffer) Write(data []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(data)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
 }
 
 // FindPython returns a Python interpreter that runs, or skips the test when there is none.

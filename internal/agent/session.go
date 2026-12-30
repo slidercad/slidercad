@@ -2,7 +2,10 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log"
 	"os/exec"
 	"sync"
 	"sync/atomic"
@@ -35,6 +38,8 @@ func (s size) clamped() size {
 
 // session is one program, an agent or the user's shell, running in a terminal of its own.
 type session struct {
+	// name is that of its pane, for the log. What is typed and printed never goes there.
+	name string
 	pty  xpty.Pty
 	cmd  *exec.Cmd
 	tree *proctree.Tree
@@ -60,9 +65,9 @@ type session struct {
 	closing bool
 }
 
-// startSession runs cmd in a new terminal. output gets what it prints, from one goroutine, and may keep
+// startSession runs cmd in a new terminal, for the pane of that name. output gets what it prints, from one goroutine, and may keep
 // the slice.
-func startSession(cmd *exec.Cmd, dimensions size, output func([]byte)) (*session, error) {
+func startSession(name string, cmd *exec.Cmd, dimensions size, output func([]byte)) (*session, error) {
 	dimensions = dimensions.clamped()
 	pty, err := xpty.NewPty(dimensions.Cols, dimensions.Rows)
 	if err != nil {
@@ -73,6 +78,7 @@ func startSession(cmd *exec.Cmd, dimensions size, output func([]byte)) (*session
 		return nil, err
 	}
 	s := &session{
+		name:       name,
 		pty:        pty,
 		cmd:        cmd,
 		tree:       proctree.Attach(cmd.Process),
@@ -99,6 +105,10 @@ func (s *session) read(output func([]byte)) {
 			s.lastOutput.Store(time.Now().UnixNano())
 		}
 		if err != nil {
+			expected := errors.Is(err, io.EOF) || isHangup(err)
+			if !expected && !s.isClosing() && !s.hasExited() {
+				log.Printf("%s pane: could not read from the terminal: %v", s.name, err)
+			}
 			return
 		}
 	}
@@ -107,9 +117,11 @@ func (s *session) read(output func([]byte)) {
 // wait closes the terminal once the program has exited. Its output does not end by itself: SliderCAD holds
 // the terminal open too.
 func (s *session) wait() {
-	_ = xpty.WaitProcess(context.Background(), s.cmd)
+	err := xpty.WaitProcess(context.Background(), s.cmd)
 	if state := s.cmd.ProcessState; state != nil {
 		s.exitCode = state.ExitCode()
+	} else if err != nil {
+		log.Printf("%s pane: could not wait for the program: %v", s.name, err)
 	}
 	s.tree.Close()
 	s.mu.Lock()
@@ -162,17 +174,28 @@ func (s *session) passInput() {
 		if closing {
 			return
 		}
-		// It fails only once the program has gone, which the page is told of anyway.
-		_, _ = s.pty.Write(input)
+		if _, err := s.pty.Write(input); err != nil && !s.isClosing() {
+			log.Printf("%s pane: could not write to the terminal: %v", s.name, err)
+		}
 	}
+}
+
+// isClosing reports whether the terminal is being closed, when using it may fail.
+func (s *session) isClosing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closing
 }
 
 func (s *session) resize(dimensions size) {
 	dimensions = dimensions.clamped()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.closing {
-		_ = s.pty.Resize(dimensions.Cols, dimensions.Rows)
+	if s.closing {
+		return
+	}
+	if err := s.pty.Resize(dimensions.Cols, dimensions.Rows); err != nil {
+		log.Printf("%s pane: could not resize the terminal: %v", s.name, err)
 	}
 }
 

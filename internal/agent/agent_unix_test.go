@@ -26,11 +26,11 @@ func TestFindAgentsSkipsAnInstaller(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "copilot-shim/copilot"), filepath.Join(root, "bin/copilot")); err != nil {
 		t.Fatal(err)
 	}
-	if found := findAgents([]string{filepath.Join(root, "bin")}); len(found) != 0 {
+	if found := findAgents([]string{filepath.Join(root, "bin")}, nil); len(found) != 0 {
 		t.Errorf("found VS Code's installer: %+v", found)
 	}
 	real := filepath.Join(root, "own")
-	if found := findAgents([]string{filepath.Join(root, "bin"), real}); len(found) != 1 || filepath.Dir(found[0].path) != real {
+	if found := findAgents([]string{filepath.Join(root, "bin"), real}, nil); len(found) != 1 || filepath.Dir(found[0].path) != real {
 		t.Errorf("found %+v, want the one in %s", found, real)
 	}
 }

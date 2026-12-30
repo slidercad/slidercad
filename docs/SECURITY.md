@@ -117,7 +117,11 @@ workstation:
       cannot send a command, an argument or a folder.
     - To find agents as a terminal would, SliderCAD starts the user's login
       shell once to read its `PATH`, when the pane is first shown or the user
-      first writes a request for an agent, and when asked to look again.
+      first writes a request for an agent, and when asked to look again. It then
+      runs each agent it found once with `--version`, for at most three seconds.
+      On macOS, if there is no `codex` on that `PATH` or in the usual folders,
+      it uses the one inside the ChatGPT or Codex app, without adding the app's
+      folders to `PATH`.
     - A request SliderCAD writes (with a model's path, preset and values) is
       shown in full first. It has control characters removed, so a name in a
       downloaded library cannot press Enter. It is sent when the user presses
@@ -294,15 +298,17 @@ do.
     - **What is in them:** SliderCAD's versions and startup, the interpreter and
       library paths, errors and tracebacks (those of the window too), what
       setting up Python printed, and what the Python worker prints, which
-      includes what your models print or raise.
+      includes what your models print or raise. Also the AI agents found, which
+      agent or shell was started, with its path and version, and how it failed.
     - **What is not:** SliderCAD does not write your model source, parameter
       values, requests, or the output of your AI agent or terminal there, though
       a traceback or a message from your model can quote them.
     - **Sharing:** nothing is ever sent. **Settings → Help → Save Diagnostics…**
       shows one text file made of your settings (`config.json`), your Python and
-      CAD package versions and the latest logs, with your home folder written as
-      `~`, for you to read before you save or copy it. It leaves your computer
-      only if you send it to someone. The logs on disk keep full paths.
+      CAD package versions, the AI agents found and the latest logs, with your
+      home folder written as `~`, for you to read before you save or copy it. It
+      leaves your computer only if you send it to someone. The logs on disk keep
+      full paths.
 
 ## Reporting a Vulnerability
 

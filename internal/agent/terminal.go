@@ -90,7 +90,7 @@ func (m *TerminalManager) replaceSession(cmd pageCommand) (problem string) {
 	process := command(sh.path, sh.args)
 	process.Dir = library.Path
 	process.Env = environment(os.Environ(), m.folders)
-	return m.run(process, cmd.size, sh.label, &TerminalSessionInfo{
+	return m.run(process, cmd.size, program{name: sh.label, path: sh.path}, &TerminalSessionInfo{
 		ID:          m.nextID,
 		ShellLabel:  sh.label,
 		LibraryID:   library.ID,

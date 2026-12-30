@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -20,7 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/xpty"
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/testutil"
 	"golang.org/x/term"
 )
 
@@ -40,6 +43,8 @@ func TestMain(m *testing.M) {
 		fakeAgent()
 	case "sleep":
 		time.Sleep(time.Minute)
+	case "version":
+		fmt.Printf("\x1b[1mWelcome!\x1b[0m\r\n\n  fake-cli 1.2.3 %v \r\nUpdate to 9.9\n%s", os.Args[1:], strings.Repeat("x", 1<<20))
 	default:
 		os.Exit(m.Run())
 	}
@@ -528,12 +533,259 @@ func TestFindAgents(t *testing.T) {
 	write(second, "codex"+extension, 0o755)
 	write(first, "gemini.txt", 0o644) // not a program
 
-	found := findAgents([]string{"relative", first, second})
+	found := findAgents([]string{"relative", first, second}, nil)
 	if len(found) != 2 || found[0].ID != "claude" || found[1].ID != "codex" {
 		t.Fatalf("found %+v", found)
 	}
 	if filepath.Dir(found[1].path) != first {
 		t.Errorf("codex came from %s, not the first folder", found[1].path)
+	}
+}
+
+func TestFindAgentsFallsBackToABundledProgram(t *testing.T) {
+	own, app := t.TempDir(), t.TempDir()
+	extension := ""
+	if runtime.GOOS == "windows" {
+		extension = ".cmd"
+	}
+	write := func(path string, mode os.FileMode) string {
+		if err := os.WriteFile(path, nil, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	program := write(filepath.Join(app, "codex"+extension), 0o755)
+	// No extension: on Windows LookPath accepts any existing path with an extension, whereas a plain file fails both
+	// Windows PATHEXT lookup and Unix execute-bit checks.
+	unusable := []string{filepath.Join(app, "missing"), write(filepath.Join(app, "notes"), 0o644), app}
+	folders := []string{own}
+
+	if found := findAgents(folders, map[string][]string{"codex": unusable}); len(found) != 0 {
+		t.Errorf("found %+v", found)
+	}
+	bundled := map[string][]string{"codex": append(unusable, program)}
+	found := findAgents(folders, bundled)
+	if len(found) != 1 || found[0].ID != "codex" || found[0].path != program {
+		t.Fatalf("found %+v, want the bundled program", found)
+	}
+	if env := strings.Join(environment(nil, folders), "\n"); strings.Contains(env, app) {
+		t.Errorf("the app's folder is on PATH: %s", env)
+	}
+	standalone := write(filepath.Join(own, "codex"+extension), 0o755)
+	if found := findAgents(folders, bundled); len(found) != 1 || found[0].path != standalone {
+		t.Errorf("found %+v, want the user's own", found)
+	}
+}
+
+func TestBundledPrograms(t *testing.T) {
+	if got := bundledPrograms("linux", "/home/me"); got != nil {
+		t.Errorf("Linux has %v", got)
+	}
+	codex := bundledPrograms("darwin", "/Users/me")["codex"]
+	for i := range codex {
+		codex[i] = filepath.ToSlash(codex[i])
+	}
+	chatGPT := "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+	own := "/Applications/Codex.app/Contents/Resources/codex"
+	if want := []string{chatGPT, "/Users/me" + chatGPT, own, "/Users/me" + own}; !slices.Equal(codex, want) {
+		t.Errorf("got  %q\nwant %q", codex, want)
+	}
+	if got := bundledPrograms("darwin", "")["codex"]; !slices.Equal(got, []string{chatGPT, own}) {
+		t.Errorf("without a home folder: %q", got)
+	}
+}
+
+func TestProbeVersions(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(roleVariable, "version")
+	agents := []installed{{path: program}, {path: filepath.Join(t.TempDir(), "missing")}}
+	logged := testutil.CaptureLog(t)
+	probeVersions(t.Context(), agents, nil)
+	if got := agents[0].version; got != "fake-cli 1.2.3 [--version]" {
+		t.Errorf("version %q", got)
+	}
+	if agents[1].version != "" || !strings.Contains(logged(), "Could not read the version of "+agents[1].path) {
+		t.Errorf("a missing program has version %q; log: %s", agents[1].version, logged())
+	}
+}
+
+func TestProbeOfAnAgentThatHangsEnds(t *testing.T) {
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(roleVariable, "sleep")
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	begun := time.Now()
+	if got := probeAgentVersion(ctx, program, nil); got != "" || time.Since(begun) > 10*time.Second {
+		t.Errorf("got %q after %v", got, time.Since(begun))
+	}
+}
+
+func TestParseVersion(t *testing.T) {
+	for output, want := range map[string]string{
+		"codex-cli 0.180.0\n":                 "codex-cli 0.180.0",
+		"2.1.0 (Claude Code)":                 "2.1.0 (Claude Code)",
+		"\n\x1b[32mTool\x1b[0m\r\nv1.0\x07\n": "v1.0",
+		"":                                    "",
+		"no number\n":                         "",
+		"1" + strings.Repeat("é", 200):        "1" + strings.Repeat("é", maxVersionLength-2) + "…",
+	} {
+		if got := parseVersion(output); got != want {
+			t.Errorf("parseVersion(%q) = %q, want %q", output, got, want)
+		}
+	}
+}
+
+func TestPageAndReportSayWhichProgramRuns(t *testing.T) {
+	logged := testutil.CaptureLog(t)
+	m := newTestManager(t)
+	if got := m.DiagnosticFields(); len(got) != 1 || got[0].Name != "AI agents" || got[0].Value != "not checked yet" {
+		t.Errorf("before looking: %+v", got)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, folders := m.look(t.Context())
+	missing := filepath.Join(home, "bin", "codex")
+	agents[0].version = "1.2.3"
+	m.look = func(context.Context) ([]installed, []string) {
+		return append(agents, installed{Agent: known[1], path: missing, version: "0.180.0"}), folders
+	}
+	p := connect(t, m)
+	state, _ := p.waitFor("agents", func(s State, _ string) bool { return !s.Looking && len(s.Agents) == 2 })
+	shown := filepath.Join("~", "bin", "codex")
+	if codex := state.Agents[1]; codex.Path != shown || codex.Version != "0.180.0" {
+		t.Errorf("codex is %+v, want its path as %s", codex, shown)
+	}
+	summary := "claude 1.2.3 (" + agents[0].path + "), codex 0.180.0 (" + missing + ")"
+	if got := m.DiagnosticFields()[0].Value; got != summary {
+		t.Errorf("report has %q, want %q", got, summary)
+	}
+
+	p.command(startCommand)
+	p.waitForOutput("started in")
+	state, _ = p.waitFor("session", func(s State, _ string) bool { return s.Session != nil })
+	if s := state.Session; s.AgentVersion != "1.2.3" || s.AgentPath != state.Agents[0].Path || s.AgentPath == "" {
+		t.Errorf("session %+v", s)
+	}
+	p.enter("say secret")
+	p.waitForOutput("said secret")
+	p.enter("exit 3")
+	p.waitFor("end", func(s State, _ string) bool { return !s.Session.Running })
+
+	p.command(`{"type":"start","agent":"codex","library":"mine"}`)
+	p.waitFor("failure", func(s State, _ string) bool { return strings.HasPrefix(s.Error, "Could not start Codex: ") })
+	text := logged()
+	started := "Claude Code 1.2.3 (" + agents[0].path + ")"
+	for _, line := range []string{
+		"AI Agent pane: agents: " + summary, "AI Agent pane: started " + started,
+		"AI Agent pane: " + started + " ended with exit code 3", "AI Agent pane: Could not start Codex: ",
+	} {
+		if !strings.Contains(text, line) {
+			t.Errorf("the log lacks %q:\n%s", line, text)
+		}
+	}
+	if strings.Contains(text, "secret") {
+		t.Errorf("what was typed is in the log:\n%s", text)
+	}
+}
+
+// brokenPage fails to take a message, though its connection stays open.
+type brokenPage struct{ *page }
+
+func (p brokenPage) Send([]byte) error { return errors.New("broken pipe") }
+
+func TestConnectionThatFailsToSendIsEnded(t *testing.T) {
+	logged := testutil.CaptureLog(t)
+	m, first := started(t)
+	broken := brokenPage{&page{t: t, incoming: make(chan []byte, 16)}}
+	served := make(chan struct{})
+	go func() {
+		m.Serve(broken)
+		close(served)
+	}()
+	first.waitFor("failure", func(State, string) bool {
+		return strings.Contains(logged(), "AI Agent pane: stream send failed: broken pipe")
+	})
+	m.mu.Lock()
+	if m.outbox != nil {
+		t.Error("the connection is still in use")
+	}
+	m.mu.Unlock()
+	broken.enter("say still here")
+	select {
+	case <-served:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the page was not told to connect again")
+	}
+	second := connect(t, m)
+	second.waitForOutput("said still here")
+	if got := strings.Count(logged(), "stream send failed"); got != 1 {
+		t.Errorf("logged %d failures", got)
+	}
+}
+
+// brokenPty is a terminal that fails at everything.
+type brokenPty struct {
+	xpty.Pty
+	err error
+}
+
+func (p brokenPty) Read([]byte) (int, error)  { return 0, p.err }
+func (p brokenPty) Write([]byte) (int, error) { return 0, p.err }
+func (p brokenPty) Resize(int, int) error     { return p.err }
+
+func TestTerminalErrorsAreLoggedUnlessItIsClosing(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		err     error
+		closing bool
+		want    []string
+	}{
+		{"broken", errors.New("broken"), false, []string{"read from", "write to", "resize"}},
+		{"ended", io.EOF, false, []string{"write to", "resize"}},
+		{"closing", errors.New("broken"), true, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			logged := testutil.CaptureLog(t)
+			s := &session{
+				name: "Test", pty: brokenPty{err: test.err}, closing: test.closing,
+				exited: make(chan struct{}), inputDone: make(chan struct{}), outputDone: make(chan struct{}),
+			}
+			s.changed = sync.NewCond(&s.mu)
+			s.read(func([]byte) {})
+			s.resize(size{})
+			s.write([]byte("secret"))
+			go s.passInput()
+			for deadline := time.Now().Add(10 * time.Second); !test.closing && !strings.Contains(logged(), "write to"); {
+				if time.Now().After(deadline) {
+					t.Fatal("the failed write was not logged")
+				}
+				time.Sleep(time.Millisecond)
+			}
+			s.mu.Lock()
+			s.closing = true
+			s.changed.Broadcast()
+			s.mu.Unlock()
+			<-s.inputDone
+			if got := strings.Count(logged(), "Test pane: could not"); got != len(test.want) {
+				t.Errorf("logged %d errors, want %d", got, len(test.want))
+			}
+			for _, what := range test.want {
+				if !strings.Contains(logged(), "could not "+what+" the terminal: "+test.err.Error()) {
+					t.Errorf("the log lacks %q:\n%s", what, logged())
+				}
+			}
+			if strings.Contains(logged(), "secret") {
+				t.Error("what was typed is in the log")
+			}
+		})
 	}
 }
 

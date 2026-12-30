@@ -44,23 +44,33 @@ export interface StreamListener<State> {
 	/** What the program printed before this connection. It comes once, after the first state. */
 	onHistory(output: Uint8Array): void;
 	onOutput(output: Uint8Array): void;
+	/** The connection is there, also after it was lost. */
+	onOpen?(): void;
+	/** A sentence for the user about a connection that failed, or a message that cannot be read. */
+	onError?(message: string): void;
 }
 
+/** Passes a message on to whoever it is for. Throws when it is not one. */
 export function readMessage<State>(data: ArrayBuffer, listener: StreamListener<State>): void {
 	const bytes = new Uint8Array(data);
 	if (bytes[0] === OUTPUT) listener.onOutput(bytes.subarray(1));
 	else if (bytes[0] === HISTORY) listener.onHistory(bytes.subarray(1));
 	else if (bytes[0] === STATE) listener.onState(JSON.parse(decoder.decode(bytes.subarray(1))) as State);
+	else throw new Error(`Unknown kind of message: ${bytes[0]}`);
 }
 
 export interface StreamConnection<Command> {
-	/** Sends what the user typed. Lost while there is no connection, like the command. */
-	input(data: string | Uint8Array): void;
-	command(command: SharedCommand | Command): void;
+	/** Sends what the user typed. False while there is no connection, when it is lost, like the command. */
+	input(data: string | Uint8Array): boolean;
+	command(command: SharedCommand | Command): boolean;
 	close(): void;
 }
 
 const RETRY_MS = 1000;
+
+const NOT_CONNECTED = 'Could not connect to the terminal. Trying again… If this stays, restart SliderCAD.';
+const CONNECTION_LOST = 'Lost the connection to the terminal. Reconnecting…';
+const UNREADABLE = 'Could not read a message from the terminal. If text is missing, restart SliderCAD.';
 
 /** Connects to a pane's program, and again whenever the connection is lost. */
 export function connectToStream<State, Command extends { type: string }>(
@@ -77,21 +87,69 @@ export function connectToStream<State, Command extends { type: string }>(
 			Stream: (name: string) => WebSocket;
 		};
 		if (closed) return;
-		socket = Stream(name);
-		socket.onmessage = (event) => readMessage(event.data as ArrayBuffer, listener);
-		socket.onclose = tryAgain;
+		const opening = Stream(name);
+		socket = opening;
+		opening.binaryType = 'arraybuffer';
+		let problem = NOT_CONNECTED;
+		opening.onopen = () => {
+			if (closed) return;
+			problem = CONNECTION_LOST;
+			listener.onOpen?.();
+		};
+		opening.onmessage = ({ data }: MessageEvent<unknown>) => {
+			if (data instanceof Blob) readBlob(opening, data);
+			else read(data);
+		};
+		opening.onerror = (event) => {
+			if (closed) return;
+			console.warn(`The ${name} stream failed`, event);
+			listener.onError?.(problem);
+		};
+		opening.onclose = () => tryAgain(problem);
 	}
 
-	function tryAgain(): void {
-		if (!closed) retry = setTimeout(connect, RETRY_MS);
+	function read(data: unknown): void {
+		try {
+			if (!(data instanceof ArrayBuffer)) throw new Error('Not a binary message');
+			readMessage(data, listener);
+		} catch (err) {
+			reportUnreadable(err);
+		}
+	}
+
+	/** Blobs are read one after the other, as a short one could overtake a long one. */
+	let blobs = Promise.resolve();
+	function readBlob(from: WebSocket, blob: Blob): void {
+		blobs = blobs
+			.then(() => blob.arrayBuffer())
+			.then((data) => {
+				if (!closed && from === socket) read(data);
+			})
+			.catch(reportUnreadable);
+	}
+
+	function reportUnreadable(err: unknown): void {
+		console.warn(`Could not read a message of the ${name} stream`, err);
+		listener.onError?.(UNREADABLE);
+	}
+
+	function tryAgain(problem: string): void {
+		if (closed) return;
+		retry = setTimeout(connect, RETRY_MS);
+		listener.onError?.(problem);
 	}
 
 	function connect(): void {
-		open().catch(tryAgain);
+		open().catch((err) => {
+			console.warn(`Could not open the ${name} stream`, err);
+			tryAgain(NOT_CONNECTED);
+		});
 	}
 
-	function send(data: Uint8Array<ArrayBuffer>): void {
-		if (socket?.readyState === WebSocket.OPEN) socket.send(data);
+	function send(data: Uint8Array<ArrayBuffer>): boolean {
+		if (socket?.readyState !== WebSocket.OPEN) return false;
+		socket.send(data);
+		return true;
 	}
 
 	connect();

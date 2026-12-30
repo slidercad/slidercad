@@ -120,7 +120,9 @@ func New(opts Options) *application.App {
 	if wd, ok := opts.Dialogs.(*wailsDialogs); ok {
 		wd.app = app
 	}
-	connectPane(app, "agent", agent.NewManager(opts.Config))
+	agentManager := agent.NewManager(opts.Config)
+	opts.Server.SetExtraReportFields(agentManager.DiagnosticFields)
+	connectPane(app, "agent", agentManager)
 	connectPane(app, "terminal", agent.NewTerminalManager(opts.Config))
 	return app
 }
