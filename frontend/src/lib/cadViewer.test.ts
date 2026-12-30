@@ -11,12 +11,34 @@ const mocks = vi.hoisted(() => {
 	class MockDisplay {
 		lastPlaneState = false;
 		cadTool: { container: HTMLElement } | null = null;
+		tools_shown = true;
+		info_shown = false;
 		setTheme = vi.fn();
 		dispose = vi.fn(() => {
 			disposeOrder.push('display');
 		});
+		// Arrow properties that look each other up on `this`, as in three-cad-viewer
+		showToolsPanel = (flag: boolean) => {
+			this.element('.tcv_cad_tree').style.display = flag ? '' : 'none';
+			this.element('.tcv_toggle_tools').textContent = flag ? '▾' : '▸';
+			this.tools_shown = flag;
+		};
+		toggleToolsPanel = () => this.showToolsPanel(!this.tools_shown);
+		showInfo = (flag: boolean) => {
+			this.element('.tcv_cad_info').style.display = flag ? 'block' : 'none';
+			this.element('.tcv_toggle_info').textContent = flag ? '▾' : '▸';
+			this.info_shown = flag;
+		};
+		toggleInfo = () => this.showInfo(!this.info_shown);
 
-		constructor(container: HTMLElement, _options: Record<string, unknown>) {
+		private element(selector: string): HTMLElement {
+			return this.container.querySelector<HTMLElement>(selector)!;
+		}
+
+		constructor(
+			private container: HTMLElement,
+			_options: Record<string, unknown>,
+		) {
 			state.currentContainerEl = container;
 			state.lastDisplayInstance = this;
 			container.innerHTML = `
@@ -29,9 +51,18 @@ const mocks = vi.hoisted(() => {
             <option value="polyhaven_outdoor">Outdoor HDR</option>
           </optgroup>
         </select>
+        <div class="tcv_toggle_tools_wrapper">
+          <span class="tcv_toggle_tools"></span><span class="tcv_tools_label">Tools</span>
+        </div>
         <div class="tcv_cad_tree"></div>
+        <div class="tcv_toggle_info_wrapper">
+          <span class="tcv_toggle_info"></span><span class="tcv_info_label">Info</span>
+        </div>
+        <div class="tcv_cad_info"></div>
         <div class="tcv_studio_4k_row">4K</div>
       `;
+			this.element('.tcv_toggle_tools_wrapper').addEventListener('click', () => this.toggleToolsPanel());
+			this.element('.tcv_toggle_info').addEventListener('click', () => this.toggleInfo());
 		}
 	}
 
@@ -163,8 +194,16 @@ const mocks = vi.hoisted(() => {
 					this.states = { ...this.nextRenderedStates };
 					this.nextRenderedStates = null;
 				}
+				this.resetPanels();
 			},
 		);
+		showToolsPanel = vi.fn((flag: boolean) => this.display.showToolsPanel(flag));
+		showInfoPanel = vi.fn((flag: boolean) => this.display.showInfo(flag));
+		/** What Display.glassMode(true) does, which every render() calls through updateUI(). */
+		resetPanels = () => {
+			this.display.showInfo(false);
+			this.display.showToolsPanel(true);
+		};
 		setStates = vi.fn((s: Record<string, [number, number]>) => {
 			this.states = { ...s };
 		});
@@ -207,7 +246,7 @@ const mocks = vi.hoisted(() => {
 		});
 
 		constructor(
-			_display: MockDisplay,
+			private display: MockDisplay,
 			options: { cadWidth: number; height: number; treeWidth: number },
 			notifyCallback: ((change: Record<string, { old: unknown; new: unknown }>) => void) | null,
 		) {
@@ -560,5 +599,85 @@ describe('CadViewportController', () => {
 		expect(ctrl2.getShowReferenceEdges()).toBe(false);
 		expect(ctrl2.getReferenceEdgeOpacity()).toBe(0.45);
 		ctrl2.dispose();
+	});
+
+	describe('Tools and Info panels', () => {
+		const element = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+		const click = (selector: string) => element(selector).click();
+		const openPanels = () => ({
+			tools: element('.tcv_cad_tree').style.display !== 'none',
+			info: element('.tcv_cad_info').style.display !== 'none',
+		});
+		const savedPrefs = () => {
+			vi.advanceTimersByTime(200);
+			return JSON.parse(localStorage.getItem('slidercad-viewer-prefs') || '{}') as Record<string, unknown>;
+		};
+		/** Changes the container's width, which the next render passes on to the viewer. */
+		const resizeOnNextRender = () => {
+			rectWidth += 100;
+		};
+
+		it('start collapsed, and stay so when rendering and resizing', () => {
+			const ctrl = new CadViewportController(container, 'dark');
+			ctrl.renderShapes('lib/box', { v: 1 }, true);
+			const v = mocks.state.lastViewerInstance!;
+			expect(v.showToolsPanel).toHaveBeenLastCalledWith(false);
+			expect(v.showInfoPanel).toHaveBeenLastCalledWith(false);
+			expect(openPanels()).toEqual({ tools: false, info: false });
+
+			// Even if resizing resets the panels as rendering does
+			v.resizeCadView.mockImplementation(() => v.resetPanels());
+			resizeOnNextRender();
+			ctrl.renderShapes('lib/box', { v: 2 }, false);
+			expect(v.resizeCadView).toHaveBeenCalledTimes(1);
+			expect(openPanels()).toEqual({ tools: false, info: false });
+
+			// Nothing the viewer does by itself counts as the user's choice
+			expect(savedPrefs()).toEqual({});
+			ctrl.dispose();
+		});
+
+		it('keep and save what the user opens and closes', () => {
+			const ctrl = new CadViewportController(container, 'dark');
+			ctrl.renderShapes('lib/box', { v: 1 }, true);
+
+			click('.tcv_tools_label');
+			click('.tcv_info_label');
+			expect(openPanels()).toEqual({ tools: true, info: true });
+			expect(savedPrefs()).toMatchObject({ toolsPanelOpen: true, infoPanelOpen: true });
+
+			// The arrow has the viewer's own listener, so the header's must not toggle it back
+			click('.tcv_toggle_info');
+			expect(openPanels()).toEqual({ tools: true, info: false });
+			click('.tcv_toggle_info');
+			click('.tcv_toggle_tools');
+			expect(openPanels()).toEqual({ tools: false, info: true });
+
+			ctrl.renderShapes('lib/box', { v: 2 }, false);
+			expect(openPanels()).toEqual({ tools: false, info: true });
+			resizeOnNextRender();
+			ctrl.renderShapes('lib/other', { v: 3 }, false);
+			expect(openPanels()).toEqual({ tools: false, info: true });
+			expect(savedPrefs()).toMatchObject({ toolsPanelOpen: false, infoPanelOpen: true });
+			ctrl.dispose();
+
+			const ctrl2 = new CadViewportController(container, 'dark');
+			ctrl2.renderShapes('lib/box', { v: 4 }, true);
+			expect(openPanels()).toEqual({ tools: false, info: true });
+			ctrl2.dispose();
+		});
+
+		it('stop listening to the Info header on dispose', () => {
+			const ctrl = new CadViewportController(container, 'dark');
+			ctrl.renderShapes('lib/box', { v: 1 }, true);
+			const toggleInfo = vi.spyOn(mocks.state.lastDisplayInstance!, 'toggleInfo');
+			click('.tcv_info_label');
+			expect(toggleInfo).toHaveBeenCalledTimes(1);
+
+			ctrl.dispose();
+			click('.tcv_info_label');
+			expect(toggleInfo).toHaveBeenCalledTimes(1);
+			expect(openPanels().info).toBe(true);
+		});
 	});
 });
