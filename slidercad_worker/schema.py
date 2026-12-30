@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
 from slidercad._typing import is_union_type, safe_get_type_hints, safe_signature, unwrap_optional
-from slidercad.dynamic import is_dynamic
+from slidercad.callout import normalize_callout
+from slidercad.dynamic import check_function, is_dynamic
 from slidercad.params import group_start, is_spec, validate_spec_class
 
 from . import discovery
@@ -41,7 +42,7 @@ def _infer_step(default: float, is_int: bool) -> float:
 
 
 # The metadata keys that may hold a function, in the order the schema lists them.
-DYNAMIC_KEYWORDS = ("min", "max", "when", "compatible", "preset")
+DYNAMIC_KEYWORDS = ("min", "max", "when", "compatible", "preset", "callout")
 
 # `group(preset=<function>)` is stored as `auto_preset`: `component_preset` stays the fixed preset.
 _DYNAMIC_METADATA_KEY = {"preset": "auto_preset"}
@@ -63,12 +64,28 @@ def static_limits(metadata: Mapping[str, Any]) -> dict[str, Any]:
     return {k: metadata[k] for k in ("min", "max") if k in metadata and not is_dynamic(metadata[k])}
 
 
+def _static_callout(cls_name: str, field_name: str, metadata: Mapping[str, Any]) -> dict[str, str] | None:
+    """The fixed callout of a field or group, or None when it has none; a function is listed under `dynamic` instead.
+
+    Checks either kind, as metadata written without `param()` or `group()` has not been. Raises ValueError.
+    """
+    raw = metadata.get("callout")
+    try:
+        if is_dynamic(raw):
+            check_function(raw, "callout", 1)
+            return None
+        callout = normalize_callout(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{cls_name}.{field_name}: {exc}") from exc
+    return {"severity": callout[0], "text": callout[1]} if callout else None
+
+
 class AutoPresetNotOptional(ValueError):
     """A group has `preset=<function>` (Auto) but its annotation is not `| None`."""
 
 
 class DynamicInListItem(ValueError):
-    """A list item's field has a function for `min`, `max`, `when` or `compatible`."""
+    """A list item's field has a function for `min`, `max`, `when`, `compatible` or `callout`."""
 
 
 def _reject_dynamic_in_list_item(item_cls: type, item_fields: Sequence[Mapping[str, Any]]) -> None:
@@ -301,6 +318,7 @@ def introspect_dataclass(
         desc = str(meta.get("description") or "").strip()
         label = str(meta.get("label") or "").strip() or discovery.humanize_name(f.name)
         unit = str(meta.get("unit") or "").strip()
+        callout = _static_callout(cls.__name__, f.name, meta)
 
         # Nested dataclass -> explicit collapsible section (toggleable if nullable or has `enabled: bool`)
         if dataclasses.is_dataclass(unwrapped) or dataclasses.is_dataclass(default_val):
@@ -362,6 +380,8 @@ def introspect_dataclass(
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):
                 group_info["when"] = serialize_default(meta["when"])
+            if callout is not None:
+                group_info["callout"] = callout
             if meta.get("bind"):
                 group_info["bind"] = dict(meta["bind"])
             if dynamic := dynamic_keywords(meta):
@@ -388,6 +408,8 @@ def introspect_dataclass(
             field_info["nullable"] = True
         if "when" in meta and isinstance(meta["when"], dict):
             field_info["when"] = serialize_default(meta["when"])
+        if callout is not None:
+            field_info["callout"] = callout
         if dynamic := dynamic_keywords(meta):
             field_info["dynamic"] = dynamic
 

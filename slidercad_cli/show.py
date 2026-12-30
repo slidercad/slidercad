@@ -29,6 +29,7 @@ PARAMETER_KEYS = (
     "hidden",
     "when",
     "dynamic",
+    "callout",
     "description",
 )
 
@@ -39,6 +40,7 @@ DYNAMIC_NOTES = {
     "when": "shown when the model says so",
     "compatible": "presets filtered by the model",
     "preset": "Auto: preset chosen by the model",
+    "callout": "callout set by the model",
 }
 
 # How many characters of values a line of text output holds before it only counts the rest.
@@ -267,6 +269,8 @@ def _parameter_lines(parameter: Mapping[str, Any], is_spec: bool) -> list[str]:
     lines = [f"  {parameter['path']}{value}  [{', '.join(details)}]"]
     if parameter.get("description"):
         lines.append(f"      {parameter['description']}")
+    if callout := parameter.get("callout"):
+        lines.append(evaluate.callout_line(callout))
     return lines
 
 
@@ -344,11 +348,13 @@ def _link_flags(link: Mapping[str, Any]) -> list[str]:
 def _link_lines(link: Mapping[str, Any]) -> list[str]:
     preset = f", preset {link['preset']}" if link["preset"] else ""
     notes = [f"bound to {link['bound_to']}"] if link.get("bound_to") else []
-    notes.extend(DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset"))
+    notes.extend(DYNAMIC_NOTES[k] for k in link["dynamic"] if k in ("compatible", "preset", "callout"))
     noted = f" ({', '.join(notes)})" if notes else ""
     flags = _link_flags(link)
     flagged = f"  [{', '.join(flags)}]" if flags else ""
     lines = [f"  {link['group']}: {link['kind']} {link['id']}{preset}{noted}{flagged}"]
+    if callout := link.get("callout"):
+        lines.append(evaluate.callout_line(callout))
     if bind := link.get("bind"):
         lines.append(f"      bind: {', '.join(f'{child}={parent}' for child, parent in bind.items())}")
     if pinned := link.get("pinned_params"):

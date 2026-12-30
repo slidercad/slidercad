@@ -8,6 +8,7 @@ import {
 	pickerPresets,
 	dynamicErrorNotices,
 	effectiveBounds,
+	effectiveCallout,
 	hasDynamicFields,
 	isFieldShown,
 	limitNotice,
@@ -77,6 +78,30 @@ describe('isFieldShown', () => {
 	});
 });
 
+describe('effectiveCallout', () => {
+	const fixed = { severity: 'warning', text: 'Check the bed' } as const;
+	const answered = { severity: 'critical', text: 'Too hot' } as const;
+
+	it('uses the fixed callout of a field without a dynamic one', () => {
+		expect(effectiveCallout(field({ callout: fixed }), undefined)).toEqual(fixed);
+		expect(effectiveCallout(field({ callout: fixed }), { callout: answered })).toEqual(fixed);
+		expect(effectiveCallout(field({}), undefined)).toBeNull();
+	});
+
+	it('uses the model answer for a dynamic one, hidden until there is one', () => {
+		const f = field({ dynamic: ['callout'] });
+		expect(effectiveCallout(f, { callout: answered })).toEqual(answered);
+		expect(effectiveCallout(f, {})).toBeNull();
+		expect(effectiveCallout(f, undefined)).toBeNull();
+	});
+
+	it('shows nothing for blank text', () => {
+		const blank = { severity: 'info', text: '  ' } as const;
+		expect(effectiveCallout(field({ callout: blank }), undefined)).toBeNull();
+		expect(effectiveCallout(field({ dynamic: ['callout'] }), { callout: blank })).toBeNull();
+	});
+});
+
 describe('limitNotice', () => {
 	it.each([
 		['fixed', field({ unit: 'mm', min: 3, max: 9.1 })],
@@ -112,6 +137,9 @@ describe('dynamicErrorNotices', () => {
 			'Could not check which presets fit: bad',
 		]);
 		expect(dynamicErrorNotices(undefined)).toEqual([]);
+		expect(dynamicErrorNotices({ errors: { callout: 'KeyError: x' } })).toEqual([
+			'Could not work out the callout: KeyError: x',
+		]);
 	});
 });
 

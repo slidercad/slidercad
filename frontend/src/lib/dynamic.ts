@@ -1,5 +1,13 @@
 import { evaluateWhen, isSpecField } from './params';
-import type { ComponentPresetBundle, DynamicFieldState, DynamicKey, ParamField, ParamsRecord, Preset } from './types';
+import type {
+	ComponentPresetBundle,
+	DynamicFieldState,
+	DynamicKey,
+	ParamCallout,
+	ParamField,
+	ParamsRecord,
+	Preset,
+} from './types';
 
 /** What the model said about each field, by field path. */
 export type DynamicState = Record<string, DynamicFieldState>;
@@ -24,7 +32,7 @@ function declaresDynamic(field: ParamField, key: DynamicKey): boolean {
 	return field.dynamic?.includes(key) ?? false;
 }
 
-/** Whether any field lets the model decide its limits, visibility or compatible presets. */
+/** Whether any field lets the model decide its limits, visibility, presets or callout. */
 export function hasDynamicFields(fields: ParamField[]): boolean {
 	let found = false;
 	walkFields(fields, (field) => {
@@ -71,6 +79,12 @@ export function isFieldShown(
 	return evaluateWhen(field.when, rootParams, groupParams);
 }
 
+/** The callout to show: the model's answer for a dynamic one, else the fixed one. Null when there is no text. */
+export function effectiveCallout(field: ParamField, state: DynamicFieldState | undefined): ParamCallout | null {
+	const callout = declaresDynamic(field, 'callout') ? state?.callout : field.callout;
+	return callout?.text.trim() ? callout : null;
+}
+
 function formatLimit(value: number, unit?: string): string {
 	const text = String(Number(value.toFixed(4)));
 	return unit ? `${text} ${unit}` : text;
@@ -99,6 +113,7 @@ const ERROR_LEADS: Record<DynamicKey, string> = {
 	when: 'Could not work out whether to show this',
 	compatible: 'Could not check which presets fit',
 	preset: 'Auto could not pick a preset',
+	callout: 'Could not work out the callout',
 };
 
 /** One line for each function of the field that could not be evaluated. */

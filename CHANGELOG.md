@@ -14,6 +14,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **See which AI agent program runs.** Point at an agent in the AI Agent pane for its version and where it is installed. A session that ends with an error names both, and **Save Diagnostics…** lists the agents found.
 - **Codex is found inside the ChatGPT and Codex apps on macOS** when the `codex` command is not installed by itself.
 - **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
+- **Callouts: notes on a parameter or group that show without hovering.** A model can give `param()`, `param_list()` and `group()` a `callout=`, such as the hardware a part needs or a size that prints badly, as a note, a warning or a critical warning. It can also be a function that changes or hides the note as the values change. `slidercad-cli show` prints callouts, and `check` reports the ones that fail.
 - **Do the math in a number field.** Type `42 * 3 - 0.5` or `(120 - 6) / 2` and press `Enter`. Fields in `mm` also take inches and fractions, such as `3/4 in`, `1.5"` or `2 1/2 in`, and convert them to exact `mm`. The result is not rounded to the slider's step. If SliderCAD cannot read what you typed, it says why below the field, and `Escape` brings the old value back.
 
 ### Changed

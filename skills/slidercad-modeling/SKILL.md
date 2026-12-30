@@ -368,6 +368,10 @@ untrue, checking against the code and not from memory:
 - **Field descriptions:** one short sentence on what changing the value does, or
   how to measure it. Do not repeat the label, unit, default or range, or quote
   other parameters' values.
+- **Callouts** (`callout=`): only for critical maker facts that must be seen
+  without hovering, such as needed hardware, a fragile size or a print warning.
+  When a short fact is enough, put it in the option or preset name first. See
+  [Parameters](references/model_contract.md#parameters).
 - **Preset labels and descriptions:** what the preset builds now.
 - **`README.md`:** give a new model or component one, and offer one when you
   edit one without, following the

@@ -418,12 +418,12 @@ def _check_export_filename(
 
 
 def _has_dynamic(fields: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether any field, in any group, takes a function for `min`, `max`, `when` or `compatible`."""
+    """Whether any field, in any group, takes a function for any keyword, such as `max` or `callout`."""
     return any(f.get("dynamic") or _has_dynamic(f.get("children") or ()) for f in fields)
 
 
 def _check_dynamic(answer: Mapping[str, Any], case: _Values, inverted: set[str], add: _AddCheck) -> bool:
-    """Report the `min`/`max`/`when`/`compatible` functions that failed on a preset's values. Returns whether any did.
+    """Report the model's functions (`max=`, `callout=`, ...) that failed on a preset's values. Returns whether any did.
 
     A function that fails only costs the app that one answer, so each failure is a warning, not an error. Limits
     that cross are left to `_check_limits`, which gives the fields it reported them for as `inverted`.

@@ -31,9 +31,11 @@
 </script>
 
 <script lang="ts">
-	import { dynamicErrorNotices, effectiveBounds, isFieldShown, limitNotice } from '../lib/dynamic';
+	import { describedByIds } from '../lib/describedBy';
+	import { dynamicErrorNotices, effectiveBounds, effectiveCallout, isFieldShown, limitNotice } from '../lib/dynamic';
 	import { deepClone, paramsEqual } from '../lib/params';
 	import { describeParamValue, fieldValue } from '../lib/paramValues';
+	import ParamCallout from './ParamCallout.svelte';
 	import ParamGroupField from './ParamGroupField.svelte';
 	import ParamLabel from './ParamLabel.svelte';
 	import ParamListField from './ParamListField.svelte';
@@ -58,8 +60,10 @@
 
 	let controlId = $derived(`param-${field.path}`);
 	let descriptionId = $derived(`param-${field.path}-description`);
-	let describedBy = $derived(field.description ? descriptionId : undefined);
 	let fieldDynamic = $derived(dynamicState[field.path]);
+	let callout = $derived(effectiveCallout(field, fieldDynamic));
+	let calloutId = $derived(callout ? `param-${field.path}-callout` : undefined);
+	let describedBy = $derived(describedByIds(field.description && descriptionId, calloutId));
 	let isVisible = $derived(isFieldShown(field, fieldDynamic, rootParams, groupParams));
 	/** What no value is called. */
 	let nullLabel = $derived(inSpec ? 'Not set' : 'Auto');
@@ -106,8 +110,11 @@
 	{@render heading(controlId)}
 {/snippet}
 
-<!-- What the model said about this field: a limit its value is past, or a function that failed. -->
+<!-- What the model says about this field: its callout, a limit its value is past, or a function that failed. -->
 {#snippet notices()}
+	{#if callout}
+		<ParamCallout {callout} id={calloutId} />
+	{/if}
 	{#if notice}
 		<div class="hint hint--warning">{notice}</div>
 	{/if}
@@ -119,11 +126,20 @@
 {#if field.type === 'group'}
 	<ParamGroupField {...props} shown={isVisible} />
 {:else if isVisible}
-	{#if field.type === 'list' && field.item}
-		<ParamListField {field} {rootParams} {groupParams} {presetDefaults} {onUpdate} {onPreviewCommit} {readmeLink} />
-		{@render notices()}
-	{:else if field.type === 'int' || field.type === 'float'}
-		<div class="w-full min-w-0">
+	<!-- One element, so that a group's gap between fields never parts a control from its notices. -->
+	<div class="w-full min-w-0">
+		{#if field.type === 'list' && field.item}
+			<ParamListField
+				{field}
+				{rootParams}
+				{groupParams}
+				{presetDefaults}
+				{onUpdate}
+				{onPreviewCommit}
+				{readmeLink}
+				{calloutId}
+			/>
+		{:else if field.type === 'int' || field.type === 'float'}
 			<ParamNumberField
 				{field}
 				value={number}
@@ -135,11 +151,8 @@
 				{onUpdate}
 				{onPreviewCommit}
 			/>
-			{@render notices()}
-		</div>
-	{:else}
-		{#if field.type === 'bool' && field.nullable}
-			<div class="w-full min-w-0 py-0.5">
+		{:else if field.type === 'bool' && field.nullable}
+			<div class="py-0.5">
 				<div
 					class="flex min-w-0 flex-col justify-between gap-1.5 @[240px]:flex-row @[240px]:items-center @[240px]:gap-2"
 				>
@@ -167,7 +180,7 @@
 				</div>
 			</div>
 		{:else if field.type === 'bool'}
-			<div class="w-full min-w-0 py-0.5">
+			<div class="py-0.5">
 				<div class="flex min-w-0 items-center justify-between gap-2">
 					<div class="flex min-w-0 flex-1 items-center gap-1">
 						{@render heading(controlId)}
@@ -183,49 +196,45 @@
 				</div>
 			</div>
 		{:else if field.type === 'enum'}
-			<div class="w-full min-w-0">
-				<div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-					<div class="flex max-w-full min-w-0 flex-auto items-center gap-1">
-						{@render heading(controlId)}
-					</div>
-					<select
-						id={controlId}
-						aria-describedby={describedBy}
-						class="select-bordered param-select select select-xs"
-						value={value === null ? '' : String(value)}
-						onchange={(e) => {
-							const picked = e.currentTarget.value;
-							onUpdate(field.path, field.nullable && picked === '' ? null : picked, 'immediate');
-						}}
-					>
-						{#if field.nullable}
-							<option value="">{nullLabel}</option>
-						{/if}
-						{#each field.choices ?? [] as choice (choice)}
-							<option value={choice}>{choice}</option>
-						{/each}
-					</select>
-				</div>
-			</div>
-		{:else}
-			<div class="w-full min-w-0">
-				<div class="mb-1 flex min-w-0 items-center gap-1">
+			<div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+				<div class="flex max-w-full min-w-0 flex-auto items-center gap-1">
 					{@render heading(controlId)}
 				</div>
-				<input
+				<select
 					id={controlId}
 					aria-describedby={describedBy}
-					type="text"
-					value={value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)}
-					{placeholder}
-					class="input-bordered input w-full input-xs"
-					oninput={(e) => {
-						const typed = e.currentTarget.value;
-						onUpdate(field.path, field.nullable && typed === '' ? null : typed, 'debounced');
+					class="select-bordered param-select select select-xs"
+					value={value === null ? '' : String(value)}
+					onchange={(e) => {
+						const picked = e.currentTarget.value;
+						onUpdate(field.path, field.nullable && picked === '' ? null : picked, 'immediate');
 					}}
-				/>
+				>
+					{#if field.nullable}
+						<option value="">{nullLabel}</option>
+					{/if}
+					{#each field.choices ?? [] as choice (choice)}
+						<option value={choice}>{choice}</option>
+					{/each}
+				</select>
 			</div>
+		{:else}
+			<div class="mb-1 flex min-w-0 items-center gap-1">
+				{@render heading(controlId)}
+			</div>
+			<input
+				id={controlId}
+				aria-describedby={describedBy}
+				type="text"
+				value={value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)}
+				{placeholder}
+				class="input-bordered input w-full input-xs"
+				oninput={(e) => {
+					const typed = e.currentTarget.value;
+					onUpdate(field.path, field.nullable && typed === '' ? null : typed, 'debounced');
+				}}
+			/>
 		{/if}
 		{@render notices()}
-	{/if}
+	</div>
 {/if}

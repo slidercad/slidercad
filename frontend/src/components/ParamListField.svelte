@@ -3,6 +3,7 @@
 	import RowActionButton from './RowActionButton.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamLabel from './ParamLabel.svelte';
+	import { describedByIds } from '../lib/describedBy';
 	import { deepClone, isPlainObject, paramsEqual, prefixFieldPaths } from '../lib/params';
 	import { describeParamValue, fieldValue, summarizeListItem } from '../lib/paramValues';
 	import type { ParamField as ParamFieldType, ParamsRecord, ParamUpdateMode } from '../lib/types';
@@ -22,9 +23,12 @@
 		onPreviewCommit?: () => void;
 		/** Follows the label, as for any other field. */
 		readmeLink?: Snippet;
+		/** The callout shown under the list, which describes it too. */
+		calloutId?: string;
 	}
 
-	let { field, rootParams, groupParams, presetDefaults, onUpdate, onPreviewCommit, readmeLink }: Props = $props();
+	let { field, rootParams, groupParams, presetDefaults, onUpdate, onPreviewCommit, readmeLink, calloutId }: Props =
+		$props();
 
 	const listUid = $props.id();
 
@@ -174,7 +178,7 @@
 	class="w-full min-w-0 space-y-2"
 	role="group"
 	aria-label={field.label}
-	aria-describedby={field.description ? `${listUid}-description` : undefined}
+	aria-describedby={describedByIds(field.description && `${listUid}-description`, calloutId)}
 >
 	<!-- Header row -->
 	<div class="flex min-w-0 items-center justify-between gap-2">
