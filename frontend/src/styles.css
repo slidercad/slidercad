@@ -182,6 +182,32 @@ html body input[type='radio'] {
 	user-select: none;
 	-webkit-user-select: none;
 	background-color: transparent !important;
+	font-family: var(--viewer-font-family);
+	accent-color: var(--viewer-accent-color);
+}
+
+#cad-viewer-root * {
+	font-family: inherit;
+}
+
+/* The viewer's own palette. With both the ID and the attribute, this beats its [data-theme] rules, which
+   load later. Its axis colours stay, as they match the axes it draws in the model. */
+#cad-viewer-root[data-theme] {
+	--tcv-theme-blue: var(--viewer-accent-color);
+	--tcv-font-color: var(--viewer-color);
+	--tcv-bg-color: var(--viewer-menu-bg);
+	--tcv-bg-overlay-color: var(--viewer-panel-hover-bg);
+	--tcv-bg-overlay-rest-color: var(--viewer-panel-bg);
+	--tcv-bg-highlight-color: var(--viewer-item-hover-bg);
+	--tcv-bg-pressed-color: var(--viewer-item-active-bg);
+	--tcv-bg-pressed-border-color: var(--viewer-line-color);
+	--tcv-bg-tooltip-color: var(--viewer-tooltip-bg);
+	--tcv-shadow: var(--viewer-shadow-color);
+	--tcv-menu-shadow: var(--viewer-shadow-color);
+	--tcv-scrollbar-thumb: var(--viewer-scrollbar-color);
+	--tcv-scrollbar-hover: var(--viewer-scrollbar-hover-color);
+	--tcv-scrollbar-active: var(--viewer-scrollbar-hover-color);
+	--tcv-dropdown-bg: var(--viewer-menu-bg);
 }
 
 /* Let the parent pane's active daisyUI theme background (bg-base-100) show seamlessly
@@ -209,10 +235,8 @@ html body input[type='radio'] {
 	:is(
 		.tcv_separator,
 		.tcv_round,
-		.tcv_tab-left,
-		.tcv_tab-right,
-		.tcv_tab-unselected,
 		.tcv_vertex_cell,
+		[class*='tcv_mat_editor_'],
 		[class*='tcv_measure_'],
 		[class*='tcv_props_']
 	) {
@@ -236,10 +260,15 @@ html body input[type='radio'] {
 }
 
 #cad-viewer-root [data-tooltip]:before {
-	padding: 3px 6px;
-	border-radius: 4px;
-	line-height: 1.25;
-	box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+	padding: var(--viewer-tooltip-pad);
+	border-color: var(--viewer-tooltip-border-color);
+	border-radius: var(--viewer-tooltip-radius);
+	background-color: var(--viewer-tooltip-bg);
+	color: var(--viewer-color);
+	font-family: inherit;
+	font-size: var(--viewer-tooltip-font-size);
+	line-height: var(--viewer-tooltip-line-height);
+	box-shadow: var(--viewer-tooltip-shadow);
 }
 
 #cad-viewer-root .tcv_cad_toolbar > :last-child[data-tooltip]:before,
@@ -254,10 +283,6 @@ html body input[type='radio'] {
 
 #cad-viewer-root .tcv_cad_view_glass {
 	left: 0 !important;
-}
-
-#cad-viewer-root .tcv_shape_filter {
-	right: 2px !important;
 }
 
 #cad-viewer-root .tcv_cad_tree {
@@ -295,6 +320,195 @@ html body input[type='radio'] {
 #cad-viewer-root .tcv_tree_resize_handle:hover::after,
 #cad-viewer-root .tcv_tree_resize_handle.dragging::after {
 	opacity: 1;
+}
+
+/* The Tools and Info headers: ghost buttons matching the rest of the app. The viewer shows and hides them
+   with an inline display, so none is set here. */
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper) {
+	align-self: flex-start;
+	width: fit-content;
+	margin: var(--viewer-toggle-margin);
+	border: var(--border) solid transparent;
+	border-radius: var(--viewer-toggle-radius);
+	background-color: transparent;
+	padding: var(--viewer-toggle-pad);
+	font-size: var(--viewer-font-size);
+	line-height: var(--viewer-toggle-line-height);
+	opacity: var(--viewer-toggle-opacity);
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+	transition:
+		background-color var(--viewer-toggle-transition-duration),
+		opacity var(--viewer-toggle-transition-duration);
+}
+
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper):hover {
+	background-color: var(--viewer-toggle-hover-bg);
+	opacity: 1;
+}
+
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper):active {
+	background-color: var(--viewer-toggle-active-bg);
+	opacity: 1;
+}
+
+#cad-viewer-root :is(.tcv_tools_label, .tcv_info_label) {
+	padding-bottom: 0;
+	font-size: inherit;
+	font-weight: var(--viewer-font-weight);
+	vertical-align: middle;
+}
+
+#cad-viewer-root .tcv_cad_info_wrapper {
+	align-items: flex-start;
+}
+
+/* The panels over the model. The viewer sets the first two to border: none !important. */
+#cad-viewer-root :is(.tcv_cad_tree_glass, .tcv_cad_info_glass, .tcv_mat_editor) {
+	border: var(--border) solid var(--viewer-panel-border-color) !important;
+	border-radius: var(--viewer-panel-radius);
+	background-color: var(--viewer-panel-bg);
+	backdrop-filter: var(--viewer-panel-backdrop-filter);
+	box-shadow: var(--viewer-panel-shadow);
+}
+
+#cad-viewer-root :is(.tcv_cad_tree_glass, .tcv_cad_info_glass, .tcv_mat_editor):hover {
+	background-color: var(--viewer-panel-hover-bg);
+}
+
+#cad-viewer-root .tcv_mat_editor_titlebar {
+	background-color: transparent;
+}
+
+#cad-viewer-root .tcv_mat_editor_changed {
+	color: var(--viewer-changed-color) !important;
+}
+
+/* The tabs in Tools. One weight in every state, so that a label never changes width. */
+#cad-viewer-root .tcv_tabnav {
+	border-bottom: var(--border) solid var(--viewer-line-color);
+}
+
+#cad-viewer-root .tcv_tab {
+	border: none;
+	background-color: transparent;
+	color: var(--viewer-muted-color);
+	font-size: var(--viewer-font-size);
+	font-weight: var(--viewer-font-weight);
+	cursor: pointer;
+}
+
+#cad-viewer-root .tcv_tab:not(.tcv_tab-selected, .tcv_tab-disabled):hover {
+	background-color: var(--viewer-item-hover-bg);
+	color: var(--viewer-color);
+}
+
+#cad-viewer-root .tcv_tab-selected {
+	background-color: var(--viewer-tab-active-bg);
+	box-shadow: inset 0 calc(-1 * var(--viewer-tab-active-indicator-height)) var(--viewer-tab-active-indicator-color);
+	color: var(--viewer-color);
+}
+
+#cad-viewer-root .tcv_tab-disabled {
+	opacity: var(--viewer-tab-disabled-opacity);
+	cursor: default;
+}
+
+#cad-viewer-root .tcv_tab:focus-visible {
+	outline: var(--focus-ring-width) solid var(--focus-ring-color);
+	outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* The shape filter ("All") at the top right, a list of the viewer's own rather than a <select> */
+#cad-viewer-root .tcv_shape_filter {
+	right: 2px !important;
+	width: var(--viewer-shape-filter-width);
+	font-size: var(--viewer-font-size);
+}
+
+#cad-viewer-root .tcv_filter_content {
+	border-color: var(--viewer-panel-border-color);
+	border-radius: var(--viewer-toggle-radius);
+	background-color: var(--viewer-panel-bg);
+	backdrop-filter: var(--viewer-panel-backdrop-filter);
+	padding: var(--viewer-toggle-pad);
+	box-shadow: var(--viewer-panel-shadow);
+}
+
+#cad-viewer-root .tcv_filter_content:hover {
+	background-color: var(--viewer-panel-hover-bg);
+}
+
+#cad-viewer-root .tcv_filter_value {
+	padding-left: 0;
+}
+
+/* What drops open: the shape filter's list and the toolbar's grid menu */
+#cad-viewer-root :is(.tcv_filter_dropdown, .tcv_dropdown-content) {
+	border: var(--border) solid var(--viewer-menu-border-color);
+	border-radius: var(--viewer-menu-radius);
+	background-color: var(--viewer-menu-bg);
+	padding: var(--viewer-menu-pad);
+	box-shadow: var(--viewer-menu-shadow);
+}
+
+#cad-viewer-root .tcv_filter_dropdown_value {
+	margin: 0;
+	border-radius: var(--viewer-control-radius);
+	padding: var(--viewer-menu-item-pad);
+}
+
+#cad-viewer-root .tcv_filter_dropdown_value:hover {
+	background-color: var(--viewer-item-hover-bg);
+}
+
+/* The controls in the tabs. Opaque, and with the options' colours set too: the open list of a <select> is
+   the system's own, which on some platforms (WebKitGTK) takes its colours from here. */
+#cad-viewer-root :is(select, .tcv_clip_input) {
+	border: var(--border) solid var(--viewer-control-border-color);
+	border-radius: var(--viewer-control-radius);
+	background-color: var(--viewer-control-bg);
+	color: var(--viewer-color);
+	color-scheme: inherit;
+	font-size: var(--viewer-font-size);
+}
+
+#cad-viewer-root :is(select, .tcv_clip_input):focus-visible {
+	outline: var(--focus-ring-width) solid var(--focus-ring-color);
+	border-color: var(--focus-border-color);
+}
+
+#cad-viewer-root :is(option, optgroup) {
+	background-color: var(--viewer-control-bg);
+	color: var(--viewer-color);
+}
+
+#cad-viewer-root .tcv_clip_slider {
+	background: var(--viewer-slider-track-color);
+}
+
+/* Two rules, as a browser drops a whole rule over a pseudo-element it does not know */
+#cad-viewer-root .tcv_clip_slider::-webkit-slider-thumb {
+	border-color: var(--viewer-slider-thumb-border-color);
+	background: var(--viewer-slider-thumb-color);
+}
+
+#cad-viewer-root .tcv_clip_slider::-moz-range-thumb {
+	border-color: var(--viewer-slider-thumb-border-color);
+	background: var(--viewer-slider-thumb-color);
+}
+
+#cad-viewer-root .tcv_clip_slider:focus-visible {
+	outline: var(--focus-ring-width) solid var(--focus-ring-color);
+}
+
+#cad-viewer-root .tv-node-label-highlight {
+	color: var(--viewer-highlight-color);
+}
+
+#cad-viewer-root .tcv_info_num {
+	color: var(--viewer-muted-color);
 }
 
 /* Compact CAD parameter range slider (one step sleeker than daisyUI range-xs) */
@@ -803,7 +1017,6 @@ dialog.studio-dialog {
 		--window-resize-corner-size: 1rem;
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
-		--viewer-line-color: var(--field-border-color);
 		--status-bar-height: 1.875rem;
 		--status-bar-bg: var(--titlebar-bg);
 		--status-bar-pad-x: 0.75rem;
@@ -834,6 +1047,61 @@ dialog.studio-dialog {
 		--export-layout-switcher-button-active-font-weight: var(--font-weight-medium);
 		--reference-menu-button-pad-x: calc(var(--spacing) * 1.5);
 		--reference-menu-button-gap: var(--spacing);
+
+		/* three-cad-viewer's own controls over the 3D view: the Tools and Info panels, the shape filter, tooltips */
+		--viewer-font-family: var(--app-font-family);
+		--viewer-font-size: var(--text-xs);
+		--viewer-font-weight: var(--font-weight-medium);
+		--viewer-color: var(--color-base-content);
+		--viewer-muted-color: var(--neutral-text-color);
+		--viewer-highlight-color: var(--primary-text-color);
+		--viewer-changed-color: var(--error-text-color);
+		--viewer-accent-color: var(--color-primary);
+		--viewer-line-color: var(--field-border-color);
+		--viewer-shadow-color: rgb(0 0 0 / 0.25);
+		--viewer-item-hover-bg: var(--list-item-hover-bg);
+		--viewer-item-active-bg: var(--list-item-active-bg);
+		--viewer-scrollbar-color: var(--nav-pane-scrollbar-color);
+		--viewer-scrollbar-hover-color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+		--viewer-panel-bg: var(--viewport-overlay-bg);
+		--viewer-panel-hover-bg: color-mix(in oklab, var(--pane-card-bg) 94%, transparent);
+		--viewer-panel-backdrop-filter: var(--viewport-overlay-backdrop-filter);
+		--viewer-panel-border-color: var(--viewport-overlay-border-color);
+		--viewer-panel-radius: var(--radius-box);
+		--viewer-panel-shadow: var(--viewport-overlay-shadow);
+		--viewer-toggle-margin: calc(var(--spacing) * 0.5);
+		--viewer-toggle-pad: calc(var(--spacing) * 0.75) calc(var(--spacing) * 2);
+		--viewer-toggle-radius: var(--radius-field);
+		--viewer-toggle-line-height: var(--text-xs--line-height);
+		--viewer-toggle-opacity: var(--viewport-overlay-button-opacity);
+		--viewer-toggle-hover-bg: var(--viewport-overlay-button-hover-bg);
+		--viewer-toggle-active-bg: var(--viewer-item-active-bg);
+		--viewer-toggle-transition-duration: var(--viewport-overlay-button-transition-duration);
+		--viewer-tab-active-bg: var(--export-layout-switcher-button-active-bg);
+		--viewer-tab-active-indicator-color: var(--tab-active-indicator-color);
+		--viewer-tab-active-indicator-height: var(--tab-active-indicator-height);
+		--viewer-tab-disabled-opacity: 0.5;
+		/* Room for the longest choice, Vertex */
+		--viewer-shape-filter-width: calc(var(--spacing) * 20);
+		--viewer-menu-bg: var(--menu-list-bg);
+		--viewer-menu-border-color: var(--menu-list-border-color);
+		--viewer-menu-radius: var(--menu-list-radius);
+		--viewer-menu-pad: var(--menu-list-pad);
+		--viewer-menu-shadow: var(--menu-list-shadow);
+		--viewer-menu-item-pad: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
+		--viewer-control-bg: var(--color-base-100);
+		--viewer-control-border-color: var(--field-border-color);
+		--viewer-control-radius: var(--radius-sm);
+		--viewer-slider-track-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+		--viewer-slider-thumb-color: var(--color-primary);
+		--viewer-slider-thumb-border-color: color-mix(in oklab, var(--color-primary) 65%, var(--color-base-100));
+		--viewer-tooltip-bg: var(--menu-list-bg);
+		--viewer-tooltip-border-color: var(--menu-list-border-color);
+		--viewer-tooltip-radius: var(--radius-sm);
+		--viewer-tooltip-pad: calc(var(--spacing) * 0.75) calc(var(--spacing) * 1.5);
+		--viewer-tooltip-font-size: var(--text-2xs);
+		--viewer-tooltip-line-height: var(--leading-tight);
+		--viewer-tooltip-shadow: var(--shadow-md);
 
 		/* Export dialog: wider inline label column so "Filename prefix" fits on one line */
 		--export-form-label-width: 6.75rem;
