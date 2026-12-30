@@ -297,17 +297,6 @@ html body input[type='radio'] {
 	opacity: 1;
 }
 
-/* Hide tiny native number spin arrows in favor of our custom stepper buttons */
-input.no-spinner::-webkit-outer-spin-button,
-input.no-spinner::-webkit-inner-spin-button {
-	-webkit-appearance: none;
-	margin: 0;
-}
-input.no-spinner {
-	-moz-appearance: textfield;
-	appearance: textfield;
-}
-
 /* Compact CAD parameter range slider (one step sleeker than daisyUI range-xs) */
 .range.param-range {
 	--range-thumb-size: 0.75rem;
