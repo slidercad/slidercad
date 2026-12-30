@@ -1,17 +1,23 @@
 /**
  * Follows the pointer that pressed until it is let go. Every drag ends here: also when the system takes the
  * pointer away, or the window loses the focus and may never hear of the release. Returns what gives it up.
+ *
+ * `capture` is the element the caller captures the pointer with, now or later. It ends the drag by losing the
+ * pointer, and lets go of it when the drag ends: WebKitGTK may otherwise keep it, and its cursor, there.
  */
 export function followPointer(
 	press: PointerEvent,
 	onMove: (evt: PointerEvent) => void,
 	onEnd: (cancelled: boolean) => void,
+	capture?: Element | null,
 ): () => void {
 	const listeners = new AbortController();
 	const { signal } = listeners;
 	const end = (cancelled: boolean) => {
 		if (signal.aborted) return;
 		listeners.abort();
+		// happy-dom has no pointer capture.
+		if (capture?.hasPointerCapture?.(press.pointerId)) capture.releasePointerCapture(press.pointerId);
 		onEnd(cancelled);
 	};
 	const follow = (type: 'pointermove' | 'pointerup' | 'pointercancel', handle: (evt: PointerEvent) => void) =>
@@ -25,6 +31,14 @@ export function followPointer(
 	follow('pointermove', onMove);
 	follow('pointerup', () => end(false));
 	follow('pointercancel', () => end(true));
+	capture?.addEventListener(
+		'lostpointercapture',
+		(evt) => {
+			// It bubbles: a touch is first captured by what was pressed, which loses it as `capture` takes over.
+			if (evt.target === capture && (evt as PointerEvent).pointerId === press.pointerId) end(true);
+		},
+		{ signal },
+	);
 	// Not captured, which would also hear every element that loses the focus.
 	window.addEventListener('blur', () => end(true), { signal });
 	return () => end(true);
@@ -34,10 +48,12 @@ export function followPointer(
 const DRAG_THRESHOLD = 5;
 
 interface Drag {
+	/** Has the pointer during the drag, which keeps this element's cursor wherever it goes. */
+	capture?: Element | null;
 	/** The pointer has gone further than a click. */
-	onStart: () => void;
+	onStart?: () => void;
 	onMove: (evt: PointerEvent) => void;
-	/** Only after `onStart`. */
+	/** Only for a press that became a drag. */
 	onEnd: (cancelled: boolean) => void;
 }
 
@@ -45,7 +61,7 @@ interface Drag {
  * Makes a press a drag once the pointer has gone further than a click. Escape gives it up, and so does a
  * window that changes size. Letting go is then not also a click. Returns what cancels it.
  */
-export function startDrag(press: PointerEvent, { onStart, onMove, onEnd }: Drag): () => void {
+export function startDrag(press: PointerEvent, { capture, onStart, onMove, onEnd }: Drag): () => void {
 	const listeners = new AbortController();
 	const options = { signal: listeners.signal, capture: true };
 	let dragging = false;
@@ -54,17 +70,19 @@ export function startDrag(press: PointerEvent, { onStart, onMove, onEnd }: Drag)
 		if (!dragging) {
 			if (Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_THRESHOLD) return;
 			dragging = true;
-			onStart();
+			capture?.setPointerCapture(press.pointerId);
+			onStart?.();
 		}
 		onMove(e);
 	};
-	const cancel = followPointer(press, move, (cancelled) => {
+	const end = (cancelled: boolean) => {
 		listeners.abort();
 		if (!dragging) return;
 		dragging = false;
 		onEnd(cancelled);
 		ignoreClick();
-	});
+	};
+	const cancel = followPointer(press, move, end, capture);
 	const giveUp = () => {
 		if (!dragging) return;
 		cancel();

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import XIcon from './XIcon.svelte';
-	import { onMount, tick, type Component, type Snippet } from 'svelte';
+	import { onDestroy, onMount, tick, type Component, type Snippet } from 'svelte';
 	import {
 		clampOffset,
 		clampSize,
@@ -10,6 +10,7 @@
 		type Offset,
 		type Size,
 	} from '../lib/dialogLayout';
+	import { followPointer } from '../lib/pointerDrag';
 	import IconButton from './IconButton.svelte';
 
 	interface Props {
@@ -76,7 +77,7 @@
 	let wasOpen = false;
 	let sizeLoaded = false;
 
-	let drag: { pointerId: number; startX: number; startY: number; origin: Offset } | null = null;
+	let cancelDrag: (() => void) | undefined;
 	let persistTimer: ReturnType<typeof setTimeout> | undefined;
 
 	// ResizeObserver bookkeeping: telling a user resize (which rewrites the inline
@@ -214,6 +215,8 @@
 		}
 	});
 
+	onDestroy(() => cancelDrag?.());
+
 	onMount(() => {
 		if (!resizable || !panelEl) return;
 		const panel = panelEl;
@@ -325,24 +328,20 @@
 
 	function handleHeaderPointerDown(e: PointerEvent) {
 		if (!draggable || e.button !== 0 || isOnButton(e.target) || !headerEl) return;
-		drag = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origin: { ...offset } };
+		const origin = offset;
 		headerEl.setPointerCapture(e.pointerId);
-	}
-
-	function handleHeaderPointerMove(e: PointerEvent) {
-		if (!drag || e.pointerId !== drag.pointerId) return;
-		offset = clampOffset(
-			{ x: drag.origin.x + e.clientX - drag.startX, y: drag.origin.y + e.clientY - drag.startY },
-			dialogSize(),
-			viewport(),
+		cancelDrag = followPointer(
+			e,
+			(move) => {
+				offset = clampOffset(
+					{ x: origin.x + move.clientX - e.clientX, y: origin.y + move.clientY - e.clientY },
+					dialogSize(),
+					viewport(),
+				);
+			},
+			persist,
+			headerEl,
 		);
-	}
-
-	function endDrag(e: PointerEvent) {
-		if (!drag || e.pointerId !== drag.pointerId) return;
-		drag = null;
-		if (headerEl?.hasPointerCapture(e.pointerId)) headerEl.releasePointerCapture(e.pointerId);
-		persist();
 	}
 
 	function handleHeaderDblClick(e: MouseEvent) {
@@ -380,9 +379,6 @@
 				? 'border-b border-base-300/70'
 				: ''} {draggable ? 'cursor-move touch-none' : ''}"
 			onpointerdown={handleHeaderPointerDown}
-			onpointermove={handleHeaderPointerMove}
-			onpointerup={endDrag}
-			onpointercancel={endDrag}
 			ondblclick={handleHeaderDblClick}
 		>
 			<div class="min-w-0">

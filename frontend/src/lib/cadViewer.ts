@@ -22,6 +22,7 @@ import {
 	DEFAULT_REFERENCE_EDGE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
 } from './referenceDisplay';
+import { followPointer } from './pointerDrag';
 import { readStored, writeStored } from './storage';
 import { LIGHT_THEMES } from './themes';
 
@@ -454,50 +455,32 @@ export class CadViewportController {
 		handle.setAttribute('aria-label', 'Resize tools panel');
 		treeEl.appendChild(handle);
 
-		let activeMove: ((ev: PointerEvent) => void) | null = null;
-		let activeUp: (() => void) | null = null;
-
-		const detachWindowListeners = () => {
-			if (activeMove) {
-				window.removeEventListener('pointermove', activeMove);
-				activeMove = null;
-			}
-			if (activeUp) {
-				window.removeEventListener('pointerup', activeUp);
-				window.removeEventListener('pointercancel', activeUp);
-				activeUp = null;
-			}
-			handle.classList.remove('dragging');
-		};
+		let cancelDrag: (() => void) | undefined;
 
 		const onPointerDown = (e: PointerEvent) => {
 			e.preventDefault();
 			e.stopPropagation();
-			detachWindowListeners();
+			cancelDrag?.();
 
 			const startX = e.clientX;
 			const startWidth = this.viewer?.treeWidth ?? this.treeWidth;
 			handle.classList.add('dragging');
 
-			activeMove = (ev: PointerEvent) => {
-				const { cadWidth } = this.getDimensions();
-				const maxWidth = Math.max(220, Math.floor(cadWidth * 0.6));
-				this.treeWidth = Math.max(200, Math.min(maxWidth, Math.round(startWidth + (ev.clientX - startX))));
-				this.syncSize();
-			};
-
-			activeUp = () => {
-				detachWindowListeners();
-			};
-
-			window.addEventListener('pointermove', activeMove);
-			window.addEventListener('pointerup', activeUp);
-			window.addEventListener('pointercancel', activeUp);
+			cancelDrag = followPointer(
+				e,
+				(ev) => {
+					const { cadWidth } = this.getDimensions();
+					const maxWidth = Math.max(220, Math.floor(cadWidth * 0.6));
+					this.treeWidth = Math.max(200, Math.min(maxWidth, Math.round(startWidth + (ev.clientX - startX))));
+					this.syncSize();
+				},
+				() => handle.classList.remove('dragging'),
+			);
 		};
 
 		handle.addEventListener('pointerdown', onPointerDown);
 		this.detachTreeResize = () => {
-			detachWindowListeners();
+			cancelDrag?.();
 			handle.removeEventListener('pointerdown', onPointerDown);
 			handle.remove();
 		};

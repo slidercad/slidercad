@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startPaneDrag } from './paneDrag';
+import { supportPointerCapture } from './testing/pointerCapture';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
 describe('a pane drag', () => {
@@ -38,6 +39,15 @@ describe('a pane drag', () => {
 		vi.advanceTimersByTime(0);
 		icon.click();
 		expect(click).toHaveBeenCalledTimes(1);
+	});
+
+	it('ends when the workspace loses the pointer', () => {
+		const { lose } = supportPointerCapture(document.querySelector('.workspace')!);
+		startPaneDrag(new PointerEvent('pointerdown', { pointerId: 1 }), ['params']);
+		pointer('pointermove', 20);
+		expect(workspaceLayout.drag).not.toBeNull();
+		lose(1);
+		expect(workspaceLayout.drag).toBeNull();
 	});
 
 	it('keeps the app from the keys that would change the panes it is moving', () => {

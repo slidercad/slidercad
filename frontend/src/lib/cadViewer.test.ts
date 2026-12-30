@@ -471,6 +471,30 @@ describe('CadViewportController', () => {
 		expect(container.querySelector('.tcv_tree_resize_handle')).toBeNull();
 	});
 
+	it('follows only the pointer that resizes the tools tree panel, until the window loses the focus', () => {
+		const ctrl = new CadViewportController(container, 'dark');
+		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		const v = mocks.state.lastViewerInstance!;
+		const width = v.treeWidth;
+		const handle = container.querySelector<HTMLElement>('.tcv_tree_resize_handle')!;
+		const press = () => handle.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: 280 }));
+		const move = (pointerId: number) =>
+			window.dispatchEvent(new PointerEvent('pointermove', { pointerId, clientX: 230 }));
+
+		press();
+		move(2);
+		window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2 }));
+		expect(handle.classList.contains('dragging')).toBe(true);
+		window.dispatchEvent(new Event('blur'));
+		expect(handle.classList.contains('dragging')).toBe(false);
+		move(1);
+		expect(v.treeWidth).toBe(width);
+
+		press();
+		ctrl.dispose();
+		expect(handle.classList.contains('dragging')).toBe(false);
+	});
+
 	it('persists showReference preference and toggles reference part visibility in viewer', () => {
 		const ctrl = new CadViewportController(container, 'dark');
 		expect(ctrl.getShowReference()).toBe(true);
