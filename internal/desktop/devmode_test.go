@@ -25,14 +25,14 @@ func TestDesktopIdentity(t *testing.T) {
 	icon := encodePNG(t, brandBlue)
 
 	release := desktopIdentity(false, icon)
-	if release.displayName != "SliderCAD" || release.appName != "slidercad" || !bytes.Equal(release.iconPNG, icon) {
-		t.Errorf("release identity = %q, %q, icon unchanged: %v",
-			release.displayName, release.appName, bytes.Equal(release.iconPNG, icon))
+	if release.displayName != "SliderCAD" || release.appName != "slidercad" || release.applicationID != "" || !bytes.Equal(release.iconPNG, icon) {
+		t.Errorf("release identity = %q, %q, %q, icon unchanged: %v",
+			release.displayName, release.appName, release.applicationID, bytes.Equal(release.iconPNG, icon))
 	}
 
 	dev := desktopIdentity(true, icon)
-	if dev.displayName != "SliderCAD (Dev)" || dev.appName != "slidercad-dev" {
-		t.Errorf("dev identity = %q, %q", dev.displayName, dev.appName)
+	if dev.displayName != "SliderCAD (Dev)" || dev.appName != "com.slidercad.app.dev" || dev.applicationID != "com.slidercad.app.dev" {
+		t.Errorf("dev identity = %q, %q, %q", dev.displayName, dev.appName, dev.applicationID)
 	}
 	if got := nrgbaAt(decodePNG(t, dev.iconPNG), 0, 0); got != (color.NRGBA{R: 251, G: 141, B: 52, A: 255}) {
 		t.Errorf("dev icon colour = %v, want orange", got)

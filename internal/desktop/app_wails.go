@@ -113,7 +113,8 @@ func New(opts Options) *application.App {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		Linux: application.LinuxOptions{
-			ProgramName: id.appName,
+			ApplicationID: id.applicationID,
+			ProgramName:   id.appName,
 		},
 	}
 	configureWindowsOptions(&appOpts, devMode)

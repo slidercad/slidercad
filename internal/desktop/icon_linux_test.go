@@ -22,16 +22,18 @@ func ensureDevIcon(t *testing.T, dataHome, sysDir string) {
 	ensureIconAs(t, devDesktopAppName, devDesktopDisplayName, "/tmp/slidercad", dataHome, sysDir)
 }
 
-func ensureIconAs(t *testing.T, desktopName, displayName, exePath, dataHome, sysDir string) {
+func ensureIconAs(t *testing.T, desktopName, displayName, exePath, dataHome, sysDir string) desktopIconResult {
 	t.Helper()
-	if err := ensureDesktopIconIn([]byte(testIcon), desktopName, displayName, exePath, dataHome, sysDir); err != nil {
+	res, err := ensureDesktopIconIn([]byte(testIcon), desktopName, displayName, exePath, dataHome, sysDir)
+	if err != nil {
 		t.Fatalf("ensureDesktopIconIn failed: %v", err)
 	}
+	return res
 }
 
 func desktopFile(dataDir string) string { return desktopFileNamed(dataDir, "slidercad") }
 
-func devDesktopFile(dataDir string) string { return desktopFileNamed(dataDir, "slidercad-dev") }
+func devDesktopFile(dataDir string) string { return desktopFileNamed(dataDir, devDesktopAppName) }
 
 func desktopFileNamed(dataDir, name string) string {
 	return filepath.Join(dataDir, "applications", name+".desktop")
@@ -39,7 +41,7 @@ func desktopFileNamed(dataDir, name string) string {
 
 func iconFile(dataDir string) string { return iconFileNamed(dataDir, "slidercad") }
 
-func devIconFile(dataDir string) string { return iconFileNamed(dataDir, "slidercad-dev") }
+func devIconFile(dataDir string) string { return iconFileNamed(dataDir, devDesktopAppName) }
 
 func iconFileNamed(dataDir, name string) string {
 	return filepath.Join(dataDir, "icons", "hicolor", "512x512", "apps", name+".png")
@@ -167,7 +169,7 @@ func TestEnsureDesktopIconDevIdentity(t *testing.T) {
 		managedDesktopHeader,
 		"Name=SliderCAD (Dev)\n",
 		"Icon=" + devIconFile(dataHome) + "\n",
-		"StartupWMClass=slidercad-dev\n",
+		"StartupWMClass=" + devDesktopAppName + "\n",
 		"NoDisplay=true\n",
 	} {
 		if !strings.Contains(content, want) {
@@ -204,5 +206,37 @@ func TestEnsureDesktopIconDevCleansWhenSystemDevDesktopExists(t *testing.T) {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("expected no %s, stat err = %v", path, err)
 		}
+	}
+}
+
+func TestIsIconThemeCacheStale(t *testing.T) {
+	dataHome := t.TempDir()
+	res := ensureIconAs(t, devDesktopAppName, devDesktopDisplayName, "/tmp/slidercad", dataHome, t.TempDir())
+	if !res.iconWritten || !res.desktopWritten {
+		t.Fatalf("first write reported iconWritten=%v desktopWritten=%v, want both true", res.iconWritten, res.desktopWritten)
+	}
+	res2 := ensureIconAs(t, devDesktopAppName, devDesktopDisplayName, "/tmp/slidercad", dataHome, t.TempDir())
+	if res2.iconWritten || res2.desktopWritten {
+		t.Fatalf("idempotent write reported iconWritten=%v desktopWritten=%v, want both false", res2.iconWritten, res2.desktopWritten)
+	}
+
+	if isIconThemeCacheStale(res.hicolorDir, res.iconPath) {
+		t.Fatal("reported stale when icon-theme.cache does not exist")
+	}
+	cachePath := filepath.Join(res.hicolorDir, "icon-theme.cache")
+	writeFile(t, cachePath, "cache")
+	older := time.Now().Add(-1 * time.Minute)
+	if err := os.Chtimes(cachePath, older, older); err != nil {
+		t.Fatal(err)
+	}
+	if !isIconThemeCacheStale(res.hicolorDir, res.iconPath) {
+		t.Fatal("expected stale when icon-theme.cache is older than icon")
+	}
+	newer := time.Now().Add(1 * time.Minute)
+	if err := os.Chtimes(cachePath, newer, newer); err != nil {
+		t.Fatal(err)
+	}
+	if isIconThemeCacheStale(res.hicolorDir, res.iconPath) {
+		t.Fatal("expected fresh when icon-theme.cache is newer than icon")
 	}
 }
