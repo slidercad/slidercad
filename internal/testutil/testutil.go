@@ -62,3 +62,47 @@ func FindPython(t *testing.T) string {
 	t.Skip("python interpreter not available")
 	return ""
 }
+
+// IsolateGit gives git a configuration of the test's own in place of the user's and the system's, or
+// skips the test when git is not installed.
+func IsolateGit(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	WriteFile(t, config, "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+// Git runs git in a folder and returns what it printed.
+func Git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	proctree.Configure(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimRight(string(out), "\r\n")
+}
+
+// GitClones makes a remote whose branch main has the given files, and two clones of it.
+func GitClones(t *testing.T, files map[string]string) (first, second string) {
+	t.Helper()
+	base := t.TempDir()
+	bare := filepath.Join(base, "remote.git")
+	Git(t, base, "init", "--bare", bare)
+	first, second = filepath.Join(base, "first"), filepath.Join(base, "second")
+	Git(t, base, "clone", bare, first)
+	for name, content := range files {
+		WriteFile(t, filepath.Join(first, filepath.FromSlash(name)), content)
+	}
+	Git(t, first, "add", ".")
+	Git(t, first, "commit", "-m", "first")
+	Git(t, first, "push", "-u", "origin", "main")
+	Git(t, base, "clone", bare, second)
+	return first, second
+}

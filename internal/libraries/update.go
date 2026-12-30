@@ -44,10 +44,9 @@ var rename = fsutil.RenameWithRetry
 // symlink is os.Symlink; tests replace it to simulate a missing privilege.
 var symlink = os.Symlink
 
-// IsGitRepo reports whether root is a git checkout (.git as a folder or file).
+// IsGitRepo reports whether root is a git checkout or a folder inside one.
 func IsGitRepo(root string) bool {
-	_, err := os.Lstat(filepath.Join(root, ".git"))
-	return err == nil
+	return FindGitRoot(root) != ""
 }
 
 func checkReplaceable(root string) error {

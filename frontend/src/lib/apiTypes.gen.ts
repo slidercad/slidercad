@@ -343,7 +343,10 @@ export interface ErrorResponse {
 	traceback?: string;
 	/** summary is one plain sentence for a recognised geometry failure. */
 	summary?: string;
-	/** stage is "layout" when an export layout failed on parts that built. */
+	/**
+	 * stage is "layout" when an export layout failed on parts that built, and "pull" or "push" for
+	 * the half of a git sync that failed.
+	 */
 	stage?: string;
 }
 
@@ -433,6 +436,100 @@ export interface FolderImporter {
 export interface FolderModel {
 	id: string;
 	name: string;
+}
+
+/** GitActionResponse answers a git command that did what it was asked. */
+export interface GitActionResponse {
+	ok: boolean;
+	/** output is what git printed. */
+	output: string;
+	/** status is the library's state afterwards. */
+	status: GitLibraryStatus;
+}
+
+/** GitCommit is one commit that touched the library. */
+export interface GitCommit {
+	sha: string;
+	short_sha: string;
+	subject: string;
+	author: string;
+	/** date is when it was written, in RFC 3339. */
+	date: string;
+	/** unpushed is set when the upstream branch does not have it. */
+	unpushed: boolean;
+}
+
+/** GitCommitRequest names the changed files to commit, relative to the library. */
+export interface GitCommitRequest {
+	message: string;
+	paths: string[];
+}
+
+/** GitDiffResponse is how one file differs from the last commit. */
+export interface GitDiffResponse {
+	/** path is relative to the library, with forward slashes. */
+	path: string;
+	/** diff is in unified format, and empty when the file is binary or did not change. */
+	diff: string;
+	binary: boolean;
+	/** truncated is set when the diff was too long and only its start is here. */
+	truncated: boolean;
+}
+
+/** GitFileChange is a file of the library that differs from the last commit. */
+export interface GitFileChange {
+	/** path is relative to the library, with forward slashes. */
+	path: string;
+	/** orig_path is where a renamed file was. */
+	orig_path?: string;
+	status: GitFileStatus;
+	/** staged and Unstaged say where the change is. It can be in both. */
+	staged: boolean;
+	unstaged: boolean;
+}
+
+/** GitFileStatus is what happened to a file since the last commit. */
+export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
+
+/** GitLibraryStatus is the state of the git repository a configured library is in. */
+export interface GitLibraryStatus {
+	library_id: string;
+	library_name: string;
+	/** read_only libraries can be fetched and pulled, but not committed, pushed or synced. */
+	read_only: boolean;
+	is_git_repo: boolean;
+	/** git_available is false when git is not installed or cannot be found. */
+	git_available: boolean;
+	/** nested_in_repo is set when the library is a folder inside the repository, not all of it. */
+	nested_in_repo: boolean;
+	/** branch is the current branch, or the short commit when detached. */
+	branch: string;
+	detached: boolean;
+	/** unborn is set until the branch has its first commit. */
+	unborn: boolean;
+	/** upstream is the remote branch this one tracks, such as "origin/main". */
+	upstream?: string;
+	/** ahead and Behind count the whole branch's commits, not only the library's. */
+	ahead: number;
+	behind: number;
+	/** remote is the origin's address, without credentials. */
+	remote?: string;
+	/** last_fetched_at is when the remote was last asked, in RFC 3339. */
+	last_fetched_at?: string;
+	changes: GitFileChange[];
+	/**
+	 * commits are the latest that touched the library, the newest first. Only a library's own status
+	 * lists them.
+	 */
+	commits: GitCommit[];
+	/** error_code and Error say why the rest is missing. */
+	error_code?: string;
+	error?: string;
+}
+
+/** GitOverviewResponse lists the libraries that are in a git repository, without their commits. */
+export interface GitOverviewResponse {
+	libraries: GitLibraryStatus[];
 }
 
 /** HelperInfo is what discovery knows about a Python file that is not a model. */

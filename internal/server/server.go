@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/git"
 	"github.com/slidercad/slidercad/internal/libraries"
 	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/setup"
@@ -127,6 +128,7 @@ type Server struct {
 	openModel openModelPublisher
 	// readOnly reports files that appear or change inside read-only libraries.
 	readOnly *readOnlyChanges
+	git      *git.Service
 
 	windowMu sync.RWMutex
 	window   DesktopWindow
@@ -289,6 +291,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		cfgStore:            cfgStore,
 		worker:              workerMgr,
 		dialogs:             dialogs,
+		git:                 git.New(),
 		desktopRunner:       defaultDesktopRunner,
 		cli:                 defaultCLIEnv(),
 		sseClients:          make(map[*sseClient]struct{}),
@@ -465,6 +468,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/{id}/readme", s.handleLibraryReadme)
 	s.mux.HandleFunc("GET /api/libraries/{id}/image", s.handleLibraryImage)
 	s.mux.HandleFunc("POST /api/libraries/install-source", s.handleInstallSource)
+
+	// Source control
+	s.mux.HandleFunc("GET /api/git/status", s.handleGitOverview)
+	s.mux.HandleFunc("GET /api/libraries/{id}/git/status", s.handleGitStatus)
+	s.mux.HandleFunc("GET /api/libraries/{id}/git/diff", s.handleGitDiff)
+	s.mux.HandleFunc("POST /api/libraries/{id}/git/commit", s.handleGitCommit)
+	s.mux.HandleFunc("POST /api/libraries/{id}/git/fetch", s.handleGitFetch)
+	s.mux.HandleFunc("POST /api/libraries/{id}/git/pull", s.handleGitPull)
+	s.mux.HandleFunc("POST /api/libraries/{id}/git/push", s.handleGitPush)
+	s.mux.HandleFunc("POST /api/libraries/{id}/git/sync", s.handleGitSync)
 
 	// Explorer folders
 	s.mux.HandleFunc("POST /api/libraries/{id}/folders", s.handleCreateFolder)

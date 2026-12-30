@@ -147,6 +147,30 @@ workstation:
     - As in the AI Agent pane, programs cannot write to the clipboard, and a
       link opens only when clicked, and only if it is `https`.
     - **Ask** never writes to this pane.
+- **Source Control (desktop only):** SliderCAD runs the user's own `git` in the
+  repository a library is in, directly and never through a shell.
+    - It uses the sign-in git already has (an SSH agent or a credential helper)
+      and never asks for or stores credentials. `GIT_TERMINAL_PROMPT=0` makes
+      git fail rather than wait for a password. Credentials in a remote's URL
+      are removed from what the page is shown.
+    - Running `git` can run programs the repository or the user's git settings
+      name: hooks such as `pre-commit`, filters and credential helpers. The same
+      trust rule applies as to opening a model library.
+    - The page names a library by its ID and files by paths relative to it,
+      never a command, an argument or a folder. A path that leaves the library
+      or names anything in `.git` is refused, and a new file reached through a
+      link out of the library is not shown.
+    - A library may be a folder inside a repository. Only its own files and the
+      commits that touched them are listed. A commit takes only the files the
+      user chose and leaves whatever else is staged as it was. Fetch, Pull and
+      Push act on the whole branch, as git does, so a pull can change files
+      elsewhere in that repository.
+    - A read-only library allows status, diffs, **Fetch** and a fast-forward
+      **Pull**. The server refuses **Commit**, **Push** and **Sync** for it.
+      `-tags server` builds refuse every source control request.
+    - When `git` is not on SliderCAD's own `PATH`, the user's login shell is
+      started to read its `PATH`, as for the panes above, at most once a minute
+      while git is still missing.
 - **Outbound Update Checks:** Besides downloads the user starts (the starter
   library, `uv`, Python packages), the desktop app asks `api.github.com` for the
   latest SliderCAD release, and for the latest commit of each library downloaded
@@ -163,7 +187,9 @@ workstation:
   open in the user's browser through `/api/desktop/open-url`, which is
   desktop-only and accepts nothing but an `https` link with a host and no
   credentials. Opening a link is always the user's click; the app never fetches
-  it.
+  it. **Fetch**, **Pull**, **Push** and **Sync** in Source Control contact the
+  git remote configured for the library's repository, only when the user presses
+  them and never in the background.
 - **Library Updates:** SliderCAD records where it downloaded a library from
   (`origin` in `config.json`: repository, commit, and a hash of the files as
   installed). Only the server writes it; saving the library list can neither
@@ -254,8 +280,9 @@ do.
   kept the same way: the latest part, in memory only, never saved or logged.
 - **No telemetry.** SliderCAD has no server. It sends no usage data, crash
   reports, or diagnostics anywhere. Its own network traffic is all listed under
-  _Outbound Update Checks_ above: GitHub, and the Python and packages that `uv`
-  downloads when you set up an environment.
+  _Outbound Update Checks_ above: GitHub, the Python and packages that `uv`
+  downloads when you set up an environment, and your library's own git remote
+  when you press **Fetch**, **Pull**, **Push** or **Sync**.
 - **Logs and errors stay on your computer.** Errors and tracebacks appear in the
   app, and its Copy buttons put them on your clipboard so you can paste them
   into a bug report; they contain file paths, so check them first. SliderCAD

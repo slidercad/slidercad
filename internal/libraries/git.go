@@ -28,19 +28,42 @@ func readCapped(path string, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, limit))
 }
 
-// GitInfo describes a git checkout for display: its origin remote (with any
+// FindGitRoot returns the nearest folder, root itself or one above it, that holds a ".git" folder or
+// file (a worktree's or submodule's), or "" when there is none.
+func FindGitRoot(root string) string {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		return ""
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// GitInfo describes the git checkout that is or holds root, for display: its origin remote (with any
 // credentials removed, and in the short "github.com/<owner>/<repo>" form when
 // it is a GitHub repository) and its current branch, or the short commit when
 // detached. It reads .git directly and never runs git; unknown parts are empty.
 func GitInfo(root string) (remoteURL, branch string) {
-	gitDir := filepath.Join(root, ".git")
+	repo := FindGitRoot(root)
+	if repo == "" {
+		return "", ""
+	}
+	gitDir := filepath.Join(repo, ".git")
 	if data, err := readCapped(gitDir, maxPointerBytes); err == nil {
 		// A worktree or submodule: ".git" is a file naming the real git folder.
 		line := strings.TrimSpace(string(data))
 		if dir, ok := strings.CutPrefix(line, "gitdir:"); ok {
 			dir = strings.TrimSpace(dir)
 			if !filepath.IsAbs(dir) {
-				dir = filepath.Join(root, dir)
+				dir = filepath.Join(repo, dir)
 			}
 			gitDir = dir
 		}

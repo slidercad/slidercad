@@ -22,6 +22,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Fixed
 
 - **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
+- **A library kept in a folder of a git repository is recognised as part of it.** Manage Libraries shows its remote and branch, and leaves updating it to git.
 
 ## [0.17.0] - 2026-12-29
 

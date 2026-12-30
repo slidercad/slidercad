@@ -21,7 +21,8 @@ type errorResponse struct {
 	Traceback string `json:"traceback,omitempty"`
 	// Summary is one plain sentence for a recognised geometry failure.
 	Summary string `json:"summary,omitempty"`
-	// Stage is "layout" when an export layout failed on parts that built.
+	// Stage is "layout" when an export layout failed on parts that built, and "pull" or "push" for
+	// the half of a git sync that failed.
 	Stage string `json:"stage,omitempty"`
 }
 
