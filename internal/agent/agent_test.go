@@ -582,7 +582,9 @@ func TestFindAgentsFallsBackToABundledProgram(t *testing.T) {
 		return path
 	}
 	program := write(filepath.Join(app, "codex"+extension), 0o755)
-	unusable := []string{filepath.Join(app, "missing"), write(filepath.Join(app, "notes.txt"), 0o644), app}
+	// No extension: on Windows LookPath accepts any existing path with an extension, whereas a plain file fails both
+	// Windows PATHEXT lookup and Unix execute-bit checks.
+	unusable := []string{filepath.Join(app, "missing"), write(filepath.Join(app, "notes"), 0o644), app}
 	folders := []string{own}
 
 	if found := findAgents(folders, map[string][]string{"codex": unusable}); len(found) != 0 {
