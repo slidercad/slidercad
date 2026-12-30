@@ -38,6 +38,8 @@ type diagnosticsState struct {
 	log *diagnostics.Diagnostics
 	// probePython asks an interpreter for its versions. Tests replace it.
 	probePython func(ctx context.Context, path string) setup.PythonCandidate
+	// extraFields returns what the desktop shell adds to the report's header. Nil without one.
+	extraFields func() []diagnostics.Field
 
 	// The last report built, which is the only text that can be saved.
 	mu             sync.Mutex
@@ -88,6 +90,12 @@ type previousCrash struct {
 // SetDiagnostics attaches this launch's log, which the report is built from.
 func (s *Server) SetDiagnostics(d *diagnostics.Diagnostics) {
 	s.diag.log = d
+}
+
+// SetExtraReportFields adds lines to the header of every report, for what this package knows nothing of.
+// fields is called for each report, so it must be quick.
+func (s *Server) SetExtraReportFields(fields func() []diagnostics.Field) {
+	s.diag.extraFields = fields
 }
 
 func probeReportPython(ctx context.Context, path string) setup.PythonCandidate {
@@ -167,6 +175,9 @@ func (s *Server) reportHeader(ctx context.Context) []diagnostics.Field {
 	}
 	if err := s.cfgStore.LoadError(); err != nil {
 		header = append(header, diagnostics.Field{Name: "Settings error", Value: err.Error()})
+	}
+	if s.diag.extraFields != nil {
+		header = append(header, s.diag.extraFields()...)
 	}
 	return header
 }

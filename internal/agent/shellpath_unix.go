@@ -5,6 +5,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -34,7 +35,9 @@ func loginShellPath(ctx context.Context) string {
 	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	_ = cmd.Run()
+	if err := cmd.Run(); err != nil {
+		log.Printf("Could not read PATH from login shell %s: %v", shell, err)
+	}
 	return pathFromEnv(out.String())
 }
 

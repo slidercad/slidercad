@@ -11,6 +11,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **A Terminal pane, for the odd job without leaving SliderCAD.** It runs your own shell (`$SHELL` on Linux and macOS, PowerShell on Windows) in the open model's library, with `slidercad-cli` on its `PATH`. It stays collapsed, and nothing starts, until you open it from the dock or its dock shortcut (`Ctrl+5` / `⌘5` by default). Desktop app only.
+- **See which AI agent program runs.** Point at an agent in the AI Agent pane for its version and where it is installed. A session that ends with an error names both, and **Save Diagnostics…** lists the agents found.
+- **Codex is found inside the ChatGPT and Codex apps on macOS** when the `codex` command is not installed by itself.
 - **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
 
 ### Changed
@@ -21,6 +23,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- **The AI Agent pane no longer stays blank on macOS** while the agent in it runs and answers.
+- **The AI Agent and Terminal panes say when they lose their connection**, and reconnect, rather than staying on "Starting…". What goes wrong with an agent or a terminal is also in SliderCAD's log, without anything you type or it prints.
 - **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
 
 ## [0.17.0] - 2026-12-29

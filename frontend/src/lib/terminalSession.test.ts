@@ -8,13 +8,14 @@ const sent: (TerminalCommand | SharedCommand)[] = [];
 const typed: unknown[] = [];
 const streams: string[] = [];
 let page: StreamListener<TerminalState>;
+let online = true;
 vi.mock('./terminalStream', () => ({
 	connectToStream: (name: string, listener: StreamListener<TerminalState>) => {
 		streams.push(name);
 		if (name === 'terminal') page = listener;
 		return {
-			input: (data: unknown) => typed.push(data),
-			command: (command: TerminalCommand) => sent.push(command),
+			input: (data: unknown) => online && typed.push(data) > 0,
+			command: (command: TerminalCommand) => online && sent.push(command) > 0,
 			close: () => {},
 		};
 	},
@@ -71,6 +72,7 @@ async function started() {
 describe('terminalSession', () => {
 	beforeEach(() => {
 		sent.length = typed.length = streams.length = 0;
+		online = true;
 		localStorage.clear();
 	});
 
@@ -212,6 +214,15 @@ describe('terminalSession', () => {
 		void terminalSession.start();
 		expect(terminalSession.error).toBe('');
 		expect(await started()).toMatchObject([{ library: 'second' }, { library: 'second' }]);
+	});
+
+	it('does not wait forever for a shell it could not ask for', async () => {
+		const { terminalSession, connect } = await setup();
+		connect();
+		online = false;
+		await terminalSession.start();
+		expect(terminalSession.starting).toBe(false);
+		expect(terminalSession.error).toContain('Could not reach the terminal stream');
 	});
 
 	it('marks the pane when the shell rings or ends out of sight', async () => {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -33,6 +34,14 @@ func homeSpellings() []string {
 		}
 	}
 	return homes
+}
+
+// RedactHome writes the user's home folder in a text as "~".
+func RedactHome(text string) string { return homeRedactor()(text) }
+
+// homeRedactor returns the redactor for the home folder of the user SliderCAD runs as.
+func homeRedactor() func(string) string {
+	return newRedactor(homeSpellings(), runtime.GOOS == "windows" || runtime.GOOS == "darwin")
 }
 
 // newRedactor returns a function that writes each of the home folders in a text as "~". It finds

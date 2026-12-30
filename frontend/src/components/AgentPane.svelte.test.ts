@@ -13,7 +13,7 @@ const { sent, page } = vi.hoisted(() => {
 vi.mock('../lib/terminalStream', () => ({
 	connectToStream: (_name: string, listener: StreamListener<AgentState>) => {
 		page.listener = listener;
-		return { input: () => {}, command: (command: AgentCommand) => sent.push(command), close: () => {} };
+		return { input: () => true, command: (command: AgentCommand) => sent.push(command) > 0, close: () => {} };
 	},
 }));
 
@@ -159,6 +159,29 @@ describe('AgentPane', () => {
 		button('Start Cursor')!.click();
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', library: 'work' }]);
+	});
+
+	it('says which program an agent is, and which one failed', () => {
+		const program = { version: '2.1.0 (Claude Code)', path: '~/.local/bin/claude' };
+		const details = '2.1.0 (Claude Code) · ~/.local/bin/claude';
+		const agents = [{ ...claude, ...program }, cursor];
+		receive({ agents });
+		expect(button('Start Claude Code')!.title).toBe(details);
+		expect(button('Start Cursor')!.hasAttribute('title')).toBe(false);
+
+		const ran = { ...session, agent_version: program.version, agent_path: program.path };
+		receive({ agents, session: ran });
+		expect(document.querySelector<HTMLElement>('[aria-label="Agent: Claude Code"]')!.title).toBe(
+			`Claude Code · ${details}`,
+		);
+		expect(button('Claude Code')!.title).toBe(`New session · ${details}`);
+		expect(button('Cursor')!.title).toBe('New session');
+		expect(text()).not.toContain(details);
+
+		receive({ agents, session: { ...ran, running: false, exit_code: 2 } });
+		expect(document.querySelector('#agent-pane .alert .hint')!.textContent).toBe(details);
+		receive({ agents, session: { ...session, running: false, exit_code: 2 } });
+		expect(document.querySelector('#agent-pane .alert .hint')).toBeNull();
 	});
 
 	it('says how to get an agent when there is none', () => {
