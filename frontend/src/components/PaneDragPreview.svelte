@@ -25,6 +25,6 @@
 		style="left: {x}px; top: {y}px; {room}"
 		aria-hidden="true"
 	>
-		{workspaceLayout.draggedPanes.map((pane) => PANES[pane].title).join(' and ')}
+		{drag.panes.map((pane) => PANES[pane].title).join(' and ')}
 	</div>
 {/if}

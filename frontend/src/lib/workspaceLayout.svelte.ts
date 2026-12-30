@@ -59,11 +59,6 @@ class WorkspaceLayout {
 	height = $state(760);
 
 	drag = $state.raw<PaneDrag | null>(null);
-	/** The panes the drag moves: a whole group once an icon in it goes past others in the dock. */
-	draggedPanes = $derived.by((): PaneId[] => {
-		const { panes = [], drop } = this.drag ?? {};
-		return (drop && 'moved' in drop && drop.moved) || panes;
-	});
 	/** Where the pointer is in the workspace during a drag. */
 	pointer = $state.raw({ x: 0, y: 0 });
 
@@ -214,22 +209,30 @@ class WorkspaceLayout {
 		if (!reorders) this.shown = inFront(this.shown, moved);
 	}
 
-	/** The dock icons partitioned into contiguous groups, keeping each group's members in their dock order. */
-	private groupedDockOrder = $derived.by(() => {
+	/** Partitions `order` into contiguous dock groups, keeping each group's members in their order there. */
+	private partitionDock(order: PaneId[]): PaneId[][] {
 		const groups: PaneId[][] = [];
 		const placed = new Set<PaneId>();
-		for (const pane of this.dockOrder) {
+		for (const pane of order) {
 			if (placed.has(pane)) continue;
 			const members = this.dockGroupOf(pane);
-			const group = this.dockOrder.filter((other) => members.includes(other) && !placed.has(other));
+			const group = order.filter((other) => members.includes(other) && !placed.has(other));
 			for (const member of group) placed.add(member);
 			groups.push(group);
 		}
 		return groups;
-	});
+	}
+
+	/** The dock icons partitioned into contiguous groups, keeping each group's members in their dock order. */
+	private groupedDockOrder = $derived(this.partitionDock(this.dockOrder));
+
+	/** The dock's contiguous icon groups in visual order, including any live drag reorder. */
+	dockIconGroups = $derived(
+		this.drag?.drop?.to.place === 'icon' ? this.partitionDock(this.drag.drop.to.order) : this.groupedDockOrder,
+	);
 
 	/** The icons in the dock from the top, with grouped panes kept together and any dragged icon where it would go. */
-	dockIcons = $derived(this.drag?.drop?.to.place === 'icon' ? this.drag.drop.to.order : this.groupedDockOrder.flat());
+	dockIcons = $derived(this.dockIconGroups.flat());
 
 	/** The dock's contiguous icon groups, in their current visual order. */
 	dockGroups(): PaneId[][] {

@@ -25,8 +25,16 @@ export function startPaneDrag(
 		area: { left: -origin.left, top: 0, width: origin.left, height: origin.height },
 		icons: workspaceLayout.dockIcons.flatMap((pane) => {
 			const icon = document.getElementById(`pane-dock-${pane}`);
-			// With the handle of its group, when that is above it.
-			return icon ? [{ pane, area: areaOf(icon.closest('.pane-dock__item') ?? icon) }] : [];
+			if (!icon) return [];
+			const area = areaOf(icon);
+			// A framed group's top includes its drag handle above the first icon, while keeping the icon's own bottom.
+			const group = icon.closest('.pane-dock__group--framed');
+			if (group && group.querySelector('.pane-dock__icon') === icon) {
+				const top = areaOf(group).top;
+				area.height += area.top - top;
+				area.top = top;
+			}
+			return [{ pane, area }];
 		}),
 		groups: workspaceLayout.dockGroups(),
 		isSource: byIcon,

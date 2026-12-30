@@ -145,7 +145,7 @@ test('a group of dock icons is moved by its handle, and its icons can be put in 
 	await drag(page, handle, icon('Explorer'), 0.5, 0.9);
 	await expect.poll(names).toEqual(['Explorer', 'Parameters', 'README']);
 
-	await drag(page, icon('README'), icon('Parameters'), 0.5, 0.5);
+	await drag(page, icon('README'), icon('Explorer'), 0.5, 0.1);
 	await expect.poll(names).toEqual(['Explorer', 'README', 'Parameters']);
 	await drag(page, handle, icon('Explorer'), 0.5, 0.1);
 	await expect.poll(names).toEqual(['README', 'Parameters', 'Explorer']);

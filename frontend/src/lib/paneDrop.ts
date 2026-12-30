@@ -33,11 +33,7 @@ export type Drop =
 			/** What to light up: where the panes land. None when only tabs change their order. */
 			area?: Area;
 	  }
-	| {
-			to: { place: 'icon'; order: PaneId[] };
-			/** The panes whose icons move past others together. None when one moves within its group. */
-			moved?: PaneId[];
-	  };
+	| { to: { place: 'icon'; order: PaneId[] } };
 
 /** Where a tab or an icon is on screen, or the title of a pane that has its slot to itself. */
 export interface TabArea {
@@ -211,17 +207,15 @@ function spanAt(y: number, spans: { top: number; bottom: number }[]): number {
 }
 
 /**
- * Reorders dock icons while keeping grouped icons together. Dragging onto another group moves the dragged
- * icon's whole group past it; dragging one icon within its own group reorders it inside that group.
+ * Reorders dock icons while keeping grouped icons together. A group dragged by its handle (or a standalone icon)
+ * moves among the other blocks; a single icon inside a group only reorders within its own group.
  */
 function dropAmongIcons(moved: PaneId[], y: number, icons: TabArea[], groups?: PaneId[][]): Drop | null {
 	const blocks = dockBlocks(icons, groups);
 	const from = blocks.findIndex((block) => block.panes.includes(moved[0]));
 	if (from === -1) return null;
-	const to = spanAt(y, blocks);
-	if (to === from) {
-		const block = blocks[from];
-		if (moved.length > 1 || block.icons.length <= 1) return null;
+	const block = blocks[from];
+	if (moved.length === 1 && block.icons.length > 1) {
 		const [pane] = moved;
 		const target = spanAt(
 			y,
@@ -233,9 +227,11 @@ function dropAmongIcons(moved: PaneId[], y: number, icons: TabArea[], groups?: P
 		const order = blocks.flatMap((b, i) => (i === from ? reordered : b.panes));
 		return { to: { place: 'icon', order } };
 	}
+	const to = spanAt(y, blocks);
+	if (to === from) return null;
 	const next = blocks.filter((_, i) => i !== from);
-	next.splice(to, 0, blocks[from]);
-	return { to: { place: 'icon', order: next.flatMap((block) => block.panes) }, moved: blocks[from].panes };
+	next.splice(to, 0, block);
+	return { to: { place: 'icon', order: next.flatMap((each) => each.panes) } };
 }
 
 function dropInSlot(moved: PaneId[], y: number, { panes, area }: PlacedSlot): Destination | null {
