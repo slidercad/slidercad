@@ -59,6 +59,11 @@ class WorkspaceLayout {
 	height = $state(760);
 
 	drag = $state.raw<PaneDrag | null>(null);
+	/** The panes the drag moves: a whole group once an icon in it goes past others in the dock. */
+	draggedPanes = $derived.by((): PaneId[] => {
+		const { panes = [], drop } = this.drag ?? {};
+		return (drop && 'moved' in drop && drop.moved) || panes;
+	});
 	/** Where the pointer is in the workspace during a drag. */
 	pointer = $state.raw({ x: 0, y: 0 });
 

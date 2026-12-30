@@ -601,6 +601,11 @@ dialog.studio-dialog {
 		--pane-dock-group-hover-border-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
 		--pane-dock-group-icon-hover-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--pane-dock-group-radius: var(--radius-field);
+		/* The grip above the icons of a group, which drags all of it */
+		--pane-dock-group-handle-height: calc(var(--spacing) * 3);
+		--pane-dock-group-handle-icon-size: calc(var(--spacing) * 3);
+		--pane-dock-group-handle-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+		--pane-dock-group-handle-hover-color: var(--color-base-content);
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
@@ -3064,7 +3069,35 @@ dialog.studio-dialog {
 	}
 
 	.pane-dock__item {
+		display: flex;
 		position: relative;
+		flex-direction: column;
+	}
+
+	/* Positioned, to be drawn over the frame. */
+	.pane-dock__group-handle {
+		display: flex;
+		position: relative;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--pane-dock-group-radius) var(--pane-dock-group-radius) 0 0;
+		height: var(--pane-dock-group-handle-height);
+		color: var(--pane-dock-group-handle-color);
+		cursor: grab;
+	}
+
+	.pane-dock__group-handle > svg {
+		width: var(--pane-dock-group-handle-icon-size);
+		height: var(--pane-dock-group-handle-icon-size);
+	}
+
+	.pane-dock__item:is(.pane-dock__item--group-hovered, .pane-dock__item--group-dragging) .pane-dock__group-handle,
+	.pane-dock__group-handle:hover {
+		color: var(--pane-dock-group-handle-hover-color);
+	}
+
+	.pane-dock__group-handle:hover {
+		background-color: var(--pane-dock-group-icon-hover-bg);
 	}
 
 	/* Each icon draws its part of the frame, just outside itself and down to the next one's part. */
@@ -3100,7 +3133,7 @@ dialog.studio-dialog {
 		background-color: transparent;
 	}
 
-	.pane-dock__item--grouped.pane-dock__item--group-hovered::before {
+	.pane-dock__item--grouped:is(.pane-dock__item--group-hovered, .pane-dock__item--group-dragging)::before {
 		border-color: var(--pane-dock-group-hover-border-color);
 		background-color: var(--pane-dock-group-hover-bg);
 	}

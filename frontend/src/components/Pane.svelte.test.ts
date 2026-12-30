@@ -5,6 +5,7 @@ import { TABBED_ARRANGEMENT } from '../lib/testing/arrangements';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import Pane from './Pane.svelte';
 import PaneDock from './PaneDock.svelte';
+import PaneDragPreview from './PaneDragPreview.svelte';
 
 let mounted: Record<string, unknown>[] = [];
 
@@ -285,6 +286,77 @@ describe('Pane', () => {
 		expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
 		drag(icon('README'), -10, 400);
 		expect(workspaceLayout.dockOrder).toEqual(['explorer', 'params', 'readme']);
+	});
+
+	describe('grouped with another in the dock', () => {
+		/** The dock with the Explorer from 5 to 31, and the group under it, whose handle is from 33 to 45. */
+		function mountGroupedDock() {
+			workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
+			mountPane('explorer');
+			const icon = mountDock();
+			mounted.push(mount(PaneDragPreview, { target: document.body }));
+			const item = (name: string) => icon(name).closest<HTMLElement>('.pane-dock__item')!;
+			const place = (name: string, top: number, height: number) =>
+				(item(name).getBoundingClientRect = () => new DOMRect(-32, top, 26, height));
+			place('Explorer', 5, 26);
+			place('Parameters', 33, 38);
+			place('README', 73, 26);
+			const handle = () => document.querySelector<HTMLElement>('.pane-dock__group-handle')!;
+			const label = () => document.querySelector('.pane-drag-label')?.textContent?.trim();
+			return { icon, item, place, handle, label };
+		}
+
+		it('has a handle above the first icon of the group, and no other', () => {
+			const { item, handle } = mountGroupedDock();
+			expect(document.querySelectorAll('.pane-dock__group-handle')).toHaveLength(1);
+			expect(item('Parameters').firstElementChild).toBe(handle());
+			workspaceLayout.move(['readme'], { place: 'below', pane: 'params' });
+			flushSync();
+			expect(handle()).toBeNull();
+		});
+
+		it('moves with its group by the handle, which never reorders the icons in it', () => {
+			const { item, place, handle, label } = mountGroupedDock();
+			const isLit = () =>
+				['Parameters', 'README'].map((name) =>
+					item(name).classList.contains('pane-dock__item--group-dragging'),
+				);
+			const pressed = handle();
+			pointer('pointerdown', pressed, -20, 40);
+			pointer('pointermove', pressed, -20, 90);
+			expect(workspaceLayout.dockIcons).toEqual(['explorer', 'params', 'readme']);
+			expect(isLit()).toEqual([true, true]);
+			expect(label()).toBe('Parameters and README');
+			pointer('pointermove', pressed, 10, 10);
+			expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+			expect(isLit()).toEqual([true, true]);
+			expect(label()).toBe('Parameters and README');
+			pointer('pointerup', pressed, 10, 10);
+			expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
+			expect(isLit()).toEqual([false, false]);
+
+			place('Parameters', 5, 38);
+			place('README', 45, 26);
+			place('Explorer', 73, 26);
+			pointer('pointerdown', handle(), -20, 10);
+			pointer('pointermove', handle(), -20, 90);
+			pointer('pointerup', handle(), -20, 90);
+			expect(workspaceLayout.dockOrder).toEqual(['explorer', 'params', 'readme']);
+			expect(workspaceLayout.arrangement).toBe(TABBED_ARRANGEMENT);
+		});
+
+		it('is reordered within the group by its icon, which takes the group along past others', () => {
+			const { icon, label } = mountGroupedDock();
+			pointer('pointerdown', icon('README'), -20, 85);
+			pointer('pointermove', icon('README'), -20, 60);
+			expect(workspaceLayout.dockIcons).toEqual(['explorer', 'readme', 'params']);
+			expect(label()).toBe('README');
+			pointer('pointermove', icon('README'), -20, 10);
+			expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
+			expect(label()).toBe('Parameters and README');
+			pointer('pointerup', icon('README'), -20, 10);
+			expect(workspaceLayout.dockOrder).toEqual(['params', 'readme', 'explorer']);
+		});
 	});
 
 	it('stays put when a drag is cancelled with Escape or let go where it cannot land', () => {

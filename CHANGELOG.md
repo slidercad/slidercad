@@ -16,7 +16,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Changed
 
 - **The status bar runs along the whole bottom of the window**, below the dock and the panes, and the top and bottom bars are slightly slimmer. The details of an error or warning stay in the 3D view, and the **Reference** controls are now a small overlay there.
-- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, dock shortcuts (`Ctrl+1`–`Ctrl+5` / `⌘1`–`⌘5`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
+- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, with a handle above them to drag the whole group, dock shortcuts (`Ctrl+1`–`Ctrl+5` / `⌘1`–`⌘5`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
 - **New built-in layouts.** **Default** has the Explorer at the left, and at the right the parameters above the AI Agent and README. **Left Sidebar** has everything but the AI Agent in one column, and **AI Focus** (desktop app only) adds the AI Agent at the right. The AI Agent pane also starts narrower.
 
 ### Fixed

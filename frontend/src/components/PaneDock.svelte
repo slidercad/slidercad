@@ -9,6 +9,7 @@
 	import { hasNotice } from '../lib/paneNotices';
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
+	import LucideGripHorizontal from '~icons/lucide/grip-horizontal';
 	import LucideSettings from '~icons/lucide/settings';
 	import IconButton from './IconButton.svelte';
 	import NoticeDot from './NoticeDot.svelte';
@@ -18,9 +19,9 @@
 	 * behind another's tab, or collapsed. Panes that share a slot or open together stay grouped in one frame,
 	 * highlight together on hover, and move together when reordered in the dock. A click brings a pane to the
 	 * front, collapses the one that is there, or opens one that is collapsed, with those that were collapsed
-	 * together with it. Dragging an icon moves its pane, or reorders the dock. What is dropped here collapses.
-	 * At the bottom, apart from them, is the button for the settings. A pane that is hidden with the focus in
-	 * it hands the focus to its icon.
+	 * together with it. Dragging an icon moves its pane, or reorders the dock. The handle above a group moves the
+	 * whole group in the dock. What is dropped here collapses. At the bottom, apart from them, is the button for
+	 * the settings. A pane that is hidden with the focus in it hands the focus to its icon.
 	 */
 
 	let settingsTitle = $derived(
@@ -36,6 +37,13 @@
 	function paneState(pane: PaneId): 'visible' | 'tabbed' | 'collapsed' {
 		if (workspaceLayout.isCollapsed(pane)) return 'collapsed';
 		return workspaceLayout.isOnScreen(pane) ? 'visible' : 'tabbed';
+	}
+
+	/** The handle of a group, or its frame beside the icons, drags all of it. The icons drag themselves. */
+	function dragGroup(evt: PointerEvent, group: PaneId[]): void {
+		if (evt.button !== 0 || (evt.target instanceof Element && evt.target.closest('button'))) return;
+		const inDockOrder = workspaceLayout.dockIcons.filter((pane) => group.includes(pane));
+		cancelDrag = startPaneDrag(evt, inDockOrder, { byIcon: true, groupOnly: true });
 	}
 
 	onDestroy(() => cancelDrag?.());
@@ -63,24 +71,34 @@
 			{@const group = workspaceLayout.dockGroupOf(pane)}
 			{@const joinsPrevious = group.includes(workspaceLayout.dockIcons[i - 1])}
 			{@const joinsNext = group.includes(workspaceLayout.dockIcons[i + 1])}
+			{@const startsGroup = joinsNext && !joinsPrevious}
 			{@const framed = joinsPrevious || joinsNext}
 			{@const groupCollapsed = framed && group.every((member) => workspaceLayout.isCollapsed(member))}
 			{@const groupHovered = group.length > 1 && hoveredPane !== null && group.includes(hoveredPane)}
+			{@const groupDragging =
+				workspaceLayout.draggedPanes.length > 1 && group.includes(workspaceLayout.draggedPanes[0])}
 			<div
 				animate:flip={{ duration: slideDuration() }}
 				role="presentation"
 				class="pane-dock__item"
 				class:pane-dock__item--grouped={framed}
-				class:pane-dock__item--group-start={joinsNext && !joinsPrevious}
+				class:pane-dock__item--group-start={startsGroup}
 				class:pane-dock__item--group-mid={joinsNext && joinsPrevious}
 				class:pane-dock__item--group-end={joinsPrevious && !joinsNext}
 				class:pane-dock__item--group-collapsed={groupCollapsed}
 				class:pane-dock__item--group-hovered={groupHovered}
+				class:pane-dock__item--group-dragging={groupDragging}
+				onpointerdown={framed ? (evt) => dragGroup(evt, group) : undefined}
 				onpointerenter={() => (hoveredPane = pane)}
 				onpointerleave={() => {
 					if (hoveredPane === pane) hoveredPane = null;
 				}}
 			>
+				{#if startsGroup}
+					<div class="pane-dock__group-handle" role="presentation" title="Drag to reorder group">
+						<LucideGripHorizontal aria-hidden="true" />
+					</div>
+				{/if}
 				<IconButton
 					id="pane-dock-{pane}"
 					icon={PANE_ICONS[pane]}

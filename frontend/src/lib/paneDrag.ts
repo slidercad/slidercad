@@ -5,9 +5,14 @@ import { workspaceLayout } from './workspaceLayout.svelte';
 
 /**
  * Lets a press on a pane's title, tab or icon in the dock drag that pane, or on the rest of a header all the
- * panes there, once the pointer has gone further than a click. Returns what cancels it.
+ * panes there, once the pointer has gone further than a click. With `groupOnly` the panes are a group of icons
+ * that only moves within the dock. Returns what cancels it.
  */
-export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = false } = {}): () => void {
+export function startPaneDrag(
+	evt: PointerEvent,
+	panes: PaneId[],
+	{ byIcon = false, groupOnly = false } = {},
+): () => void {
 	const workspace = document.querySelector('.workspace')!;
 	const origin = workspace.getBoundingClientRect();
 	const areaOf = (element: Element): Area => {
@@ -20,10 +25,12 @@ export function startPaneDrag(evt: PointerEvent, panes: PaneId[], { byIcon = fal
 		area: { left: -origin.left, top: 0, width: origin.left, height: origin.height },
 		icons: workspaceLayout.dockIcons.flatMap((pane) => {
 			const icon = document.getElementById(`pane-dock-${pane}`);
-			return icon ? [{ pane, area: areaOf(icon) }] : [];
+			// With the handle of its group, when that is above it.
+			return icon ? [{ pane, area: areaOf(icon.closest('.pane-dock__item') ?? icon) }] : [];
 		}),
 		groups: workspaceLayout.dockGroups(),
 		isSource: byIcon,
+		groupOnly,
 	};
 	return startDrag(evt, {
 		onStart: () => workspace.setPointerCapture(evt.pointerId),

@@ -3,7 +3,7 @@
 	import type { Area } from '../lib/paneDrop';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 
-	/** While a pane is dragged: its name at the pointer, and its place in the layout lit up, or the dock. */
+	/** While panes are dragged: their names at the pointer, and their place in the layout lit up, or the dock. */
 	let drag = $derived(workspaceLayout.drag);
 	let area = $derived(drag?.drop && 'area' in drag.drop ? drag.drop.area : undefined);
 	let { x, y } = $derived(workspaceLayout.pointer);
@@ -25,6 +25,6 @@
 		style="left: {x}px; top: {y}px; {room}"
 		aria-hidden="true"
 	>
-		{drag.panes.map((pane) => PANES[pane].title).join(' and ')}
+		{workspaceLayout.draggedPanes.map((pane) => PANES[pane].title).join(' and ')}
 	</div>
 {/if}
