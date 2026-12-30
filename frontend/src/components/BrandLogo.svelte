@@ -3,10 +3,12 @@
 	interface Props {
 		/** Large for the welcome screen, compact for the title bar. */
 		size?: 'large' | 'compact';
+		/** Orange instead of the brand colour, to tell a dev window from an installed SliderCAD. */
+		dev?: boolean;
 		class?: string;
 	}
 
-	let { size = 'large', class: className = '' }: Props = $props();
+	let { size = 'large', dev = import.meta.env.DEV, class: className = '' }: Props = $props();
 </script>
 
 {#snippet cubeSvg(svgClass: string)}
@@ -27,7 +29,11 @@
 	</svg>
 {/snippet}
 
-<div class="wordmark {size === 'compact' ? 'wordmark--compact' : ''} {className}" role="img" aria-label="SliderCAD">
+<div
+	class={['wordmark', size === 'compact' && 'wordmark--compact', dev && 'wordmark--dev', className]}
+	role="img"
+	aria-label="SliderCAD"
+>
 	{#if size === 'compact'}
 		{@render cubeSvg('h-4 w-auto shrink-0 text-brand')}
 	{:else}

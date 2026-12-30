@@ -644,6 +644,8 @@ dialog.studio-dialog {
 		   keeps the primary fill in every theme rather than the paler or darker primary text colour, and
 		   accentColorsDom.ts holds it there when the user picks a primary of their own. */
 		--brand-color: var(--color-primary);
+		/* The logo in dev mode: orange, as light as the primary it replaces */
+		--brand-dev-color: oklch(75% 0.165 55);
 
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
@@ -1056,6 +1058,7 @@ dialog.studio-dialog {
 		--wordmark-track-height: 0.3125rem;
 		--wordmark-track-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
 		--wordmark-fill-color: var(--brand-color);
+		--wordmark-dev-color: var(--brand-dev-color);
 		--wordmark-slider-position: 64%;
 		--wordmark-knob-size: 0.6875rem;
 		--wordmark-knob-ring-width: 2px;
@@ -1119,6 +1122,7 @@ dialog.studio-dialog {
 		--info-text-color: oklch(45% 0.092 232);
 		--success-text-color: oklch(44% 0.122 152);
 		--soft-wash-strength: 18%;
+		--brand-dev-color: oklch(62% 0.175 50);
 		--status-bar-alert-opacity: 1;
 		--hint-opacity: 0.85;
 		--path-text-opacity: 0.85;
@@ -1732,6 +1736,13 @@ dialog.studio-dialog {
 		--wordmark-knob-size: var(--wordmark-compact-knob-size);
 		--wordmark-knob-ring-width: var(--wordmark-compact-knob-ring-width);
 		--wordmark-knob-ring-color: var(--wordmark-compact-knob-ring-color);
+	}
+
+	/* Both are needed: the cube and "CAD" read the first, and the slider's own colour is already resolved
+	   to the brand colour at :root. */
+	.wordmark--dev {
+		--brand-color: var(--wordmark-dev-color);
+		--wordmark-fill-color: var(--wordmark-dev-color);
 	}
 
 	.wordmark__text {
