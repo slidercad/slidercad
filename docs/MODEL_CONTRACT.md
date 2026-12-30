@@ -555,7 +555,7 @@ SliderCAD bundles the Apache-2.0, zero-dependency `slidercad` Python package
 (`python/slidercad/`, also published on PyPI as `pip install slidercad`) and
 automatically installs it into its managed Python environment:
 
-- **`param(default=<none>, *, label=None, description=None, item_label=None, unit=None, min=None, max=None, step=None, when=None)`**:
+- **`param(default=<none>, *, label=None, description=None, item_label=None, unit=None, min=None, max=None, step=None, when=None, callout=None)`**:
   Leave out `default` for a spec's fields. Attaches standard
   `dataclasses.Field.metadata` keys:
     - `label` (`str`): Override auto-humanized field label.
@@ -573,10 +573,30 @@ automatically installs it into its managed Python environment:
       checked when the field is declared, and target paths, `Literal`/`Enum`
       choices, nullability, and scalar types are validated when the model loads.
       A function is used instead when a dict cannot say it.
+    - `callout` (`str`, `(severity, text)`, or a function of the params): A
+      short note always shown under the control, for a fact the user must see
+      without hovering, such as the hardware it needs, a fragile size or a print
+      warning. The severity is `"info"` (what a plain string means), `"warning"`
+      or `"critical"`:
+
+        ```python
+        wall: float = param(1.2, unit="mm", callout=("warning", "Print in PETG: PLA cracks here"))
+        lip: float = param(2.0, unit="mm", callout=lambda p: ("critical", "Too thin to print") if p.lip < 0.8 else None)
+        ```
+
+        - A fixed callout is checked when the field is declared: an unknown
+          severity, a tuple in the wrong order or another type raises
+          `ValueError` or `TypeError`. Empty text means no callout.
+        - A function returns a string or a tuple, or `None` or empty text to
+          show nothing. See **Dynamic values** below.
+        - Keep it rare. When a short fact is enough, put it in the option's or
+          preset's name first (`"M3 (heat-set insert)"`). What changing the
+          value does belongs in `description`.
 - **`param_list(factory, ...)`**: Declares `default_factory` list fields with
-  the same UI metadata. `when` may be a function. `min` and `max` bound each
-  item, so they must be numbers.
-- **`group(factory, *, enabled=True, preset=None, params=None, label=None, description=None, when=None, show=None, hide=None, bind=None, compatible=None)`**:
+  the same UI metadata, including `callout`, which is shown under the whole
+  list. `when` and `callout` may be functions. `min` and `max` bound each item,
+  so they must be numbers.
+- **`group(factory, *, enabled=True, preset=None, params=None, label=None, description=None, when=None, show=None, hide=None, bind=None, compatible=None, callout=None)`**:
   Declares nested `@dataclass` parameter groups. Pass `enabled=False` on a
   nullable group (`SubParams | None`) to make the section optional and disabled
   (`None`) by default. Optionally pass `preset="<key>"` (a component/spec preset
@@ -619,6 +639,11 @@ automatically installs it into its managed Python environment:
       static key on an optional spec keeps its meaning: the group is an ON/OFF
       feature that starts from that preset.
     - `when` is a dict or a function, as for `param`.
+    - `callout` takes what it does for `param`. It is shown at the top of the
+      group's section, so it folds away with the section, which closes when the
+      group is switched off. A spec's is shown under its preset picker, or under
+      its name while the spec is off. A callout on a group's own `enabled` field
+      is not shown, as that field is the section's switch: put it on the group.
     - Pass `compatible=lambda s, p: ...` on a **spec** group to grey out the
       presets that do not fit the model's current values. It runs once per
       preset, with `s` the spec built from that preset and `p` the params. It
@@ -691,10 +716,12 @@ automatically installs it into its managed Python environment:
         behaves the same: `TSlotHookParams(profile=forty).lug.profile` is
         `forty`.
 
-- **Dynamic values**: `min`, `max` and `when` can be functions, and a spec group
-  can filter its presets with `compatible`. Use one only when a control would
-  otherwise silently do nothing, such as a cutout that cannot be wider than the
-  layout leaves room for:
+- **Dynamic values**: `min`, `max`, `when` and `callout` can be functions, a
+  spec group can filter its presets with `compatible`, and an optional spec can
+  choose its own with `preset`. Use a limit or condition only when a control
+  would otherwise silently do nothing, such as a cutout that cannot be wider
+  than the layout leaves room for, and a `callout` function only for a note that
+  applies to some values and not others:
 
     ```python
     @dataclass
@@ -716,8 +743,9 @@ automatically installs it into its managed Python environment:
       field, as built from the values on screen. In a model's own groups and in
       helper groups, `p` is the model's root params, so `p.layout.sets` works.
       Inside a linked component or model, `p` is that component's params, so its
-      functions see the same object on its own or embedded. A group's own `when`
-      or `compatible` is declared in the parent, so it gets the parent's `p`.
+      functions see the same object on its own or embedded. A group's own
+      `when`, `compatible`, `preset` or `callout` is declared in the parent, so
+      it gets the parent's `p`.
     - **Raw values**: `p` holds the values as typed, never another field's
       limited value, so the order of fields does not matter.
     - **When it runs**: in the worker, on every value change, separately from
@@ -753,13 +781,17 @@ automatically installs it into its managed Python environment:
         ```
 
     - **Errors**: a function that raises, a `min`/`max` that is not a finite
-      number, or one that crosses the field's other limit (a `max` below its
-      `min`; when both are functions, `max` is blamed) is reported on the field,
-      and that one function is ignored: no limit, the field shown, every preset
-      selectable. When nothing fits, hide the field with `when=` instead.
+      number, one that crosses the field's other limit (a `max` below its `min`;
+      when both are functions, `max` is blamed), or a `callout` that is not a
+      string, a valid `(severity, text)` tuple or `None` is reported on the
+      field, and that one function is ignored: no limit, the field shown, every
+      preset selectable, no callout. When nothing fits, hide the field with
+      `when=` instead.
     - **List items**: not supported yet. `param_list(min=fn)` or `max=fn` raises
       `TypeError`, and a function inside a list item's dataclass fails the model
-      when it loads. `param_list(when=fn)` works.
+      when it loads. `param_list(when=fn)` and `param_list(callout=fn)` work, as
+      they are about the whole list, and so does a fixed `callout` on a field of
+      the item's dataclass.
     - **Guidance**: prefer static values. Add a function where a control would
       otherwise do nothing, and keep it to one call into a helper the geometry
       also uses (`max_cutout_width(p)` above). If a model needs many, simplify

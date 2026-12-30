@@ -12,6 +12,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **A Terminal pane, for the odd job without leaving SliderCAD.** It runs your own shell (`$SHELL` on Linux and macOS, PowerShell on Windows) in the open model's library, with `slidercad-cli` on its `PATH`. It stays collapsed, and nothing starts, until you open it from the dock or its dock shortcut (`Ctrl+5` / `⌘5` by default). Desktop app only.
 - **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
+- **Callouts: notes on a parameter or group that show without hovering.** A model can give `param()`, `param_list()` and `group()` a `callout=`, such as the hardware a part needs or a size that prints badly, as a note, a warning or a critical warning. It can also be a function that changes or hides the note as the values change. `slidercad-cli show` prints callouts, and `check` reports the ones that fail.
 
 ### Changed
 

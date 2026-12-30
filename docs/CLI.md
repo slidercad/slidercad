@@ -146,11 +146,12 @@ built, so one that fails does not hide the next:
 5. **Preview** (skipped with `--no-build`): when `reference` is defined, checks
    for every preset that built that its reference geometry builds cleanly and
    has a non-zero bounding box.
-6. **Dynamic limits**: when a model gives `min`, `max`, `when`, `compatible` or
-   an Auto spec's `preset` a function, runs each one on the values of Base and
-   every preset (also with `--no-build`). A function that raises, or a
-   `min`/`max` that returns something other than a number, is a warning naming
-   the preset, field and keyword (`dynamic-error`).
+6. **Dynamic limits**: when a model gives `min`, `max`, `when`, `compatible`,
+   `callout` or an Auto spec's `preset` a function, runs each one on the values
+   of Base and every preset (also with `--no-build`). A function that raises, a
+   `min`/`max` that returns something other than a number, or a `callout` that
+   returns something other than a string, a `(severity, text)` tuple or `None`,
+   is a warning naming the preset, field and keyword (`dynamic-error`).
 7. **Limits**: warns about values of Base and every preset that the app's
    controls cannot reach (also with `--no-build`, and for a preset that fails to
    build). Fields that do not show do not count.
@@ -497,17 +498,19 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   `presets`, `layouts` (each with `key`, `label`, `description` and `arrange`)
   and `links`, or for a helper `definitions`. A preset's `source` is `base`,
   `library` or `user`, and `user_layer` holds the user's changes to it. A
-  parameter or link whose `min`, `max`, `when`, `compatible` or `preset` is a
-  function lists those keywords in `dynamic` and omits the fixed keys.
+  parameter or link whose `min`, `max`, `when`, `compatible`, `preset` or
+  `callout` is a function lists those keywords in `dynamic` and omits the fixed
+  keys. A fixed `callout` is an object with `severity` (`info`, `warning` or
+  `critical`) and `text`.
     - A link has `group`, `id`, `kind`, `file`, `preset`, `bound_to`, `dynamic`
       and `presets` (every preset key, without `base`). `preset` is the preset
       it is on by default (which an outer component's preset or `bind=` can
       decide; empty for Base and for Auto), and `bound_to` names the group its
       values come from when bound (empty otherwise). Where they apply it also
       has `nullable` (`true`), `enabled` (`false` when it is off by default),
-      `when`, `bind` (the model's field by the component's) and `pinned_params`.
-      `--preset`, `--with` and `--current` do not change `USES`: their presets
-      are among the values.
+      `when`, `callout`, `bind` (the model's field by the component's) and
+      `pinned_params`. `--preset`, `--with` and `--current` do not change
+      `USES`: their presets are among the values.
     - A component or spec has `import`, the statement that brings its Params
       class and its `create` into another file of the library, unless a folder
       on its path is not a valid Python name.
@@ -524,7 +527,8 @@ USES
 **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable) also show what a
 model or component answers for one set of values, without building it or
 changing any file: every value with its limits, what is not shown, the preset
-each Auto stands for, and the spec presets that do not fit, with their reasons.
+each Auto stands for, the callouts that apply, and the spec presets that do not
+fit, with their reasons.
 
 ```bash
 slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
@@ -542,8 +546,9 @@ slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
   an entry for each field and group with its `path`, `type` and `shown`. A
   parameter adds `value`, `min`, `max` and, when it is outside them, `past`
   (`min` or `max`). A group adds `on`. A spec adds `preset`, `auto` and
-  `incompatible` (reasons by preset key). A function that failed is in `errors`
-  by keyword.
+  `incompatible` (reasons by preset key). Any of them adds `callout` when it has
+  one for these values, whether fixed or worked out by the model. A function
+  that failed is in `errors` by keyword.
 
 **`--current`**, in place of an ID or file, shows the model that is open in the
 SliderCAD desktop app, with its preset and the values on screen applied as

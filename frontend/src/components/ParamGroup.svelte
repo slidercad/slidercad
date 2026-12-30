@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { describedByIds } from '../lib/describedBy';
 	import { paramSections } from '../lib/paramSections.svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import ParamLabel from './ParamLabel.svelte';
@@ -12,6 +13,8 @@
 		label: string;
 		/** Shown from the label, as a parameter's description is. */
 		description?: string;
+		/** The callout shown in the body, which describes the group too. */
+		calloutId?: string;
 		section?: boolean;
 		/** Whether the header opens and closes the body. Otherwise the body always shows. */
 		collapsible?: boolean;
@@ -28,6 +31,7 @@
 	let {
 		label,
 		description,
+		calloutId,
 		section = false,
 		collapsible = false,
 		open = $bindable(true),
@@ -38,6 +42,7 @@
 	}: Props = $props();
 
 	const descriptionId = $props.id();
+	let describedBy = $derived(describedByIds(description && descriptionId, calloutId));
 	let groupClass = $derived(`param-group ${section ? 'nav-pane__section' : 'param-group--card'}`);
 	let headerClass = $derived(`param-group__header ${section ? 'nav-pane__band' : ''}`);
 
@@ -91,14 +96,14 @@
 
 {#if collapsible}
 	<details class={groupClass} bind:open>
-		<summary class={headerClass} aria-describedby={description ? descriptionId : undefined}>
+		<summary class={headerClass} aria-describedby={describedBy}>
 			{@render header()}
 			<LucideChevronDown class="param-group__chevron" aria-hidden="true" />
 		</summary>
 		{@render body()}
 	</details>
 {:else}
-	<div class={groupClass}>
+	<div class={groupClass} role="group" aria-label={label} aria-describedby={describedBy}>
 		<div class={headerClass}>{@render header()}</div>
 		{@render body()}
 	</div>

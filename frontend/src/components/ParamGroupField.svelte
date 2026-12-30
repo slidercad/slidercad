@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { describedByIds } from '../lib/describedBy';
 	import {
 		activePickerKey,
 		AUTO_PRESET_KEY,
 		autoPresetWarnings,
 		dynamicErrorNotices,
+		effectiveCallout,
 		isAutoSpec,
 		pickerPresets,
 		selectedPresetMismatch,
@@ -24,6 +26,7 @@
 	import LucideComponent from '~icons/lucide/component';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import InfoTooltip from './InfoTooltip.svelte';
+	import ParamCallout from './ParamCallout.svelte';
 	import ParamField, { type ParamFieldProps } from './ParamField.svelte';
 	import ParamGroup from './ParamGroup.svelte';
 	import ParamLabel from './ParamLabel.svelte';
@@ -65,6 +68,8 @@
 	let presetDefault = $derived(fieldValue(field, presetDefaults));
 	let groupValues = $derived(isPlainObject(value) ? value : getGroupDefaultsForField(field));
 	let fieldDynamic = $derived(dynamicState[field.path]);
+	let callout = $derived(effectiveCallout(field, fieldDynamic));
+	let calloutId = $derived(callout ? `param-${field.path}-callout` : undefined);
 
 	// The switch: an `enabled` field of the group's own, or whether an optional group has values at all.
 	let enabledField = $derived(
@@ -262,6 +267,12 @@
 	/>
 {/snippet}
 
+{#snippet calloutNote()}
+	{#if callout}
+		<ParamCallout {callout} id={calloutId} />
+	{/if}
+{/snippet}
+
 <!-- What the model said about the group: a function of its that failed. -->
 {#snippet errorNotices()}
 	{#each dynamicErrorNotices(fieldDynamic) as message (message)}
@@ -275,7 +286,7 @@
 		class="w-full min-w-0 space-y-1"
 		role="group"
 		aria-label={field.label}
-		aria-describedby={field.description ? descriptionId : undefined}
+		aria-describedby={describedByIds(field.description && descriptionId, calloutId)}
 	>
 		<div class="flex min-w-0 items-center gap-1">
 			<ParamLabel label={field.label} unit={field.unit} description={field.description} {descriptionId} />
@@ -289,6 +300,9 @@
 		</div>
 		{#if bundle && isOn}
 			{@render presetPicker()}
+		{/if}
+		{@render calloutNote()}
+		{#if bundle && isOn}
 			{@render presetWarnings()}
 		{/if}
 		{@render errorNotices()}
@@ -296,6 +310,7 @@
 {/snippet}
 
 {#snippet body()}
+	{@render calloutNote()}
 	{#if bundle}
 		<div class="space-y-1.5 {bodyFields.length > 0 ? 'border-b border-base-300/60 pb-2' : ''}">
 			<div class="flex min-w-0 items-center gap-1.5">
@@ -343,17 +358,18 @@
 	{#if isSpecLink}
 		{@render specPicker()}
 	{:else}
-		{#if isCollapsible || componentId || hasSwitch}
+		{#if isCollapsible || componentId || hasSwitch || callout}
 			<ParamGroup
 				label={field.label}
 				description={field.description}
+				{calloutId}
 				{section}
 				collapsible={isCollapsible}
 				bind:open
 				inactive={hasSwitch && !isOn}
 				{links}
 				actions={hasSwitch ? groupSwitch : undefined}
-				children={isCollapsible || bundle || peeksAtHidden ? body : undefined}
+				children={isCollapsible || bundle || peeksAtHidden || callout ? body : undefined}
 			/>
 		{/if}
 		{@render errorNotices()}

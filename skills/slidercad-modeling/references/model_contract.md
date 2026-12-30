@@ -209,8 +209,8 @@ previews in `ocp_viewer` / `ocp_vscode` when installed.
 Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`,
-  `description`, `unit`, `min`, `max`, `step`, `item_label` and `when`. `min`,
-  `max` and `when` can be functions (see
+  `description`, `unit`, `min`, `max`, `step`, `item_label`, `when` and
+  `callout`. `min`, `max`, `when` and `callout` can be functions (see
   [Dynamic limits](#dynamic-limits-and-compatible-presets)). Leave out `default`
   only in a spec; anywhere else a field without a default is an error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
@@ -221,7 +221,24 @@ Use the helpers from `slidercad`:
   when the source or the group is assigned. `compatible=lambda s, p: ...` on a
   spec group greys out presets that do not fit. On an optional spec
   (`Spec | None`, `enabled=False`), `preset=<function of the params>` means Auto
-  (see below).
+  (see below). A group takes `callout` too.
+- `callout=` is a short note always shown under a parameter, list or spec
+  picker, or at the top of a group's section (it folds away with the section).
+  Pass a string, which is an `"info"` note, or a `(severity, text)` tuple with
+  `"info"`, `"warning"` or `"critical"`:
+
+    ```python
+    wall: float = param(1.2, unit="mm", callout=("warning", "Print in PETG: PLA cracks here"))
+    insert: InsertParams = group(InsertParams, preset="m3", callout="Press in with a soldering iron")
+    ```
+
+    A wrong severity, order or type is an error when the file is imported, and
+    empty text shows nothing. When a short fact is enough, put it in the option
+    or preset name first (`"M3 (heat-set insert)"`), and explain what changing
+    the value does in `description`. Keep `callout` for critical maker facts
+    (hardware, fragility, print warnings) that must be seen without hovering. On
+    a group with an `enabled` field, put it on the group: that field's own is
+    not shown.
 
 If you need zero third-party imports (not even `slidercad`), plain
 `dataclasses.field(metadata=...)` works identically. See
@@ -401,10 +418,11 @@ class KnobParams:
 
 ## Dynamic limits and compatible presets
 
-`min`, `max` and `when` accept a function of the params, and a spec group
-accepts `compatible`. Prefer static values. Add a function only where a control
-would otherwise silently do nothing, such as a cutout wider than the layout
-leaves room for.
+`min`, `max`, `when` and `callout` accept a function of the params, and a spec
+group accepts `compatible`. Prefer static values. Add a limit or condition only
+where a control would otherwise silently do nothing, such as a cutout wider than
+the layout leaves room for, and a `callout` function only for a note that
+applies to some values and not others.
 
 ```python
 @dataclass
@@ -428,11 +446,14 @@ class LatchParams:
   not fit, and anything else (`True`, `None`) when it fits, so a helper that
   returns a problem or `None` works as it is. Only a spec group takes
   `compatible`.
+- `callout` returns a string or a `(severity, text)` tuple, or `None` or empty
+  text to show nothing:
+  `callout=lambda p: ("critical", "Too thin to print") if p.lip < 0.8 else None`.
 - **`p` is the params of the model or component that declares the field.** In a
   model's own groups and helper groups it is the model's root params
   (`p.layout.sets`). Inside a linked component it is that component's params. A
-  group's own `when` or `compatible` is declared in the parent and gets the
-  parent's `p`.
+  group's own `when`, `compatible`, `preset` or `callout` is declared in the
+  parent and gets the parent's `p`.
 - `p` holds the raw values on screen, never another field's limited value.
 - They run only in SliderCAD, in the worker, on every value change, apart from
   builds. Keep them **cheap and pure**: arithmetic on parameters, no geometry,
@@ -479,13 +500,15 @@ class LatchParams:
     The function must return a preset key of the spec; a key it lacks is an
     error.
 
-- A function that raises, a `min`/`max` that is not a finite number, or a `max`
-  below the field's `min` (a `min` above its `max`) shows an error on the field
-  and is ignored: no limit, field shown, all presets usable. When nothing fits,
-  hide the field with `when=` instead.
+- A function that raises, a `min`/`max` that is not a finite number, a `max`
+  below the field's `min` (a `min` above its `max`), or a `callout` of another
+  type or severity shows an error on the field and is ignored: no limit, field
+  shown, all presets usable, no callout. When nothing fits, hide the field with
+  `when=` instead.
 - List items do not support them yet: `param_list(min=fn)` or `max=fn` raises
   `TypeError`, and a function inside a list item's dataclass fails the model
-  when it loads. `param_list(when=fn)` works.
+  when it loads. `param_list(when=fn)` and `param_list(callout=fn)` work, and so
+  does a fixed `callout` on a field of the item's dataclass.
 - If a model needs many of them, simplify its parameters instead.
 
 ## Defaults SliderCAD can save back

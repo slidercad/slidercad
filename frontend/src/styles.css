@@ -863,6 +863,17 @@ dialog.studio-dialog {
 		--pane-card-margin: calc(var(--spacing) * 2);
 		--pane-card-pad-bottom: var(--param-group-body-pad-bottom);
 
+		/* ParamCallout: a model's always-visible note under a parameter or group, in the colour of its severity */
+		--param-callout-font-size: var(--hint-font-size);
+		--param-callout-line-height: 1.35;
+		--param-callout-gap: calc(var(--spacing) * 1.5);
+		--param-callout-icon-size: 0.75rem;
+		--param-callout-margin-top: calc(var(--spacing) * 1);
+		--param-callout-info-color: var(--info-text-color);
+		--param-callout-warning-color: var(--warning-text-color);
+		--param-callout-critical-color: var(--error-text-color);
+		--param-callout-critical-font-weight: var(--font-weight-medium);
+
 		--param-control-height: 1.75rem;
 		--param-control-font-size: var(--text-xs);
 
@@ -1458,6 +1469,47 @@ dialog.studio-dialog {
 		gap: var(--param-group-field-gap);
 		min-width: 0;
 		padding: var(--param-group-body-pad-top) var(--param-group-pad-x) var(--param-group-body-pad-bottom);
+	}
+
+	.param-callout {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--param-callout-gap);
+		margin-top: var(--param-callout-margin-top);
+		font-size: var(--param-callout-font-size);
+		line-height: var(--param-callout-line-height);
+		overflow-wrap: anywhere;
+	}
+
+	/* Centred on the first line of the text. */
+	.param-callout__icon {
+		flex: none;
+		width: var(--param-callout-icon-size);
+		height: var(--param-callout-icon-size);
+		margin-top: calc((1em * var(--param-callout-line-height) - var(--param-callout-icon-size)) / 2);
+	}
+
+	.param-callout__text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.param-callout--info {
+		color: var(--param-callout-info-color);
+	}
+
+	.param-callout--warning {
+		color: var(--param-callout-warning-color);
+	}
+
+	.param-callout--critical {
+		color: var(--param-callout-critical-color);
+		font-weight: var(--param-callout-critical-font-weight);
+	}
+
+	/* A group's own callout: the body's padding already spaces it from the header. */
+	.param-group__body > .param-callout:first-child {
+		margin-top: 0;
 	}
 
 	/* A rendered README: the server's HTML, styled by element since it carries no classes of its own. */
