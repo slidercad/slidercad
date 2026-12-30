@@ -21,6 +21,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Fixed
 
+- **The AI Agent pane no longer stays blank on macOS** while the agent in it runs and answers.
 - **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
 
 ## [0.17.0] - 2026-12-29
