@@ -31,7 +31,7 @@ func TestCommandFileInAFolderWithSpaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output strings.Builder
-	s, err := startSession(command(path, []string{"resume", "--last"}), size{Cols: 90, Rows: 30}, func(chunk []byte) { output.Write(chunk) })
+	s, err := startSession("Test", command(path, []string{"resume", "--last"}), size{Cols: 90, Rows: 30}, func(chunk []byte) { output.Write(chunk) })
 	if err != nil {
 		t.Fatal(err)
 	}

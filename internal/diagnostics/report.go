@@ -3,7 +3,6 @@ package diagnostics
 import (
 	"io"
 	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -27,8 +26,7 @@ type Field struct {
 // Report builds the text a user shares with a bug report: header, settings, the crash before this
 // run with its log or else the run before's, and this run's log. The home folder shows as "~".
 func (d *Diagnostics) Report(header []Field, settings string) string {
-	redact := newRedactor(homeSpellings(), runtime.GOOS == "windows" || runtime.GOOS == "darwin")
-	return d.report(header, settings, redact)
+	return d.report(header, settings, homeRedactor())
 }
 
 // report redacts each part before it is cut, so that a cut never leaves part of the home folder.

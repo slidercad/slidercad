@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { agentDetails } from '../lib/agentMeta';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { AGENT_GUIDE_URL } from '../lib/agentSkills';
 	import { studio } from '../lib/studioState.svelte';
@@ -59,6 +60,7 @@
 						icon={LucideBot}
 						label={agent.label}
 						ariaLabel="Start {agent.label}"
+						title={agentDetails(agent) || undefined}
 						onclick={() => void agentSession.start(agent.id)}
 					/>
 				</li>

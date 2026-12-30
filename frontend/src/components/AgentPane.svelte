@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { agentDetails } from '../lib/agentMeta';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import { loadTerminal } from '../lib/terminalLoader.svelte';
@@ -18,6 +19,8 @@
 	 */
 
 	let session = $derived(agentSession.session);
+	/** Which program it was, for when it fails: there may be several, or an old one. */
+	let program = $derived(agentDetails({ version: session?.agent_version, path: session?.agent_path }));
 
 	/** Also loaded for a request that is being written, as it names the agent. */
 	const terminal = loadTerminal(
@@ -76,6 +79,9 @@
 	{#if session && agentSession.failed}
 		<div class="nav-pane__notice">
 			<Alert variant="warning" title="{session.agent_label} ended with an error (code {session.exit_code}).">
+				{#if program}
+					<p class="hint wrap-anywhere">{program}</p>
+				{/if}
 				{@render restartButtons()}
 			</Alert>
 		</div>

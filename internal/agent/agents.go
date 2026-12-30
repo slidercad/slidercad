@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Agent is a coding agent SliderCAD knows how to start.
@@ -41,19 +42,72 @@ var known = []Agent{
 // installed is an agent found on this computer.
 type installed struct {
 	Agent
-	// path is its program, in full.
-	path string
+	// path is its program, in full, and shownPath the same with the home folder as "~", for the page.
+	path, shownPath string
+	// version is what it says of its version, or "" when it does not.
+	version string
 }
 
-// findAgents returns the known agents whose program is in one of the folders, the first folder first.
-func findAgents(folders []string) []installed {
+// program describes a program for the log and the diagnostics report.
+type program struct {
+	name, version, path string
+}
+
+func (p program) String() string {
+	name := p.name
+	if p.version != "" {
+		name += " " + p.version
+	}
+	return name + " (" + p.path + ")"
+}
+
+// describeAgents lists agents for the log and the diagnostics report.
+func describeAgents(agents []installed) string {
+	if len(agents) == 0 {
+		return "none found"
+	}
+	described := make([]string, len(agents))
+	for i, agent := range agents {
+		described[i] = program{name: agent.ID, version: agent.version, path: agent.path}.String()
+	}
+	return strings.Join(described, ", ")
+}
+
+// findAgents returns the known agents whose program is in one of the folders, the first folder first. For
+// an agent in none of them it tries its bundled programs, listed in full by agent ID. It runs nothing.
+func findAgents(folders []string, bundled map[string][]string) []installed {
 	var found []installed
 	for _, agent := range known {
-		if path := findProgram(folders, agent.command); path != "" {
+		path := findProgram(folders, agent.command)
+		for _, candidate := range bundled[agent.ID] {
+			if path == "" {
+				path = usableProgram(candidate)
+			}
+		}
+		if path != "" {
 			found = append(found, installed{Agent: agent, path: path})
 		}
 	}
 	return found
+}
+
+// bundledPrograms returns where desktop apps keep an agent's program of their own. Only that program is used:
+// the folders must not get on PATH, where the other programs in them would hide the user's.
+func bundledPrograms(system, home string) map[string][]string {
+	if system != "darwin" {
+		return nil
+	}
+	var codex []string
+	for _, program := range []string{
+		"Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+		"Applications/Codex.app/Contents/Resources/codex",
+	} {
+		codex = append(codex, "/"+program)
+		if home != "" {
+			codex = append(codex, filepath.Join(home, program))
+		}
+	}
+	return map[string][]string{"codex": codex}
 }
 
 // findProgram returns the program of that name in the first folder that has it, in full, or "".
@@ -62,12 +116,21 @@ func findProgram(folders []string, name string) string {
 		if !filepath.IsAbs(folder) {
 			continue
 		}
-		// With a full path LookPath only checks the file, adding .exe or .cmd on Windows.
-		if path, err := exec.LookPath(filepath.Join(folder, name)); err == nil && !isInstaller(path) {
+		if path := usableProgram(filepath.Join(folder, name)); path != "" {
 			return path
 		}
 	}
 	return ""
+}
+
+// usableProgram returns the program at a full path, or "" when there is none that can be run as an agent.
+func usableProgram(path string) string {
+	// With a full path LookPath only checks the file, adding .exe or .cmd on Windows.
+	found, err := exec.LookPath(path)
+	if err != nil || isInstaller(found) {
+		return ""
+	}
+	return found
 }
 
 // isInstaller reports whether a program only offers to install the agent it is named after. VS Code puts

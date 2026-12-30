@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { agentDetails } from '../lib/agentMeta';
 	import { agentSession } from '../lib/agentSession.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import LucideBot from '~icons/lucide/bot';
@@ -28,13 +29,18 @@
 
 {#if session}
 	<div class="terminal-toolbar">
-		<AgentPicker icon={LucideBot} label="Agent" value={session.agent_label}>
+		<AgentPicker
+			icon={LucideBot}
+			label="Agent"
+			value={session.agent_label}
+			title={agentDetails({ version: session.agent_version, path: session.agent_path }, session.agent_label)}
+		>
 			{#each agentSession.byLastUse as agent (agent.id)}
 				<li>
 					<MenuItem
 						icon={LucideBot}
 						label={agent.label}
-						title="New session"
+						title={agentDetails(agent, 'New session')}
 						selected={agent.id === session.agent_id}
 						onclick={() => change(agent.id, session.library_id)}
 					/>

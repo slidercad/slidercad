@@ -4,10 +4,12 @@ import (
 	"context"
 	"log"
 	"os"
+	"runtime"
 	"slices"
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/diagnostics"
 )
 
 // State is what the pane shows besides the terminal's text.
@@ -36,6 +38,10 @@ type AgentInfo struct {
 	CanContinue bool `json:"can_continue"`
 	// ReloadsSkills is set when a running session notices a changed skill.
 	ReloadsSkills bool `json:"reloads_skills"`
+	// Path is its program, with the home folder as "~".
+	Path string `json:"path,omitempty"`
+	// Version is what the program says of its version. Left out when it does not say.
+	Version string `json:"version,omitempty"`
 }
 
 // SessionInfo is the agent that runs, or ran last.
@@ -43,12 +49,16 @@ type AgentInfo struct {
 //ts:export AgentSessionInfo
 type SessionInfo struct {
 	// ID tells sessions apart. Output belongs to the session of the last State before it.
-	ID          int    `json:"id"`
-	AgentID     string `json:"agent_id"`
-	AgentLabel  string `json:"agent_label"`
-	CanContinue bool   `json:"can_continue"`
-	LibraryID   string `json:"library_id"`
-	LibraryName string `json:"library_name"`
+	ID         int    `json:"id"`
+	AgentID    string `json:"agent_id"`
+	AgentLabel string `json:"agent_label"`
+	// AgentPath is the program that was started, as in AgentInfo.
+	AgentPath string `json:"agent_path,omitempty"`
+	// AgentVersion is that program's, as in AgentInfo.
+	AgentVersion string `json:"agent_version,omitempty"`
+	CanContinue  bool   `json:"can_continue"`
+	LibraryID    string `json:"library_id"`
+	LibraryName  string `json:"library_name"`
 	// Folder is where the agent started: the library's.
 	Folder string `json:"folder"`
 	// StartedAt is in Unix milliseconds.
@@ -76,7 +86,10 @@ type Manager struct {
 func NewManager(store *config.Store) *Manager {
 	m := &Manager{store: store, look: func(ctx context.Context) ([]installed, []string) {
 		folders := searchFolders(loginShellPath(ctx))
-		return findAgents(folders), folders
+		home, _ := os.UserHomeDir()
+		agents := findAgents(folders, bundledPrograms(runtime.GOOS, home))
+		probeVersions(ctx, agents, folders)
+		return agents, folders
 	}}
 	m.name, m.state, m.replace = "AI Agent", m.currentState, m.replaceSession
 	m.ended = func(info *SessionInfo, stopped bool, exitCode int) {
@@ -117,6 +130,12 @@ func (m *Manager) findAgents() {
 	m.mu.Unlock()
 
 	agents, folders := m.look(m.ctx)
+	for i := range agents {
+		agents[i].shownPath = diagnostics.RedactHome(agents[i].path)
+	}
+	if m.ctx.Err() == nil {
+		log.Printf("%s pane: agents: %s", m.name, describeAgents(agents))
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -124,6 +143,17 @@ func (m *Manager) findAgents() {
 	m.looking, m.looked = false, true
 	m.changed.Broadcast()
 	m.sendState()
+}
+
+// DiagnosticFields returns the agents found so far, for the diagnostics report. It never looks for any.
+func (m *Manager) DiagnosticFields() []diagnostics.Field {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	value := "not checked yet"
+	if m.looked {
+		value = describeAgents(m.agents)
+	}
+	return []diagnostics.Field{{Name: "AI agents", Value: value}}
 }
 
 // replaceSession starts an agent in place of the current one, or returns a sentence saying why it could
@@ -150,16 +180,19 @@ func (m *Manager) replaceSession(cmd pageCommand) (problem string) {
 	process.Dir = library.Path
 	process.Env = environment(os.Environ(), folders)
 
-	problem = m.run(process, cmd.size, agent.Label, &SessionInfo{
-		ID:          m.nextID,
-		AgentID:     agent.ID,
-		AgentLabel:  agent.Label,
-		CanContinue: len(agent.continueArgs) > 0,
-		LibraryID:   library.ID,
-		LibraryName: library.Name,
-		Folder:      library.Path,
-		StartedAt:   time.Now().UnixMilli(),
-		Running:     true,
+	started := program{name: agent.Label, version: agent.version, path: agent.path}
+	problem = m.run(process, cmd.size, started, &SessionInfo{
+		ID:           m.nextID,
+		AgentID:      agent.ID,
+		AgentLabel:   agent.Label,
+		AgentPath:    agent.shownPath,
+		AgentVersion: agent.version,
+		CanContinue:  len(agent.continueArgs) > 0,
+		LibraryID:    library.ID,
+		LibraryName:  library.Name,
+		Folder:       library.Path,
+		StartedAt:    time.Now().UnixMilli(),
+		Running:      true,
 	})
 	if problem == "" {
 		go m.remember(agent.ID)
@@ -210,6 +243,8 @@ func (m *Manager) currentState() any {
 			Label:         agent.Label,
 			CanContinue:   len(agent.continueArgs) > 0,
 			ReloadsSkills: agent.reloadsSkills,
+			Path:          agent.shownPath,
+			Version:       agent.version,
 		})
 	}
 	return state
