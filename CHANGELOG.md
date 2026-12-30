@@ -28,7 +28,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **The AI Agent pane no longer stays blank on macOS** while the agent in it runs and answers.
 - **The AI Agent and Terminal panes say when they lose their connection**, and reconnect, rather than staying on "Starting…". What goes wrong with an agent or a terminal is also in SliderCAD's log, without anything you type or it prints.
 - **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
-- **A library kept in a folder of a git repository is recognised as part of it.** Manage Libraries shows its remote and branch, and leaves updating it to git.
+- **A library kept in a folder of a git repository is recognised as part of it.** Manage Libraries shows its remote and branch, and leaves updating it to git. One that SliderCAD can update itself still updates as before.
 
 ## [0.17.0] - 2026-12-29
 

@@ -110,8 +110,9 @@ func TestGitRootAboveTheLibrary(t *testing.T) {
 		{filepath.Join(repo, "cad", "models"), repo, "main"},
 		{filepath.Join(repo, "wt", "cad", "models"), filepath.Join(repo, "wt"), "feature"},
 		{repo, repo, "main"},
+		{filepath.Join(repo, "wt"), filepath.Join(repo, "wt"), "feature"},
 	} {
-		if got := FindGitRoot(tc.library); got != tc.root || !IsGitRepo(tc.library) {
+		if got := FindGitRoot(tc.library); got != tc.root || IsGitRepo(tc.library) != (tc.library == tc.root) {
 			t.Errorf("%s: root = %q, want %q", tc.library, got, tc.root)
 		}
 		if remoteURL, branch := GitInfo(tc.library); remoteURL != "github.com/me/lib" || branch != tc.branch {

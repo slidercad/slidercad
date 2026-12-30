@@ -44,9 +44,11 @@ var rename = fsutil.RenameWithRetry
 // symlink is os.Symlink; tests replace it to simulate a missing privilege.
 var symlink = os.Symlink
 
-// IsGitRepo reports whether root is a git checkout or a folder inside one.
+// IsGitRepo reports whether root is itself a git checkout (.git as a folder or file). One inside a larger
+// repository, such as a home folder kept in git, is not, so SliderCAD may still update it.
 func IsGitRepo(root string) bool {
-	return FindGitRoot(root) != ""
+	_, err := os.Lstat(filepath.Join(root, ".git"))
+	return err == nil
 }
 
 func checkReplaceable(root string) error {

@@ -49,7 +49,8 @@ type libraryStatus struct {
 	// from its origin, or else from its library.json.
 	Source        string `json:"source,omitempty"`
 	ManifestError string `json:"manifest_error,omitempty"`
-	IsGitRepo     bool   `json:"is_git_repo"`
+	// IsGitRepo: updated with git, as a checkout or a folder inside one that SliderCAD cannot update itself.
+	IsGitRepo bool `json:"is_git_repo"`
 	// GitRemote is a git checkout's origin, credentials removed.
 	GitRemote string `json:"git_remote,omitempty"`
 	// GitBranch is a git checkout's branch, or short commit when detached.
@@ -201,14 +202,14 @@ func (s *Server) localLibraryStatus(lib config.Library, all []config.Library) li
 	st := libraryStatus{ID: lib.ID, Source: librarySource(lib), MissingRequires: []missingRequirement{}}
 
 	info, err := os.Lstat(lib.Path)
-	st.IsGitRepo = err == nil && libraries.IsGitRepo(lib.Path)
-	if st.IsGitRepo {
-		st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
-	}
-	replaceable := err == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info) && !st.IsGitRepo
+	replaceable := err == nil && info.IsDir() && !fsutil.IsLink(lib.Path, info) && !libraries.IsGitRepo(lib.Path)
 	tracked := lib.Origin.Commit != ""
 	st.Updatable = tracked && replaceable
 	st.Adoptable = !tracked && replaceable && lib.ReadOnly && st.Source != ""
+	st.IsGitRepo = err == nil && !st.Updatable && !st.Adoptable && libraries.FindGitRoot(lib.Path) != ""
+	if st.IsGitRepo {
+		st.GitRemote, st.GitBranch = libraries.GitInfo(lib.Path)
+	}
 	if tracked {
 		st.Origin = &lib.Origin
 	}

@@ -167,6 +167,15 @@ func TestUpdateRefusals(t *testing.T) {
 	})
 }
 
+func TestUpdateInsideALargerRepository(t *testing.T) {
+	archive := upstream(t, testVersions)
+	lib := installed(t, archive)
+	writeTree(t, filepath.Dir(lib.Path), map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
+	if _, err := Update(context.Background(), updateOpts(lib, archive, t.TempDir()), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUpdateKeepsUsersDotDirectoryWhenUpstreamShipsOne(t *testing.T) {
 	versions := map[string]map[string]string{
 		shaV1: testVersions[shaV1],

@@ -728,6 +728,7 @@ export interface LibraryStatus {
 	 */
 	source?: string;
 	manifest_error?: string;
+	/** IsGitRepo: updated with git, as a checkout or a folder inside one that SliderCAD cannot update itself. */
 	is_git_repo: boolean;
 	/** git_remote is a git checkout's origin, credentials removed. */
 	git_remote?: string;
