@@ -85,10 +85,10 @@ function isNoise(value: number, limit: number): boolean {
 export function limitNotice(field: ParamField, bounds: Bounds, value: number | null): string | null {
 	if (value === null || !Number.isFinite(value)) return null;
 	if (bounds.max !== undefined && value > bounds.max && !isNoise(value, bounds.max)) {
-		return `Above the set max of ${formatLimit(bounds.max, field.unit)} — the model may not work as expected`;
+		return `Above the set max of ${formatLimit(bounds.max, field.unit)}`;
 	}
 	if (bounds.min !== undefined && value < bounds.min && !isNoise(value, bounds.min)) {
-		return `Below the set min of ${formatLimit(bounds.min, field.unit)} — the model may not work as expected`;
+		return `Below the set min of ${formatLimit(bounds.min, field.unit)}`;
 	}
 	return null;
 }

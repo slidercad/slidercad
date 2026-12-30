@@ -83,15 +83,13 @@ describe('limitNotice', () => {
 		['dynamic', field({ unit: 'mm', dynamic: ['min', 'max'] })],
 	])('warns when a value is past a %s limit', (_, f) => {
 		const bounds = { min: 3, max: 9.1 };
-		expect(limitNotice(f, bounds, 12)).toBe('Above the set max of 9.1 mm — the model may not work as expected');
-		expect(limitNotice(f, bounds, 1)).toBe('Below the set min of 3 mm — the model may not work as expected');
+		expect(limitNotice(f, bounds, 12)).toBe('Above the set max of 9.1 mm');
+		expect(limitNotice(f, bounds, 1)).toBe('Below the set min of 3 mm');
 		for (const within of [3, 5, 9.1, null]) expect(limitNotice(f, bounds, within)).toBeNull();
 	});
 
 	it('leaves out the unit of a field without one', () => {
-		expect(limitNotice(field({}), { max: 5 }, 8)).toBe(
-			'Above the set max of 5 — the model may not work as expected',
-		);
+		expect(limitNotice(field({}), { max: 5 }, 8)).toBe('Above the set max of 5');
 	});
 
 	it('takes rounding noise at a limit as within it', () => {

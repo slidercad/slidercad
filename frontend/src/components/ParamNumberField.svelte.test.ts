@@ -151,8 +151,8 @@ describe('ParamNumberField', () => {
 	});
 
 	it.each([
-		['150', 150, 'max', '150', 'Above the set max of 100 mm — the model may not work as expected'],
-		['-5', -5, 'min', '-5', 'Below the set min of 0 mm — the model may not work as expected'],
+		['150', 150, 'max', '150', 'Above the set max of 100 mm'],
+		['-5', -5, 'min', '-5', 'Below the set min of 0 mm'],
 	] as const)('keeps %s, past a fixed limit, with a notice', (typed, expected, limit, reach, notice) => {
 		const field = mountField();
 		field.type(typed);
