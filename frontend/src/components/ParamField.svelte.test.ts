@@ -143,7 +143,7 @@ describe('ParamField callouts', () => {
 		});
 		const notices = [...document.querySelectorAll('.hint--warning')];
 		expect(notices.map((n) => n.textContent)).toEqual([
-			'Limited to 5',
+			'Above the set max of 5',
 			'Could not work out whether to show this: boom',
 		]);
 		expect(isBefore(callouts()[0], notices[0])).toBe(true);

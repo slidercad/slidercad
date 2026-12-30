@@ -1,13 +1,14 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { widenToValue, type Bounds } from '../lib/dynamic';
+	import { evaluateNumericInput, isLengthUnit } from '../lib/numberInput';
 	import { stepNumber } from '../lib/params';
 	import type { ParamField, ParamUpdateMode } from '../lib/types';
 
 	/**
-	 * A number, typed or stepped, with a slider under it when it has both limits. What is typed is held to
-	 * the field's fixed limits only. The slider and the stepper keep to the model's own limits as well, but
-	 * reach a value that is already past them.
+	 * A number, typed or stepped, with a slider under it when it has both limits. What is typed may be a
+	 * calculation, or a length in another unit, and is worked out on Enter or on leaving the box. Limits do
+	 * not hold it back: the slider and the stepper keep to them, but reach a value that is already past them.
 	 */
 	interface Props {
 		field: ParamField;
@@ -35,43 +36,84 @@
 	let reach = $derived(widenToValue(bounds, value));
 	let shown = $derived(value === null ? '' : String(value));
 
-	function parse(raw: string): number | null {
-		const number = isInt ? Math.round(Number(raw)) : Number(raw);
-		return Number.isFinite(number) ? number : null;
+	/** What was typed and is not settled yet, or null while the box shows the value. */
+	let draft = $state<string | null>(null);
+	let inputError = $state<string | null>(null);
+	let errorId = $derived(`param-${field.path}-error`);
+
+	function discardDraft() {
+		draft = null;
+		inputError = null;
 	}
 
-	function handleInput(raw: string) {
-		const typed = raw.trim();
-		if (typed === '') {
-			if (field.nullable) onUpdate(field.path, null, 'debounced');
-			return;
-		}
-		const number = parse(typed);
-		if (number !== null) onUpdate(field.path, number, 'debounced');
+	// A value set elsewhere replaces what was being typed, as does another field taking this one's place.
+	// `path` stands apart so that a new object for the same field does not count.
+	let path = $derived(field.path);
+	$effect(() => {
+		void path;
+		void shown;
+		discardDraft();
+	});
+
+	function handleInput(typed: string) {
+		draft = typed === shown ? null : typed;
+		inputError = null;
 	}
 
-	/** Settles what was typed: held to the fixed limits, or back to the value when it is no number. */
-	function commit(input: HTMLInputElement, rebuild = false) {
-		const typed = input.value.trim();
-		// The browser reports text that is no number as an empty box that is not valid.
-		if (typed === '' && field.nullable && input.validity.valid) {
-			if (value !== null || rebuild) onUpdate(field.path, null, 'immediate');
-			input.value = '';
-			return;
+	/** The value that was typed, null for an emptied box, or why it cannot be used. */
+	function evaluate(typed: string): { ok: true; value: number | null } | { ok: false; error: string } {
+		if (typed.trim() !== '') {
+			return evaluateNumericInput(typed, { isInt, allowLengthUnits: isLengthUnit(field.unit) });
 		}
-		let number = typed === '' ? null : parse(typed);
-		if (number === null) {
-			input.value = shown;
-			return;
+		// A required value that is not set yet may stay so.
+		if (field.nullable || value === null) return { ok: true, value: null };
+		return { ok: false, error: 'Enter a number' };
+	}
+
+	/** Settles what was typed. Text that cannot be used stays in the box, with the reason under it. */
+	function commit(rebuild = false): boolean {
+		const result = draft === null ? { ok: true as const, value } : evaluate(draft);
+		if (!result.ok) {
+			inputError = result.error;
+			return false;
 		}
-		if (field.min !== undefined && Number.isFinite(field.min)) number = Math.max(field.min, number);
-		if (field.max !== undefined && Number.isFinite(field.max)) number = Math.min(field.max, number);
-		input.value = String(number);
-		if (number !== value || rebuild) onUpdate(field.path, number, 'immediate');
+		discardDraft();
+		const canRebuild = rebuild && (result.value !== null || field.nullable);
+		if (result.value !== value || canRebuild) onUpdate(field.path, result.value, 'immediate');
+		return true;
+	}
+
+	function handleKeydown(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			if (commit(true)) e.currentTarget.blur();
+		} else if (e.key === 'Escape') {
+			if (draft === null) {
+				e.currentTarget.blur();
+				return;
+			}
+			e.preventDefault();
+			e.stopPropagation();
+			discardDraft();
+		} else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && draft === null) {
+			e.preventDefault();
+			handleStep(e.key === 'ArrowUp' ? 1 : -1);
+		}
 	}
 
 	function handleStep(direction: -1 | 1) {
+		discardDraft();
 		onUpdate(field.path, stepNumber(value, direction, step, isInt, reach.min, reach.max), 'debounced');
+	}
+
+	function handleClear() {
+		discardDraft();
+		onUpdate(field.path, null, 'immediate');
+	}
+
+	function parseRange(raw: string): number | null {
+		const number = isInt ? Math.round(Number(raw)) : Number(raw);
+		return Number.isFinite(number) ? number : null;
 	}
 
 	// A drag of the slider shows its values as it goes, and builds the model only when it ends.
@@ -91,14 +133,15 @@
 	}
 
 	function handleRangeInput(raw: string) {
-		const number = parse(raw);
+		const number = parseRange(raw);
 		if (number === null) return;
+		discardDraft();
 		if (pointerDown) dragged = true;
 		onUpdate(field.path, number, pointerDown ? 'preview' : 'debounced');
 	}
 
 	function handleRangeChange(raw: string) {
-		const number = parse(raw);
+		const number = parseRange(raw);
 		const byPointer = pointerDown || dragged;
 		pointerDown = false;
 		dragged = false;
@@ -108,7 +151,7 @@
 	function handleRangePointerUp(raw: string) {
 		pointerDown = false;
 		// Dragged away and back to where it began, for which the browser fires no `change`.
-		if (dragged && dragStart !== null && parse(raw) === dragStart) {
+		if (dragged && dragStart !== null && parseRange(raw) === dragStart) {
 			dragged = false;
 			onPreviewCommit?.();
 		}
@@ -120,7 +163,7 @@
 		pointerDown = false;
 		dragged = false;
 		if (!wasDragged) return;
-		const number = parse(raw);
+		const number = parseRange(raw);
 		if (number !== null) onUpdate(field.path, number, 'immediate');
 		else onPreviewCommit?.();
 	}
@@ -148,7 +191,7 @@
 				class="btn h-(--param-control-height) min-h-0 w-5 btn-ghost px-0 text-xs opacity-60 btn-xs hover:opacity-100"
 				title={inSpec ? 'Clear value' : 'Reset to Auto'}
 				aria-label={inSpec ? `Clear ${field.label}` : `Reset ${field.label} to Auto`}
-				onclick={() => onUpdate(field.path, null, 'immediate')}
+				onclick={handleClear}
 			>
 				×
 			</button>
@@ -157,22 +200,20 @@
 			{@render stepButton(-1, `Decrease ${field.label}`, '−')}
 			<input
 				id="param-{field.path}"
-				aria-describedby={describedBy}
-				type="number"
-				value={shown}
+				aria-describedby={[describedBy, inputError && errorId].filter(Boolean).join(' ') || undefined}
+				aria-invalid={inputError ? 'true' : undefined}
+				type="text"
+				autocomplete="off"
+				spellcheck={false}
+				value={draft ?? shown}
 				{placeholder}
-				{step}
-				min={field.min}
-				max={field.max}
-				class="input-bordered no-spinner input join-item h-(--param-control-height) min-w-0 flex-1 px-1.5 text-center font-mono text-xs input-xs"
+				class="input-bordered input join-item h-(--param-control-height) min-w-0 flex-1 px-1.5 text-center font-mono text-xs input-xs"
+				class:input-error={Boolean(inputError)}
 				oninput={(e) => handleInput(e.currentTarget.value)}
-				onblur={(e) => commit(e.currentTarget)}
-				onkeydown={(e) => {
-					if (e.key !== 'Enter') return;
-					e.preventDefault();
-					commit(e.currentTarget, true);
-					e.currentTarget.blur();
+				onblur={() => {
+					if (draft !== null) commit();
 				}}
+				onkeydown={handleKeydown}
 			/>
 			{@render stepButton(1, `Increase ${field.label}`, '+')}
 		</div>
@@ -196,4 +237,7 @@
 		onpointercancel={(e) => handleRangeCancel(e.currentTarget.value)}
 		onblur={(e) => handleRangeCancel(e.currentTarget.value)}
 	/>
+{/if}
+{#if inputError}
+	<div id={errorId} role="alert" class="hint hint--error">{inputError}</div>
 {/if}

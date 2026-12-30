@@ -49,6 +49,8 @@ export interface Dock {
 	groups?: PaneId[][];
 	/** Whether what is dragged is one of its icons. */
 	isSource: boolean;
+	/** Whether what is dragged is a whole group of its icons, which only moves within the dock. */
+	groupOnly?: boolean;
 }
 
 /** How near its side a column takes a new one beside it, and the header of a slot, which takes a tab. In px. */
@@ -56,13 +58,15 @@ const COLUMN_EDGE = 32;
 const SLOT_HEADER = 40;
 /** How much of a slot under its header splits it, at the top and at the bottom. */
 const SPLIT_SHARE = 0.3;
+/** How far into the workspace a group of dock icons can stray and still be moved in the dock. In px. */
+const DOCK_GROUP_DRAG_SLACK = 32;
 
 /**
  * Where panes dropped at a point go, or null where they would not move or would need room the window lacks.
  * They are one pane, or all those of a slot. Either half of the 3D view, and the sides of a column, take a
  * new column. A slot's header takes a tab between the ones there, which `tabs` has for every slot on
  * screen. Under the header, the middle takes a tab after the others, and the top and bottom split the slot
- * in half. Past the left side of the workspace is the dock.
+ * in half. Past the left side of the workspace is the dock, which a group of its icons does not leave.
  *
  * All of this goes by where things were as the drag began. What is on screen moves to show the result.
  */
@@ -75,8 +79,11 @@ export function dropAt(
 	tabs: TabArea[],
 	dock: Dock,
 ): Drop | null {
+	if (dock.groupOnly) {
+		return x <= DOCK_GROUP_DRAG_SLACK ? dropAmongIcons(moved, y, dock.icons, dock.groups) : null;
+	}
 	if (x < 0) {
-		if (dock.isSource) return dropAmongIcons(moved[0], y, dock.icons, dock.groups);
+		if (dock.isSource) return dropAmongIcons(moved, y, dock.icons, dock.groups);
 		return { to: { place: 'dock' }, arrangement: collapsePanes(arrangement, moved), area: dock.area };
 	}
 
@@ -172,6 +179,7 @@ function dropAmongTabs(moved: PaneId[], x: number, panes: PaneId[], tabs: TabAre
 
 interface DockBlock {
 	panes: PaneId[];
+	top: number;
 	bottom: number;
 	icons: TabArea[];
 }
@@ -185,35 +193,45 @@ function dockBlocks(icons: TabArea[], groups?: PaneId[][]): DockBlock[] {
 			return icon ? [icon] : [];
 		});
 		if (blockIcons.length === 0) return [];
+		const top = Math.min(...blockIcons.map(({ area }) => area.top));
 		const bottom = Math.max(...blockIcons.map(({ area }) => area.top + area.height));
-		return [{ panes: blockIcons.map(({ pane }) => pane), bottom, icons: blockIcons }];
+		return [{ panes: blockIcons.map(({ pane }) => pane), top, bottom, icons: blockIcons }];
 	});
 }
 
+/** Which of the spans, from the top, a point is in. The gap between two is shared evenly by them. */
+function spanAt(y: number, spans: { top: number; bottom: number }[]): number {
+	const last = spans.length - 1;
+	const found = spans.findIndex(({ bottom }, i) => y <= (i < last ? (bottom + spans[i + 1].top) / 2 : bottom));
+	return found === -1 ? last : found;
+}
+
 /**
- * Reorders dock icons while keeping grouped icons together. Dragging onto another group moves the dragged
- * icon's whole group past it; dragging within its own group reorders the icon inside that group.
+ * Reorders dock icons while keeping grouped icons together. A group dragged by its handle (or a standalone icon)
+ * moves among the other blocks; a single icon inside a group only reorders within its own group.
  */
-function dropAmongIcons(moved: PaneId, y: number, icons: TabArea[], groups?: PaneId[][]): Drop | null {
+function dropAmongIcons(moved: PaneId[], y: number, icons: TabArea[], groups?: PaneId[][]): Drop | null {
 	const blocks = dockBlocks(icons, groups);
-	const from = blocks.findIndex((block) => block.panes.includes(moved));
+	const from = blocks.findIndex((block) => block.panes.includes(moved[0]));
 	if (from === -1) return null;
-	const under = blocks.findIndex((block) => y <= block.bottom);
-	const to = under === -1 ? blocks.length - 1 : under;
-	if (to === from) {
-		const block = blocks[from];
-		if (block.icons.length <= 1) return null;
-		const target =
-			block.icons.find(({ area }) => y <= area.top + area.height) ?? block.icons[block.icons.length - 1];
-		if (target.pane === moved) return null;
-		const reordered = block.panes.filter((pane) => pane !== moved);
-		reordered.splice(block.icons.indexOf(target), 0, moved);
+	const block = blocks[from];
+	if (moved.length === 1 && block.icons.length > 1) {
+		const [pane] = moved;
+		const target = spanAt(
+			y,
+			block.icons.map(({ area }) => ({ top: area.top, bottom: area.top + area.height })),
+		);
+		if (block.panes[target] === pane) return null;
+		const reordered = block.panes.filter((other) => other !== pane);
+		reordered.splice(target, 0, pane);
 		const order = blocks.flatMap((b, i) => (i === from ? reordered : b.panes));
 		return { to: { place: 'icon', order } };
 	}
+	const to = spanAt(y, blocks);
+	if (to === from) return null;
 	const next = blocks.filter((_, i) => i !== from);
-	next.splice(to, 0, blocks[from]);
-	return { to: { place: 'icon', order: next.flatMap((block) => block.panes) } };
+	next.splice(to, 0, block);
+	return { to: { place: 'icon', order: next.flatMap((each) => each.panes) } };
 }
 
 function dropInSlot(moved: PaneId[], y: number, { panes, area }: PlacedSlot): Destination | null {

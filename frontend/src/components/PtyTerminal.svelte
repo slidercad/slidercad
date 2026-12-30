@@ -3,7 +3,6 @@
 	import { FitAddon } from '@xterm/addon-fit';
 	import { Unicode11Addon } from '@xterm/addon-unicode11';
 	import { WebLinksAddon } from '@xterm/addon-web-links';
-	import { WebglAddon } from '@xterm/addon-webgl';
 	import { Terminal } from '@xterm/xterm';
 	import { onMount } from 'svelte';
 	import { safeText } from '../lib/agentRequests';
@@ -47,6 +46,9 @@
 	/** The least contrast text gets on whatever the program puts behind it, which it chose without knowing the theme. */
 	const MIN_CONTRAST = 4.5;
 
+	/** For when the style of a pane that is not on screen yet does not say. */
+	const DEFAULT_FONT_SIZE = 12;
+
 	/** A reset leaves the cursor hidden if it was. */
 	const FULL_RESET = '\x1bc\x1b[?25h';
 
@@ -69,8 +71,12 @@
 		return () => cancelAnimationFrame(frame);
 	});
 
+	// What was printed out of sight may not have been drawn.
 	$effect(() => {
-		if (terminal && fits) fit.fit();
+		void session.running;
+		if (!terminal || !fits) return;
+		fitTerminal();
+		redraw(terminal);
 	});
 
 	// Panes drawn as cards have their own background. The rest of the theme is watched for below.
@@ -78,6 +84,15 @@
 		void studio.sectionStyle;
 		if (terminal) terminal.options.theme = readTerminalTheme(host);
 	});
+
+	/** Without a size of its own, the pane would make the terminal 2 by 1 characters. */
+	function fitTerminal() {
+		if (host.clientWidth > 0 && host.clientHeight > 0) fit.fit();
+	}
+
+	function redraw(shown: Terminal) {
+		shown.refresh(0, shown.rows - 1);
+	}
 
 	function handleKey(shown: Terminal, event: KeyboardEvent): boolean {
 		const action = terminalKey(event, {
@@ -122,11 +137,12 @@
 
 	onMount(() => {
 		const { fontFamily, fontSize } = getComputedStyle(host);
+		const parsedFontSize = parseFloat(fontSize);
 		const shown = new Terminal({
 			allowProposedApi: true, // for the width of emoji, below
 			cursorBlink: true,
 			fontFamily,
-			fontSize: parseFloat(fontSize),
+			fontSize: parsedFontSize > 0 && Number.isFinite(parsedFontSize) ? parsedFontSize : DEFAULT_FONT_SIZE,
 			linkHandler: {
 				activate: (_event, url) => openLink(url),
 				// The text of these links can be anything, so the tooltip says where they go.
@@ -143,15 +159,7 @@
 		shown.loadAddon(new Unicode11Addon());
 		shown.unicode.activeVersion = '11';
 		shown.open(host);
-		try {
-			const webgl = new WebglAddon();
-			// Without it the terminal draws with plain elements, only slower.
-			webgl.onContextLoss(() => webgl.dispose());
-			shown.loadAddon(webgl);
-		} catch (err) {
-			console.warn('The terminal draws without WebGL', err);
-		}
-		fit.fit();
+		fitTerminal();
 
 		shown.attachCustomKeyEventHandler((event) => handleKey(shown, event));
 		// While it shows old output, the terminal also answers what that asked it, such as its colours, and rings.
@@ -173,16 +181,20 @@
 		});
 		// Out of sight it has a size of its own, for which the agent need not draw.
 		const sizes = new ResizeObserver(() => {
-			if (fits) fit.fit();
+			if (fits) fitTerminal();
 		});
 		sizes.observe(host);
+		let mounted = true;
+		void document.fonts?.ready.then(() => {
+			if (mounted && fits) fitTerminal();
+		});
 		// The theme and the user's own colours are both set on the root element.
 		const colors = new MutationObserver(() => (shown.options.theme = readTerminalTheme(host)));
 		colors.observe(document.documentElement, { attributeFilter: ['data-theme', 'style'] });
 
 		const detach = session.attach({
 			size: () => {
-				fit.fit();
+				fitTerminal();
 				return { cols: shown.cols, rows: shown.rows };
 			},
 			write: (output) => shown.write(output),
@@ -198,6 +210,7 @@
 		});
 		terminal = shown;
 		return () => {
+			mounted = false;
 			detach();
 			clearTimeout(resizeTimer);
 			sizes.disconnect();

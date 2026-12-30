@@ -44,6 +44,9 @@ func TestDiagnosticsReport(t *testing.T) {
 	home := testHomeDir(t)
 	changeConfig(t, srv, func(c *config.Config) { c.ExportDir = filepath.Join(home, "parts") })
 	log.Printf("Watching %s", filepath.Join(home, "models"))
+	srv.SetExtraReportFields(func() []diagnostics.Field {
+		return []diagnostics.Field{{Name: "AI agents", Value: "codex 0.180.0 (" + filepath.Join(home, "codex") + ")"}}
+	})
 
 	got := report(t, srv)
 	if !got.OK || got.ID == "" || !strings.HasPrefix(got.Filename, "slidercad-diagnostics-") || !strings.HasSuffix(got.Filename, ".txt") {
@@ -52,6 +55,7 @@ func TestDiagnosticsReport(t *testing.T) {
 	for _, part := range []string{
 		"SliderCAD: 9.9.9", "Mode: desktop", "Python version: 3.14.0", "build123d: 0.13.0", "ocp_tessellate: not installed",
 		"Worker: not running", "===== Settings (config.json) =====", `"export_dir": "~`, "===== Log of this run =====", "Watching ~",
+		"AI agents: codex 0.180.0 (~",
 	} {
 		if !strings.Contains(got.Text, part) {
 			t.Errorf("report lacks %q:\n%s", part, got.Text)

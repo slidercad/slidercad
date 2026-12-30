@@ -50,7 +50,9 @@ export abstract class PaneSession<State extends PaneState, Command extends { typ
 	unseen = $state(false);
 
 	session: State['session'] = $derived.by(() => this.state.session);
-	error = $derived.by(() => (this.starting ? '' : (this.state.error ?? '')));
+	/** What is wrong with the connection to SliderCAD, until that works again. */
+	private streamError = $state('');
+	error = $derived.by(() => this.streamError || (this.starting ? '' : (this.state.error ?? '')));
 	running = $derived(this.session?.running ?? false);
 
 	/** The session is over, and it is not known yet that another comes. */
@@ -81,8 +83,14 @@ export abstract class PaneSession<State extends PaneState, Command extends { typ
 	attach(terminal: PageTerminal): () => void {
 		this.terminal = terminal;
 		const connection = connectToStream<State, Command>(this.pane, {
-			onState: (state) => this.receive(state),
+			onOpen: () => (this.streamError = ''),
+			onError: (message) => (this.streamError = message),
+			onState: (state) => {
+				this.streamError = '';
+				this.receive(state);
+			},
 			onHistory: (output) => {
+				this.streamError = '';
 				terminal.clear();
 				terminal.replay(output);
 				// Whatever was asked for before this connection may never have arrived.
@@ -99,6 +107,7 @@ export abstract class PaneSession<State extends PaneState, Command extends { typ
 			connection.close();
 			this.terminal = this.connection = undefined;
 			this.connected = false;
+			this.streamError = '';
 		};
 	}
 
@@ -137,7 +146,9 @@ export abstract class PaneSession<State extends PaneState, Command extends { typ
 		this.starting = true;
 		// The pane makes room for its toolbar first, so the program starts at the size it will have.
 		await tick();
-		connection.command({ ...command, ...terminal.size() });
+		if (connection.command({ ...command, ...terminal.size() })) return;
+		this.starting = false;
+		this.streamError = 'Could not reach the terminal stream. Try again in a moment.';
 	}
 
 	stop(): void {

@@ -152,11 +152,13 @@ built, so one that fails does not hide the next:
    `min`/`max` that returns something other than a number, or a `callout` that
    returns something other than a string, a `(severity, text)` tuple or `None`,
    is a warning naming the preset, field and keyword (`dynamic-error`).
-7. **Limits**: warns about values of Base and every preset that the app's
-   controls cannot reach (also with `--no-build`, and for a preset that fails to
-   build). Fields that do not show do not count.
+7. **Limits**: warns about values of Base and every preset that do not fit what
+   the model set (also with `--no-build`, and for a preset that fails to build).
+   Fields that do not show do not count.
     - `past-limit`: a value below its `min` or above its `max`, whether fixed or
-      worked out by the model.
+      worked out by the model. The value is kept and built as it is; the warning
+      says that the set limits are exceeded and the model may not work as
+      expected.
     - `inverted-limits`: a `min` above its `max`, so that no value fits.
     - `incompatible-spec-preset`: a spec on a preset that its `compatible=`
       rules out, with the reason it gives.
@@ -190,9 +192,10 @@ does not change `--json`.
 **`--with PATH=VALUE`** (repeatable) checks one set of values that no preset
 holds: `--preset KEY`, or Base without it, with each value changed as
 [`show --with`](#show-id-or-file) takes it. It runs the steps that
-`--preset KEY` runs, on those values only, and nothing is saved. A value past
-the parameter's `min` or `max` is built, with a warning (`past-limit`), even
-when the parameter does not show.
+`--preset KEY` runs, on those values only, and nothing is saved. A value below
+the parameter's `min` or above its `max` is built as given, with a warning
+(`past-limit`) that the set limits are exceeded and the model may not work as
+expected, even when the parameter does not show.
 
 ```text
   FAIL  [base with width=5, radius=8] A fillet or chamfer failed, ...

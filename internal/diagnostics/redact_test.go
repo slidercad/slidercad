@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestRedactHome(t *testing.T) {
+func TestRedactor(t *testing.T) {
 	tests := []struct {
 		name     string
 		homes    []string
@@ -72,6 +72,9 @@ func TestHomeSpellingsFollowLinks(t *testing.T) {
 	homes := homeSpellings()
 	if !slices.Contains(homes, link) || !slices.Contains(homes, resolved) {
 		t.Fatalf("homeSpellings = %v", homes)
+	}
+	if got := RedactHome(link + "/bin/codex and " + resolved + "/bin/claude"); got != "~/bin/codex and ~/bin/claude" {
+		t.Errorf("RedactHome gave %q", got)
 	}
 	report := (*Diagnostics)(nil).Report([]Field{{"Python", link + "/venv"}}, resolved+"/models")
 	if !strings.Contains(report, "Python: ~/venv\n") || !strings.Contains(report, "~/models\n") {

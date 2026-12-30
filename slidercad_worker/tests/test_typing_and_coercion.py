@@ -8,6 +8,7 @@ from typing import Optional, get_args
 
 import pytest
 from slidercad import group, param, param_list
+from slidercad.presets import resolve_preset
 
 from slidercad_worker import coercion, model_loader, schema
 
@@ -335,6 +336,28 @@ def test_a_spec_has_no_defaults_and_unset_fields_come_from_a_base(monkeypatch: p
         coercion.instantiate_dataclass(MagnetParams, {"thickness": 3})
     with pytest.raises(ValueError, match="MagnetParams needs a value for: diameter"):
         coercion.instantiate_dataclass(MagnetParams, {"diameter": None, "thickness": 3})
+
+
+@pytest.mark.parametrize(("width", "count"), [(0.125, -4), (999.875, 40)])
+def test_values_past_static_limits_are_kept_as_they_are(width: float, count: int) -> None:
+    @dataclass
+    class InnerParams:
+        width: float = param(10.0, min=5.0, max=50.0, step=0.5)
+
+    @dataclass
+    class BoxParams:
+        width: float = param(10.0, min=5.0, max=50.0, step=0.5)
+        count: int = param(2, min=1, max=8)
+        inner: InnerParams = group(InnerParams)
+        widths: list[float] = param_list(lambda: [10.0], min=5.0, max=50.0)
+
+    fields, defaults = schema.introspect_dataclass(BoxParams)
+    values = {"width": width, "count": count, "inner": {"width": width}, "widths": [width]}
+
+    assert resolve_preset(defaults, fields, {"params": values}, {}) == values
+    assert resolve_preset(values, fields, None, {}) == values
+    expected = BoxParams(width, count, InnerParams(width), [width])
+    assert coercion.instantiate_dataclass(BoxParams, values) == expected
 
 
 def test_only_a_spec_may_omit_a_default() -> None:

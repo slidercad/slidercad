@@ -450,7 +450,10 @@ def _check_limits(
     settings: Sequence[str],
     add: _AddCheck,
 ) -> set[str]:
-    """Warn about values that no control reaches, as a failure there says little about the model.
+    """Warn about values past the limits a model set, or on a preset its `compatible=` rules out.
+
+    Limits are soft: sliders widen to fit a value past them and it still builds, but the model may
+    not work as expected there, so these are warnings and not errors.
 
     Only what the app shows counts, and what `--with` changed. Returns the fields whose min is above their max.
     """
@@ -469,7 +472,11 @@ def _check_limits(
             code, message = "inverted-limits", f"{path}: {crossed}"
         elif end := entry.get("past"):
             code = "past-limit"
-            message = f"{path} = {entry['value']} is past its {end} of {entry[end]}, which no slider reaches"
+            direction = "below" if end == "min" else "above"
+            message = (
+                f"{path} = {entry['value']} is {direction} its set {end} of {entry[end]} "
+                "— set limits exceeded and the model may not work as expected"
+            )
         elif preset and preset in unfit:
             code, reason = "incompatible-spec-preset", f": {unfit[preset]}" if unfit[preset] else ""
             message = f"{path} is on {preset!r}, which its compatible= rules out{reason}"
