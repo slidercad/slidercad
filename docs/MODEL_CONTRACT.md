@@ -562,8 +562,13 @@ automatically installs it into its managed Python environment:
     - `description` (`str`): Tooltip/help text.
     - `unit` (`str`): Unit badge (`"mm"`, `"in"`, `"°"`, `"U"`, etc.).
     - `min`, `max` (`int | float`, or a function of the params, see **Dynamic
-      values** below) and `step` (`int | float`): Numeric bounds and step
-      increment.
+      values** below) and `step` (`int | float`): The range of the slider and
+      stepper, and their increment. `min` and `max` are soft: a typed value may
+      go past them and is never clamped. The slider widens to fit it, with a
+      warning that the set limits are exceeded, and `slidercad-cli check` warns
+      about it too (`past-limit`). Number fields also take arithmetic
+      (`42 * 3 - 0.5`), and those with `unit="mm"` take inches and fractions
+      (`3/4 in`, `1.5"`), converted to `mm`.
     - `item_label` (`str`): Label for items inside a list field.
     - `when` (`dict[str, Any]`, or a function of the params): Conditional
       visibility rules (`{"mode": "beaded"}`,
@@ -724,10 +729,10 @@ automatically installs it into its managed Python environment:
       builds. Keep it cheap and pure: arithmetic on parameters, no geometry, no
       files. It never runs in a plain script: building the dataclass in Python
       does not call it.
-    - **Values are never rewritten.** A limit changes what the sliders offer and
-      shows a notice when the value is past it. A preset that stops fitting
-      stays selected, with the reason shown. So `create` must still clamp or
-      reject values it cannot build.
+    - **Values are never rewritten**, whether a limit is a number or a function.
+      A limit sets the range of the slider and shows a warning when the value is
+      past it. A preset that stops fitting stays selected, with the reason
+      shown. So `create` must still clamp or reject values it cannot build.
     - **Auto** (`preset=<function>` on an optional spec): the spec is one
       dropdown with no toggle. Its first entry is `Auto (<preset>)`, the preset
       the function picks right now. Choosing a preset overrides Auto, and

@@ -12,9 +12,11 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **A Terminal pane, for the odd job without leaving SliderCAD.** It runs your own shell (`$SHELL` on Linux and macOS, PowerShell on Windows) in the open model's library, with `slidercad-cli` on its `PATH`. It stays collapsed, and nothing starts, until you open it from the dock or its dock shortcut (`Ctrl+5` / `⌘5` by default). Desktop app only.
 - **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
+- **Do the math in a number field.** Type `42 * 3 - 0.5` or `(120 - 6) / 2` and press `Enter`. Fields in `mm` also take inches and fractions, such as `3/4 in`, `1.5"` or `2 1/2 in`, and convert them to exact `mm`. The result is not rounded to the slider's step. If SliderCAD cannot read what you typed, it says why below the field, and `Escape` brings the old value back.
 
 ### Changed
 
+- **A parameter's minimum and maximum no longer stop you.** A value you type past them is kept instead of being cut to the limit. The slider widens to fit it, with a warning that the set limits have been exceeded and the model may not work as expected. `slidercad-cli check` gives the same warning.
 - **The status bar runs along the whole bottom of the window**, below the dock and the panes, and the top and bottom bars are slightly slimmer. The details of an error or warning stay in the 3D view, and the **Reference** controls are now a small overlay there.
 - **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, dock shortcuts (`Ctrl+1`–`Ctrl+5` / `⌘1`–`⌘5`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
 - **New built-in layouts.** **Default** has the Explorer at the left, and at the right the parameters above the AI Agent and README. **Left Sidebar** has everything but the AI Agent in one column, and **AI Focus** (desktop app only) adds the AI Agent at the right. The AI Agent pane also starts narrower.
