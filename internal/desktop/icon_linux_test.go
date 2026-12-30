@@ -14,17 +14,35 @@ const testIcon = "fake-png-data"
 
 func ensureIcon(t *testing.T, exePath, dataHome, sysDir string) {
 	t.Helper()
-	if err := ensureDesktopIconIn([]byte(testIcon), exePath, dataHome, sysDir); err != nil {
+	ensureIconAs(t, desktopAppName, desktopDisplayName, exePath, dataHome, sysDir)
+}
+
+func ensureDevIcon(t *testing.T, dataHome, sysDir string) {
+	t.Helper()
+	ensureIconAs(t, devDesktopAppName, devDesktopDisplayName, "/tmp/slidercad", dataHome, sysDir)
+}
+
+func ensureIconAs(t *testing.T, desktopName, displayName, exePath, dataHome, sysDir string) {
+	t.Helper()
+	if err := ensureDesktopIconIn([]byte(testIcon), desktopName, displayName, exePath, dataHome, sysDir); err != nil {
 		t.Fatalf("ensureDesktopIconIn failed: %v", err)
 	}
 }
 
-func desktopFile(dataDir string) string {
-	return filepath.Join(dataDir, "applications", "slidercad.desktop")
+func desktopFile(dataDir string) string { return desktopFileNamed(dataDir, "slidercad") }
+
+func devDesktopFile(dataDir string) string { return desktopFileNamed(dataDir, "slidercad-dev") }
+
+func desktopFileNamed(dataDir, name string) string {
+	return filepath.Join(dataDir, "applications", name+".desktop")
 }
 
-func iconFile(dataDir string) string {
-	return filepath.Join(dataDir, "icons", "hicolor", "512x512", "apps", "slidercad.png")
+func iconFile(dataDir string) string { return iconFileNamed(dataDir, "slidercad") }
+
+func devIconFile(dataDir string) string { return iconFileNamed(dataDir, "slidercad-dev") }
+
+func iconFileNamed(dataDir, name string) string {
+	return filepath.Join(dataDir, "icons", "hicolor", "512x512", "apps", name+".png")
 }
 
 func readFile(t *testing.T, path string) string {
@@ -134,5 +152,57 @@ func TestEnsureDesktopIconSkipsAndCleansWhenSystemDesktopExists(t *testing.T) {
 	ensureIcon(t, "/tmp/slidercad", dataHome, sysDir)
 	if got := readFile(t, desktopFile(dataHome)); got != custom {
 		t.Errorf("unmanaged user desktop file was modified: %q", got)
+	}
+}
+
+func TestEnsureDesktopIconDevIdentity(t *testing.T) {
+	dataHome := t.TempDir()
+	ensureDevIcon(t, dataHome, t.TempDir())
+
+	if got := readFile(t, devIconFile(dataHome)); got != testIcon {
+		t.Fatalf("icon content = %q, want %q", got, testIcon)
+	}
+	content := readFile(t, devDesktopFile(dataHome))
+	for _, want := range []string{
+		managedDesktopHeader,
+		"Name=SliderCAD (Dev)\n",
+		"Icon=" + devIconFile(dataHome) + "\n",
+		"StartupWMClass=slidercad-dev\n",
+		"NoDisplay=true\n",
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("desktop file missing %q; got:\n%s", want, content)
+		}
+	}
+	if _, err := os.Stat(desktopFile(dataHome)); !os.IsNotExist(err) {
+		t.Errorf("dev mode touched the release desktop file, stat err = %v", err)
+	}
+}
+
+func TestEnsureDesktopIconDevIgnoresSystemRelease(t *testing.T) {
+	dataHome, sysDir := t.TempDir(), t.TempDir()
+	writeFile(t, desktopFile(sysDir), "[Desktop Entry]\nName=SliderCAD\n")
+
+	// The second run must not clean up what the first wrote.
+	for range 2 {
+		ensureDevIcon(t, dataHome, sysDir)
+		for _, path := range []string{devDesktopFile(dataHome), devIconFile(dataHome)} {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("an installed release blocked %s: %v", path, err)
+			}
+		}
+	}
+}
+
+func TestEnsureDesktopIconDevCleansWhenSystemDevDesktopExists(t *testing.T) {
+	dataHome, sysDir := t.TempDir(), t.TempDir()
+	writeFile(t, devDesktopFile(sysDir), "[Desktop Entry]\nName=SliderCAD (Dev)\n")
+	writeFile(t, devDesktopFile(dataHome), managedDesktopHeader+"[Desktop Entry]\nName=SliderCAD (Dev)\n")
+	ensureDevIcon(t, dataHome, sysDir)
+
+	for _, path := range []string{devDesktopFile(dataHome), devIconFile(dataHome)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("expected no %s, stat err = %v", path, err)
+		}
 	}
 }

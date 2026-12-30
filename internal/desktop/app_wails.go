@@ -98,11 +98,13 @@ func NewDialogs() server.DesktopDialogs {
 
 // New builds the Wails desktop application hosting the server core.
 func New(opts Options) *application.App {
-	ensureDesktopIcon(opts.Icon)
+	devMode := isDevMode()
+	id := desktopIdentity(devMode, opts.Icon)
+	ensureDesktopIcon(id.iconPNG, id.appName, id.displayName)
 	appOpts := application.Options{
-		Name:        "SliderCAD",
+		Name:        id.displayName,
 		Description: "Model-agnostic parametric GUI for build123d",
-		Icon:        opts.Icon,
+		Icon:        id.iconPNG,
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(opts.Assets),
 			Middleware: opts.Server.DesktopMiddleware,
@@ -111,10 +113,10 @@ func New(opts Options) *application.App {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		Linux: application.LinuxOptions{
-			ProgramName: "slidercad",
+			ProgramName: id.appName,
 		},
 	}
-	configureWindowsOptions(&appOpts)
+	configureWindowsOptions(&appOpts, devMode)
 	logWails(&appOpts, opts.Diagnostics)
 	app := application.New(appOpts)
 	if wd, ok := opts.Dialogs.(*wailsDialogs); ok {
@@ -144,7 +146,7 @@ func connectPane(app *application.App, stream string, manager interface {
 // with the server so the custom titlebar can drive them.
 func AttachWindow(app *application.App, srv *server.Server) {
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "SliderCAD",
+		Title:            app.Config().Name,
 		Width:            1400,
 		Height:           900,
 		MinWidth:         1024,
@@ -160,6 +162,9 @@ func AttachWindow(app *application.App, srv *server.Server) {
 			NonClientRegionSupport: true,
 		},
 	})
+	if isDevMode() {
+		applyDevWindowIcon(win, app.Config().Icon)
+	}
 	forwardMouseNavigation(win)
 	srv.SetWindow(&wailsWindow{win: win})
 	srv.SetBrowser(app.Browser)
