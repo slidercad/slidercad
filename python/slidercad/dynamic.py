@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright 2026 Luke Covalt
-"""Declaration-time checks for the functions that ``min=``, ``max=``, ``when=`` and ``compatible=`` accept.
+"""Declaration-time checks for the functions that ``min=``, ``max=``, ``when=``, ``compatible=`` and
+``callout=`` accept.
 
 SliderCAD calls these functions (in its worker, on every value change). Building a dataclass in a
 plain script never does, so the only thing worth catching early is a function that could not be
@@ -22,7 +23,7 @@ _EXAMPLES = {
 
 
 def is_dynamic(value: Any) -> bool:
-    """Whether a ``min``/``max``/``when``/``compatible`` value is a function rather than a fixed value."""
+    """Whether a ``min``/``max``/``when``/``compatible``/``callout`` value is a function rather than a fixed value."""
     return callable(value) and not isinstance(value, type)
 
 

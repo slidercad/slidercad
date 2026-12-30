@@ -371,3 +371,154 @@ def create(params: LatchParams):
     assert flat_eval["fields"]["screw"] == {"compatible": {"m3": "No flat head listed"}}
     socket_eval = state.evaluate_dynamic("lib/models/latch", {"head": "socket"}, candidates)
     assert socket_eval["fields"]["screw"] == {"compatible": {}}
+
+
+# Its functions answer from `note` and `size`, so a test chooses what each returns.
+CALLOUTS = """from __future__ import annotations
+from dataclasses import dataclass, field
+from slidercad import group, param, param_list
+from dyncomps.cap import CapParams
+from dynspecs.screw import ScrewParams
+
+ANSWERS = {
+    "text": " Plain ", "pair": ("critical", " Hot "), "none": None, "empty": "", "blank": "   ",
+    "no text": ("warning", ""), "severity": ("error", "Hot"), "swapped": ("Hot", "warning"), "type": 5,
+}
+
+@dataclass
+class HoleParams:
+    d: float = param(2.0, callout="Drill after printing")
+
+@dataclass
+class LidParams:
+    lip: float = param(1.0, callout=lambda p: f"Lip on {p.size:g}")
+
+@dataclass
+class PlateParams:
+    size: float = param(10.0, max=lambda p: 50, callout=("warning", " Check the bed "))
+    note: str = param("text", callout=lambda p: ANSWERS[p.note])
+    plain: float = param(1.0, callout="  ")
+    raw: float = field(default=1.0, metadata={"callout": "Raw"})
+    holes: list[HoleParams] = param_list(list, callout="Counted from the left")
+    slots: list[float] = param_list(list, callout=lambda p: ("info", f"{len(p.slots)} slots"))
+    lid: LidParams | None = group(LidParams, enabled=False, callout=lambda p: "On" if p.lid else "Off")
+    cap: CapParams = group(CapParams, callout="A cap")
+    screw: ScrewParams = group(ScrewParams, preset="m3", callout=("critical", "Steel only"))
+    auto: ScrewParams | None = group(ScrewParams, preset=lambda p: "m5", enabled=False, callout=lambda p: "Auto")
+
+def create(params: PlateParams):
+    return params
+"""
+CAP = """__role__ = "component"
+from dataclasses import dataclass
+from slidercad import param
+@dataclass
+class CapParams:
+    size: float = param(3.0, callout=lambda p: f"Cap of {p.size:g}")
+def create(params: CapParams):
+    return params
+"""
+
+
+@pytest.fixture
+def callouts(tmp_path: Path, make_state: Callable[[list[dict[str, Any]]], WorkerState]) -> WorkerState:
+    libraries = _library(tmp_path, CALLOUTS)
+    _write(tmp_path / "lib" / "dyncomps" / "cap.py", CAP)
+    return make_state(libraries)
+
+
+def test_schema_gives_fixed_callouts_and_lists_dynamic_ones(callouts: WorkerState) -> None:
+    fields = _by_path(callouts.get_schema("lib/models/box")["fields"])
+    assert {path: f["callout"] for path, f in fields.items() if "callout" in f} == {
+        "size": {"severity": "warning", "text": "Check the bed"},
+        "raw": {"severity": "info", "text": "Raw"},
+        "holes": {"severity": "info", "text": "Counted from the left"},
+        "cap": {"severity": "info", "text": "A cap"},
+        "screw": {"severity": "critical", "text": "Steel only"},
+    }
+    assert {path: f["dynamic"] for path, f in fields.items() if "dynamic" in f} == {
+        "size": ["max"],
+        "note": ["callout"],
+        "slots": ["callout"],
+        "lid": ["callout"],
+        "lid.lip": ["callout"],
+        "cap.size": ["callout"],
+        "auto": ["preset", "callout"],
+    }
+    [hole] = fields["holes"]["item"]["children"]
+    assert hole["callout"] == {"severity": "info", "text": "Drill after printing"}
+
+
+def test_callouts_are_evaluated_in_the_scope_that_declares_them(callouts: WorkerState) -> None:
+    fields = callouts.evaluate_dynamic("lib/models/box", {"slots": [1, 2]}, {})["fields"]
+    assert fields["slots"] == {"callout": {"severity": "info", "text": "2 slots"}}
+    assert fields["cap.size"] == {"callout": {"severity": "info", "text": "Cap of 3"}}  # the cap's own `size`
+    assert fields["auto"] == {"preset": "m5", "callout": {"severity": "info", "text": "Auto"}}
+    # The group's own callout answers while it is off, and those inside it do not.
+    assert fields["lid"] == {"callout": {"severity": "info", "text": "Off"}}
+    assert "lid.lip" not in fields
+    on = callouts.evaluate_dynamic("lib/models/box", {"lid": {}}, {})["fields"]
+    assert on["lid"]["callout"]["text"] == "On"
+    assert on["lid.lip"]["callout"]["text"] == "Lip on 10"
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ("text", {"callout": {"severity": "info", "text": "Plain"}}),
+        ("pair", {"callout": {"severity": "critical", "text": "Hot"}}),
+        ("none", None),
+        ("empty", None),
+        ("blank", None),
+        ("no text", None),
+        ("severity", "severity must be one of 'info', 'warning', 'critical', got 'error'"),
+        ("swapped", "tuple order is (severity, text), got ('Hot', 'warning'); did you mean ('warning', 'Hot')?"),
+        ("type", "must be a string, (severity, text) tuple, or function of the params, got 5"),
+        ("missing", "KeyError: 'missing'"),
+    ],
+)
+def test_what_a_callout_function_returns(callouts: WorkerState, note: str, expected: Any) -> None:
+    fields = callouts.evaluate_dynamic("lib/models/box", {"note": note}, {})["fields"]
+    assert fields.get("note") == ({"errors": {"callout": expected}} if isinstance(expected, str) else expected)
+    assert fields["size"] == {"max": 50}
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ('w: float = field(default=1.0, metadata={"callout": 5})', "PlateParams.w: callout= must be a string"),
+        (
+            'w: float = field(default=1.0, metadata={"callout": ("bad", "Hot")})',
+            "PlateParams.w: callout= severity must be one of",
+        ),
+        (
+            'w: float = field(default=1.0, metadata={"callout": lambda: "x"})',
+            "PlateParams.w: callout= must be a function of the params",
+        ),
+        (
+            'hole: HoleParams = field(default_factory=HoleParams, metadata={"callout": ("Hot", "warning")})',
+            "PlateParams.hole: callout= tuple order is (severity, text)",
+        ),
+        (
+            "holes: list[NotedParams] = param_list(list)",
+            "NotedParams.d: callout= is a function, and functions are not supported inside list items yet",
+        ),
+    ],
+)
+def test_a_callout_the_schema_cannot_take_fails_the_model_with_422(
+    tmp_path: Path, make_state: Callable[[list[dict[str, Any]]], WorkerState], fields: str, message: str
+) -> None:
+    model = (
+        "from dataclasses import dataclass, field\nfrom slidercad import param, param_list\n"
+        "@dataclass\nclass HoleParams:\n    d: float = 2.0\n"
+        '@dataclass\nclass NotedParams:\n    d: float = param(2.0, callout=lambda p: "x")\n'
+        f"@dataclass\nclass PlateParams:\n    {fields}\n"
+        "def create(params: PlateParams):\n    return params\n"
+    )
+    root = tmp_path / "lib"
+    _write(root / "plate.py", model)
+    state = make_state([{"id": "lib", "name": "Lib", "path": str(root)}])
+    with pytest.raises(errors.HttpError) as exc_info:
+        state.get_schema("lib/plate")
+    assert exc_info.value.status == 422
+    assert str(exc_info.value).startswith(message)

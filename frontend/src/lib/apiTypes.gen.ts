@@ -92,6 +92,9 @@ export interface ApplyRefactorRequest {
 	fingerprint: string;
 }
 
+/** CalloutSeverity is the semantic importance of a parameter or group callout. */
+export type CalloutSeverity = 'info' | 'warning' | 'critical';
+
 /** CancelledResponse answers work the user stopped, in place of what it would have reported. */
 export interface CancelledResponse {
 	ok: boolean;
@@ -316,7 +319,7 @@ export interface DownloadStarterRequest {
 }
 
 /** DynamicKey is a keyword of a field or group that a model may compute with a function. */
-export type DynamicKey = 'min' | 'max' | 'when' | 'compatible' | 'preset';
+export type DynamicKey = 'min' | 'max' | 'when' | 'compatible' | 'preset' | 'callout';
 
 /** DynamicRequest is the body of an evaluation of a model's dynamic limits. */
 export interface DynamicRequest {
@@ -802,6 +805,12 @@ export interface PageError {
 	stack: string;
 }
 
+/** ParamCallout is a short, always-visible note shown under a parameter control or group. */
+export interface ParamCallout {
+	severity: CalloutSeverity;
+	text: string;
+}
+
 /** ParamField is one parameter in a model's schema, or a group of them. */
 export interface ParamField {
 	name: string;
@@ -826,6 +835,7 @@ export interface ParamField {
 	unit?: string;
 	nullable?: boolean;
 	when?: Record<string, unknown>;
+	callout?: ParamCallout;
 	choices?: string[];
 	min?: number;
 	max?: number;
