@@ -73,9 +73,9 @@
 			&& !paramsEqual(fieldValue(field, rootParams), presetValue),
 	);
 
-	let number = $derived(toNumber(value));
-	// Values are never rewritten: typing clamps to static bounds only, and the slider and stepper
-	// widen the model's limits to include a value already past them.
+	let number = $derived(field.type === 'int' || field.type === 'float' ? toNumber(value) : null);
+	// Values are never rewritten: one typed past a limit is kept with a notice, and the slider and
+	// stepper widen the limits to include it.
 	let bounds = $derived(effectiveBounds(field, fieldDynamic));
 	let notice = $derived(limitNotice(field, bounds, number));
 

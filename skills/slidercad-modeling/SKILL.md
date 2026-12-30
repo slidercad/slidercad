@@ -267,8 +267,9 @@ Once it is what you meant to build:
       this and the next.
     - _touches the bed with no flat area_: turn the part, or cut a flat on it,
       so that it has something to stand on.
-    - _past its min / max_, _min above its max_, _compatible= rules out_: the
-      preset holds a value that no control offers. Fix the preset or the limit.
+    - _below / above its set min / max_, _min above its max_, _compatible= rules
+      out_: the preset holds a value past a set limit or on an unsuitable spec
+      preset. Fix the preset or the limit.
     - `user presets:` lines are about what the user saved. If you renamed or
       removed a parameter that one sets, carry its value over in their file.
 6. **`slidercad-cli check <model> --sliders`**, when the model is otherwise

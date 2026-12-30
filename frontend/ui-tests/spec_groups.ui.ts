@@ -86,17 +86,14 @@ test('spec groups show Not set, reject incomplete saves, save variants, and filt
 	// Open the spec and check optional plain field placeholder is "Not set", never "Auto".
 	await app.row('Machine Screw').click();
 	const params = app.parameters;
-	const pitch = params.getByRole('spinbutton', { name: /^Pitch/ });
+	const pitch = params.getByRole('textbox', { name: /^Pitch/ });
 	await expect(pitch).toHaveAttribute('placeholder', 'Not set');
 	await expect(pitch).toHaveValue('');
 
 	// Toggle Flat ON on M3 and try to save before filling in its required fields.
 	const flatToggle = params.getByRole('checkbox', { name: 'Enable Flat' });
 	await flatToggle.check();
-	await expect(params.getByRole('spinbutton', { name: /^Diameter/ }).last()).toHaveAttribute(
-		'placeholder',
-		'Required',
-	);
+	await expect(params.getByRole('textbox', { name: /^Diameter/ }).last()).toHaveAttribute('placeholder', 'Required');
 	await params.getByRole('button', { name: 'Update preset' }).click();
 	const dialog = app.page.getByRole('dialog');
 	await expect(dialog).toBeVisible();
@@ -106,8 +103,8 @@ test('spec groups show Not set, reject incomplete saves, save variants, and filt
 
 	// Fill Flat's required fields, save to library, switch presets and back, and verify persistence.
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
-	const diameterInputs = params.getByRole('spinbutton', { name: /^Diameter/ });
-	const heightInputs = params.getByRole('spinbutton', { name: /^Height/ });
+	const diameterInputs = params.getByRole('textbox', { name: /^Diameter/ });
+	const heightInputs = params.getByRole('textbox', { name: /^Height/ });
 	await diameterInputs.last().fill('6.7');
 	await diameterInputs.last().press('Enter');
 	await heightInputs.last().fill('2.0');

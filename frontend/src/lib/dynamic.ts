@@ -76,14 +76,19 @@ function formatLimit(value: number, unit?: string): string {
 	return unit ? `${text} ${unit}` : text;
 }
 
-/** A warning when the value is past a limit the model set, since values are never rewritten. */
+/** Whether they differ by no more than the rounding of a limit that a function works out. */
+function isNoise(value: number, limit: number): boolean {
+	return Math.abs(value - limit) <= 1e-9 * Math.max(1, Math.abs(value), Math.abs(limit));
+}
+
+/** A warning when the value is past a limit, fixed or the model's, since values are never rewritten. */
 export function limitNotice(field: ParamField, bounds: Bounds, value: number | null): string | null {
 	if (value === null || !Number.isFinite(value)) return null;
-	if (declaresDynamic(field, 'max') && bounds.max !== undefined && value > bounds.max) {
-		return `Limited to ${formatLimit(bounds.max, field.unit)}`;
+	if (bounds.max !== undefined && value > bounds.max && !isNoise(value, bounds.max)) {
+		return `Above the set max of ${formatLimit(bounds.max, field.unit)}`;
 	}
-	if (declaresDynamic(field, 'min') && bounds.min !== undefined && value < bounds.min) {
-		return `Raised to ${formatLimit(bounds.min, field.unit)}`;
+	if (bounds.min !== undefined && value < bounds.min && !isNoise(value, bounds.min)) {
+		return `Below the set min of ${formatLimit(bounds.min, field.unit)}`;
 	}
 	return null;
 }

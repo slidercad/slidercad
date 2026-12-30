@@ -78,16 +78,25 @@ describe('isFieldShown', () => {
 });
 
 describe('limitNotice', () => {
-	const f = field({ unit: 'mm', dynamic: ['min', 'max'] });
-
-	it('warns when a value is past a dynamic limit', () => {
-		expect(limitNotice(f, { max: 9.1 }, 12)).toBe('Limited to 9.1 mm');
-		expect(limitNotice(f, { min: 3 }, 1)).toBe('Raised to 3 mm');
-		expect(limitNotice(f, { min: 3, max: 9 }, 5)).toBeNull();
+	it.each([
+		['fixed', field({ unit: 'mm', min: 3, max: 9.1 })],
+		['dynamic', field({ unit: 'mm', dynamic: ['min', 'max'] })],
+	])('warns when a value is past a %s limit', (_, f) => {
+		const bounds = { min: 3, max: 9.1 };
+		expect(limitNotice(f, bounds, 12)).toBe('Above the set max of 9.1 mm');
+		expect(limitNotice(f, bounds, 1)).toBe('Below the set min of 3 mm');
+		for (const within of [3, 5, 9.1, null]) expect(limitNotice(f, bounds, within)).toBeNull();
 	});
 
-	it('does not warn about a static limit', () => {
-		expect(limitNotice(field({ max: 5 }), { max: 5 }, 8)).toBeNull();
+	it('leaves out the unit of a field without one', () => {
+		expect(limitNotice(field({}), { max: 5 }, 8)).toBe('Above the set max of 5');
+	});
+
+	it('takes rounding noise at a limit as within it', () => {
+		expect(limitNotice(field({}), { max: 0.3 }, 0.1 + 0.2)).toBeNull();
+		expect(limitNotice(field({}), { min: 0.1 + 0.2 }, 0.3)).toBeNull();
+		expect(limitNotice(field({}), { max: 1e6 }, 1e6 + 1e-4)).toBeNull();
+		expect(limitNotice(field({}), { max: 0.3 }, 0.30001)).not.toBeNull();
 	});
 });
 

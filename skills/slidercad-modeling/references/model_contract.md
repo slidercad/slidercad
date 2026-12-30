@@ -209,10 +209,11 @@ previews in `ocp_viewer` / `ocp_vscode` when installed.
 Use the helpers from `slidercad`:
 
 - `param(default, ...)` and `param_list(factory, ...)` accept `label`,
-  `description`, `unit`, `min`, `max`, `step`, `item_label` and `when`. `min`,
-  `max` and `when` can be functions (see
-  [Dynamic limits](#dynamic-limits-and-compatible-presets)). Leave out `default`
-  only in a spec; anywhere else a field without a default is an error.
+  `description`, `unit`, `min`, `max`, `step`, `item_label` and `when`. `min`
+  and `max` are soft bounds that set the slider and stepper range (typed values
+  may go past them with a warning), and `min`, `max` and `when` can be functions
+  (see [Dynamic limits](#dynamic-limits-and-compatible-presets)). Leave out
+  `default` only in a spec; anywhere else a field without a default is an error.
 - `group(SubParams, ...)` nests a parameter group, reusable component, or spec;
   `show=(...)` / `hide=(...)` scopes which child fields appear in the UI, except
   for a spec. `preset="<key>"` is required for a spec.
@@ -441,9 +442,10 @@ class LatchParams:
   must try other values (the widest setting that still changes the part), have
   the layout code take them as arguments rather than read them from `p`. A plain
   script never calls them.
-- **Values are never rewritten.** SliderCAD offers the limit and shows a notice
-  if a value is past it; a preset that stops fitting stays selected with its
-  reason. **Clamp or reject in the geometry** too.
+- **Values are never rewritten**, whether a limit is fixed or a function.
+  SliderCAD widens the slider and shows a warning if a value is past it; a
+  preset that stops fitting stays selected with its reason. **Clamp or reject in
+  the geometry** too.
 - **Auto**: `preset=lambda p: ...` (or a named function) on an optional spec
   shows one dropdown with no toggle. The first entry is `Auto (<preset>)`, the
   preset the function picks now; choosing a preset overrides it and choosing

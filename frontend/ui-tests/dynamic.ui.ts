@@ -72,18 +72,18 @@ test('limits, visibility and spec presets follow the other values', async ({ app
 	// The width slider stops at half the depth; a width already past it stays, with a notice.
 	const widthSlider = params.getByRole('slider', { name: 'Width', exact: true });
 	await expect(widthSlider).toHaveAttribute('max', '10');
-	const depth = params.getByRole('spinbutton', { name: /^Depth/ });
+	const depth = params.getByRole('textbox', { name: /^Depth/ });
 	await depth.fill('30');
 	await depth.press('Enter');
 	await expect(widthSlider).toHaveAttribute('max', '15');
 	await depth.fill('10');
 	await depth.press('Enter');
-	await expect(params.getByText('Limited to 5 mm')).toBeVisible();
-	await expect(params.getByRole('spinbutton', { name: /^Width/ })).toHaveValue('8');
+	await expect(params.getByText('Above the set max of 5 mm')).toBeVisible();
+	await expect(params.getByRole('textbox', { name: /^Width/ })).toHaveValue('8');
 	await expect(widthSlider).toHaveAttribute('max', '8');
 
 	// A condition a dict cannot say.
-	const count = params.getByRole('spinbutton', { name: /^Count/ });
+	const count = params.getByRole('textbox', { name: /^Count/ });
 	await expect(count).toBeVisible();
 	await params.getByRole('checkbox', { name: /^Solid/ }).check();
 	await expect(count).toBeHidden();
