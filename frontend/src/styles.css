@@ -601,6 +601,11 @@ dialog.studio-dialog {
 		--pane-dock-group-hover-border-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
 		--pane-dock-group-icon-hover-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--pane-dock-group-radius: var(--radius-field);
+		/* The grip above the icons of a group, which drags all of it */
+		--pane-dock-group-handle-height: calc(var(--spacing) * 3);
+		--pane-dock-group-handle-icon-size: calc(var(--spacing) * 3);
+		--pane-dock-group-handle-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+		--pane-dock-group-handle-hover-color: var(--color-base-content);
 		/* Dragging a pane: the place it would take, and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
@@ -1215,7 +1220,7 @@ dialog.studio-dialog {
 		--btn-bg: var(--pane-dock-icon-on-bg);
 	}
 
-	.pane-dock__item--grouped .pane-dock__icon {
+	.pane-dock__group--framed .pane-dock__icon {
 		--btn-bg: transparent;
 	}
 
@@ -1223,7 +1228,7 @@ dialog.studio-dialog {
 		--btn-bg: var(--pane-dock-icon-hover-bg);
 	}
 
-	.pane-dock__item--grouped .pane-dock__icon:is(:hover, :focus-visible) {
+	.pane-dock__group--framed .pane-dock__icon:is(:hover, :focus-visible) {
 		--btn-bg: var(--pane-dock-group-icon-hover-bg);
 	}
 }
@@ -3063,49 +3068,74 @@ dialog.studio-dialog {
 		border-radius: var(--pane-card-radius);
 	}
 
-	.pane-dock__item {
+	.pane-dock__group {
+		display: flex;
 		position: relative;
+		flex-direction: column;
 	}
 
-	/* Each icon draws its part of the frame, just outside itself and down to the next one's part. */
-	.pane-dock__item--grouped::before {
+	.pane-dock__group-icons {
+		display: flex;
+		position: relative;
+		flex-direction: column;
+		gap: var(--pane-dock-gap);
+	}
+
+	.pane-dock__item {
+		display: flex;
+		position: relative;
+		flex-direction: column;
+	}
+
+	/* Positioned, to be drawn over the frame. */
+	.pane-dock__group-handle {
+		display: flex;
+		position: relative;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--pane-dock-group-radius) var(--pane-dock-group-radius) 0 0;
+		height: var(--pane-dock-group-handle-height);
+		color: var(--pane-dock-group-handle-color);
+		cursor: grab;
+	}
+
+	.pane-dock__group-handle > svg {
+		width: var(--pane-dock-group-handle-icon-size);
+		height: var(--pane-dock-group-handle-icon-size);
+	}
+
+	.pane-dock__group:is(.pane-dock__group--hovered, .pane-dock__group--dragging) .pane-dock__group-handle,
+	.pane-dock__group-handle:hover {
+		color: var(--pane-dock-group-handle-hover-color);
+	}
+
+	.pane-dock__group-handle:hover {
+		background-color: var(--pane-dock-group-icon-hover-bg);
+	}
+
+	/* One steady frame around the whole group so reordering icons inside it never changes the frame's height. */
+	.pane-dock__group--framed::before {
 		content: '';
 		position: absolute;
-		inset: 0 calc(-1 * var(--border));
-		border: 0 solid var(--pane-dock-group-border-color);
-		border-inline-width: var(--border);
+		inset: calc(-1 * var(--border));
+		border: var(--border) solid var(--pane-dock-group-border-color);
+		border-radius: var(--pane-dock-group-radius);
 		background-color: var(--pane-dock-group-bg);
 		background-clip: padding-box;
 		pointer-events: none;
 	}
 
-	.pane-dock__item:is(.pane-dock__item--group-start, .pane-dock__item--group-mid)::before {
-		bottom: calc(-1 * var(--pane-dock-gap));
-	}
-
-	.pane-dock__item--group-start::before {
-		top: calc(-1 * var(--border));
-		border-top-width: var(--border);
-		border-radius: var(--pane-dock-group-radius) var(--pane-dock-group-radius) 0 0;
-	}
-
-	.pane-dock__item--group-end::before {
-		bottom: calc(-1 * var(--border));
-		border-bottom-width: var(--border);
-		border-radius: 0 0 var(--pane-dock-group-radius) var(--pane-dock-group-radius);
-	}
-
-	.pane-dock__item--group-collapsed::before {
+	.pane-dock__group--collapsed::before {
 		border-color: var(--pane-dock-group-collapsed-border-color);
 		background-color: transparent;
 	}
 
-	.pane-dock__item--grouped.pane-dock__item--group-hovered::before {
+	.pane-dock__group--framed:is(.pane-dock__group--hovered, .pane-dock__group--dragging)::before {
 		border-color: var(--pane-dock-group-hover-border-color);
 		background-color: var(--pane-dock-group-hover-bg);
 	}
 
-	.pane-dock__item--grouped .pane-dock__icon[data-pane-state='visible']::before {
+	.pane-dock__group--framed .pane-dock__icon[data-pane-state='visible']::before {
 		content: '';
 		position: absolute;
 		inset-block: var(--pane-dock-icon-indicator-inset);
