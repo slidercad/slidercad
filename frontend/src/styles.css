@@ -322,26 +322,35 @@ html body input[type='radio'] {
 	opacity: 1;
 }
 
-/* The Tools and Info headers. The viewer shows and hides them with an inline display, so none is set here. */
+/* The Tools and Info headers: ghost buttons matching the rest of the app. The viewer shows and hides them
+   with an inline display, so none is set here. */
 #cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper) {
 	align-self: flex-start;
 	width: fit-content;
 	margin: var(--viewer-toggle-margin);
-	border: var(--border) solid var(--viewer-panel-border-color);
+	border: var(--border) solid transparent;
 	border-radius: var(--viewer-toggle-radius);
-	background-color: var(--viewer-panel-bg);
-	backdrop-filter: var(--viewer-panel-backdrop-filter);
+	background-color: transparent;
 	padding: var(--viewer-toggle-pad);
-	box-shadow: var(--viewer-panel-shadow);
 	font-size: var(--viewer-font-size);
 	line-height: var(--viewer-toggle-line-height);
+	opacity: var(--viewer-toggle-opacity);
 	cursor: pointer;
 	user-select: none;
 	-webkit-user-select: none;
+	transition:
+		background-color var(--viewer-toggle-transition-duration),
+		opacity var(--viewer-toggle-transition-duration);
 }
 
 #cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper):hover {
-	background-color: var(--viewer-panel-hover-bg);
+	background-color: var(--viewer-toggle-hover-bg);
+	opacity: 1;
+}
+
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper):active {
+	background-color: var(--viewer-toggle-active-bg);
+	opacity: 1;
 }
 
 #cad-viewer-root :is(.tcv_tools_label, .tcv_info_label) {
@@ -1059,9 +1068,13 @@ dialog.studio-dialog {
 		--viewer-panel-radius: var(--radius-box);
 		--viewer-panel-shadow: var(--viewport-overlay-shadow);
 		--viewer-toggle-margin: calc(var(--spacing) * 0.5);
-		--viewer-toggle-pad: calc(var(--spacing) * 0.5) calc(var(--spacing) * 2);
-		--viewer-toggle-radius: var(--viewport-overlay-radius);
+		--viewer-toggle-pad: calc(var(--spacing) * 0.75) calc(var(--spacing) * 2);
+		--viewer-toggle-radius: var(--radius-field);
 		--viewer-toggle-line-height: var(--text-xs--line-height);
+		--viewer-toggle-opacity: var(--viewport-overlay-button-opacity);
+		--viewer-toggle-hover-bg: var(--viewport-overlay-button-hover-bg);
+		--viewer-toggle-active-bg: var(--viewer-item-active-bg);
+		--viewer-toggle-transition-duration: var(--viewport-overlay-button-transition-duration);
 		--viewer-tab-active-bg: var(--export-layout-switcher-button-active-bg);
 		--viewer-tab-active-indicator-color: var(--tab-active-indicator-color);
 		--viewer-tab-active-indicator-height: var(--tab-active-indicator-height);
