@@ -5,6 +5,7 @@
 	import AppBanner from './components/AppBanner.svelte';
 	import CadViewport from './components/CadViewport.svelte';
 	import ExportModal from './components/ExportModal.svelte';
+	import GitDiffModal from './components/GitDiffModal.svelte';
 	import Header from './components/Header.svelte';
 	import ManageLayoutsModal from './components/ManageLayoutsModal.svelte';
 	import ManageLibrariesModal from './components/ManageLibrariesModal.svelte';
@@ -23,6 +24,7 @@
 	import UpdatePresetModal from './components/UpdatePresetModal.svelte';
 	import SaveLayoutModal from './components/SaveLayoutModal.svelte';
 	import SettingsModal from './components/SettingsModal.svelte';
+	import SourceControlPane from './components/SourceControlPane.svelte';
 	import Splitter from './components/Splitter.svelte';
 	import StatusBar from './components/StatusBar.svelte';
 	import TerminalPane from './components/TerminalPane.svelte';
@@ -32,6 +34,7 @@
 	import { PANE_IDS, placementStyle } from './lib/layout';
 	import { isAllPanesKey, paneForKey } from './lib/paneHints';
 	import { noteBeforeSlide } from './lib/paneMotion';
+	import { sourceControl } from './lib/sourceControlState.svelte';
 	import { studio } from './lib/studioState.svelte';
 	import { isTextEntry } from './lib/textEntry';
 	import { workspaceLayout } from './lib/workspaceLayout.svelte';
@@ -50,6 +53,7 @@
 			|| studio.updateSourceModalOpen
 			|| studio.managePresetsModalOpen
 			|| studio.exportModalOpen
+			|| sourceControl.diffOpen
 			|| document.querySelector('dialog[open]') !== null
 		);
 	}
@@ -120,7 +124,7 @@
 			return;
 		}
 
-		// Shows a pane or collapses it (Ctrl+1 to Ctrl+5, following the dock order). In a browser the keys switch tabs.
+		// Shows a pane or collapses it (Ctrl+1 to Ctrl+6, following the dock order). In a browser the keys switch tabs.
 		const pane = studio.hasDesktop ? paneForKey(e, workspaceLayout.dockIcons) : undefined;
 		if (pane) {
 			e.preventDefault();
@@ -181,6 +185,11 @@
 		}
 	}
 
+	// The user may come back from an editor or a terminal that used git.
+	function handleWindowFocus() {
+		if (studio.hasDesktop) sourceControl.refreshSoon();
+	}
+
 	// Lets slidercad-cli say what is on screen, once the values come to rest. A report that fails is made good
 	// by the next one.
 	$effect(() => {
@@ -210,7 +219,12 @@
 	});
 </script>
 
-<svelte:window onkeydown={handleWindowKeydown} onmousedown={handleMouseButton} onmouseup={handleMouseButton} />
+<svelte:window
+	onkeydown={handleWindowKeydown}
+	onmousedown={handleMouseButton}
+	onmouseup={handleMouseButton}
+	onfocus={handleWindowFocus}
+/>
 
 <Header />
 
@@ -273,6 +287,9 @@
 			{#if PANE_IDS.includes('terminal')}
 				<TerminalPane />
 			{/if}
+			{#if PANE_IDS.includes('git')}
+				<SourceControlPane />
+			{/if}
 			<div class="workspace-viewport" style={placementStyle(grid.viewport)}>
 				<CadViewport />
 			</div>
@@ -317,5 +334,6 @@
 <UpdateSourceModal />
 <ManagePresetsModal />
 <ExportModal />
+<GitDiffModal />
 <DiagnosticsModal />
 <WindowResizeHandles />

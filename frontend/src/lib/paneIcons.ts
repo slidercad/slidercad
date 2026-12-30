@@ -1,6 +1,7 @@
 import LucideBookOpen from '~icons/lucide/book-open';
 import LucideBot from '~icons/lucide/bot';
 import LucideFolderTree from '~icons/lucide/folder-tree';
+import LucideGitBranch from '~icons/lucide/git-branch';
 import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 import LucideTerminal from '~icons/lucide/terminal';
 
@@ -11,4 +12,5 @@ export const PANE_ICONS = {
 	readme: LucideBookOpen,
 	agent: LucideBot,
 	terminal: LucideTerminal,
+	git: LucideGitBranch,
 };

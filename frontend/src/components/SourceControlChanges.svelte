@@ -1,0 +1,99 @@
+<script lang="ts">
+	import { pathBasename } from '../lib/paths';
+	import { statusMeta } from '../lib/sourceControl';
+	import { sourceControl } from '../lib/sourceControlState.svelte';
+	import type { GitFileChange, GitLibraryStatus } from '../lib/types';
+	import LucideFiles from '~icons/lucide/files';
+	import ModelRoleIcon from './ModelRoleIcon.svelte';
+	import RowBadge from './RowBadge.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
+
+	/** The library's changed files by the model they belong to. A click on one shows what changed in it. */
+	interface Props {
+		status: GitLibraryStatus;
+	}
+
+	let { status }: Props = $props();
+
+	let editable = $derived(!status.read_only);
+	let selected = $derived(new Set(sourceControl.selectedPaths));
+	let selectable = $derived(selectablePaths(status.changes));
+	let allSelected = $derived(selected.size === selectable.length);
+
+	/** A conflict has to be resolved before it can be committed. */
+	function selectablePaths(changes: GitFileChange[]): string[] {
+		return changes.filter((change) => change.status !== 'conflicted').map(({ path }) => path);
+	}
+
+	/** Where a file is, after its name. A renamed one says what it was. */
+	function origin({ path, orig_path }: GitFileChange): string {
+		return orig_path ? `${orig_path} → ${path}` : path.slice(0, Math.max(0, path.lastIndexOf('/')));
+	}
+</script>
+
+{#snippet checkbox(label: string, paths: string[])}
+	{@const included = paths.filter((path) => selected.has(path)).length}
+	<span
+		class="flex shrink-0 items-center"
+		title={paths.length === 0 ? 'Resolve the conflict in a terminal first' : undefined}
+	>
+		<input
+			type="checkbox"
+			class="checkbox checkbox-xs"
+			aria-label={label}
+			checked={included > 0 && included === paths.length}
+			indeterminate={included > 0 && included < paths.length}
+			disabled={paths.length === 0}
+			onchange={(e) => sourceControl.selectPaths(paths, e.currentTarget.checked)}
+		/>
+	</span>
+{/snippet}
+
+<section class="nav-pane__section" aria-label="Changes">
+	<div class="nav-pane__band source-control__heading">
+		<h3>Changes ({status.changes.length})</h3>
+		{#if editable && selectable.length > 0}
+			<ToolbarButton
+				label={allSelected ? 'Select None' : 'Select All'}
+				onclick={() => sourceControl.selectPaths(selectable, !allSelected)}
+			/>
+		{/if}
+	</div>
+	<div class="nav-pane__section-body">
+		{#each sourceControl.groups as group (group.modelId ?? '')}
+			<div class="source-control__row source-control__row--group">
+				{#if editable}
+					{@render checkbox(`Commit all of ${group.label}`, selectablePaths(group.changes))}
+				{/if}
+				{#if group.role}
+					<ModelRoleIcon role={group.role} />
+				{:else}
+					<LucideFiles class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+				{/if}
+				<span class="min-w-0 truncate" title={group.label}>{group.label}</span>
+			</div>
+			{#each group.changes as change (change.path)}
+				{@const meta = statusMeta(change.status)}
+				<div class="source-control__row source-control__row--file">
+					{#if editable}
+						{@render checkbox(`Commit ${change.path}`, selectablePaths([change]))}
+					{/if}
+					<button
+						type="button"
+						class="source-control__file"
+						title="{change.orig_path ? origin(change) : change.path} ({meta.label})"
+						onclick={() => void sourceControl.openDiff(change)}
+					>
+						<span class="max-w-full shrink-0 truncate" class:line-through={change.status === 'deleted'}>
+							{pathBasename(change.path)}
+						</span>
+						<span class="path-text min-w-0 flex-1 truncate">{origin(change)}</span>
+						<RowBadge tone={meta.tone} title={meta.label}>{meta.letter}</RowBadge>
+					</button>
+				</div>
+			{/each}
+		{:else}
+			<p class="nav-tree__message hint">Working tree clean</p>
+		{/each}
+	</div>
+</section>

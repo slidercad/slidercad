@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { PANE_IDS } from '../lib/layout';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
+	import { statusBarSummary } from '../lib/sourceControl';
+	import { sourceControl } from '../lib/sourceControlState.svelte';
 	import { statusDrawer } from '../lib/statusDrawer.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import { shouldShowWindowResizeHandles } from '../lib/windowResize';
@@ -8,6 +11,7 @@
 	import LucideDownload from '~icons/lucide/download';
 	import LucideExternalLink from '~icons/lucide/external-link';
 	import LucideFolder from '~icons/lucide/folder';
+	import LucideGitBranch from '~icons/lucide/git-branch';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
 
@@ -34,6 +38,13 @@
 		if (m.rel_path) headParts.push(m.rel_path);
 		return headParts.join(' · ') || m.name;
 	});
+
+	let activeLibraryId = $derived(studio.activeModel?.library_id ?? '');
+	let git = $derived(
+		studio.hasDesktop && PANE_IDS.includes('git')
+			? statusBarSummary(sourceControl.overviewByLibrary[activeLibraryId])
+			: null,
+	);
 
 	let errorSummary = $derived.by(() => {
 		const failure = studio.modelFailure;
@@ -94,6 +105,30 @@
 					onclick={() => void studio.triggerRender(false, true)}
 				>
 					<LucideRotateCw class="h-3.5 w-3.5" aria-hidden="true" />
+				</button>
+			{/if}
+			{#if git}
+				<button
+					type="button"
+					class="status-bar__git btn h-6 min-h-0 min-w-0 gap-1 btn-ghost px-1.5 btn-xs"
+					title={git.title}
+					aria-label={git.title}
+					onclick={() => sourceControl.openSourceControlForLibrary(activeLibraryId)}
+				>
+					<LucideGitBranch class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+					<span class="max-w-[8rem] truncate">{git.branch}</span>
+					{#if git.problem}
+						<LucideTriangleAlert class="tone-text--warning h-3 w-3 shrink-0" aria-hidden="true" />
+					{/if}
+					{#if git.changed > 0}
+						<span class="tone-text--warning shrink-0">•&nbsp;{git.changed}</span>
+					{/if}
+					{#if git.ahead > 0}
+						<span class="shrink-0">↑{git.ahead}</span>
+					{/if}
+					{#if git.behind > 0}
+						<span class="shrink-0">↓{git.behind}</span>
+					{/if}
 				</button>
 			{/if}
 		{/if}

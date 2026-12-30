@@ -1,6 +1,17 @@
 import { vi } from 'vitest';
 import type { CadViewportController } from '../cadViewer';
-import type { HelperInfo, ModelDetailResponse, ModelInfo, RefactorPreview, ParamsRecord, Preset } from '../types';
+import type {
+	GitFileChange,
+	GitFileStatus,
+	GitLibraryStatus,
+	GitOverviewResponse,
+	HelperInfo,
+	ModelDetailResponse,
+	ModelInfo,
+	RefactorPreview,
+	ParamsRecord,
+	Preset,
+} from '../types';
 import { workspaceLayout } from '../workspaceLayout.svelte';
 import { TABBED_ARRANGEMENT } from './arrangements';
 
@@ -49,6 +60,14 @@ export const mockApi = {
 	updateLibrary: vi.fn(),
 	installLibrarySource: vi.fn(),
 	transferLibraryFiles: vi.fn(),
+	getGitOverview: vi.fn(async (): Promise<GitOverviewResponse> => ({ libraries: [] })),
+	getLibraryGitStatus: vi.fn(),
+	getLibraryGitDiff: vi.fn(),
+	commitLibraryGit: vi.fn(),
+	fetchLibraryGit: vi.fn(),
+	pullLibraryGit: vi.fn(),
+	pushLibraryGit: vi.fn(),
+	syncLibraryGit: vi.fn(),
 };
 
 /** `vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());` */
@@ -97,6 +116,31 @@ export function makeHelper(libraryId: string, relPath: string, parts: Partial<He
 		dir: `/${[libraryId, ...folders].join('/')}`,
 		...parts,
 	};
+}
+
+/** A clean clone on main with nothing to push or pull, with `parts` of it replaced. */
+export function makeGitStatus(parts: Partial<GitLibraryStatus> = {}): GitLibraryStatus {
+	return {
+		library_id: 'lib',
+		library_name: 'Lib',
+		read_only: false,
+		is_git_repo: true,
+		git_available: true,
+		nested_in_repo: false,
+		branch: 'main',
+		detached: false,
+		unborn: false,
+		upstream: 'origin/main',
+		ahead: 0,
+		behind: 0,
+		changes: [],
+		commits: [],
+		...parts,
+	};
+}
+
+export function makeGitChange(path: string, status: GitFileStatus = 'modified'): GitFileChange {
+	return { path, status, staged: false, unstaged: true };
 }
 
 /** What moving lib/box.py to parts/ would do, with no import to change. */

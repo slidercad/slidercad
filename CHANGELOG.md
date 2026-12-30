@@ -11,12 +11,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **A Terminal pane, for the odd job without leaving SliderCAD.** It runs your own shell (`$SHELL` on Linux and macOS, PowerShell on Windows) in the open model's library, with `slidercad-cli` on its `PATH`. It stays collapsed, and nothing starts, until you open it from the dock or its dock shortcut (`Ctrl+5` / `⌘5` by default). Desktop app only.
+- **Source control for libraries kept in git.** The new **Source Control** pane shows the branch, the changed files grouped by model, and the latest commits with those not pushed yet marked. Click a file to see what changed in it. You can commit the files you choose, and **Fetch**, **Pull** (only when no merge is needed), **Push** or **Sync**, with your own git and the sign-in it already has. It warns when a model you are about to commit does not build, or when slider values are unsaved. SliderCAD contacts the remote only when you press one of these buttons, and when git refuses something it shows git's message and offers the terminal. Read-only libraries allow Fetch and Pull. Desktop app only.
+- **See the state of git at a glance.** The status bar shows the open model's branch, how many files are uncommitted, and how many commits there are to push or pull. The Explorer marks modified (**M**) and new (**U**) models. Desktop app only.
 - **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
 
 ### Changed
 
 - **The status bar runs along the whole bottom of the window**, below the dock and the panes, and the top and bottom bars are slightly slimmer. The details of an error or warning stay in the 3D view, and the **Reference** controls are now a small overlay there.
-- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, dock shortcuts (`Ctrl+1`–`Ctrl+5` / `⌘1`–`⌘5`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
+- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, dock shortcuts (`Ctrl+1`–`Ctrl+6` / `⌘1`–`⌘6`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
 - **New built-in layouts.** **Default** has the Explorer at the left, and at the right the parameters above the AI Agent and README. **Left Sidebar** has everything but the AI Agent in one column, and **AI Focus** (desktop app only) adds the AI Agent at the right. The AI Agent pane also starts narrower.
 
 ### Fixed

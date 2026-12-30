@@ -1,6 +1,9 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TreeNode } from '../lib/modelTree';
+import { sourceControl } from '../lib/sourceControlState.svelte';
+import { studio } from '../lib/studioState.svelte';
+import { makeGitChange, makeGitStatus, makeModel } from '../lib/testing/studio';
 import type { ModelInfo, PresetSummary } from '../lib/types';
 import ModelTreeNodes from './ModelTreeNodes.svelte';
 
@@ -41,5 +44,32 @@ describe('ModelTreeNodes preset icons', () => {
 
 	it('leaves an unmodified library preset unmarked', () => {
 		expect(iconsOf({})).toEqual([]);
+	});
+});
+
+describe('ModelTreeNodes git markers', () => {
+	afterEach(async () => {
+		if (instance) await unmount(instance);
+		instance = undefined;
+		document.body.innerHTML = '';
+		studio.models = [];
+		sourceControl.overviewByLibrary = {};
+	});
+
+	it('marks new and modified models, and leaves the others alone', () => {
+		const names = ['box', 'cup', 'lid'];
+		studio.models = names.map((name) => makeModel(`lib/${name}`));
+		const changes = [makeGitChange('box/presets.json'), makeGitChange('cup/cup.py', 'untracked')];
+		sourceControl.overviewByLibrary = { lib: makeGitStatus({ changes }) };
+		const nodes: TreeNode[] = studio.models.map(
+			(each) => ({ kind: 'model', key: each.id, model: each }) as TreeNode,
+		);
+		instance = mount(ModelTreeNodes, { target: document.body, props: { nodes } });
+		flushSync();
+		const markers = names.map((name) => {
+			const badge = document.querySelector(`[data-model-id="lib/${name}"] .row-badge`);
+			return badge && [badge.textContent, badge.getAttribute('title')];
+		});
+		expect(markers).toEqual([['M', 'Modified in git'], ['U', 'New (untracked) in git'], null]);
 	});
 });

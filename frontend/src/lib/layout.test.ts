@@ -303,12 +303,13 @@ describe('parseArrangement', () => {
 		expect(isCollapsed(read, 'readme')).toBe(true);
 	});
 
-	it('leaves out the panes with a terminal in a browser, which does not have them', () => {
+	it("leaves out the desktop app's panes in a browser, which does not have them", () => {
 		const saved = structuredClone(TABBED_ARRANGEMENT);
 		saved.right[0].slots[0].panes.push('agent');
 		saved.right.unshift({ slots: [{ panes: ['readme'], height: 1 }], width: 300 });
 		saved.right[1].slots[0].panes = ['params', 'agent'];
 		saved.right.unshift({ slots: [{ panes: ['terminal'], height: 1 }], width: 420 });
+		saved.right.unshift({ slots: [{ panes: ['git'], height: 1 }], width: 340 });
 		expect(shape(parseArrangement(JSON.stringify(saved)))).toEqual([['explorer'], ['readme', 'params']]);
 	});
 
@@ -353,7 +354,7 @@ describe('in the desktop app', () => {
 
 	it('has the AI agent in every layout, open in all but the sidebar', async () => {
 		const desktop = await desktopLayout();
-		expect(desktop.PANE_IDS).toEqual(['explorer', 'params', 'readme', 'agent', 'terminal']);
+		expect(desktop.PANE_IDS).toEqual(['explorer', 'params', 'readme', 'agent', 'terminal', 'git']);
 		const open = desktop.BUILT_IN_LAYOUTS.filter(({ arrangement }) => !desktop.isCollapsed(arrangement, 'agent'));
 		expect(open.map(({ name }) => name)).toEqual(['Default', 'AI Focus']);
 		expect(shape(desktop.withoutCollapsed(desktop.DEFAULT_ARRANGEMENT))).toEqual([
@@ -363,15 +364,15 @@ describe('in the desktop app', () => {
 		expect(desktop.columnOf(desktop.DEFAULT_ARRANGEMENT, 'agent').width).toBe(desktop.PANES.agent.width);
 	});
 
-	it('has the terminal in every layout, always collapsed', async () => {
+	it.each(['terminal', 'git'] as const)('has the %s pane in every layout, always collapsed', async (pane) => {
 		const desktop = await desktopLayout();
 		expect(desktop.BUILT_IN_LAYOUTS.map(({ name }) => name)).toEqual(['Default', 'Left Sidebar', 'AI Focus']);
 		for (const { name, arrangement } of desktop.BUILT_IN_LAYOUTS) {
-			expect(desktop.panesOf(arrangement), name).toContain('terminal');
-			expect(desktop.isCollapsed(arrangement, 'terminal'), name).toBe(true);
+			expect(desktop.panesOf(arrangement), name).toContain(pane);
+			expect(desktop.isCollapsed(arrangement, pane), name).toBe(true);
 			// Opens by itself, not with whatever else is collapsed.
-			expect(desktop.columnOf(arrangement, 'terminal').width, name).toBe(desktop.PANES.terminal.width);
-			expect(arrangement.collapsedGroups, name).toContainEqual(['terminal']);
+			expect(desktop.columnOf(arrangement, pane).width, name).toBe(desktop.PANES[pane].width);
+			expect(arrangement.collapsedGroups, name).toContainEqual([pane]);
 		}
 	});
 
@@ -380,7 +381,7 @@ describe('in the desktop app', () => {
 		const saved = collapsePanes(README_BESIDE, ['explorer']);
 		const read = desktop.parseArrangement(JSON.stringify(saved));
 		expect(read.left).toEqual(saved.left);
-		expect(read.right.slice(2)).toEqual(saved.right);
+		expect(read.right.slice(3)).toEqual(saved.right);
 		expect(isCollapsed(read, 'agent')).toBe(true);
 	});
 
@@ -391,10 +392,16 @@ describe('in the desktop app', () => {
 		expect(desktop.columnWidth(tabs, 'width')).toBe(desktop.PANES[pane].width);
 	});
 
-	it('has room for all five panes in one slot', async () => {
+	it('does not widen tabs for source control, whose text wraps', async () => {
+		const desktop = await desktopLayout();
+		const tabs = { slots: [{ panes: ['explorer', 'git'] as PaneId[], height: 1 }] };
+		expect(desktop.columnWidth(tabs, 'minWidth')).toBe(220);
+	});
+
+	it('has room for all six panes in one slot', async () => {
 		const desktop = await desktopLayout();
 		const tabs = { slots: [{ panes: [...desktop.PANE_IDS], height: 1 }] };
-		expect(desktop.columnWidth(tabs, 'minWidth')).toBeGreaterThanOrEqual(328);
+		expect(desktop.columnWidth(tabs, 'minWidth')).toBeGreaterThanOrEqual(364);
 	});
 });
 
