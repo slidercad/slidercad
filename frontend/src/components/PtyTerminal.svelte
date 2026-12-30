@@ -3,7 +3,6 @@
 	import { FitAddon } from '@xterm/addon-fit';
 	import { Unicode11Addon } from '@xterm/addon-unicode11';
 	import { WebLinksAddon } from '@xterm/addon-web-links';
-	import { WebglAddon } from '@xterm/addon-webgl';
 	import { Terminal } from '@xterm/xterm';
 	import { onMount } from 'svelte';
 	import { safeText } from '../lib/agentRequests';
@@ -13,7 +12,6 @@
 	import { studio } from '../lib/studioState.svelte';
 	import { endTerminal } from '../lib/terminalEnd';
 	import { terminalKey } from '../lib/terminalKeys';
-	import { shouldUseWebglTerminal } from '../lib/terminalRenderer';
 	import { readTerminalTheme } from '../lib/terminalTheme';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 
@@ -96,21 +94,6 @@
 		shown.refresh(0, shown.rows - 1);
 	}
 
-	/** Without WebGL the terminal draws with plain elements, only slower. */
-	function drawWithWebgl(shown: Terminal) {
-		if (!shouldUseWebglTerminal(studio.os, navigator.userAgent)) return;
-		try {
-			const webgl = new WebglAddon();
-			webgl.onContextLoss(() => {
-				webgl.dispose();
-				redraw(shown);
-			});
-			shown.loadAddon(webgl);
-		} catch (err) {
-			console.warn('The terminal draws without WebGL', err);
-		}
-	}
-
 	function handleKey(shown: Terminal, event: KeyboardEvent): boolean {
 		const action = terminalKey(event, {
 			mac: studio.os === 'darwin',
@@ -176,7 +159,6 @@
 		shown.loadAddon(new Unicode11Addon());
 		shown.unicode.activeVersion = '11';
 		shown.open(host);
-		drawWithWebgl(shown);
 		fitTerminal();
 
 		shown.attachCustomKeyEventHandler((event) => handleKey(shown, event));

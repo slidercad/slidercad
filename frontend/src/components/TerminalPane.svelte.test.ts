@@ -24,14 +24,6 @@ vi.mock('../lib/terminalStream', () => ({
 		};
 	},
 }));
-// It needs WebGL, which the tests do not have.
-vi.mock('@xterm/addon-webgl', () => ({
-	WebglAddon: class {
-		activate() {}
-		dispose() {}
-		onContextLoss() {}
-	},
-}));
 
 import { studio } from '../lib/studioState.svelte';
 import { terminalSession } from '../lib/terminalSession.svelte';

@@ -3,14 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StreamListener } from '../lib/terminalStream';
 import type { AgentState } from '../lib/types';
 
-const { input, copied, page, webgl } = vi.hoisted(() => {
+const { input, copied, page } = vi.hoisted(() => {
 	// Only the desktop app's window has this pane, which is settled as the modules load.
 	Object.assign(globalThis, { chrome: { webview: { postMessage: () => {} } } });
 	return {
 		input: [] as unknown[],
 		copied: [] as string[],
 		page: {} as { listener?: StreamListener<AgentState> },
-		webgl: { loaded: 0, disposed: 0, loseContext: () => {} },
 	};
 });
 
@@ -20,26 +19,11 @@ vi.mock('../lib/terminalStream', () => ({
 		return { input: (data: unknown) => input.push(data) > 0, command: () => true, close: () => {} };
 	},
 }));
-// It needs WebGL, which the tests do not have.
-vi.mock('@xterm/addon-webgl', () => ({
-	WebglAddon: class {
-		activate() {
-			webgl.loaded++;
-		}
-		dispose() {
-			webgl.disposed++;
-		}
-		onContextLoss(listener: () => void) {
-			webgl.loseContext = listener;
-		}
-	},
-}));
 vi.mock('../lib/clipboard', () => ({ copyText: async (text: string) => void copied.push(text) }));
 
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import { agentSession } from '../lib/agentSession.svelte';
-import { studio } from '../lib/studioState.svelte';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import AgentTerminal from './AgentTerminal.svelte';
 
@@ -94,7 +78,6 @@ describe('AgentTerminal', () => {
 		window.removeEventListener('keydown', reachedApp);
 		vi.restoreAllMocks();
 		await unmount(component);
-		studio.os = '';
 		document.body.innerHTML = '';
 	});
 
@@ -141,27 +124,6 @@ describe('AgentTerminal', () => {
 		expect(screen.title).toBe('https://example.com/');
 		linkHandler!.leave!(new MouseEvent('mousemove'), 'https://example.com/', range);
 		expect(screen.title).toBe('');
-	});
-
-	it.each([
-		['darwin', 0],
-		['linux', 1],
-		['windows', 1],
-	])('draws on %s with %i WebGL renderers', async (os, renderers) => {
-		studio.os = os;
-		webgl.loaded = 0;
-		await remount();
-		expect(webgl.loaded).toBe(renderers);
-	});
-
-	it('draws everything again without WebGL once that is lost', async () => {
-		studio.os = 'linux';
-		await remount();
-		webgl.disposed = 0;
-		const refresh = vi.spyOn(Terminal.prototype, 'refresh');
-		webgl.loseContext();
-		expect(webgl.disposed).toBe(1);
-		expect(refresh).toHaveBeenCalledExactlyOnceWith(0, 23);
 	});
 
 	it('takes the size of the pane only while that has one, and draws again when it is shown', async () => {
