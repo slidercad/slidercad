@@ -248,6 +248,35 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         help="Additional library directory for cross-library imports (repeatable)",
     )
 
+    benchmark_parser = subparsers.add_parser(
+        "benchmark",
+        help="Time how long a model takes to open and to build again after edits, stage by stage",
+    )
+    benchmark_parser.add_argument("target", metavar="ID_OR_FILE", help=model_target)
+    benchmark_parser.add_argument("--preset", default=None, help="Preset key to start from (default: base)")
+    _add_with_argument(benchmark_parser, "Start with this value changed, on top of --preset or Base (repeatable)")
+    benchmark_parser.add_argument(
+        "--vary",
+        action="append",
+        default=[],
+        metavar="PATH=VALUES",
+        help=(
+            "Edit this value and build, for each of VALUES: `6,7,8`, or `36:60:0.5` for every 0.5 from 36 to 60 "
+            "(repeatable; without it, only opening the model is timed)"
+        ),
+    )
+    benchmark_parser.add_argument(
+        "--no-reuse", action="store_true", help="Build and mesh everything from scratch each time, to compare with"
+    )
+    benchmark_parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    benchmark_parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional library directory for cross-library imports (repeatable)",
+    )
+
     preview_parser = subparsers.add_parser(
         "preview",
         help="Render a PNG of a model: six views, with one from below and a section",
@@ -335,7 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import check, current, doc, export, items, listing, measure, preview, show, workspace
+    from . import benchmark, check, current, doc, export, items, listing, measure, preview, show, workspace
 
     parser = _build_parser([kind.plural for kind in items.KINDS])
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -360,6 +389,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return export.run(args)
         if args.command == "measure":
             return measure.run(args)
+        if args.command == "benchmark":
+            return benchmark.run(args)
         if args.command == "preview":
             return preview.run(args)
         if args.command == "doc":
