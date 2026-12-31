@@ -206,6 +206,30 @@ test('the dock collapses what is dropped on it, and its icons can be put in anot
 	expect((await boxOf(app.explorer)).x).toBeLessThan((await boxOf(page.locator('#cad-viewer-root'))).x);
 });
 
+test('a group of dock icons is moved by its handle, and its icons can be put in another order', async ({ app }) => {
+	const { page, dock } = app;
+	await app.open('Gridfinity Bin');
+	await app.pickFromLayoutMenu('Left Sidebar');
+	const icon = (name: string) => dock.getByRole('button', { name });
+	const names = () => dock.getByRole('button').evaluateAll((icons) => icons.map((each) => each.ariaLabel));
+	const handle = dock.getByTitle('Drag to reorder group');
+	await expect(handle).toHaveCount(1);
+	await expect.poll(names).toEqual(['Explorer', 'Parameters', 'README']);
+
+	await drag(page, handle, icon('Explorer'), 0.5, 0.1);
+	await expect.poll(names).toEqual(['Parameters', 'README', 'Explorer']);
+	await drag(page, handle, icon('Explorer'), 0.5, 0.9);
+	await expect.poll(names).toEqual(['Explorer', 'Parameters', 'README']);
+
+	await drag(page, icon('README'), icon('Explorer'), 0.5, 0.1);
+	await expect.poll(names).toEqual(['Explorer', 'README', 'Parameters']);
+	await drag(page, handle, icon('Explorer'), 0.5, 0.1);
+	await expect.poll(names).toEqual(['README', 'Parameters', 'Explorer']);
+	await page.reload();
+	await expect(app.parameters).toBeVisible();
+	await expect.poll(names).toEqual(['README', 'Parameters', 'Explorer']);
+});
+
 test('a layout is saved, picked again, renamed and deleted', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');

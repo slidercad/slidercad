@@ -4,7 +4,7 @@
 
 Produces standard ``dataclasses.Field.metadata`` consumed by SliderCAD
 (``label``, ``description``, ``unit``, ``min``, ``max``, ``step``, ``when``,
-``component_preset``) with zero external dependencies.
+``callout``, ``component_preset``) with zero external dependencies.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any, Literal, TypeVar, cast, get_args, get_origin, overload
 
 from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
+from .callout import CalloutInput, check_callout
 from .dynamic import check_function, is_dynamic
 from .when import check_when_shape
 
@@ -82,11 +83,13 @@ def _check_limit(limit: Any, keyword: str) -> Any:
     return check_function(limit, keyword, 1) if is_dynamic(limit) else limit
 
 
-def _metadata(*, when: Any = None, **given: Any) -> dict[str, Any]:
-    """A field's metadata: the keywords that were passed, without those left at None."""
+def _metadata(*, when: Any = None, callout: Any = None, **given: Any) -> dict[str, Any]:
+    """A field's metadata: the keywords that were passed, without those left at None or a callout without text."""
     meta = {keyword: value for keyword, value in given.items() if value is not None}
     if when is not None:
         meta["when"] = check_when_shape(when)
+    if (checked := check_callout(callout)) is not None:
+        meta["callout"] = checked
     return meta
 
 
@@ -101,11 +104,16 @@ def param(
     max: float | Callable[[Any], float] | None = None,
     step: float | None = None,
     when: dict[str, Any] | Callable[[Any], Any] | None = None,
+    callout: CalloutInput | None = None,
 ) -> Any:
     """Define a parametric dataclass field with structured UI metadata.
 
     ``min``, ``max`` and ``when`` take a fixed value or a function of the params object
     (``max=lambda p: p.width / 2``); SliderCAD calls the function, a script never does.
+
+    ``callout`` is a short note always shown under the control: a string, a ``(severity, text)``
+    tuple with severity ``"info"`` (what a plain string means), ``"warning"`` or ``"critical"``, or
+    a function of the params object returning either, or ``None`` to show nothing.
 
     Leave out ``default`` for a spec's fields: a spec has no values of its own, so Python
     itself rejects a preset that does not set every field.
@@ -119,6 +127,7 @@ def param(
         max=_check_limit(max, "max"),
         step=step,
         when=when,
+        callout=callout,
     )
     return field(default=default, metadata=meta)
 
@@ -134,11 +143,12 @@ def param_list(
     max: float | None = None,
     step: float | None = None,
     when: dict[str, Any] | Callable[[Any], Any] | None = None,
+    callout: CalloutInput | None = None,
 ) -> list[T]:
     """Define a list-of-items parameter field with structured UI metadata.
 
     ``min`` and ``max`` bound each item and must be fixed values; ``when`` may be a function
-    deciding whether the whole list is shown.
+    deciding whether the whole list is shown. ``callout`` is a note under the whole list, as in ``param``.
     """
     for keyword, limit in (("min", min), ("max", max)):
         if is_dynamic(limit):
@@ -146,7 +156,15 @@ def param_list(
                 f"param_list {keyword}= bounds each item, and a function is not supported there yet: use a fixed number"
             )
     meta = _metadata(
-        label=label, description=description, item_label=item_label, unit=unit, min=min, max=max, step=step, when=when
+        label=label,
+        description=description,
+        item_label=item_label,
+        unit=unit,
+        min=min,
+        max=max,
+        step=step,
+        when=when,
+        callout=callout,
     )
     return cast(list[T], field(default_factory=factory, metadata=meta))
 
@@ -459,6 +477,7 @@ def group(
     label: str | None = None,
     description: str | None = None,
     when: dict[str, Any] | Callable[[Any], Any] | None = None,
+    callout: CalloutInput | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
     bind: dict[str, str] | None = None,
@@ -476,6 +495,7 @@ def group(
     label: str | None = None,
     description: str | None = None,
     when: dict[str, Any] | Callable[[Any], Any] | None = None,
+    callout: CalloutInput | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
     bind: dict[str, str] | None = None,
@@ -492,6 +512,7 @@ def group(
     label: str | None = None,
     description: str | None = None,
     when: dict[str, Any] | Callable[[Any], Any] | None = None,
+    callout: CalloutInput | None = None,
     show: Sequence[str] | None = None,
     hide: Sequence[str] | None = None,
     bind: dict[str, str] | None = None,
@@ -522,6 +543,8 @@ def group(
     stands for. It is only metadata: plain Python gets ``None`` and resolves it itself, ideally
     by calling the same function.
 
+    ``callout`` is a short note always shown with the group, as in ``param``. A spec group takes one too.
+
     ``bind`` keeps a nested field equal to a value the parent already has, so a shared
     spec is chosen once: ``bind={"profile": "profile"}`` sets this group's ``profile`` to
     the declaring class's ``profile``. A source path is read from the class that declares
@@ -544,7 +567,7 @@ def group(
         )
     bound = _check_bind(factory, bind, params, show) if bind is not None else {}
 
-    meta = _metadata(label=label, description=description, when=when)
+    meta = _metadata(label=label, description=description, when=when, callout=callout)
     if compatible is not None:
         meta["compatible"] = check_function(compatible, "compatible", 2)
     hidden = _hidden_by(factory, show, hide)

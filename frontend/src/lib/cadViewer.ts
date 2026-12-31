@@ -22,6 +22,7 @@ import {
 	DEFAULT_REFERENCE_EDGE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
 } from './referenceDisplay';
+import { followPointer } from './pointerDrag';
 import { readStored, writeStored } from './storage';
 import { LIGHT_THEMES } from './themes';
 
@@ -58,6 +59,8 @@ export interface ViewerDisplayPrefs {
 	showReference: boolean;
 	showReferenceEdges: boolean;
 	referenceEdgeOpacity: number;
+	toolsPanelOpen: boolean;
+	infoPanelOpen: boolean;
 }
 
 function applyReferenceDisplayToShapes(
@@ -134,6 +137,8 @@ const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
 	showReference: true,
 	showReferenceEdges: DEFAULT_SHOW_REFERENCE_EDGES,
 	referenceEdgeOpacity: DEFAULT_REFERENCE_EDGE_OPACITY,
+	toolsPanelOpen: false,
+	infoPanelOpen: false,
 };
 
 const VALID_ZEBRA_SCHEMES = new Set<ZebraColorScheme>(['blackwhite', 'colorful', 'grayscale']);
@@ -231,6 +236,8 @@ function loadDisplayPrefs(): ViewerDisplayPrefs {
 		if (typeof obj.referenceEdgeOpacity === 'number' && Number.isFinite(obj.referenceEdgeOpacity)) {
 			prefs.referenceEdgeOpacity = clampReferenceOpacity(obj.referenceEdgeOpacity);
 		}
+		if (typeof obj.toolsPanelOpen === 'boolean') prefs.toolsPanelOpen = obj.toolsPanelOpen;
+		if (typeof obj.infoPanelOpen === 'boolean') prefs.infoPanelOpen = obj.infoPanelOpen;
 	} catch {
 		// ignore storage errors
 	}
@@ -296,6 +303,7 @@ export class CadViewportController {
 	private theme: Theme = 'dark';
 	private treeWidth = 280;
 	private detachTreeResize: (() => void) | null = null;
+	private infoHeaderEl: Element | null = null;
 	private resizeObserver: ResizeObserver | null = null;
 	private rafId: number | null = null;
 	private prefs: ViewerDisplayPrefs = loadDisplayPrefs();
@@ -454,53 +462,84 @@ export class CadViewportController {
 		handle.setAttribute('aria-label', 'Resize tools panel');
 		treeEl.appendChild(handle);
 
-		let activeMove: ((ev: PointerEvent) => void) | null = null;
-		let activeUp: (() => void) | null = null;
-
-		const detachWindowListeners = () => {
-			if (activeMove) {
-				window.removeEventListener('pointermove', activeMove);
-				activeMove = null;
-			}
-			if (activeUp) {
-				window.removeEventListener('pointerup', activeUp);
-				window.removeEventListener('pointercancel', activeUp);
-				activeUp = null;
-			}
-			handle.classList.remove('dragging');
-		};
+		let cancelDrag: (() => void) | undefined;
 
 		const onPointerDown = (e: PointerEvent) => {
 			e.preventDefault();
 			e.stopPropagation();
-			detachWindowListeners();
+			cancelDrag?.();
 
 			const startX = e.clientX;
 			const startWidth = this.viewer?.treeWidth ?? this.treeWidth;
 			handle.classList.add('dragging');
 
-			activeMove = (ev: PointerEvent) => {
-				const { cadWidth } = this.getDimensions();
-				const maxWidth = Math.max(220, Math.floor(cadWidth * 0.6));
-				this.treeWidth = Math.max(200, Math.min(maxWidth, Math.round(startWidth + (ev.clientX - startX))));
-				this.syncSize();
-			};
-
-			activeUp = () => {
-				detachWindowListeners();
-			};
-
-			window.addEventListener('pointermove', activeMove);
-			window.addEventListener('pointerup', activeUp);
-			window.addEventListener('pointercancel', activeUp);
+			cancelDrag = followPointer(
+				e,
+				(ev) => {
+					const { cadWidth } = this.getDimensions();
+					const maxWidth = Math.max(220, Math.floor(cadWidth * 0.6));
+					this.treeWidth = Math.max(200, Math.min(maxWidth, Math.round(startWidth + (ev.clientX - startX))));
+					this.syncSize();
+				},
+				() => handle.classList.remove('dragging'),
+			);
 		};
 
 		handle.addEventListener('pointerdown', onPointerDown);
 		this.detachTreeResize = () => {
-			detachWindowListeners();
+			cancelDrag?.();
 			handle.removeEventListener('pointerdown', onPointerDown);
 			handle.remove();
 		};
+	}
+
+	/** Saves which panels are open whenever the user opens or closes one. */
+	private trackPanelToggles(display: Display): void {
+		const originalShowToolsPanel = display.showToolsPanel;
+		display.showToolsPanel = (open) => {
+			originalShowToolsPanel(open);
+			this.savePanelPref('toolsPanelOpen', open);
+		};
+		const originalShowInfo = display.showInfo;
+		display.showInfo = (open) => {
+			originalShowInfo(open);
+			this.savePanelPref('infoPanelOpen', open);
+		};
+	}
+
+	private savePanelPref(key: 'toolsPanelOpen' | 'infoPanelOpen', open: boolean): void {
+		if (this.suppressPrefsNotify || this.prefs[key] === open) return;
+		this.prefs[key] = open;
+		this.scheduleSavePrefs();
+	}
+
+	/** Puts both panels back as the user left them: every viewer.render() opens Tools and closes Info. */
+	private applyPanelStates(): void {
+		if (!this.viewer) return;
+		const wasSuppressed = this.suppressPrefsNotify;
+		this.suppressPrefsNotify = true;
+		try {
+			this.viewer.showToolsPanel(this.prefs.toolsPanelOpen);
+			this.viewer.showInfoPanel(this.prefs.infoPanelOpen);
+		} finally {
+			this.suppressPrefsNotify = wasSuppressed;
+		}
+	}
+
+	/** three-cad-viewer toggles Info only from its arrow; this covers the rest of the header. */
+	private onInfoHeaderClick = (evt: Event): void => {
+		if (evt.target instanceof Element && evt.target.closest('.tcv_toggle_info')) return;
+		this.display?.toggleInfo();
+	};
+
+	private attachInfoHeaderListener(): void {
+		this.infoHeaderEl = this.container.querySelector('.tcv_toggle_info_wrapper');
+		this.infoHeaderEl?.addEventListener('click', this.onInfoHeaderClick);
+	}
+
+	private detachInfoHeaderListener(): void {
+		this.infoHeaderEl?.removeEventListener('click', this.onInfoHeaderClick);
+		this.infoHeaderEl = null;
 	}
 
 	private syncSize(): void {
@@ -515,10 +554,20 @@ export class CadViewportController {
 		if (this.viewer.cadWidth === cadWidth && this.viewer.height === height && this.viewer.treeWidth === treeWidth) {
 			return;
 		}
+		const wasSuppressed = this.suppressPrefsNotify;
+		this.suppressPrefsNotify = true;
 		try {
 			this.viewer.resizeCadView(cadWidth, treeWidth, height, true);
 		} catch (err) {
 			console.warn('resizeCadView warning:', err);
+		} finally {
+			this.suppressPrefsNotify = wasSuppressed;
+		}
+		if (
+			this.display.tools_shown !== this.prefs.toolsPanelOpen
+			|| this.display.info_shown !== this.prefs.infoPanelOpen
+		) {
+			this.applyPanelStates();
 		}
 	}
 
@@ -556,10 +605,13 @@ export class CadViewportController {
 				document.body.removeAttribute('data-theme');
 			}
 		};
+		this.trackPanelToggles(this.display);
 		this.viewer = new Viewer(this.display, displayOptions, (change) => this.handleViewerNotify(change));
 		this.blockExternalEnvironments();
 		this.attachCanvasListeners();
 		this.attachTreeResizeHandle();
+		this.attachInfoHeaderListener();
+		this.applyPanelStates();
 		document.body.removeAttribute('data-theme');
 	}
 
@@ -901,6 +953,7 @@ export class CadViewportController {
 				this.prefs.showReferenceEdges,
 			);
 			this.viewer.render(renderedShapes as Shapes, renderOptions, viewerOptions);
+			this.applyPanelStates();
 			this.hasRendered = true;
 			this.lastModelId = modelId;
 
@@ -961,6 +1014,7 @@ export class CadViewportController {
 		this.resizeObserver = null;
 		this.detachTreeResize?.();
 		this.detachTreeResize = null;
+		this.detachInfoHeaderListener();
 		this.detachCanvasListeners();
 		try {
 			this.viewer?.dispose();

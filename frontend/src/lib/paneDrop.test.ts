@@ -193,7 +193,7 @@ describe('dropAt in the dock', () => {
 		expect(order('params', 45)).toBeUndefined();
 	});
 
-	it('moves grouped icons together, and lets an icon reorder within its own group', () => {
+	it('keeps a standalone icon moving past a group, and clamps a grouped icon to its own group', () => {
 		const groups: PaneId[][] = [['explorer'], ['params', 'readme']];
 		const order = (moved: PaneId, y: number) =>
 			landing(
@@ -204,16 +204,68 @@ describe('dropAt in the dock', () => {
 					isSource: true,
 				}),
 			)?.to;
-		// Dragging a single icon onto either member of a group pushes the whole group past it.
+		// Dragging a standalone icon onto either member of a group pushes the whole group past it.
 		expect(order('explorer', 40)).toEqual({ place: 'icon', order: ['params', 'readme', 'explorer'] });
 		expect(order('explorer', 70)).toEqual({ place: 'icon', order: ['params', 'readme', 'explorer'] });
-		// Dragging a grouped icon outside its group moves the whole group together.
-		expect(order('readme', 10)).toEqual({ place: 'icon', order: ['params', 'readme', 'explorer'] });
-		expect(order('params', 10)).toEqual({ place: 'icon', order: ['params', 'readme', 'explorer'] });
+		// Dragging a grouped icon past the top or bottom of its group clamps to the ends of its own group.
+		expect(order('readme', 10)).toEqual({ place: 'icon', order: ['explorer', 'readme', 'params'] });
+		expect(order('params', 10)).toBeUndefined();
+		expect(order('params', 800)).toEqual({ place: 'icon', order: ['explorer', 'readme', 'params'] });
+		expect(order('readme', 800)).toBeUndefined();
 		// Dragging a grouped icon onto its mate reorders within the group.
 		expect(order('readme', 40)).toEqual({ place: 'icon', order: ['explorer', 'readme', 'params'] });
 		expect(order('params', 70)).toEqual({ place: 'icon', order: ['explorer', 'readme', 'params'] });
 		expect(order('params', 40)).toBeUndefined();
+	});
+
+	describe('with a whole group dragged by its handle', () => {
+		const dropGroup = (groups: PaneId[][], moved: PaneId[], y: number, x = -20) => {
+			const panes = groups.flat();
+			// They end at 31, 59, 87 and so on, 2 apart.
+			const icons = panes.map((pane, i) => ({
+				pane,
+				area: { left: -32, top: 5 + i * 28, width: 26, height: 26 },
+			}));
+			const dock = { ...DOCK, icons, groups, isSource: true, groupOnly: true };
+			return dropAt(TABBED_ARRANGEMENT, moved, x, y, WORKSPACE, TABS, dock);
+		};
+		const moved: PaneId[] = ['params', 'readme'];
+		const to = (...order: PaneId[]) => ({ to: { place: 'icon', order } });
+
+		it('moves it past other icons, to the very top and the very bottom', () => {
+			const groups: PaneId[][] = [['explorer'], moved, ['agent']];
+			expect(dropGroup(groups, moved, -50)).toEqual(to('params', 'readme', 'explorer', 'agent'));
+			expect(dropGroup(groups, moved, 800)).toEqual(to('explorer', 'agent', 'params', 'readme'));
+		});
+
+		it('moves it past another group, either way', () => {
+			const other: PaneId[] = ['explorer', 'agent'];
+			expect(dropGroup([other, moved], moved, 50)).toEqual(to('params', 'readme', 'explorer', 'agent'));
+			expect(dropGroup([moved, other], moved, 70)).toEqual(to('explorer', 'agent', 'params', 'readme'));
+		});
+
+		it('never reorders the icons inside it', () => {
+			for (const y of [34, 45, 59, 61, 75, 87]) {
+				expect(dropGroup([['explorer'], moved, ['agent']], moved, y), `${y}`).toBeNull();
+			}
+		});
+
+		it('allows for a hand that strays from the dock, and goes nowhere in the workspace', () => {
+			const groups: PaneId[][] = [['explorer'], moved];
+			for (const x of [-20, 0, 32]) {
+				expect(dropGroup(groups, moved, 10, x), `${x}`).toEqual(to('params', 'readme', 'explorer'));
+			}
+			for (const x of [33, 300, 1400]) expect(dropGroup(groups, moved, 10, x), `${x}`).toBeNull();
+		});
+
+		it('passes a neighbour from the middle of the gap between them, either way', () => {
+			// The gaps are from 31 to 33 and from 87 to 89.
+			const groups: PaneId[][] = [['explorer'], moved, ['agent']];
+			expect(dropGroup(groups, moved, 32)).toEqual(to('params', 'readme', 'explorer', 'agent'));
+			expect(dropGroup(groups, moved, 32.5)).toBeNull();
+			expect(dropGroup(groups, moved, 88)).toBeNull();
+			expect(dropGroup(groups, moved, 88.5)).toEqual(to('explorer', 'agent', 'params', 'readme'));
+		});
 	});
 
 	it('lets an icon take its pane to a place in the workspace, collapsed or not', () => {

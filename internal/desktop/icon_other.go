@@ -2,4 +2,4 @@
 
 package desktop
 
-func ensureDesktopIcon(_ []byte) {}
+func ensureDesktopIcon(_ []byte, _, _ string) {}

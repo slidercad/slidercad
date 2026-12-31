@@ -48,7 +48,27 @@ const (
 	DynamicWhen       DynamicKey = "when"
 	DynamicCompatible DynamicKey = "compatible"
 	DynamicPreset     DynamicKey = "preset"
+	DynamicCallout    DynamicKey = "callout"
 )
+
+// CalloutSeverity is the semantic importance of a parameter or group callout.
+//
+//ts:export
+type CalloutSeverity string
+
+const (
+	CalloutInfo     CalloutSeverity = "info"
+	CalloutWarning  CalloutSeverity = "warning"
+	CalloutCritical CalloutSeverity = "critical"
+)
+
+// ParamCallout is a short, always-visible note shown under a parameter control or group.
+//
+//ts:export
+type ParamCallout struct {
+	Severity CalloutSeverity `json:"severity"`
+	Text     string          `json:"text"`
+}
 
 // ModelInfo is what discovery knows about one model file, without running it.
 //
@@ -348,6 +368,7 @@ type ParamField struct {
 	Unit        string            `json:"unit,omitempty"`
 	Nullable    bool              `json:"nullable,omitempty"`
 	When        map[string]any    `json:"when,omitempty"`
+	Callout     *ParamCallout     `json:"callout,omitempty"`
 	Choices     []string          `json:"choices,omitempty"`
 	Min         *float64          `json:"min,omitempty"`
 	Max         *float64          `json:"max,omitempty"`

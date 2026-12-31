@@ -181,7 +181,7 @@ def _link_options(node: Mapping[str, Any], default: Any, dynamic: Sequence[str])
         options["enabled"] = False
     if isinstance(node.get("when"), Mapping):
         options["when"] = dict(node["when"])
-    for key in ("bind", "pinned_params"):
+    for key in ("callout", "bind", "pinned_params"):
         if node.get(key):
             options[key] = dict(node[key])
     return options

@@ -318,6 +318,8 @@ def _field_answers(
             if field.get("unit"):
                 entry["unit"] = field["unit"]
             entry.update(_limits(field, answer, value))
+        if callout := (answer if "callout" in (field.get("dynamic") or ()) else field).get("callout"):
+            entry["callout"] = dict(callout)
         if answer.get("errors"):
             entry["errors"] = dict(answer["errors"])
         yield entry
@@ -420,13 +422,20 @@ def limits_text(low: Any, high: Any) -> str:
     return "" if high is None else f"at most {high}"
 
 
+def callout_line(callout: Mapping[str, str]) -> str:
+    """The line under a parameter, group or link for its callout."""
+    return f"      [{callout['severity']}] {' '.join(callout['text'].split())}"
+
+
 def format_lines(entries: Sequence[Mapping[str, Any]]) -> list[str]:
-    """One line for each field, then its unsuitable presets and any function that failed."""
+    """One line for each field, then its callout, its unsuitable presets and any function that failed."""
     lines: list[str] = []
     for entry in entries:
         # A group that is on and shown says nothing its fields do not.
-        if entry["type"] != "group" or not entry["on"] or not entry["shown"] or "errors" in entry:
+        if entry["type"] != "group" or not entry["on"] or not entry["shown"] or entry.keys() & {"callout", "errors"}:
             lines.append(_answer_line(entry))
+        if callout := entry.get("callout"):
+            lines.append(callout_line(callout))
         for key, reason in entry.get("incompatible", {}).items():
             lines.append(f"      {key} does not fit" + (f": {reason}" if reason else ""))
         for keyword, message in entry.get("errors", {}).items():

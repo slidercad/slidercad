@@ -26,7 +26,8 @@ tasks:
     vars:
       DEV_FLAGS: '{{if .EXTRA_TAGS}}-tags {{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l" -ldflags="-X main.appVersion=dev-{{.DEV_VERSION}}"'
       PRODUCTION_FLAGS: '-tags production{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s{{if .VERSION}} -X main.appVersion={{.VERSION}}{{end}}"'
-      OUTPUT: '{{.OUTPUT | default (printf "%s/%s" .BIN_DIR .APP_NAME)}}'
+      DEFAULT_OUTPUT: '{{if eq .DEV "true"}}{{.BIN_DIR}}/{{.APP_NAME}}-dev{{else}}{{.BIN_DIR}}/{{.APP_NAME}}{{end}}'
+      OUTPUT: '{{.OUTPUT | default .DEFAULT_OUTPUT}}'
     env:
       GOOS: linux
       CGO_ENABLED: 1
@@ -128,7 +129,7 @@ tasks:
 
   run:
     cmds:
-      - '{{.BIN_DIR}}/{{.APP_NAME}}'
+      - '{{if eq .DEV "true"}}{{.BIN_DIR}}/{{.APP_NAME}}-dev{{else}}{{.BIN_DIR}}/{{.APP_NAME}}{{end}}'
 
   sign:deb:
     summary: Signs the DEB package

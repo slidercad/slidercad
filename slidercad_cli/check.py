@@ -418,12 +418,12 @@ def _check_export_filename(
 
 
 def _has_dynamic(fields: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether any field, in any group, takes a function for `min`, `max`, `when` or `compatible`."""
+    """Whether any field, in any group, takes a function for any keyword, such as `max` or `callout`."""
     return any(f.get("dynamic") or _has_dynamic(f.get("children") or ()) for f in fields)
 
 
 def _check_dynamic(answer: Mapping[str, Any], case: _Values, inverted: set[str], add: _AddCheck) -> bool:
-    """Report the `min`/`max`/`when`/`compatible` functions that failed on a preset's values. Returns whether any did.
+    """Report the model's functions (`max=`, `callout=`, ...) that failed on a preset's values. Returns whether any did.
 
     A function that fails only costs the app that one answer, so each failure is a warning, not an error. Limits
     that cross are left to `_check_limits`, which gives the fields it reported them for as `inverted`.
@@ -450,7 +450,10 @@ def _check_limits(
     settings: Sequence[str],
     add: _AddCheck,
 ) -> set[str]:
-    """Warn about values that no control reaches, as a failure there says little about the model.
+    """Warn about values past the limits a model set, or on a preset its `compatible=` rules out.
+
+    Limits are soft: sliders widen to fit a value past them and it still builds, but the model may
+    not work as expected there, so these are warnings and not errors.
 
     Only what the app shows counts, and what `--with` changed. Returns the fields whose min is above their max.
     """
@@ -469,7 +472,11 @@ def _check_limits(
             code, message = "inverted-limits", f"{path}: {crossed}"
         elif end := entry.get("past"):
             code = "past-limit"
-            message = f"{path} = {entry['value']} is past its {end} of {entry[end]}, which no slider reaches"
+            direction = "below" if end == "min" else "above"
+            message = (
+                f"{path} = {entry['value']} is {direction} its set {end} of {entry[end]} "
+                "— set limits exceeded and the model may not work as expected"
+            )
         elif preset and preset in unfit:
             code, reason = "incompatible-spec-preset", f": {unfit[preset]}" if unfit[preset] else ""
             message = f"{path} is on {preset!r}, which its compatible= rules out{reason}"

@@ -168,9 +168,10 @@ helpers from the `slidercad` package (or plain
 
 - **`param(...)` / `param_list(...)`:** Attach labels, units (`mm`, `°`, `deg`),
   bounds (`min`, `max`, `step`), help text (`description`), and conditional
-  visibility (`when={"shape": ["L", "T"]}`). `min`, `max` and `when` can also be
-  functions of the params, for a limit or a condition a fixed value cannot
-  express.
+  visibility (`when={"shape": ["L", "T"]}`). `callout=` adds a short note that
+  is always shown under the control, for what must be seen without hovering;
+  groups take it too. `min`, `max`, `when` and `callout` can also be functions
+  of the params, for what a fixed value cannot express.
 - **`Literal[...]` / `Enum`:** Renders as a dropdown.
 - **`Optional[T]` (`T | None`):** Renders an **Auto** toggle so `create` can
   compute a default when left `None`.
