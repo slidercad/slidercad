@@ -60,13 +60,13 @@ _CLASS_BOOKKEEPING = frozenset(
     {
         "__abstractmethods__", "__annotate__", "__annotate_func__", "__annotations__", "__annotations_cache__",
         "__classdictcell__", "__dataclass_fields__", "__dataclass_params__", "__dict__", "__doc__",
-        "__firstlineno__", "__hash__", "__match_args__", "__module__", "__orig_bases__", "__parameters__",
+        "__firstlineno__", "__match_args__", "__module__", "__orig_bases__", "__parameters__",
         "__qualname__", "__slots__", "__static_attributes__", "__type_params__", "__weakref__", "_abc_impl",
     }
 )  # fmt: skip
 _DATACLASS_METHODS = frozenset(
     {
-        "__delattr__", "__eq__", "__ge__", "__getstate__", "__gt__", "__init__", "__le__", "__lt__", "__replace__",
+        "__delattr__", "__eq__", "__ge__", "__getstate__", "__gt__", "__hash__", "__init__", "__le__", "__lt__", "__replace__",
         "__repr__", "__setattr__", "__setstate__",
     }
 )  # fmt: skip

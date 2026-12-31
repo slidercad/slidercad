@@ -76,6 +76,8 @@ UNSAFE = {
     "a file through a method": "class Reader:\n    def read(self): return open('x').read()\n"
     "def make(): return Reader().read()",
     "a missing name": "def make(): return nothing_called_this",
+    "a hash that reads a file": "class Key:\n    def __hash__(self): return int(open('x').read())\n"
+    "def make(): return list({Key(), Key()})",
     "a class with a metaclass": "class Meta(type):\n    @property\n    def size(cls): return open('x').read()\n"
     "class Sized(metaclass=Meta): pass\ndef make(): return Sized.size",
     "made up code": "def make(a): return eval(a)",
