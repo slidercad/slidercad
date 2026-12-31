@@ -93,3 +93,35 @@ func TestGitInfoCapsPointerFile(t *testing.T) {
 		t.Fatalf("read past the cap: %q, %q", remoteURL, branch)
 	}
 }
+
+func TestGitRootAboveTheLibrary(t *testing.T) {
+	repo := t.TempDir()
+	writeTree(t, repo, map[string]string{
+		".git/HEAD":        "ref: refs/heads/main\n",
+		".git/config":      "[remote \"origin\"]\n\turl = https://github.com/me/lib\n",
+		"cad/models/a.py":  "",
+		"wt/.git":          "gitdir: ../.git/worktrees/wt\n",
+		"wt/cad/models/.x": "",
+
+		".git/worktrees/wt/HEAD":      "ref: refs/heads/feature\n",
+		".git/worktrees/wt/commondir": "../..\n",
+	})
+	for _, tc := range []struct{ library, root, branch string }{
+		{filepath.Join(repo, "cad", "models"), repo, "main"},
+		{filepath.Join(repo, "wt", "cad", "models"), filepath.Join(repo, "wt"), "feature"},
+		{repo, repo, "main"},
+		{filepath.Join(repo, "wt"), filepath.Join(repo, "wt"), "feature"},
+	} {
+		if got := FindGitRoot(tc.library); got != tc.root || IsGitRepo(tc.library) != (tc.library == tc.root) {
+			t.Errorf("%s: root = %q, want %q", tc.library, got, tc.root)
+		}
+		if remoteURL, branch := GitInfo(tc.library); remoteURL != "github.com/me/lib" || branch != tc.branch {
+			t.Errorf("%s: %q, %q", tc.library, remoteURL, branch)
+		}
+	}
+
+	plain := t.TempDir()
+	if got := FindGitRoot(plain); got != "" || IsGitRepo(plain) {
+		t.Errorf("a folder outside any checkout has root %q", got)
+	}
+}

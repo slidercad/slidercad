@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/shellpath"
 )
 
 // TerminalState is what the Terminal pane shows besides the terminal's text.
@@ -57,7 +58,7 @@ type TerminalManager struct {
 
 func NewTerminalManager(store *config.Store) *TerminalManager {
 	m := &TerminalManager{store: store, look: func(ctx context.Context) []string {
-		return searchFolders(loginShellPath(ctx))
+		return searchFolders(shellpath.LoginPATH(ctx))
 	}}
 	m.name, m.replace = "Terminal", m.replaceSession
 	m.state = func() any { return TerminalState{Session: m.info, Error: m.problem} }

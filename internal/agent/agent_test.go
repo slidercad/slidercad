@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/charmbracelet/x/xpty"
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/testutil"
 	"golang.org/x/term"
 )
 
@@ -164,33 +164,6 @@ func serve(p *page, run func()) {
 		close(p.incoming)
 		<-served
 	})
-}
-
-// captureLog keeps what is logged until the test ends, and returns a function that reads it.
-func captureLog(t *testing.T) func() string {
-	t.Helper()
-	var logged syncBuffer
-	before := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(before) })
-	return logged.String
-}
-
-type syncBuffer struct {
-	mu   sync.Mutex
-	text strings.Builder
-}
-
-func (b *syncBuffer) Write(data []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.Write(data)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.String()
 }
 
 const startCommand = `{"type":"start","agent":"claude","library":"mine","cols":90,"rows":30}`
@@ -629,7 +602,7 @@ func TestProbeVersions(t *testing.T) {
 	}
 	t.Setenv(roleVariable, "version")
 	agents := []installed{{path: program}, {path: filepath.Join(t.TempDir(), "missing")}}
-	logged := captureLog(t)
+	logged := testutil.CaptureLog(t)
 	probeVersions(t.Context(), agents, nil)
 	if got := agents[0].version; got != "fake-cli 1.2.3 [--version]" {
 		t.Errorf("version %q", got)
@@ -669,7 +642,7 @@ func TestParseVersion(t *testing.T) {
 }
 
 func TestPageAndReportSayWhichProgramRuns(t *testing.T) {
-	logged := captureLog(t)
+	logged := testutil.CaptureLog(t)
 	m := newTestManager(t)
 	if got := m.DiagnosticFields(); len(got) != 1 || got[0].Name != "AI agents" || got[0].Value != "not checked yet" {
 		t.Errorf("before looking: %+v", got)
@@ -729,7 +702,7 @@ type brokenPage struct{ *page }
 func (p brokenPage) Send([]byte) error { return errors.New("broken pipe") }
 
 func TestConnectionThatFailsToSendIsEnded(t *testing.T) {
-	logged := captureLog(t)
+	logged := testutil.CaptureLog(t)
 	m, first := started(t)
 	broken := brokenPage{&page{t: t, incoming: make(chan []byte, 16)}}
 	served := make(chan struct{})
@@ -780,7 +753,7 @@ func TestTerminalErrorsAreLoggedUnlessItIsClosing(t *testing.T) {
 		{"closing", errors.New("broken"), true, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			logged := captureLog(t)
+			logged := testutil.CaptureLog(t)
 			s := &session{
 				name: "Test", pty: brokenPty{err: test.err}, closing: test.closing,
 				exited: make(chan struct{}), inputDone: make(chan struct{}), outputDone: make(chan struct{}),

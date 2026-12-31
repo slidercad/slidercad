@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity';
 import type { AccentColors, AccentRole } from './accentColors';
 import { applyAccentColors } from './accentColorsDom';
 import { updatableSkillTargetIds } from './agentSkills';
@@ -28,6 +29,8 @@ import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { DynamicEvaluation } from './dynamicEvaluation.svelte';
 import { RequestSequence } from './requestSequence';
+// The two import each other, which works because neither uses the other while it loads.
+import { sourceControl } from './sourceControlState.svelte';
 import { DEFAULT_THEME, normalizeTheme } from './themes';
 import { errorMessage } from './errors';
 import type { PaneId } from './layout';
@@ -636,7 +639,17 @@ export class StudioState {
 		resetCamera: boolean;
 	} | null = null;
 	/** Unsaved values by model, for when one opens again. */
-	private paramMemory = new Map<string, ParamSnapshot>();
+	private paramMemory = new SvelteMap<string, ParamSnapshot>();
+	/** The models whose values are changed and not saved in a preset. */
+	unsavedModelIds = $derived.by<ReadonlySet<string>>(() => {
+		const ids = new Set(this.paramMemory.keys());
+		// What is remembered of the open model is from when it opened.
+		if (this.activeModelId && this.activeModelReady) {
+			if (this.paramsModified) ids.add(this.activeModelId);
+			else ids.delete(this.activeModelId);
+		}
+		return ids;
+	});
 	private nullableGroupMemory = new Map<string, ParamsRecord>();
 	/** Undo and redo for the active model's parameters; cleared when another model opens. */
 	private history = new ParamHistory();
@@ -1384,6 +1397,7 @@ export class StudioState {
 		if (!this.hasLibraries) {
 			this.clearModelList();
 			this.modelsError = '';
+			this.refreshSourceControl();
 			return;
 		}
 		this.modelsLoading = true;
@@ -1422,7 +1436,13 @@ export class StudioState {
 			this.modelsError = errorMessage(err);
 		} finally {
 			this.modelsLoading = false;
+			this.refreshSourceControl();
 		}
+	}
+
+	/** Every change on disk or to the libraries lists the models again, and so may change what git says. */
+	private refreshSourceControl(): void {
+		if (this.hasDesktop) sourceControl.refreshSoon();
 	}
 
 	private clearModelList(): void {

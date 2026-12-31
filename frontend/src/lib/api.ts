@@ -29,6 +29,11 @@ import type {
 	ExportRequest,
 	ExportResult,
 	FolderContents,
+	GitActionResponse,
+	GitCommitRequest,
+	GitDiffResponse,
+	GitLibraryStatus,
+	GitOverviewResponse,
 	InitContextRequest,
 	InstallEnvRequest,
 	InstallLibraryRequest,
@@ -439,6 +444,42 @@ export function renameModel(modelId: string, payload: RenameModelRequest): Promi
 
 export function setModelTags(modelId: string, tags: string[], scope?: 'library' | 'user'): Promise<ModelTagsResponse> {
 	return request('PUT', modelUrl(modelId, '/tags'), { tags, scope } satisfies ModelTagsRequest);
+}
+
+/** The libraries that are in a git repository, without their commits. Desktop only, as is all that runs git. */
+export function getGitOverview(): Promise<GitOverviewResponse> {
+	return get('/api/git/status');
+}
+
+export function getLibraryGitStatus(libraryId: string): Promise<GitLibraryStatus> {
+	return get(libraryUrl(libraryId, '/git/status'));
+}
+
+/** How a changed file differs from the last commit. `relPath` is relative to the library. */
+export function getLibraryGitDiff(libraryId: string, relPath: string): Promise<GitDiffResponse> {
+	return get(libraryUrl(libraryId, `/git/diff?path=${encodeURIComponent(relPath)}`));
+}
+
+export function commitLibraryGit(libraryId: string, req: GitCommitRequest): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/commit'), req);
+}
+
+export function fetchLibraryGit(libraryId: string): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/fetch'));
+}
+
+/** Moves the branch forward to its upstream. Git refuses when that would need a merge. */
+export function pullLibraryGit(libraryId: string): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/pull'));
+}
+
+export function pushLibraryGit(libraryId: string): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/push'));
+}
+
+/** Pulls and then pushes. The `stage` of an error is the half that failed. */
+export function syncLibraryGit(libraryId: string): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/sync'));
 }
 
 interface SSEHandlers {

@@ -9,12 +9,12 @@ describe('pane shortcuts', () => {
 		vi.resetModules();
 	});
 
-	it('include the panes with a terminal in the desktop app', async () => {
+	it('include the panes only the desktop app has', async () => {
 		vi.stubGlobal('chrome', { webview: { postMessage: () => {} } });
 		vi.resetModules();
 		const desktop = await import('./paneHints');
 		const paneFor = (code: string) => desktop.paneForKey(new KeyboardEvent('keydown', { code, ctrlKey: true }));
-		expect([paneFor('Digit4'), paneFor('Digit5')]).toEqual(['agent', 'terminal']);
+		expect([paneFor('Digit4'), paneFor('Digit5'), paneFor('Digit6')]).toEqual(['agent', 'terminal', 'git']);
 		expect(desktop.withPaneShortcut('Show Terminal', 'terminal', { hasDesktop: true, os: 'darwin' })).toBe(
 			'Show Terminal (⌘5)',
 		);
@@ -25,6 +25,7 @@ describe('pane shortcuts', () => {
 		expect(press('Digit3', { metaKey: true })).toBe('readme');
 		expect(press('Digit4', { ctrlKey: true })).toBeUndefined();
 		expect(press('Digit5', { ctrlKey: true })).toBeUndefined();
+		expect(press('Digit6', { ctrlKey: true })).toBeUndefined();
 		expect(press('Digit1', {})).toBeUndefined();
 		expect(press('Digit1', { ctrlKey: true, shiftKey: true })).toBeUndefined();
 		expect(press('Digit0', { ctrlKey: true })).toBeUndefined();

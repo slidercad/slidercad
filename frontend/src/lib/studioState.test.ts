@@ -59,6 +59,20 @@ describe('StudioState', () => {
 		state?.destroy();
 	});
 
+	it('knows which models have unsaved values, open or not', async () => {
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: {} });
+		mockApi.getModel.mockImplementation(async (id: string) => makeDetail(makeModel(id), 50));
+		await state.selectModel('lib/box');
+		expect([...state.unsavedModelIds]).toEqual([]);
+		state.updateParam('width', 60, 'immediate');
+		expect([...state.unsavedModelIds]).toEqual(['lib/box']);
+		await state.selectModel('lib/cup');
+		expect([...state.unsavedModelIds]).toEqual(['lib/box']);
+		await state.selectModel('lib/box');
+		state.updateParam('width', 50, 'immediate');
+		expect([...state.unsavedModelIds]).toEqual([]);
+	});
+
 	it('queues pendingRender when viewport attaches after initial render completes', async () => {
 		const box = makeModel('lib/box');
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));

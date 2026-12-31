@@ -228,3 +228,19 @@ func TestLibraryStatusDescribesGitCheckouts(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 }
+
+func TestLibraryStatusInsideALargerRepository(t *testing.T) {
+	srv, _, root := newLibraryTestServer(t, &stubDialogs{}, true)
+	mkdir(t, filepath.Join(filepath.Dir(root), ".git"))
+	writeTestFile(t, filepath.Join(filepath.Dir(root), ".git", "HEAD"), "ref: refs/heads/main\n")
+	if st := libraryStatusOf(t, srv, ""); st.IsGitRepo || !st.Updatable {
+		t.Fatalf("a downloaded library: %+v", st)
+	}
+	changeConfig(t, srv, func(c *config.Config) {
+		c.Libraries[0].Origin = config.LibraryOrigin{}
+		c.Libraries[0].ReadOnly = false
+	})
+	if st := libraryStatusOf(t, srv, ""); !st.IsGitRepo || st.Updatable || st.Adoptable || st.GitBranch != "main" {
+		t.Fatalf("the user's own library: %+v", st)
+	}
+}
