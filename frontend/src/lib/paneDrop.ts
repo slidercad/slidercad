@@ -56,8 +56,9 @@ export interface Dock {
 /** How near its side a column takes a new one beside it, and how tall the header of a slot is. In px. */
 const COLUMN_EDGE = 32;
 const SLOT_HEADER = 40;
-/** How much of a slot under its header splits it, at the top and at the bottom. */
-const SPLIT_SHARE = 0.3;
+/** How much of a slot splits it, at the top and at the bottom, and the most that is in px, to stay near the edge. */
+const SPLIT_SHARE = 0.2;
+const SPLIT_LIMIT = 80;
 /** How thick the bar is that lights up where panes would go in beside others. In px. */
 const INSERTION_BAR = 6;
 /** The gap between two tabs, as in --nav-pane-tabs-gap. In px. */
@@ -278,8 +279,10 @@ function dropInSlot(moved: PaneId[], y: number, { panes, area }: PlacedSlot): De
 	const others = panes.filter((pane) => !moved.includes(pane));
 	if (others.length === 0) return null;
 	const pane = others[others.length - 1];
-	const underHeader = (y - area.top - SLOT_HEADER) / (area.height - SLOT_HEADER);
-	if (underHeader < SPLIT_SHARE) return { place: 'above', pane };
-	if (underHeader > 1 - SPLIT_SHARE) return { place: 'below', pane };
+	const edge = Math.min(SPLIT_LIMIT, area.height * SPLIT_SHARE);
+	// A header with tabs is not part of the top.
+	const top = area.top + (panes.length > 1 ? SLOT_HEADER : 0);
+	if (y < top + edge) return { place: 'above', pane };
+	if (y > area.top + area.height - edge) return { place: 'below', pane };
 	return others.length < panes.length ? null : { place: 'tab', pane };
 }

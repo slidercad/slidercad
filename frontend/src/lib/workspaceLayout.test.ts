@@ -262,7 +262,7 @@ describe('a drag', () => {
 	it('leaves every pane where it is until it ends, and lights up where the dragged one would go', () => {
 		const before = shown();
 		for (const [x, y, landing] of [
-			[100, 100, { left: 0, top: 0, width: 280, height: 6 }],
+			[100, 60, { left: 0, top: 0, width: 280, height: 6 }],
 			[100, 450, { left: 0, top: 0, width: 280, height: 901 }],
 			[100, 850, { left: 0, top: 895, width: 280, height: 6 }],
 			[5, 450, { left: 0, top: 0, width: 6, height: 901 }],

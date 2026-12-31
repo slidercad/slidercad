@@ -56,7 +56,7 @@ describe('PaneDragPreview', () => {
 		dragTo(100, 850);
 		const element = dropArea();
 		for (const [x, y, landing] of [
-			[100, 100, [0, 0, 280, 6]],
+			[100, 60, [0, 0, 280, 6]],
 			[100, 450, [0, 0, 280, 901]],
 			[300, 450, [281, 0, 6, 901]],
 			[-10, 450, [-36, 0, 36, 901]],
@@ -70,7 +70,7 @@ describe('PaneDragPreview', () => {
 	it('lights up a bar where panes go in beside others, and all of what takes them otherwise', () => {
 		const isBar = () => dropArea()!.classList.contains('pane-drop-area--bar');
 		for (const [x, y, expected] of [
-			[100, 100, true],
+			[100, 60, true],
 			[100, 450, false],
 			[300, 450, true],
 			[-10, 450, false],
@@ -94,7 +94,7 @@ describe('PaneDragPreview', () => {
 
 	it('says at the pointer what a drop would do', () => {
 		for (const [x, y, outcome] of [
-			[100, 100, 'README · Above Explorer'],
+			[100, 60, 'README · Above Explorer'],
 			[100, 450, 'README · Tab with Explorer'],
 			[100, 850, 'README · Below Explorer'],
 			[300, 450, 'README · New column'],
@@ -123,7 +123,7 @@ describe('PaneDragPreview', () => {
 		expect(dropArea()).toBe(element);
 		expect(isFaded()).toBe(true);
 		expect(place()).toEqual([0, 895, 280, 6]);
-		dragTo(100, 100);
+		dragTo(100, 60);
 		expect(dropArea()).toBe(element);
 		expect(isFaded()).toBe(false);
 	});

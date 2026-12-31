@@ -70,7 +70,7 @@ describe('dropAt', () => {
 		// All of the Explorer or an edge of it, as it is now, though its column then gets wider for the parameters.
 		const whole = { left: 0, top: 0, width: 280, height: 900 };
 		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
-		expect(drop('params', 100, 100)).toEqual({
+		expect(drop('params', 100, 60)).toEqual({
 			to: { place: 'above', pane: 'explorer' },
 			area: { ...whole, height: 6 },
 		});
@@ -78,6 +78,21 @@ describe('dropAt', () => {
 			to: { place: 'below', pane: 'explorer' },
 			area: { ...whole, top: 894, height: 6 },
 		});
+	});
+
+	it('splits a slot only near its top and bottom, by a share of a low one, and under a header with tabs', () => {
+		const ends = (pane: PaneId, x: number, from: Arrangement, top: number, bottom: number) => {
+			const places = [top - 1, top + 1, bottom - 1, bottom + 1].map((y) => drop(pane, x, y, from)?.to.place);
+			expect(places, `${top} to ${bottom}`).toEqual(['above', 'tab', 'tab', 'below']);
+		};
+		ends('params', 100, TABBED_ARRANGEMENT, 80, 820);
+		ends('explorer', 1400, TABBED_ARRANGEMENT, 40 + 80, 820);
+		// The Explorer from 0 to 200, over the AI Agent.
+		const slots = [
+			{ height: 200, panes: ['explorer' as const] },
+			{ height: 699, panes: ['agent' as const] },
+		];
+		ends('params', 100, { ...TABBED_ARRANGEMENT, left: [{ width: 280, slots }] }, 40, 160);
 	});
 
 	it('changes from below to a tab to above on the way up a slot with only a title, and not back', () => {
@@ -124,13 +139,13 @@ describe('dropAt', () => {
 		const stacked = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
 		const column = { left: 1280, width: 320 };
 		// The slots are from 0 to 449 and from 450 to 900.
-		for (const y of [-10, 20, 41, 160]) {
+		for (const y of [-10, 20, 79]) {
 			expect(drop('readme', 1440, y, stacked)).toEqual({
 				to: { place: 'above', pane: 'params' },
 				area: { ...column, top: 0, height: 6 },
 			});
 		}
-		for (const y of [780, 899]) {
+		for (const y of [821, 899]) {
 			expect(drop('params', 1440, y, stacked)).toEqual({
 				to: { place: 'below', pane: 'readme' },
 				area: { ...column, top: 894, height: 6 },
@@ -174,7 +189,7 @@ describe('dropAt', () => {
 			[1285, 450],
 			[1595, 450],
 			[1400, 20],
-			[1400, 100],
+			[1400, 60],
 			[1400, 450],
 			[1400, 880],
 		]) {

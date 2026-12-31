@@ -73,7 +73,7 @@ test('panes stay where they are during a drag, which lights up where the dragged
 	const before = await boxes();
 	const [explorer, parameters] = before;
 
-	await hold(page, title, app.parameters, 0.5, 0.9);
+	await hold(page, title, app.parameters, 0.5, 0.95);
 	await expect(dropArea).toBeVisible();
 	expect(await boxOf(dropArea)).toEqual(barAlong(parameters, 'bottom'));
 	await expect(page.getByText('Explorer · Below Parameters')).toBeVisible();
@@ -90,7 +90,7 @@ test('panes stay where they are during a drag, which lights up where the dragged
 	await expect(app.explorer).toHaveCSS('opacity', '1');
 	expect(await boxes()).toEqual(before);
 
-	await drag(page, title, app.parameters, 0.5, 0.9);
+	await drag(page, title, app.parameters, 0.5, 0.95);
 	await expect.poll(async () => (await boxOf(app.explorer)).x).toBe(parameters.x);
 	const above = await boxOf(app.parameters);
 	expect((await boxOf(app.explorer)).y).toBe(above.y + above.height + 1);
@@ -113,8 +113,8 @@ for (const section_style of ['full-width', 'cards']) {
 			const [upper, lower] = before;
 			expect(upper.y).toBeLessThan(lower.y);
 
-			// The one below to the top of the other, just under its header.
-			await hold(page, parametersTitle, app.explorer, 0.5, 0.2);
+			// The one below to the top of the other.
+			await hold(page, parametersTitle, app.explorer, 0.5, 0.1);
 			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(barAlong(upper, 'top'));
 			expect(await boxes()).toEqual(before);
 			await page.mouse.up();
@@ -182,7 +182,7 @@ test('a collapsed pane leaves its room to the others, and comes back where it wa
 	await expect.poll(() => boxOf(app.explorer)).toEqual(explorer);
 
 	// In a stack the room goes to the pane that is left.
-	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.2);
+	await drag(page, app.explorer.getByText('Explorer', { exact: true }), app.parameters, 0.5, 0.05);
 	const [above, below] = [await boxOf(app.explorer), await boxOf(app.parameters)];
 	expect(above.y).toBeLessThan(below.y);
 	await app.explorer.getByRole('button', { name: 'Hide Section' }).click();
