@@ -1,4 +1,4 @@
-"""Evaluate the functions a model gives `min`, `max`, `when` and `compatible`.
+"""Evaluate the functions a model gives `min`, `max`, `when`, `compatible`, `preset` and `callout`.
 
 SliderCAD asks on every value change, apart from any build, so this only runs the model's own
 functions on the values it was sent: no geometry, and nothing it returns is written back to a
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad._typing import safe_get_type_hints, unwrap_optional
+from slidercad.callout import normalize_callout
 from slidercad.params import build_instance, is_spec
 
 from . import schema
@@ -92,11 +93,25 @@ class BadPreset(Exception):
     """A `preset` function returned something that is not one of the spec's preset keys."""
 
 
+class BadCallout(Exception):
+    """A `callout` function returned something that is not a callout."""
+
+
 def _number(value: Any) -> float | int:
     """`value` if it is a finite real number, else NotANumber."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise NotANumber(value)
     return value
+
+
+def _callout(value: Any) -> dict[str, str] | None:
+    """`value` as the schema gives a fixed callout, None when there is nothing to show, else BadCallout."""
+    try:
+        callout = normalize_callout(value)
+    except (TypeError, ValueError) as exc:
+        # The keyword is named wherever the error is shown.
+        raise BadCallout(str(exc).removeprefix("callout= ")) from exc
+    return {"severity": callout[0], "text": callout[1]} if callout else None
 
 
 def _fit_reason(verdict: Any) -> str | None:
@@ -112,7 +127,7 @@ def _fit_reason(verdict: Any) -> str | None:
 
 def _error_text(exc: Exception) -> str:
     """The one-line form of a failure shown to the user."""
-    if isinstance(exc, (NotANumber, BadPreset)):
+    if isinstance(exc, (NotANumber, BadPreset, BadCallout)):
         return str(exc)
     return f"{type(exc).__name__}: {exc}"
 
@@ -150,6 +165,9 @@ def evaluate(
                 record(entry, bool(entry.function(scope)))
             elif entry.keyword == "preset":
                 record(entry, _auto_preset(entry, scope, spec_presets.get(entry.path)))
+            elif entry.keyword == "callout":
+                if (callout := _callout(entry.function(scope))) is not None:
+                    record(entry, callout)
             else:
                 _evaluate_compatible(entry, scope, spec_presets.get(entry.path), record)
         except Exception as exc:

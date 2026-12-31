@@ -67,12 +67,12 @@
 		return e.key === back ? 'back' : e.key === forward ? 'forward' : null;
 	}
 
-	// The layout follows a drag, and the panes slide into it. Letting go changes nothing more.
+	// The panes stay where they are during a drag, and slide to their new places once it ends.
 	let dragged = workspaceLayout.drag;
 	$effect.pre(() => {
 		const { drag } = workspaceLayout;
-		if (workspaceEl && drag !== dragged) {
-			void tick().then(noteBeforeSlide(workspaceEl, (drag ?? dragged)?.panes ?? []));
+		if (workspaceEl && dragged && !drag) {
+			void tick().then(noteBeforeSlide(workspaceEl, dragged.panes));
 		}
 		dragged = drag;
 	});

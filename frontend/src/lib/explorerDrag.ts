@@ -125,9 +125,8 @@ export function startExplorerDrag(
 	};
 
 	startDrag(press, {
+		capture: list,
 		onStart: () => {
-			// The pointer keeps its grabbing shape wherever it goes.
-			list?.setPointerCapture(press.pointerId);
 			explorer.drag = { item, key };
 		},
 		onMove: ({ clientX: x, clientY: y }) => {

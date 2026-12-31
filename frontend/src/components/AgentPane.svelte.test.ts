@@ -316,11 +316,11 @@ describe('AgentPane', () => {
 		receive({ recent: ['claude'] });
 		sent.length = 0;
 
-		expect(workspaceLayout.isOpen('agent')).toBe(false);
+		expect(workspaceLayout.isOnScreen('agent')).toBe(false);
 		workspaceLayout.width = 1920;
 		await tick();
 		await tick();
-		expect(workspaceLayout.isOpen('agent')).toBe(true);
+		expect(workspaceLayout.isOnScreen('agent')).toBe(true);
 		expect(sent).toEqual([]);
 	});
 
@@ -329,12 +329,12 @@ describe('AgentPane', () => {
 		receive({ recent: ['claude'] });
 		const comesUp = async (how: () => void) => {
 			flushSync();
-			expect(workspaceLayout.isOpen('agent')).toBe(false);
+			expect(workspaceLayout.isOnScreen('agent')).toBe(false);
 			sent.length = 0;
 			how();
 			flushSync();
 			await new Promise((resolve) => setTimeout(resolve)); // a start would have been sent by now
-			expect(workspaceLayout.isOpen('agent')).toBe(true);
+			expect(workspaceLayout.isOnScreen('agent')).toBe(true);
 			expect(sent).toEqual([]);
 		};
 		const [explorer] = sideBySide().left;

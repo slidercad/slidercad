@@ -45,6 +45,10 @@ function loadDockOrder(): PaneId[] {
 interface PaneDrag {
 	panes: PaneId[];
 	drop: Drop | null;
+	/** Whether it began on an icon in the dock. */
+	fromDock?: boolean;
+	/** Whether it is a whole group of icons, which only moves within the dock. */
+	groupOnly?: boolean;
 }
 
 /** The workspace's panes and their sizes. Kept per machine in localStorage, not in settings. */
@@ -62,24 +66,24 @@ class WorkspaceLayout {
 	/** Where the pointer is in the workspace during a drag. */
 	pointer = $state.raw({ x: 0, y: 0 });
 
-	/** What to show: the panes as the user has them, or during a drag as letting go now would leave them. */
-	private view = $derived.by(() => {
-		const { panes: moved = [], drop } = this.drag ?? {};
-		if (!drop || !('arrangement' in drop)) return { arrangement: this.arrangement, shown: this.shown };
-		const { arrangement, area } = drop;
-		return { arrangement, shown: area ? inFront(this.shown, moved) : this.shown };
+	/** The panes as a drag that only puts the tabs of a slot in another order would leave them. */
+	private reordered = $derived.by(() => {
+		const drop = this.drag?.drop;
+		return drop?.to.place === 'tab' && 'arrangement' in drop && !drop.area ? drop.arrangement : null;
 	});
+	/** What to show: the panes as the user has them. During a drag only tabs change their order within a slot. */
+	private view = $derived(this.reordered ?? this.arrangement);
 	/** That, as the window has room for it. */
-	private screen = $derived(arrangementOnScreen(this.view.arrangement, this.width));
+	private screen = $derived(arrangementOnScreen(this.view, this.width));
 	grid = $derived(workspaceGrid(this.screen, this.height));
 
 	/** The panes that share a slot with this one, itself included: more than one makes them tabs. */
 	tabsWith(pane: PaneId): PaneId[] {
-		return slotOf(this.isCollapsed(pane) ? this.view.arrangement : this.screen, pane).panes;
+		return slotOf(this.isCollapsed(pane) ? this.view : this.screen, pane).panes;
 	}
 
 	sideOf(pane: PaneId): Side {
-		return sideOf(this.view.arrangement, pane);
+		return sideOf(this.view, pane);
 	}
 
 	/**
@@ -89,15 +93,15 @@ class WorkspaceLayout {
 	placementOf(pane: PaneId): Placement {
 		const onScreen = this.grid.panes[pane];
 		if (onScreen) return onScreen;
-		const column = columnOf(this.view.arrangement, pane);
-		const slot = column.slots.indexOf(slotOf(this.view.arrangement, pane));
+		const column = columnOf(this.view, pane);
+		const slot = column.slots.indexOf(slotOf(this.view, pane));
 		return { ...this.grid.viewport, width: column.width, height: slotHeights(column, this.height)[slot] };
 	}
 
 	/** The pane shown in the slot this one is in, when that is not collapsed. */
 	frontOf(pane: PaneId): PaneId {
 		const tabs = this.tabsWith(pane);
-		return this.view.shown.find((other) => tabs.includes(other)) ?? pane;
+		return this.shown.find((other) => tabs.includes(other)) ?? pane;
 	}
 
 	/** Whether a pane is on screen, rather than collapsed or behind another in its slot. */
@@ -105,11 +109,20 @@ class WorkspaceLayout {
 		return !this.isCollapsed(pane) && this.frontOf(pane) === pane;
 	}
 
-	/** The same, but only by where the user has put it: not while a drag shows it somewhere for now. */
-	isOpen(pane: PaneId): boolean {
-		if (isCollapsed(this.arrangement, pane)) return false;
-		const tabs = slotOf(arrangementOnScreen(this.arrangement, this.width), pane).panes;
-		return this.shown.find((other) => tabs.includes(other)) === pane;
+	/** Whether a drag puts the tabs of a slot in another order, which shows at once. */
+	get isTabReorder(): boolean {
+		return this.reordered !== null;
+	}
+
+	/** Whether a pane is being dragged, unless that only moves its icon in the dock. */
+	isDraggingPane(pane: PaneId): boolean {
+		if (!this.drag?.panes.includes(pane) || this.drag.groupOnly) return false;
+		return !(this.drag.fromDock && this.pointer.x < 0);
+	}
+
+	/** Whether all the panes that share a slot with this one are being dragged, itself included. */
+	isDraggingSlot(pane: PaneId): boolean {
+		return this.tabsWith(pane).every((tab) => this.isDraggingPane(tab));
 	}
 
 	/** Brings a pane to the front of its slot. What is collapsed stays so. */
@@ -131,7 +144,7 @@ class WorkspaceLayout {
 	}
 
 	isCollapsed(pane: PaneId): boolean {
-		return isCollapsed(this.view.arrangement, pane);
+		return isCollapsed(this.view, pane);
 	}
 
 	/**
@@ -140,19 +153,17 @@ class WorkspaceLayout {
 	 * narrow window.
 	 */
 	dockGroupOf(pane: PaneId): PaneId[] {
-		const collapsed = this.view.arrangement.collapsedGroups?.find(
-			(group) => group.length > 1 && group.includes(pane),
-		);
+		const collapsed = this.view.collapsedGroups?.find((group) => group.length > 1 && group.includes(pane));
 		if (collapsed) return collapsed;
 		const inMultiCollapsed = (other: PaneId) =>
-			this.view.arrangement.collapsedGroups?.some((group) => group.length > 1 && group.includes(other)) ?? false;
-		const baseSlot = slotOf(this.view.arrangement, pane).panes;
+			this.view.collapsedGroups?.some((group) => group.length > 1 && group.includes(other)) ?? false;
+		const baseSlot = slotOf(this.view, pane).panes;
 		const screenSlot = baseSlot.flatMap((member) =>
 			this.isCollapsed(member) ? [] : slotOf(this.screen, member).panes,
 		);
 		const members = new Set<PaneId>([...baseSlot, ...screenSlot]);
 		for (const member of [...members]) {
-			for (const peer of slotOf(this.view.arrangement, member).panes) members.add(peer);
+			for (const peer of slotOf(this.view, member).panes) members.add(peer);
 		}
 		return [...members].filter((other) => !inMultiCollapsed(other));
 	}
@@ -209,22 +220,30 @@ class WorkspaceLayout {
 		if (!reorders) this.shown = inFront(this.shown, moved);
 	}
 
-	/** The dock icons partitioned into contiguous groups, keeping each group's members in their dock order. */
-	private groupedDockOrder = $derived.by(() => {
+	/** Partitions `order` into contiguous dock groups, keeping each group's members in their order there. */
+	private partitionDock(order: PaneId[]): PaneId[][] {
 		const groups: PaneId[][] = [];
 		const placed = new Set<PaneId>();
-		for (const pane of this.dockOrder) {
+		for (const pane of order) {
 			if (placed.has(pane)) continue;
 			const members = this.dockGroupOf(pane);
-			const group = this.dockOrder.filter((other) => members.includes(other) && !placed.has(other));
+			const group = order.filter((other) => members.includes(other) && !placed.has(other));
 			for (const member of group) placed.add(member);
 			groups.push(group);
 		}
 		return groups;
-	});
+	}
+
+	/** The dock icons partitioned into contiguous groups, keeping each group's members in their dock order. */
+	private groupedDockOrder = $derived(this.partitionDock(this.dockOrder));
+
+	/** The dock's contiguous icon groups in visual order, including any live drag reorder. */
+	dockIconGroups = $derived(
+		this.drag?.drop?.to.place === 'icon' ? this.partitionDock(this.drag.drop.to.order) : this.groupedDockOrder,
+	);
 
 	/** The icons in the dock from the top, with grouped panes kept together and any dragged icon where it would go. */
-	dockIcons = $derived(this.drag?.drop?.to.place === 'icon' ? this.drag.drop.to.order : this.groupedDockOrder.flat());
+	dockIcons = $derived(this.dockIconGroups.flat());
 
 	/** The dock's contiguous icon groups, in their current visual order. */
 	dockGroups(): PaneId[][] {
@@ -235,8 +254,10 @@ class WorkspaceLayout {
 	dragTo(panes: PaneId[], x: number, y: number, tabs: TabArea[], dock: Dock): void {
 		this.pointer = { x, y };
 		const drop = dropAt(this.arrangement, panes, x, y, this, tabs, dock);
-		// The panes are laid out anew only when that would change something.
-		if (!this.drag || JSON.stringify(drop?.to) !== JSON.stringify(this.drag.drop?.to)) this.drag = { panes, drop };
+		// What a drop does is replaced only when that changes, and the pointer at every move.
+		if (!this.drag || JSON.stringify(drop?.to) !== JSON.stringify(this.drag.drop?.to)) {
+			this.drag = { panes, drop, fromDock: dock.isSource, groupOnly: dock.groupOnly };
+		}
 	}
 
 	/** Lets go of the dragged panes, or with `cancel` puts them back. */

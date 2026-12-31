@@ -55,6 +55,9 @@ _PINS = {
 }
 
 
+_EXCEEDED = "set limits exceeded and the model may not work as expected"
+
+
 def _library(tmp_path: Path, presets: dict[str, Any], source: str = _PEG, **more: Any) -> Path:
     lib = tmp_path / "lib"
     lib.mkdir()
@@ -78,7 +81,7 @@ def _found(checks: list[dict[str, Any]], *severities: str) -> list[tuple[str, st
 
 
 @pytest.mark.parametrize("no_build", [True, False])
-def test_values_that_no_control_reaches_are_warned_about(tmp_path: Path, cad_available: None, no_build: bool) -> None:
+def test_values_past_a_limit_or_ruled_out_are_warned_about(tmp_path: Path, cad_available: None, no_build: bool) -> None:
     model = _library(
         tmp_path,
         {
@@ -100,9 +103,56 @@ def test_values_that_no_control_reaches_are_warned_about(tmp_path: Path, cad_ava
         ("incompatible-spec-preset", "thick", "pin"),
     ]
     messages = {c["key"]: c["message"] for c in checks if c["severity"] == "warning"}
-    assert messages["deep"] == "[deep] depth = 30.0 is past its max of 20.0, which no slider reaches"
+    assert messages["deep"] == f"[deep] depth = 30.0 is above its set max of 20.0 — {_EXCEEDED}"
     assert messages["thick"] == "[thick] pin is on 'fat', which its compatible= rules out: too thick"
     assert [c["message"] for c in checks if c["code"] == "dynamic"] == ["dynamic limits evaluated (6 case(s))"]
+
+
+@pytest.mark.parametrize(
+    ("options", "sizes"),
+    [
+        ({}, {"base": (2.0, 80.0), "swapped": (70.0, 1.0)}),
+        ({"settings": ["width=99.5", "height=0.5"]}, {"base": (99.5, 0.5)}),
+    ],
+)
+def test_static_limits_are_soft(
+    tmp_path: Path, cad_available: None, options: dict[str, Any], sizes: dict[str, tuple[float, float]]
+) -> None:
+    source = (
+        _SHAPE
+        + """
+@dataclass
+class BoxParams:
+    width: float = param(2.0, min=5.0, max=50.0)
+    height: float = param(80.0, min=5.0, max=50.0)
+
+def create(p: BoxParams):
+    return Shape(p.width, p.height)
+"""
+    )
+    doc = {"base": {"label": "Standard"}, "presets": {"swapped": _preset(width=70.0, height=1.0)}}
+    code, report = check.run_check([_write_model(tmp_path, "box", source, doc)], **options)
+    checks = report["files"][0]["checks"]
+
+    assert (code, _found(checks, "error")) == (0, [])
+    warned = [
+        (c["code"], c["key"], c["path"], c["message"].partition("] ")[2]) for c in checks if c["severity"] == "warning"
+    ]
+
+    def warning(key: str, path: str, value: float) -> tuple[str, str, str, str]:
+        limit = "below its set min of 5.0" if value < 5 else "above its set max of 50.0"
+        return "past-limit", key, path, f"{path} = {value} is {limit} — {_EXCEEDED}"
+
+    assert warned == [
+        warning(key, path, value)
+        for key, size in sizes.items()
+        for path, value in zip(("width", "height"), size, strict=True)
+    ]
+    # The size built is made of the values `create` was given.
+    built = {c["key"]: c["message"] for c in checks if c["code"] == "build"}
+    assert built.keys() == sizes.keys()
+    for key, (width, height) in sizes.items():
+        assert f"{width} x {height} x 10.0 mm" in built[key]
 
 
 def test_a_preset_that_does_not_build_still_says_it_is_past_a_limit(tmp_path: Path, cad_available: None) -> None:
@@ -269,7 +319,7 @@ def test_quiet_shows_only_what_needs_attention(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].endswith("peg/peg.py [model]")
     assert lines[1:] == [
-        "  warn  [wide] width = 60.0 is past its max of 50.0, which no slider reaches",
+        f"  warn  [wide] width = 60.0 is above its set max of 50.0 — {_EXCEEDED}",
         "",
         "PASS: 2/2 file(s) passed, 0 error(s), 1 warning(s)",
     ]

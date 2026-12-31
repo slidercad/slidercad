@@ -182,6 +182,32 @@ html body input[type='radio'] {
 	user-select: none;
 	-webkit-user-select: none;
 	background-color: transparent !important;
+	font-family: var(--viewer-font-family);
+	accent-color: var(--viewer-accent-color);
+}
+
+#cad-viewer-root * {
+	font-family: inherit;
+}
+
+/* The viewer's own palette. With both the ID and the attribute, this beats its [data-theme] rules, which
+   load later. Its axis colours stay, as they match the axes it draws in the model. */
+#cad-viewer-root[data-theme] {
+	--tcv-theme-blue: var(--viewer-accent-color);
+	--tcv-font-color: var(--viewer-color);
+	--tcv-bg-color: var(--viewer-menu-bg);
+	--tcv-bg-overlay-color: var(--viewer-panel-hover-bg);
+	--tcv-bg-overlay-rest-color: var(--viewer-panel-bg);
+	--tcv-bg-highlight-color: var(--viewer-item-hover-bg);
+	--tcv-bg-pressed-color: var(--viewer-item-active-bg);
+	--tcv-bg-pressed-border-color: var(--viewer-line-color);
+	--tcv-bg-tooltip-color: var(--viewer-tooltip-bg);
+	--tcv-shadow: var(--viewer-shadow-color);
+	--tcv-menu-shadow: var(--viewer-shadow-color);
+	--tcv-scrollbar-thumb: var(--viewer-scrollbar-color);
+	--tcv-scrollbar-hover: var(--viewer-scrollbar-hover-color);
+	--tcv-scrollbar-active: var(--viewer-scrollbar-hover-color);
+	--tcv-dropdown-bg: var(--viewer-menu-bg);
 }
 
 /* Let the parent pane's active daisyUI theme background (bg-base-100) show seamlessly
@@ -209,10 +235,8 @@ html body input[type='radio'] {
 	:is(
 		.tcv_separator,
 		.tcv_round,
-		.tcv_tab-left,
-		.tcv_tab-right,
-		.tcv_tab-unselected,
 		.tcv_vertex_cell,
+		[class*='tcv_mat_editor_'],
 		[class*='tcv_measure_'],
 		[class*='tcv_props_']
 	) {
@@ -236,10 +260,15 @@ html body input[type='radio'] {
 }
 
 #cad-viewer-root [data-tooltip]:before {
-	padding: 3px 6px;
-	border-radius: 4px;
-	line-height: 1.25;
-	box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+	padding: var(--viewer-tooltip-pad);
+	border-color: var(--viewer-tooltip-border-color);
+	border-radius: var(--viewer-tooltip-radius);
+	background-color: var(--viewer-tooltip-bg);
+	color: var(--viewer-color);
+	font-family: inherit;
+	font-size: var(--viewer-tooltip-font-size);
+	line-height: var(--viewer-tooltip-line-height);
+	box-shadow: var(--viewer-tooltip-shadow);
 }
 
 #cad-viewer-root .tcv_cad_toolbar > :last-child[data-tooltip]:before,
@@ -254,10 +283,6 @@ html body input[type='radio'] {
 
 #cad-viewer-root .tcv_cad_view_glass {
 	left: 0 !important;
-}
-
-#cad-viewer-root .tcv_shape_filter {
-	right: 2px !important;
 }
 
 #cad-viewer-root .tcv_cad_tree {
@@ -297,15 +322,193 @@ html body input[type='radio'] {
 	opacity: 1;
 }
 
-/* Hide tiny native number spin arrows in favor of our custom stepper buttons */
-input.no-spinner::-webkit-outer-spin-button,
-input.no-spinner::-webkit-inner-spin-button {
-	-webkit-appearance: none;
-	margin: 0;
+/* The Tools and Info headers: ghost buttons matching the rest of the app. The viewer shows and hides them
+   with an inline display, so none is set here. */
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper) {
+	align-self: flex-start;
+	width: fit-content;
+	margin: var(--viewer-toggle-margin);
+	border: var(--border) solid transparent;
+	border-radius: var(--viewer-toggle-radius);
+	background-color: transparent;
+	padding: var(--viewer-toggle-pad);
+	font-size: var(--viewer-font-size);
+	line-height: var(--viewer-toggle-line-height);
+	opacity: var(--viewer-toggle-opacity);
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
+	transition:
+		background-color var(--viewer-toggle-transition-duration),
+		opacity var(--viewer-toggle-transition-duration);
 }
-input.no-spinner {
-	-moz-appearance: textfield;
-	appearance: textfield;
+
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper):hover {
+	background-color: var(--viewer-toggle-hover-bg);
+	opacity: 1;
+}
+
+#cad-viewer-root :is(.tcv_toggle_tools_wrapper, .tcv_toggle_info_wrapper):active {
+	background-color: var(--viewer-toggle-active-bg);
+	opacity: 1;
+}
+
+#cad-viewer-root :is(.tcv_tools_label, .tcv_info_label) {
+	padding-bottom: 0;
+	font-size: inherit;
+	font-weight: var(--viewer-font-weight);
+	vertical-align: middle;
+}
+
+#cad-viewer-root .tcv_cad_info_wrapper {
+	align-items: flex-start;
+}
+
+/* The panels over the model. The viewer sets the first two to border: none !important. */
+#cad-viewer-root :is(.tcv_cad_tree_glass, .tcv_cad_info_glass, .tcv_mat_editor) {
+	border: var(--border) solid var(--viewer-panel-border-color) !important;
+	border-radius: var(--viewer-panel-radius);
+	background-color: var(--viewer-panel-bg);
+	backdrop-filter: var(--viewer-panel-backdrop-filter);
+	box-shadow: var(--viewer-panel-shadow);
+}
+
+#cad-viewer-root :is(.tcv_cad_tree_glass, .tcv_cad_info_glass, .tcv_mat_editor):hover {
+	background-color: var(--viewer-panel-hover-bg);
+}
+
+#cad-viewer-root .tcv_mat_editor_titlebar {
+	background-color: transparent;
+}
+
+#cad-viewer-root .tcv_mat_editor_changed {
+	color: var(--viewer-changed-color) !important;
+}
+
+/* The tabs in Tools. One weight in every state, so that a label never changes width. */
+#cad-viewer-root .tcv_tabnav {
+	border-bottom: var(--border) solid var(--viewer-line-color);
+}
+
+#cad-viewer-root .tcv_tab {
+	border: none;
+	background-color: transparent;
+	color: var(--viewer-muted-color);
+	font-size: var(--viewer-font-size);
+	font-weight: var(--viewer-font-weight);
+	cursor: pointer;
+}
+
+#cad-viewer-root .tcv_tab:not(.tcv_tab-selected, .tcv_tab-disabled):hover {
+	background-color: var(--viewer-item-hover-bg);
+	color: var(--viewer-color);
+}
+
+#cad-viewer-root .tcv_tab-selected {
+	background-color: var(--viewer-tab-active-bg);
+	box-shadow: inset 0 calc(-1 * var(--viewer-tab-active-indicator-height)) var(--viewer-tab-active-indicator-color);
+	color: var(--viewer-color);
+}
+
+#cad-viewer-root .tcv_tab-disabled {
+	opacity: var(--viewer-tab-disabled-opacity);
+	cursor: default;
+}
+
+#cad-viewer-root .tcv_tab:focus-visible {
+	outline: var(--focus-ring-width) solid var(--focus-ring-color);
+	outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+/* The shape filter ("All") at the top right, a list of the viewer's own rather than a <select> */
+#cad-viewer-root .tcv_shape_filter {
+	right: 2px !important;
+	width: var(--viewer-shape-filter-width);
+	font-size: var(--viewer-font-size);
+}
+
+#cad-viewer-root .tcv_filter_content {
+	border-color: var(--viewer-panel-border-color);
+	border-radius: var(--viewer-toggle-radius);
+	background-color: var(--viewer-panel-bg);
+	backdrop-filter: var(--viewer-panel-backdrop-filter);
+	padding: var(--viewer-toggle-pad);
+	box-shadow: var(--viewer-panel-shadow);
+}
+
+#cad-viewer-root .tcv_filter_content:hover {
+	background-color: var(--viewer-panel-hover-bg);
+}
+
+#cad-viewer-root .tcv_filter_value {
+	padding-left: 0;
+}
+
+/* What drops open: the shape filter's list and the toolbar's grid menu */
+#cad-viewer-root :is(.tcv_filter_dropdown, .tcv_dropdown-content) {
+	border: var(--border) solid var(--viewer-menu-border-color);
+	border-radius: var(--viewer-menu-radius);
+	background-color: var(--viewer-menu-bg);
+	padding: var(--viewer-menu-pad);
+	box-shadow: var(--viewer-menu-shadow);
+}
+
+#cad-viewer-root .tcv_filter_dropdown_value {
+	margin: 0;
+	border-radius: var(--viewer-control-radius);
+	padding: var(--viewer-menu-item-pad);
+}
+
+#cad-viewer-root .tcv_filter_dropdown_value:hover {
+	background-color: var(--viewer-item-hover-bg);
+}
+
+/* The controls in the tabs. Opaque, and with the options' colours set too: the open list of a <select> is
+   the system's own, which on some platforms (WebKitGTK) takes its colours from here. */
+#cad-viewer-root :is(select, .tcv_clip_input) {
+	border: var(--border) solid var(--viewer-control-border-color);
+	border-radius: var(--viewer-control-radius);
+	background-color: var(--viewer-control-bg);
+	color: var(--viewer-color);
+	color-scheme: inherit;
+	font-size: var(--viewer-font-size);
+}
+
+#cad-viewer-root :is(select, .tcv_clip_input):focus-visible {
+	outline: var(--focus-ring-width) solid var(--focus-ring-color);
+	border-color: var(--focus-border-color);
+}
+
+#cad-viewer-root :is(option, optgroup) {
+	background-color: var(--viewer-control-bg);
+	color: var(--viewer-color);
+}
+
+#cad-viewer-root .tcv_clip_slider {
+	background: var(--viewer-slider-track-color);
+}
+
+/* Two rules, as a browser drops a whole rule over a pseudo-element it does not know */
+#cad-viewer-root .tcv_clip_slider::-webkit-slider-thumb {
+	border-color: var(--viewer-slider-thumb-border-color);
+	background: var(--viewer-slider-thumb-color);
+}
+
+#cad-viewer-root .tcv_clip_slider::-moz-range-thumb {
+	border-color: var(--viewer-slider-thumb-border-color);
+	background: var(--viewer-slider-thumb-color);
+}
+
+#cad-viewer-root .tcv_clip_slider:focus-visible {
+	outline: var(--focus-ring-width) solid var(--focus-ring-color);
+}
+
+#cad-viewer-root .tv-node-label-highlight {
+	color: var(--viewer-highlight-color);
+}
+
+#cad-viewer-root .tcv_info_num {
+	color: var(--viewer-muted-color);
 }
 
 /* Compact CAD parameter range slider (one step sleeker than daisyUI range-xs) */
@@ -601,10 +804,23 @@ dialog.studio-dialog {
 		--pane-dock-group-hover-border-color: color-mix(in oklab, var(--color-primary) 28%, transparent);
 		--pane-dock-group-icon-hover-bg: color-mix(in oklab, var(--color-primary) 16%, transparent);
 		--pane-dock-group-radius: var(--radius-field);
-		/* Dragging a pane: the place it would take, and its name at the pointer */
+		/* The grip above the icons of a group, which drags all of it */
+		--pane-dock-group-handle-height: calc(var(--spacing) * 3);
+		--pane-dock-group-handle-icon-size: calc(var(--spacing) * 3);
+		--pane-dock-group-handle-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+		--pane-dock-group-handle-hover-color: var(--color-base-content);
+		/* Dragging a pane: what would take it, or a bar where it would go in beside others, the pane itself,
+		   and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
 		--pane-drop-area-radius: var(--radius-box);
+		--pane-drop-bar-bg: var(--pane-drop-area-border-color);
+		--pane-drop-bar-radius: var(--radius-field);
+		--pane-drop-area-transition-duration: var(--default-transition-duration);
+		--pane-drop-area-transition-timing: var(--ease-out);
+		--pane-dragging-opacity: 0.45;
+		--pane-dragging-transition-duration: var(--default-transition-duration);
+		--pane-dragging-transition-timing: var(--ease-out);
 		--pane-drag-label-bg: var(--color-base-100);
 		--pane-drag-label-border-color: var(--dropdown-border-color);
 		--pane-drag-label-radius: var(--radius-field);
@@ -650,6 +866,8 @@ dialog.studio-dialog {
 		   keeps the primary fill in every theme rather than the paler or darker primary text colour, and
 		   accentColorsDom.ts holds it there when the user picks a primary of their own. */
 		--brand-color: var(--color-primary);
+		/* The logo in dev mode: orange, as light as the primary it replaces */
+		--brand-dev-color: oklch(75% 0.165 55);
 
 		/* Text roles: .hint (secondary text: help, notes, status lines) and .path-text (file paths) */
 		--hint-font-size: var(--text-2xs);
@@ -838,9 +1056,10 @@ dialog.studio-dialog {
 		/* Window chrome */
 		--window-resize-edge-size: 5px;
 		--window-resize-corner-size: 1rem;
+		/* Less than the title bar's padding, so that it is not over the Close button */
+		--window-resize-outer-corner-size: 0.5rem;
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
-		--viewer-line-color: var(--field-border-color);
 		--status-bar-height: 1.875rem;
 		--status-bar-bg: var(--titlebar-bg);
 		--status-bar-pad-x: 0.75rem;
@@ -875,6 +1094,61 @@ dialog.studio-dialog {
 		--reference-menu-button-pad-x: calc(var(--spacing) * 1.5);
 		--reference-menu-button-gap: var(--spacing);
 
+		/* three-cad-viewer's own controls over the 3D view: the Tools and Info panels, the shape filter, tooltips */
+		--viewer-font-family: var(--app-font-family);
+		--viewer-font-size: var(--text-xs);
+		--viewer-font-weight: var(--font-weight-medium);
+		--viewer-color: var(--color-base-content);
+		--viewer-muted-color: var(--neutral-text-color);
+		--viewer-highlight-color: var(--primary-text-color);
+		--viewer-changed-color: var(--error-text-color);
+		--viewer-accent-color: var(--color-primary);
+		--viewer-line-color: var(--field-border-color);
+		--viewer-shadow-color: rgb(0 0 0 / 0.25);
+		--viewer-item-hover-bg: var(--list-item-hover-bg);
+		--viewer-item-active-bg: var(--list-item-active-bg);
+		--viewer-scrollbar-color: var(--nav-pane-scrollbar-color);
+		--viewer-scrollbar-hover-color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+		--viewer-panel-bg: var(--viewport-overlay-bg);
+		--viewer-panel-hover-bg: color-mix(in oklab, var(--pane-card-bg) 94%, transparent);
+		--viewer-panel-backdrop-filter: var(--viewport-overlay-backdrop-filter);
+		--viewer-panel-border-color: var(--viewport-overlay-border-color);
+		--viewer-panel-radius: var(--radius-box);
+		--viewer-panel-shadow: var(--viewport-overlay-shadow);
+		--viewer-toggle-margin: calc(var(--spacing) * 0.5);
+		--viewer-toggle-pad: calc(var(--spacing) * 0.75) calc(var(--spacing) * 2);
+		--viewer-toggle-radius: var(--radius-field);
+		--viewer-toggle-line-height: var(--text-xs--line-height);
+		--viewer-toggle-opacity: var(--viewport-overlay-button-opacity);
+		--viewer-toggle-hover-bg: var(--viewport-overlay-button-hover-bg);
+		--viewer-toggle-active-bg: var(--viewer-item-active-bg);
+		--viewer-toggle-transition-duration: var(--viewport-overlay-button-transition-duration);
+		--viewer-tab-active-bg: var(--export-layout-switcher-button-active-bg);
+		--viewer-tab-active-indicator-color: var(--tab-active-indicator-color);
+		--viewer-tab-active-indicator-height: var(--tab-active-indicator-height);
+		--viewer-tab-disabled-opacity: 0.5;
+		/* Room for the longest choice, Vertex */
+		--viewer-shape-filter-width: calc(var(--spacing) * 20);
+		--viewer-menu-bg: var(--menu-list-bg);
+		--viewer-menu-border-color: var(--menu-list-border-color);
+		--viewer-menu-radius: var(--menu-list-radius);
+		--viewer-menu-pad: var(--menu-list-pad);
+		--viewer-menu-shadow: var(--menu-list-shadow);
+		--viewer-menu-item-pad: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
+		--viewer-control-bg: var(--color-base-100);
+		--viewer-control-border-color: var(--field-border-color);
+		--viewer-control-radius: var(--radius-sm);
+		--viewer-slider-track-color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+		--viewer-slider-thumb-color: var(--color-primary);
+		--viewer-slider-thumb-border-color: color-mix(in oklab, var(--color-primary) 65%, var(--color-base-100));
+		--viewer-tooltip-bg: var(--menu-list-bg);
+		--viewer-tooltip-border-color: var(--menu-list-border-color);
+		--viewer-tooltip-radius: var(--radius-sm);
+		--viewer-tooltip-pad: calc(var(--spacing) * 0.75) calc(var(--spacing) * 1.5);
+		--viewer-tooltip-font-size: var(--text-2xs);
+		--viewer-tooltip-line-height: var(--leading-tight);
+		--viewer-tooltip-shadow: var(--shadow-md);
+
 		/* Export dialog: wider inline label column so "Filename prefix" fits on one line */
 		--export-form-label-width: 6.75rem;
 
@@ -898,6 +1172,17 @@ dialog.studio-dialog {
 		--pane-card-gap: 0.75rem;
 		--pane-card-margin: calc(var(--spacing) * 2);
 		--pane-card-pad-bottom: var(--param-group-body-pad-bottom);
+
+		/* ParamCallout: a model's always-visible note under a parameter or group, in the colour of its severity */
+		--param-callout-font-size: var(--hint-font-size);
+		--param-callout-line-height: 1.35;
+		--param-callout-gap: calc(var(--spacing) * 1.5);
+		--param-callout-icon-size: 0.75rem;
+		--param-callout-margin-top: calc(var(--spacing) * 1);
+		--param-callout-info-color: var(--info-text-color);
+		--param-callout-warning-color: var(--warning-text-color);
+		--param-callout-critical-color: var(--error-text-color);
+		--param-callout-critical-font-weight: var(--font-weight-medium);
 
 		--param-control-height: 1.75rem;
 		--param-control-font-size: var(--text-xs);
@@ -1087,6 +1372,7 @@ dialog.studio-dialog {
 		--wordmark-track-height: 0.3125rem;
 		--wordmark-track-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
 		--wordmark-fill-color: var(--brand-color);
+		--wordmark-dev-color: var(--brand-dev-color);
 		--wordmark-slider-position: 64%;
 		--wordmark-knob-size: 0.6875rem;
 		--wordmark-knob-ring-width: 2px;
@@ -1137,6 +1423,13 @@ dialog.studio-dialog {
 		--row-icon-warning-color: var(--warning-text-color);
 		--row-icon-error-color: var(--error-text-color);
 	}
+	@media (prefers-reduced-motion: reduce) {
+		:root,
+		[data-theme^='slider-'] {
+			--pane-drop-area-transition-duration: 0s;
+			--pane-dragging-transition-duration: 0s;
+		}
+	}
 
 	/* Per-theme text roles, in role tokens rather than in the daisyUI theme blocks so they come after
 	   the defaults above and win their specificity tie. They apply to any element with the theme's
@@ -1152,6 +1445,7 @@ dialog.studio-dialog {
 		--info-text-color: oklch(45% 0.092 232);
 		--success-text-color: oklch(44% 0.122 152);
 		--soft-wash-strength: 18%;
+		--brand-dev-color: oklch(62% 0.175 50);
 		--status-bar-alert-opacity: 1;
 		--hint-opacity: 0.85;
 		--path-text-opacity: 0.85;
@@ -1253,7 +1547,7 @@ dialog.studio-dialog {
 		--btn-bg: var(--pane-dock-icon-on-bg);
 	}
 
-	.pane-dock__item--grouped .pane-dock__icon {
+	.pane-dock__group--framed .pane-dock__icon {
 		--btn-bg: transparent;
 	}
 
@@ -1261,7 +1555,7 @@ dialog.studio-dialog {
 		--btn-bg: var(--pane-dock-icon-hover-bg);
 	}
 
-	.pane-dock__item--grouped .pane-dock__icon:is(:hover, :focus-visible) {
+	.pane-dock__group--framed .pane-dock__icon:is(:hover, :focus-visible) {
 		--btn-bg: var(--pane-dock-group-icon-hover-bg);
 	}
 }
@@ -1498,6 +1792,47 @@ dialog.studio-dialog {
 		padding: var(--param-group-body-pad-top) var(--param-group-pad-x) var(--param-group-body-pad-bottom);
 	}
 
+	.param-callout {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--param-callout-gap);
+		margin-top: var(--param-callout-margin-top);
+		font-size: var(--param-callout-font-size);
+		line-height: var(--param-callout-line-height);
+		overflow-wrap: anywhere;
+	}
+
+	/* Centred on the first line of the text. */
+	.param-callout__icon {
+		flex: none;
+		width: var(--param-callout-icon-size);
+		height: var(--param-callout-icon-size);
+		margin-top: calc((1em * var(--param-callout-line-height) - var(--param-callout-icon-size)) / 2);
+	}
+
+	.param-callout__text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.param-callout--info {
+		color: var(--param-callout-info-color);
+	}
+
+	.param-callout--warning {
+		color: var(--param-callout-warning-color);
+	}
+
+	.param-callout--critical {
+		color: var(--param-callout-critical-color);
+		font-weight: var(--param-callout-critical-font-weight);
+	}
+
+	/* A group's own callout: the body's padding already spaces it from the header. */
+	.param-group__body > .param-callout:first-child {
+		margin-top: 0;
+	}
+
 	/* A rendered README: the server's HTML, styled by element since it carries no classes of its own. */
 	.markdown {
 		font-size: var(--markdown-font-size);
@@ -1724,6 +2059,13 @@ dialog.studio-dialog {
 		--wordmark-knob-size: var(--wordmark-compact-knob-size);
 		--wordmark-knob-ring-width: var(--wordmark-compact-knob-ring-width);
 		--wordmark-knob-ring-color: var(--wordmark-compact-knob-ring-color);
+	}
+
+	/* Both are needed: the cube and "CAD" read the first, and the slider's own colour is already resolved
+	   to the brand colour at :root. */
+	.wordmark--dev {
+		--brand-color: var(--wordmark-dev-color);
+		--wordmark-fill-color: var(--wordmark-dev-color);
 	}
 
 	.wordmark__text {
@@ -2238,7 +2580,9 @@ dialog.studio-dialog {
 		overflow-y: scroll;
 		scrollbar-color: auto;
 		--pane-scrollbar-color: transparent;
-		transition: --pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease;
+		transition:
+			--pane-scrollbar-color var(--nav-pane-scrollbar-fade) ease,
+			opacity var(--pane-dragging-transition-duration) var(--pane-dragging-transition-timing);
 		padding-bottom: var(--pane-card-margin);
 		scroll-padding-block: var(--nav-pane-fade-size) var(--pane-card-margin);
 		mask-image: linear-gradient(
@@ -2520,6 +2864,25 @@ dialog.studio-dialog {
 		width: var(--window-resize-edge-size);
 	}
 
+	/* With a corner above it */
+	.window-resize__edge--right-full {
+		top: var(--window-resize-outer-corner-size);
+	}
+
+	.window-resize__edge--top {
+		top: 0;
+		left: var(--window-resize-outer-corner-size);
+		right: var(--window-resize-outer-corner-size);
+		height: var(--window-resize-edge-size);
+	}
+
+	.window-resize__edge--left {
+		top: var(--window-resize-outer-corner-size);
+		bottom: var(--window-resize-outer-corner-size);
+		left: 0;
+		width: var(--window-resize-edge-size);
+	}
+
 	.window-resize__edge--bottom {
 		bottom: 0;
 		left: var(--window-resize-bottom-inset);
@@ -2532,6 +2895,29 @@ dialog.studio-dialog {
 		right: 0;
 		width: var(--window-resize-corner-size);
 		height: var(--window-resize-corner-size);
+	}
+
+	/* The corners without a grip */
+	.window-resize__outer-corner {
+		width: var(--window-resize-outer-corner-size);
+		height: var(--window-resize-outer-corner-size);
+	}
+
+	.window-resize__outer-corner--top-left {
+		top: 0;
+		left: 0;
+	}
+
+	.window-resize__outer-corner--top-right {
+		top: 0;
+		right: 0;
+	}
+
+	/* As wide as what the bottom edge leaves free */
+	.window-resize__outer-corner--bottom-left {
+		bottom: 0;
+		left: 0;
+		width: var(--window-resize-bottom-inset);
 	}
 
 	.viewport-stage {
@@ -3010,6 +3396,20 @@ dialog.studio-dialog {
 		visibility: hidden;
 	}
 
+	/* What is dragged stays in its place, dimmed: a whole slot, a tab, or the pane of a tab under its header.
+	   With :where, what is in a pane keeps any transition of its own. */
+	.workspace-pane,
+	:where(.workspace-pane__content > :not(.nav-pane__header)),
+	.nav-pane__tabs > .tab {
+		transition: opacity var(--pane-dragging-transition-duration) var(--pane-dragging-transition-timing);
+	}
+
+	.workspace-pane--dragging,
+	.workspace-pane--dragging-body .workspace-pane__content > :not(.nav-pane__header),
+	.nav-pane__tab--dragging {
+		opacity: var(--pane-dragging-opacity);
+	}
+
 	/* The body of a pane with a terminal, and over that what starts a session, before the first and after one. */
 	.pty-terminal {
 		position: relative;
@@ -3280,49 +3680,74 @@ dialog.studio-dialog {
 		border-radius: var(--pane-card-radius);
 	}
 
-	.pane-dock__item {
+	.pane-dock__group {
+		display: flex;
 		position: relative;
+		flex-direction: column;
 	}
 
-	/* Each icon draws its part of the frame, just outside itself and down to the next one's part. */
-	.pane-dock__item--grouped::before {
+	.pane-dock__group-icons {
+		display: flex;
+		position: relative;
+		flex-direction: column;
+		gap: var(--pane-dock-gap);
+	}
+
+	.pane-dock__item {
+		display: flex;
+		position: relative;
+		flex-direction: column;
+	}
+
+	/* Positioned, to be drawn over the frame. */
+	.pane-dock__group-handle {
+		display: flex;
+		position: relative;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--pane-dock-group-radius) var(--pane-dock-group-radius) 0 0;
+		height: var(--pane-dock-group-handle-height);
+		color: var(--pane-dock-group-handle-color);
+		cursor: grab;
+	}
+
+	.pane-dock__group-handle > svg {
+		width: var(--pane-dock-group-handle-icon-size);
+		height: var(--pane-dock-group-handle-icon-size);
+	}
+
+	.pane-dock__group:is(.pane-dock__group--hovered, .pane-dock__group--dragging) .pane-dock__group-handle,
+	.pane-dock__group-handle:hover {
+		color: var(--pane-dock-group-handle-hover-color);
+	}
+
+	.pane-dock__group-handle:hover {
+		background-color: var(--pane-dock-group-icon-hover-bg);
+	}
+
+	/* One steady frame around the whole group so reordering icons inside it never changes the frame's height. */
+	.pane-dock__group--framed::before {
 		content: '';
 		position: absolute;
-		inset: 0 calc(-1 * var(--border));
-		border: 0 solid var(--pane-dock-group-border-color);
-		border-inline-width: var(--border);
+		inset: calc(-1 * var(--border));
+		border: var(--border) solid var(--pane-dock-group-border-color);
+		border-radius: var(--pane-dock-group-radius);
 		background-color: var(--pane-dock-group-bg);
 		background-clip: padding-box;
 		pointer-events: none;
 	}
 
-	.pane-dock__item:is(.pane-dock__item--group-start, .pane-dock__item--group-mid)::before {
-		bottom: calc(-1 * var(--pane-dock-gap));
-	}
-
-	.pane-dock__item--group-start::before {
-		top: calc(-1 * var(--border));
-		border-top-width: var(--border);
-		border-radius: var(--pane-dock-group-radius) var(--pane-dock-group-radius) 0 0;
-	}
-
-	.pane-dock__item--group-end::before {
-		bottom: calc(-1 * var(--border));
-		border-bottom-width: var(--border);
-		border-radius: 0 0 var(--pane-dock-group-radius) var(--pane-dock-group-radius);
-	}
-
-	.pane-dock__item--group-collapsed::before {
+	.pane-dock__group--collapsed::before {
 		border-color: var(--pane-dock-group-collapsed-border-color);
 		background-color: transparent;
 	}
 
-	.pane-dock__item--grouped.pane-dock__item--group-hovered::before {
+	.pane-dock__group--framed:is(.pane-dock__group--hovered, .pane-dock__group--dragging)::before {
 		border-color: var(--pane-dock-group-hover-border-color);
 		background-color: var(--pane-dock-group-hover-bg);
 	}
 
-	.pane-dock__item--grouped .pane-dock__icon[data-pane-state='visible']::before {
+	.pane-dock__group--framed .pane-dock__icon[data-pane-state='visible']::before {
 		content: '';
 		position: absolute;
 		inset-block: var(--pane-dock-icon-indicator-inset);
@@ -3356,6 +3781,22 @@ dialog.studio-dialog {
 		border: var(--border) solid var(--pane-drop-area-border-color);
 		border-radius: var(--pane-drop-area-radius);
 		background-color: var(--pane-drop-area-bg);
+		transition-property: left, top, width, height, background-color, opacity;
+		transition-duration: var(--pane-drop-area-transition-duration);
+		transition-timing-function: var(--pane-drop-area-transition-timing);
+
+		@starting-style {
+			opacity: 0;
+		}
+	}
+
+	.pane-drop-area--bar {
+		border-radius: var(--pane-drop-bar-radius);
+		background-color: var(--pane-drop-bar-bg);
+	}
+
+	.pane-drop-area--hidden {
+		opacity: 0;
 	}
 
 	.pane-drag-label {

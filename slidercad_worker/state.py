@@ -157,7 +157,7 @@ class WorkerState:
         self.loaded_modules: dict[str, Any] = {}
         self._script_captures: dict[str, list[Any]] = {}
         self._script_ref_captures: dict[str, list[Any]] = {}
-        # The functions each loaded model gave min/max/when/compatible; see dynamic.build_plan.
+        # The functions each loaded model gave min/max/when/compatible/preset/callout; see dynamic.build_plan.
         self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
@@ -531,7 +531,7 @@ class WorkerState:
         params_dict: dict[str, Any],
         spec_presets: dict[str, dict[str, dict[str, Any]]],
     ) -> dict[str, Any]:
-        """Run the model's `min`/`max`/`when`/`compatible` functions on `params_dict`.
+        """Run the model's `min`/`max`/`when`/`compatible`/`preset`/`callout` functions on `params_dict`.
 
         `spec_presets` holds, for each spec group with `compatible`, every preset's complete
         values by key. Answers by field path; see dynamic.evaluate. Holds the lock because the

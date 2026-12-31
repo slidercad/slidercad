@@ -54,9 +54,7 @@
 
 	let host: HTMLDivElement;
 	const fit = new FitAddon();
-	let onScreen = $derived(workspaceLayout.isOpen(session.pane));
-	/** Whether the terminal takes the size of the pane. During a drag that changes with every place passed. */
-	let fits = $derived(onScreen && workspaceLayout.drag === null);
+	let onScreen = $derived(workspaceLayout.isOnScreen(session.pane));
 	let usable = $derived(onScreen && session.running);
 	let terminal = $state.raw<Terminal>();
 
@@ -74,7 +72,7 @@
 	// What was printed out of sight may not have been drawn.
 	$effect(() => {
 		void session.running;
-		if (!terminal || !fits) return;
+		if (!terminal || !onScreen) return;
 		fitTerminal();
 		redraw(terminal);
 	});
@@ -181,12 +179,12 @@
 		});
 		// Out of sight it has a size of its own, for which the agent need not draw.
 		const sizes = new ResizeObserver(() => {
-			if (fits) fitTerminal();
+			if (onScreen) fitTerminal();
 		});
 		sizes.observe(host);
 		let mounted = true;
 		void document.fonts?.ready.then(() => {
-			if (mounted && fits) fitTerminal();
+			if (mounted && onScreen) fitTerminal();
 		});
 		// The theme and the user's own colours are both set on the root element.
 		const colors = new MutationObserver(() => (shown.options.theme = readTerminalTheme(host)));

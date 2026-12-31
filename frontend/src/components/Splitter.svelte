@@ -61,6 +61,7 @@
 				dragging = false;
 				onEnd();
 			},
+			target,
 		);
 	}
 </script>

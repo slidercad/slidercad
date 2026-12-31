@@ -16,17 +16,23 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **See which AI agent program runs.** Point at an agent in the AI Agent pane for its version and where it is installed. A session that ends with an error names both, and **Save Diagnostics…** lists the agents found.
 - **Codex is found inside the ChatGPT and Codex apps on macOS** when the `codex` command is not installed by itself.
 - **Hide one section of a column.** Panes stacked in a column each have a **Hide Section** button in their header, which leaves the rest of the column open.
+- **Callouts: notes on a parameter or group that show without hovering.** A model can give `param()`, `param_list()` and `group()` a `callout=`, such as the hardware a part needs or a size that prints badly, as a note, a warning or a critical warning. It can also be a function that changes or hides the note as the values change. `slidercad-cli show` prints callouts, and `check` reports the ones that fail.
+- **Do the math in a number field.** Type `42 * 3 - 0.5` or `(120 - 6) / 2` and press `Enter`. Fields in `mm` also take inches and fractions, such as `3/4 in`, `1.5"` or `2 1/2 in`, and convert them to exact `mm`. The result is not rounded to the slider's step. If SliderCAD cannot read what you typed, it says why below the field, and `Escape` brings the old value back.
 
 ### Changed
 
+- **A parameter's minimum and maximum no longer stop you.** A value you type past them is kept instead of being cut to the limit. The slider widens to fit it, and a warning below it names the limit. The model may not work as expected there, and `slidercad-cli check` warns about it too.
 - **The status bar runs along the whole bottom of the window**, below the dock and the panes, and the top and bottom bars are slightly slimmer. The details of an error or warning stay in the 3D view, and the **Reference** controls are now a small overlay there.
-- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, dock shortcuts (`Ctrl+1`–`Ctrl+6` / `⌘1`–`⌘6`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
+- **The dock shows where each pane is**: on screen, behind another tab, or collapsed. Panes that are grouped stay framed and move together in the dock, with a handle above them to drag the whole group, dock shortcuts (`Ctrl+1`–`Ctrl+6` / `⌘1`–`⌘6`) follow the icons' order in the dock, icons light up when pointed at or focused (**Settings** too), and their tooltips say whether a click hides or shows the pane.
+- **Panes stay where they are while you drag one**, which is dimmed meanwhile, and move only when you let go. A whole section lights up when the pane would become a tab there, and a bar where it would go above, below, in a column of its own or between two tabs. Dropping a pane on the title of another now puts it above that one, and the middle, which makes it a tab, is larger. The label at the pointer says which.
 - **New built-in layouts.** **Default** has the Explorer at the left, and at the right the parameters above the AI Agent and README. **Left Sidebar** has everything but the AI Agent in one column, and **AI Focus** (desktop app only) adds the AI Agent at the right. The AI Agent pane also starts narrower.
+- **Tools and Info in the 3D view start collapsed**, and SliderCAD remembers which of them you leave open. Clicking the word **Info** now opens it too, not only the arrow. Both panels, the shape filter and the viewer's menus and tooltips take the colors of the **Dark**, **Gray** and **Light** themes.
 
 ### Fixed
 
 - **The AI Agent pane no longer stays blank on macOS** while the agent in it runs and answers.
 - **The AI Agent and Terminal panes say when they lose their connection**, and reconnect, rather than staying on "Starting…". What goes wrong with an agent or a terminal is also in SliderCAD's log, without anything you type or it prints.
+- **The mouse cursor no longer gets stuck as a resize arrow on Linux** after passing near the edge of the window. The window can still be resized from every edge and corner, and dragging a pane, divider or dialog now always ends when SliderCAD loses the pointer.
 - **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
 - **A library kept in a folder of a git repository is recognised as part of it.** Manage Libraries shows its remote and branch, and leaves updating it to git. One that SliderCAD can update itself still updates as before.
 

@@ -1,5 +1,13 @@
 import { evaluateWhen, isSpecField } from './params';
-import type { ComponentPresetBundle, DynamicFieldState, DynamicKey, ParamField, ParamsRecord, Preset } from './types';
+import type {
+	ComponentPresetBundle,
+	DynamicFieldState,
+	DynamicKey,
+	ParamCallout,
+	ParamField,
+	ParamsRecord,
+	Preset,
+} from './types';
 
 /** What the model said about each field, by field path. */
 export type DynamicState = Record<string, DynamicFieldState>;
@@ -24,7 +32,7 @@ function declaresDynamic(field: ParamField, key: DynamicKey): boolean {
 	return field.dynamic?.includes(key) ?? false;
 }
 
-/** Whether any field lets the model decide its limits, visibility or compatible presets. */
+/** Whether any field lets the model decide its limits, visibility, presets or callout. */
 export function hasDynamicFields(fields: ParamField[]): boolean {
 	let found = false;
 	walkFields(fields, (field) => {
@@ -71,19 +79,30 @@ export function isFieldShown(
 	return evaluateWhen(field.when, rootParams, groupParams);
 }
 
+/** The callout to show: the model's answer for a dynamic one, else the fixed one. Null when there is no text. */
+export function effectiveCallout(field: ParamField, state: DynamicFieldState | undefined): ParamCallout | null {
+	const callout = declaresDynamic(field, 'callout') ? state?.callout : field.callout;
+	return callout?.text.trim() ? callout : null;
+}
+
 function formatLimit(value: number, unit?: string): string {
 	const text = String(Number(value.toFixed(4)));
 	return unit ? `${text} ${unit}` : text;
 }
 
-/** A warning when the value is past a limit the model set, since values are never rewritten. */
+/** Whether they differ by no more than the rounding of a limit that a function works out. */
+function isNoise(value: number, limit: number): boolean {
+	return Math.abs(value - limit) <= 1e-9 * Math.max(1, Math.abs(value), Math.abs(limit));
+}
+
+/** A warning when the value is past a limit, fixed or the model's, since values are never rewritten. */
 export function limitNotice(field: ParamField, bounds: Bounds, value: number | null): string | null {
 	if (value === null || !Number.isFinite(value)) return null;
-	if (declaresDynamic(field, 'max') && bounds.max !== undefined && value > bounds.max) {
-		return `Limited to ${formatLimit(bounds.max, field.unit)}`;
+	if (bounds.max !== undefined && value > bounds.max && !isNoise(value, bounds.max)) {
+		return `Above the set max of ${formatLimit(bounds.max, field.unit)}`;
 	}
-	if (declaresDynamic(field, 'min') && bounds.min !== undefined && value < bounds.min) {
-		return `Raised to ${formatLimit(bounds.min, field.unit)}`;
+	if (bounds.min !== undefined && value < bounds.min && !isNoise(value, bounds.min)) {
+		return `Below the set min of ${formatLimit(bounds.min, field.unit)}`;
 	}
 	return null;
 }
@@ -94,6 +113,7 @@ const ERROR_LEADS: Record<DynamicKey, string> = {
 	when: 'Could not work out whether to show this',
 	compatible: 'Could not check which presets fit',
 	preset: 'Auto could not pick a preset',
+	callout: 'Could not work out the callout',
 };
 
 /** One line for each function of the field that could not be evaluated. */

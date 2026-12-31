@@ -3,7 +3,15 @@
  * (tools/apitypes) and re-exported here; what follows them is the page's own, and the answers Go
  * passes on from the Python worker unread.
  */
-import type { CancelledResponse, Config, DynamicKey, ExportRequest, ExportResponse, OkResponse } from './apiTypes.gen';
+import type {
+	CancelledResponse,
+	Config,
+	DynamicKey,
+	ExportRequest,
+	ExportResponse,
+	OkResponse,
+	ParamCallout,
+} from './apiTypes.gen';
 
 export type * from './apiTypes.gen';
 
@@ -41,6 +49,8 @@ export interface DynamicFieldState {
 	compatible?: Record<string, string>;
 	/** The preset key an Auto spec stands for right now. */
 	preset?: string;
+	/** The note to show right now; absent when the model has none for these values. */
+	callout?: ParamCallout;
 	/** Why a function could not be evaluated, by keyword. */
 	errors?: Partial<Record<DynamicKey, string>>;
 }

@@ -166,6 +166,6 @@ export abstract class PaneSession<State extends PaneState, Command extends { typ
 
 	/** Marks the pane as having something new, unless the user has it open. */
 	notice(): void {
-		this.unseen = !workspaceLayout.isOpen(this.pane);
+		this.unseen = !workspaceLayout.isOnScreen(this.pane);
 	}
 }

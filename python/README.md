@@ -46,15 +46,17 @@ if __name__ == "__main__":
 
 ### Public API
 
-- **`param(default, *, label, description, item_label, unit, min, max, step, when)`**
+- **`param(default, *, label, description, item_label, unit, min, max, step, when, callout)`**
   — defines a typed dataclass field with standard `dataclasses.Field.metadata`.
-  `min`, `max` and `when` may be functions of the params
+  `min`, `max`, `when` and `callout` may be functions of the params
   (`max=lambda p: p.width / 2`); SliderCAD calls them, plain Python never does.
-  Leave out `default` for the fields of a spec (`__role__ = "spec"`), which has
-  no defaults: its values live in complete presets.
+  `callout` is a short note always shown under the control: a string, or a
+  `(severity, text)` tuple with `"info"`, `"warning"` or `"critical"`. Leave out
+  `default` for the fields of a spec (`__role__ = "spec"`), which has no
+  defaults: its values live in complete presets.
 - **`param_list(factory, *, ...)`** — defines a list-of-items dataclass field
   with structured metadata.
-- **`group(factory, *, enabled=True, preset=None, params=None, label, description, when, show=None, hide=None, bind=None, compatible=None)`**
+- **`group(factory, *, enabled=True, preset=None, params=None, label, description, when, show=None, hide=None, bind=None, compatible=None, callout=None)`**
   — embeds a nested parameter group, reusable component, or spec (with optional
   preset, sparse default overrides, `show`/`hide` field scoping, and `bind` to
   sync a nested field to a parent or sibling path when the class is built and

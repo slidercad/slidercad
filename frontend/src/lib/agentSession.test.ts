@@ -227,14 +227,18 @@ describe('agentSession', () => {
 		expect(agentSession.unseen).toBe(true);
 	});
 
-	it('goes by where the user has the pane to mark it, not by where a drag shows it for now', async () => {
+	it('marks no pane that is on screen, also while it is dragged to the dock', async () => {
 		const { agentSession, workspaceLayout } = await setup();
 		workspaceLayout.show('agent');
 		const arrangement = collapsePanes(workspaceLayout.arrangement, ['agent']);
 		workspaceLayout.drag = { panes: ['agent'], drop: { to: { place: 'dock' }, arrangement } as Drop };
-		expect(workspaceLayout.isOnScreen('agent')).toBe(false);
+		expect(workspaceLayout.isOnScreen('agent')).toBe(true);
 		agentSession.notice();
 		expect(agentSession.unseen).toBe(false);
+		workspaceLayout.endDrag();
+		expect(workspaceLayout.isOnScreen('agent')).toBe(false);
+		agentSession.notice();
+		expect(agentSession.unseen).toBe(true);
 	});
 
 	it('leaves the terminal to be read once the agent has failed, also after the page reloads', async () => {
