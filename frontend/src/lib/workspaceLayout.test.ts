@@ -265,8 +265,8 @@ describe('a drag', () => {
 			[100, 100, { left: 0, top: 0, width: 280, height: 450 }],
 			[100, 450, { left: 0, top: 0, width: 280, height: 901 }],
 			[100, 850, { left: 0, top: 451, width: 280, height: 450 }],
-			[5, 450, { left: 0, top: 0, width: 320, height: 901 }],
-			[300, 450, { left: 281, top: 0, width: 320, height: 901 }],
+			[5, 450, { left: 0, top: 0, width: 140, height: 901 }],
+			[300, 450, { left: 281, top: 0, width: 140, height: 901 }],
 			[1400, 450, undefined],
 			[-10, 450, dock.area],
 		] as const) {

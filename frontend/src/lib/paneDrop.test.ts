@@ -26,23 +26,23 @@ describe('dropAt', () => {
 	it('gives a pane a column of its own on the half of the 3D view it is dropped on', () => {
 		expect(drop('readme', 300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 281, top: 0, width: 360, height: 900 },
+			area: { left: 281, top: 0, width: 140, height: 900 },
 		});
 		expect(drop('readme', 1200, 450)).toEqual({
 			to: { place: 'column', side: 'right' },
-			area: { left: 1600 - 321 - 360, top: 0, width: 360, height: 900 },
+			area: { left: 1600 - 321 - 140, top: 0, width: 140, height: 900 },
 		});
 	});
 
 	it('makes a new column at either side of another', () => {
 		expect(drop('readme', 5, 450)).toEqual({
 			to: { place: 'column', side: 'left', outside: 'explorer' },
-			area: { left: 0, top: 0, width: 360, height: 900 },
+			area: { left: 0, top: 0, width: 140, height: 900 },
 		});
 		expect(drop('readme', 275, 450)?.to).toEqual({ place: 'column', side: 'left' });
 		expect(drop('explorer', 1595, 450)).toEqual({
 			to: { place: 'column', side: 'right', outside: 'params' },
-			area: { left: 1320, top: 0, width: 280, height: 900 },
+			area: { left: 1460, top: 0, width: 140, height: 900 },
 		});
 		const outermost = movePanes(TABBED_ARRANGEMENT, ['readme'], {
 			place: 'column',
@@ -50,6 +50,26 @@ describe('dropAt', () => {
 			outside: 'explorer',
 		});
 		expect(outermost.left.map((column) => column.slots[0].panes)).toEqual([['readme'], ['explorer']]);
+	});
+
+	it('lights up a new column by the columns as they are, also when the one that is dragged goes from there', () => {
+		const outside = { place: 'column', side: 'left', outside: 'explorer' } as const;
+		const two = movePanes(TABBED_ARRANGEMENT, ['readme'], outside);
+		// The README is from 0 to 360, and the Explorer from 361 to 641.
+		expect(drop('readme', 700, 450, two)).toEqual({
+			to: { place: 'column', side: 'left' },
+			area: { left: 642, top: 0, width: 140, height: 900 },
+		});
+		expect(drop('params', 355, 450, two)).toEqual({
+			to: outside,
+			area: { left: 361, top: 0, width: 140, height: 900 },
+		});
+	});
+
+	it('lights up no more than half of a narrow column for a new one beside it', () => {
+		const [explorer] = TABBED_ARRANGEMENT.left;
+		const narrow = { ...TABBED_ARRANGEMENT, left: [{ ...explorer, width: 180 }] };
+		expect(drop('readme', 5, 450, narrow)?.area).toEqual({ left: 0, top: 0, width: 90, height: 900 });
 	});
 
 	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
@@ -125,7 +145,7 @@ describe('dropAt', () => {
 	it('leaves what is collapsed out of it', () => {
 		expect(drop('readme', 5, 450, collapsePanes(TABBED_ARRANGEMENT, ['explorer']))).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 0, top: 0, width: 360, height: 900 },
+			area: { left: 0, top: 0, width: 140, height: 900 },
 		});
 	});
 
@@ -134,7 +154,7 @@ describe('dropAt', () => {
 			landing(dropAt(TABBED_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, DOCK));
 		expect(together(300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 281, top: 0, width: 320, height: 900 },
+			area: { left: 281, top: 0, width: 140, height: 900 },
 		});
 		expect(together(100, 450)?.to).toEqual({ place: 'tab', pane: 'explorer' });
 		expect(together(100, 880)?.to).toEqual({ place: 'below', pane: 'explorer' });
