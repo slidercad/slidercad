@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { shouldShowWindowResizeHandles, startNativeWindowResize } from './windowResize';
+import { shouldShowAllWindowResizeEdges, shouldShowWindowResizeHandles, startNativeWindowResize } from './windowResize';
 
 describe('shouldShowWindowResizeHandles', () => {
 	it('returns true on unmaximized desktop Windows and Linux', () => {
@@ -19,6 +19,18 @@ describe('shouldShowWindowResizeHandles', () => {
 	it('returns false in web/server mode', () => {
 		expect(shouldShowWindowResizeHandles(false, 'linux', false)).toBe(false);
 		expect(shouldShowWindowResizeHandles(false, 'windows', false)).toBe(false);
+	});
+});
+
+describe('shouldShowAllWindowResizeEdges', () => {
+	it.each([
+		[true, 'linux', false, true],
+		[true, 'linux', true, false],
+		[false, 'linux', false, false],
+		[true, 'windows', false, false],
+		[true, 'darwin', false, false],
+	])('desktop %s, %s, maximized %s: %s', (hasDesktop, os, maximized, shown) => {
+		expect(shouldShowAllWindowResizeEdges(hasDesktop, os, maximized)).toBe(shown);
 	});
 });
 

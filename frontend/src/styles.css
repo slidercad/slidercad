@@ -1015,6 +1015,8 @@ dialog.studio-dialog {
 		/* Window chrome */
 		--window-resize-edge-size: 5px;
 		--window-resize-corner-size: 1rem;
+		/* Less than the title bar's padding, so that it is not over the Close button */
+		--window-resize-outer-corner-size: 0.5rem;
 		--window-resize-bottom-inset: 0.75rem;
 		--viewport-stage-pad: calc(var(--spacing) * 2);
 		--status-bar-height: 1.875rem;
@@ -2784,6 +2786,25 @@ dialog.studio-dialog {
 		width: var(--window-resize-edge-size);
 	}
 
+	/* With a corner above it */
+	.window-resize__edge--right-full {
+		top: var(--window-resize-outer-corner-size);
+	}
+
+	.window-resize__edge--top {
+		top: 0;
+		left: var(--window-resize-outer-corner-size);
+		right: var(--window-resize-outer-corner-size);
+		height: var(--window-resize-edge-size);
+	}
+
+	.window-resize__edge--left {
+		top: var(--window-resize-outer-corner-size);
+		bottom: var(--window-resize-outer-corner-size);
+		left: 0;
+		width: var(--window-resize-edge-size);
+	}
+
 	.window-resize__edge--bottom {
 		bottom: 0;
 		left: var(--window-resize-bottom-inset);
@@ -2796,6 +2817,29 @@ dialog.studio-dialog {
 		right: 0;
 		width: var(--window-resize-corner-size);
 		height: var(--window-resize-corner-size);
+	}
+
+	/* The corners without a grip */
+	.window-resize__outer-corner {
+		width: var(--window-resize-outer-corner-size);
+		height: var(--window-resize-outer-corner-size);
+	}
+
+	.window-resize__outer-corner--top-left {
+		top: 0;
+		left: 0;
+	}
+
+	.window-resize__outer-corner--top-right {
+		top: 0;
+		right: 0;
+	}
+
+	/* As wide as what the bottom edge leaves free */
+	.window-resize__outer-corner--bottom-left {
+		bottom: 0;
+		left: 0;
+		width: var(--window-resize-bottom-inset);
 	}
 
 	.viewport-stage {

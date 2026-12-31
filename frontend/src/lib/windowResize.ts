@@ -20,6 +20,11 @@ export function shouldShowWindowResizeHandles(hasDesktop: boolean, os: string, w
 	return hasDesktop && os !== 'darwin' && !windowMaximized;
 }
 
+/** Linux gives a frameless window no edges to resize by, so there the page has all of them. */
+export function shouldShowAllWindowResizeEdges(hasDesktop: boolean, os: string, windowMaximized: boolean): boolean {
+	return os === 'linux' && shouldShowWindowResizeHandles(hasDesktop, os, windowMaximized);
+}
+
 /**
  * Ask the Wails v3 desktop host to begin a native OS window resize drag from
  * the given edge or corner (`gtk_window_begin_resize_drag` on Linux,

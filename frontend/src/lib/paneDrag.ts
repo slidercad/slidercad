@@ -41,7 +41,7 @@ export function startPaneDrag(
 		groupOnly,
 	};
 	return startDrag(evt, {
-		onStart: () => workspace.setPointerCapture(evt.pointerId),
+		capture: workspace,
 		onMove: (e) => workspaceLayout.dragTo(panes, e.clientX - origin.left, e.clientY - origin.top, tabs, dock),
 		onEnd: (cancelled) => workspaceLayout.endDrag(cancelled),
 	});

@@ -3,16 +3,18 @@ import './styles.css';
 import App from './App.svelte';
 import { inDesktopWindow, WAILS_RUNTIME_URL } from './lib/desktopWindow';
 import { reportPageErrors } from './lib/diagnostics';
+import { guardLinuxEdgeResize } from './lib/wailsEdgeResize';
 
 // First, so that a failure while the app starts is logged too.
 reportPageErrors();
 
 // Load Wails desktop runtime when running inside a native WebView so
-// --wails-draggable titlebar dragging and frameless edge resizing work on Linux & macOS.
+// --wails-draggable titlebar dragging works on Linux & macOS.
 if (inDesktopWindow()) {
 	const runtimeScript = document.createElement('script');
 	runtimeScript.type = 'module';
 	runtimeScript.src = WAILS_RUNTIME_URL;
+	guardLinuxEdgeResize(runtimeScript);
 	document.head.appendChild(runtimeScript);
 }
 

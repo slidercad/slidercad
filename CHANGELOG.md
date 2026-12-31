@@ -29,6 +29,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **The AI Agent pane no longer stays blank on macOS** while the agent in it runs and answers.
 - **The AI Agent and Terminal panes say when they lose their connection**, and reconnect, rather than staying on "Starting…". What goes wrong with an agent or a terminal is also in SliderCAD's log, without anything you type or it prints.
+- **The mouse cursor no longer gets stuck as a resize arrow on Linux** after passing near the edge of the window. The window can still be resized from every edge and corner, and dragging a pane, divider or dialog now always ends when SliderCAD loses the pointer.
 - **Ending a terminal or AI Agent session, or quitting SliderCAD, also ends background jobs that ignore being hung up on.**
 
 ## [0.17.0] - 2026-12-29
