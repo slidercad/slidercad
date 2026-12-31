@@ -11,6 +11,7 @@ components need, and never by trusting a whole package.
 
 from __future__ import annotations
 
+import abc
 import builtins
 import collections
 import dataclasses
@@ -114,12 +115,12 @@ def fingerprint(value: Any, depth: int = 0) -> Any:
         return kind, each(value)
     if kind is dict:
         return kind, each(value), each(value.values())
+    held = _attributes(value)
     if isinstance(value, enum.Enum):
-        return kind, value.name, fingerprint(value.value, depth + 1)
+        return kind, value.name, fingerprint(value.value, depth + 1), tuple(held), each(held.values())
     if isinstance(value, tuple) and hasattr(kind, "_fields"):
-        return kind, each(value)
+        return kind, each(value), tuple(held), each(held.values())
     if dataclasses.is_dataclass(value) and not isinstance(value, (dict, list, set, tuple)):
-        held = _attributes(value)
         return kind, tuple(held), each(held.values())
     if kind.__module__ == "build123d.geometry":
         return kind, _geometry(value)
@@ -130,9 +131,18 @@ _MISSING = object()
 
 
 def _attributes(instance: Any) -> dict[str, Any]:
-    """Everything a dataclass instance holds, which may be more than its fields."""
-    held = {field.name: getattr(instance, field.name, _MISSING) for field in dataclasses.fields(instance)}
-    return held | getattr(instance, "__dict__", {})
+    """Everything an instance holds by name, which may be more than the fields its class declares."""
+    slots = [
+        name
+        for kind in type(instance).__mro__
+        for name, held in vars(kind).items()
+        if isinstance(held, types.MemberDescriptorType)
+    ]
+    fields = [field.name for field in dataclasses.fields(instance)] if dataclasses.is_dataclass(instance) else []
+    held = {name: getattr(instance, name, _MISSING) for name in (*fields, *slots)} | getattr(instance, "__dict__", {})
+    if isinstance(instance, enum.Enum):  # what enum itself keeps there, like _value_
+        return {name: value for name, value in held.items() if not (name.startswith("_") and name.endswith("_"))}
+    return held
 
 
 def _geometry(value: Any) -> tuple[Any, ...]:
@@ -165,9 +175,11 @@ def _classes_in(value: Any) -> Iterator[type]:
             yield from _classes_in(pair)
     elif isinstance(value, enum.Enum):
         yield kind
+        yield from _classes_in(_attributes(value))
     elif isinstance(value, tuple):
         yield kind
         yield from _classes_in(tuple(value))
+        yield from _classes_in(_attributes(value))
     elif dataclasses.is_dataclass(value):
         yield kind
         yield from _classes_in(_attributes(value))
@@ -294,9 +306,14 @@ class _Walk:
             if kind in (enum.Enum, enum.IntEnum, enum.StrEnum, enum.Flag, enum.IntFlag, typing.Generic):
                 return
             raise Unknown(repr(kind))
+        if type(kind) not in (type, abc.ABCMeta, enum.EnumType):
+            raise Unknown("a class with a metaclass of its own")
         for base in kind.__bases__:
             self.kind(base)
         is_enum = issubclass(kind, enum.Enum)
+        if is_enum:
+            for member in kind.__members__.values():
+                self.found.append(fingerprint(member))
         for name, value in vars(kind).items():
             if name in _CLASS_BOOKKEEPING or isinstance(
                 value, (types.MemberDescriptorType, types.GetSetDescriptorType)

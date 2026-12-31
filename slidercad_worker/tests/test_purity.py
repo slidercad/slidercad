@@ -76,6 +76,8 @@ UNSAFE = {
     "a file through a method": "class Reader:\n    def read(self): return open('x').read()\n"
     "def make(): return Reader().read()",
     "a missing name": "def make(): return nothing_called_this",
+    "a class with a metaclass": "class Meta(type):\n    @property\n    def size(cls): return open('x').read()\n"
+    "class Sized(metaclass=Meta): pass\ndef make(): return Sized.size",
     "made up code": "def make(a): return eval(a)",
     "an imported shape": "from build123d import import_step\ndef make(path): return import_step(path)",
 }
@@ -138,6 +140,39 @@ def test_mutable_defaults_closures_tuples_and_class_attrs_change_the_key(library
     k_class = purity.depends_on(module.from_class, (), {})
     module.Spec.scale = 4.0
     assert purity.depends_on(module.from_class, (), {}) != k_class
+
+
+@pytest.mark.parametrize(
+    "holder",
+    [
+        "class Size(enum.Enum):\n    M3 = 1\nHELD = Size.M3",
+        "class Pair(NamedTuple):\n    a: int = 1\nclass Named(Pair): pass\nHELD = Named()",
+        "class Base:\n    __slots__ = ('width',)\n@dataclass\nclass Slotted(Base):\n    __slots__ = ()\nHELD = Slotted()",
+        "@dataclass\nclass Plain:\n    a: int = 1\nHELD = Plain()",
+    ],
+    ids=["an enum member", "a named tuple", "a slot", "a dataclass"],
+)
+def test_what_a_value_holds_besides_its_fields_changes_the_key(holder: str, library: Any) -> None:
+    module = library(
+        f"import enum\nfrom dataclasses import dataclass\nfrom typing import NamedTuple\n{holder}\nHELD.width = 5.0\n"
+        "def from_global(): return HELD.width\ndef from_argument(held): return held.width\n"
+    )
+    calls = [(module.from_global, ()), (module.from_argument, (module.HELD,))]
+    before = [purity.depends_on(function, args, {}) for function, args in calls]
+    module.HELD.width = 9.0
+    after = [purity.depends_on(function, args, {}) for function, args in calls]
+    assert all(one != other for one, other in zip(before, after, strict=True))
+
+
+def test_what_the_members_of_an_enum_hold_changes_the_key(library: Any) -> None:
+    module = library(
+        "import enum\nclass Size(enum.Enum):\n    M3 = 3\n    M4 = 4\n    def __init__(self, across): self.across = across\n"
+        "def from_class(): return Size.M4.across\n"
+    )
+    before = purity.depends_on(module.from_class, (), {})
+    assert purity.depends_on(module.from_class, (), {}) == before
+    module.Size.M4.across = 9
+    assert purity.depends_on(module.from_class, (), {}) != before
 
 
 def test_a_helper_module_is_followed_by_the_names_used(library: Any) -> None:
