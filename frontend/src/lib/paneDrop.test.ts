@@ -26,23 +26,23 @@ describe('dropAt', () => {
 	it('gives a pane a column of its own on the half of the 3D view it is dropped on', () => {
 		expect(drop('readme', 300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 281, top: 0, width: 360, height: 900 },
+			area: { left: 281, top: 0, width: 6, height: 900 },
 		});
 		expect(drop('readme', 1200, 450)).toEqual({
 			to: { place: 'column', side: 'right' },
-			area: { left: 1600 - 321 - 360, top: 0, width: 360, height: 900 },
+			area: { left: 1600 - 321 - 6, top: 0, width: 6, height: 900 },
 		});
 	});
 
 	it('makes a new column at either side of another', () => {
 		expect(drop('readme', 5, 450)).toEqual({
 			to: { place: 'column', side: 'left', outside: 'explorer' },
-			area: { left: 0, top: 0, width: 360, height: 900 },
+			area: { left: 0, top: 0, width: 6, height: 900 },
 		});
 		expect(drop('readme', 275, 450)?.to).toEqual({ place: 'column', side: 'left' });
 		expect(drop('explorer', 1595, 450)).toEqual({
 			to: { place: 'column', side: 'right', outside: 'params' },
-			area: { left: 1320, top: 0, width: 280, height: 900 },
+			area: { left: 1594, top: 0, width: 6, height: 900 },
 		});
 		const outermost = movePanes(TABBED_ARRANGEMENT, ['readme'], {
 			place: 'column',
@@ -52,27 +52,74 @@ describe('dropAt', () => {
 		expect(outermost.left.map((column) => column.slots[0].panes)).toEqual([['readme'], ['explorer']]);
 	});
 
-	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
-		// The column gets the width that the parameters ask for.
-		const whole = { left: 0, top: 0, width: 320, height: 900 };
-		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
-		expect(drop('params', 100, 100)).toEqual({
-			to: { place: 'above', pane: 'explorer' },
-			area: { ...whole, height: 449 },
+	it('lights up a new column by the columns as they are, also when the one that is dragged goes from there', () => {
+		const outside = { place: 'column', side: 'left', outside: 'explorer' } as const;
+		const two = movePanes(TABBED_ARRANGEMENT, ['readme'], outside);
+		// The README is from 0 to 360, and the Explorer from 361 to 641.
+		expect(drop('readme', 700, 450, two)).toEqual({
+			to: { place: 'column', side: 'left' },
+			area: { left: 642, top: 0, width: 6, height: 900 },
 		});
-		expect(drop('params', 100, 850)).toEqual({
-			to: { place: 'below', pane: 'explorer' },
-			area: { ...whole, top: 450, height: 449 },
+		expect(drop('params', 355, 450, two)).toEqual({
+			to: outside,
+			area: { left: 361, top: 0, width: 6, height: 900 },
 		});
 	});
 
-	it('takes a tab between those in a header', () => {
-		const area = { left: 1280, top: 0, width: 320, height: 900 };
-		// The middles of the tabs are at 42, 1332 and 1409.
-		expect(drop('explorer', 1285, 10)).toEqual({ to: { place: 'tab', pane: 'params', before: true }, area });
-		expect(drop('explorer', 1340, 10)).toEqual({ to: { place: 'tab', pane: 'readme', before: true }, area });
-		expect(drop('explorer', 1590, 10)).toEqual({ to: { place: 'tab', pane: 'readme', before: false }, area });
-		expect(drop('params', 5, 10)?.to).toEqual({ place: 'tab', pane: 'explorer', before: true });
+	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
+		// All of the Explorer or an edge of it, as it is now, though its column then gets wider for the parameters.
+		const whole = { left: 0, top: 0, width: 280, height: 900 };
+		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
+		expect(drop('params', 100, 60)).toEqual({
+			to: { place: 'above', pane: 'explorer' },
+			area: { ...whole, height: 6 },
+		});
+		expect(drop('params', 100, 850)).toEqual({
+			to: { place: 'below', pane: 'explorer' },
+			area: { ...whole, top: 894, height: 6 },
+		});
+	});
+
+	it('splits a slot only near its top and bottom, by a share of a low one, and under a header with tabs', () => {
+		const ends = (pane: PaneId, x: number, from: Arrangement, top: number, bottom: number) => {
+			const places = [top - 1, top + 1, bottom - 1, bottom + 1].map((y) => drop(pane, x, y, from)?.to.place);
+			expect(places, `${top} to ${bottom}`).toEqual(['above', 'tab', 'tab', 'below']);
+		};
+		ends('params', 100, TABBED_ARRANGEMENT, 80, 820);
+		ends('explorer', 1400, TABBED_ARRANGEMENT, 40 + 80, 820);
+		// The Explorer from 0 to 200, over the AI Agent.
+		const slots = [
+			{ height: 200, panes: ['explorer' as const] },
+			{ height: 699, panes: ['agent' as const] },
+		];
+		ends('params', 100, { ...TABBED_ARRANGEMENT, left: [{ width: 280, slots }] }, 40, 160);
+	});
+
+	it('changes from below to a tab to above on the way up a slot with only a title, and not back', () => {
+		const places: (string | undefined)[] = [];
+		for (let y = 899; y >= -10; y--) {
+			const place = drop('params', 100, y)?.to.place;
+			if (place !== places[places.length - 1]) places.push(place);
+		}
+		expect(places).toEqual(['below', 'tab', 'above']);
+		expect(drop('params', 5, 10)?.to).toEqual({ place: 'column', side: 'left', outside: 'explorer' });
+	});
+
+	it('takes a tab between those in a header, and lights up a bar there', () => {
+		const bar = (left: number) => ({ left, top: 8, width: 6, height: 24 });
+		// The parameters' tab is from 1292 to 1372, and the README's from 1384 to 1434.
+		expect(drop('explorer', 1285, 10)).toEqual({
+			to: { place: 'tab', pane: 'params', before: true },
+			area: bar(1283),
+		});
+		expect(drop('explorer', 1340, 10)).toEqual({
+			to: { place: 'tab', pane: 'readme', before: true },
+			area: bar(1375),
+		});
+		expect(drop('explorer', 1590, 10)).toEqual({
+			to: { place: 'tab', pane: 'readme', before: false },
+			area: bar(1437),
+		});
 	});
 
 	it('puts the tabs of a slot in another order, once the pointer is past the middle of the next one', () => {
@@ -88,6 +135,31 @@ describe('dropAt', () => {
 		expect(drop('explorer', 1400, 700, split)?.to).toEqual({ place: 'tab', pane: 'readme' });
 	});
 
+	it('swaps the slots of a stacked column, from anywhere in the far part of the other', () => {
+		const stacked = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
+		const column = { left: 1280, width: 320 };
+		// The slots are from 0 to 449 and from 450 to 900.
+		for (const y of [-10, 20, 79]) {
+			expect(drop('readme', 1440, y, stacked)).toEqual({
+				to: { place: 'above', pane: 'params' },
+				area: { ...column, top: 0, height: 6 },
+			});
+		}
+		for (const y of [821, 899]) {
+			expect(drop('params', 1440, y, stacked)).toEqual({
+				to: { place: 'below', pane: 'readme' },
+				area: { ...column, top: 894, height: 6 },
+			});
+		}
+		// The near part would leave them as they are, and the middle takes a tab.
+		expect(drop('readme', 1440, 440, stacked)).toBeNull();
+		for (const y of [460, 500]) expect(drop('params', 1440, y, stacked)).toBeNull();
+		expect(drop('readme', 1440, 220, stacked)).toEqual({
+			to: { place: 'tab', pane: 'params' },
+			area: { ...column, top: 0, height: 449 },
+		});
+	});
+
 	it('refuses a place the pane is already in', () => {
 		expect(drop('explorer', 100, 450)).toBeNull();
 		expect(drop('explorer', 300, 450)).toBeNull();
@@ -99,7 +171,7 @@ describe('dropAt', () => {
 	it('leaves what is collapsed out of it', () => {
 		expect(drop('readme', 5, 450, collapsePanes(TABBED_ARRANGEMENT, ['explorer']))).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 0, top: 0, width: 360, height: 900 },
+			area: { left: 0, top: 0, width: 6, height: 900 },
 		});
 	});
 
@@ -108,7 +180,7 @@ describe('dropAt', () => {
 			landing(dropAt(TABBED_ARRANGEMENT, ['params', 'readme'], x, y, WORKSPACE, TABS, DOCK));
 		expect(together(300, 450)).toEqual({
 			to: { place: 'column', side: 'left' },
-			area: { left: 281, top: 0, width: 320, height: 900 },
+			area: { left: 281, top: 0, width: 6, height: 900 },
 		});
 		expect(together(100, 450)?.to).toEqual({ place: 'tab', pane: 'explorer' });
 		expect(together(100, 880)?.to).toEqual({ place: 'below', pane: 'explorer' });
@@ -117,7 +189,7 @@ describe('dropAt', () => {
 			[1285, 450],
 			[1595, 450],
 			[1400, 20],
-			[1400, 100],
+			[1400, 60],
 			[1400, 450],
 			[1400, 880],
 		]) {

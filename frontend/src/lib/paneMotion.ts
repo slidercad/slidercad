@@ -19,7 +19,10 @@ export function noteBeforeSlide(workspace: HTMLElement, moved: PaneId[]): () => 
 	return () => {
 		const timing = { duration: slideDuration(), easing: 'ease-out' };
 		for (const pane of panesIn(workspace)) {
-			for (const slide of pane.getAnimations()) slide.cancel();
+			// Not the transition by which a pane that was dragged stops being dimmed.
+			for (const slide of pane.getAnimations()) {
+				if (typeof CSSTransition === 'undefined' || !(slide instanceof CSSTransition)) slide.cancel();
+			}
 			const from = before.get(pane);
 			const to = pane.getBoundingClientRect();
 			if (moved.includes(pane.dataset.workspacePane as PaneId)) {

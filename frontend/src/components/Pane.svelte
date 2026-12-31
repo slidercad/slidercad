@@ -42,6 +42,14 @@
 			: 0,
 	);
 	let placement = $derived(workspaceLayout.placementOf(pane));
+	let isSlotDragged = $derived(workspaceLayout.isDraggingSlot(pane));
+	/** Its tab is dragged out from among the others, which stay as they are. */
+	let isDraggedOut = $derived(
+		!isSlotDragged
+			&& !workspaceLayout.isTabReorder
+			&& workspaceLayout.isOnScreen(pane)
+			&& workspaceLayout.isDraggingPane(pane),
+	);
 	let cancelDrag: (() => void) | undefined;
 
 	onDestroy(() => cancelDrag?.());
@@ -89,6 +97,8 @@
 	class="workspace-pane bg-base-100"
 	class:workspace-pane--hidden={!workspaceLayout.isOnScreen(pane)}
 	class:workspace-pane--right={onRight}
+	class:workspace-pane--dragging={isSlotDragged}
+	class:workspace-pane--dragging-body={isDraggedOut}
 	class:workspace-pane--lowest={placement.height === undefined}
 	style={placementStyle(placement)}
 >
