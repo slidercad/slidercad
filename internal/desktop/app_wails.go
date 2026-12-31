@@ -146,6 +146,7 @@ func connectPane(app *application.App, stream string, manager interface {
 // AttachWindow creates the main frameless window and registers its controls
 // with the server so the custom titlebar can drive them.
 func AttachWindow(app *application.App, srv *server.Server) {
+	uncapFrameRate()
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            app.Config().Name,
 		Width:            1400,
