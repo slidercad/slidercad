@@ -177,7 +177,7 @@ def test_module_with_none_file_and_none_module_attr_are_handled() -> None:
     make.__module__ = None  # type: ignore[assignment]
     assert purity.depends_on(make, (2,), {}) is not None
     with pytest.raises(imported_code.CannotTell):
-        imported_code.modules_of(mod, lambda _: True)
+        imported_code.inspect_modules(mod, lambda _: True)
 
 
 def test_inspect_modules_finds_local_imports_and_history_references(library: Any) -> None:

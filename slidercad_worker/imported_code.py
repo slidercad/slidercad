@@ -58,19 +58,6 @@ def inspect_modules(module: types.ModuleType, is_library_code: Callable[[types.M
     return ImportedModules(list(found.values()), uses_history)
 
 
-def modules_of(module: types.ModuleType, is_library_code: Callable[[types.ModuleType], bool]) -> list[types.ModuleType]:
-    """`module` and every library module that it imports, directly or through another.
-
-    Raises CannotTell when it uses code that is not loaded, or is in another installed package.
-    """
-    return inspect_modules(module, is_library_code).modules
-
-
-def names_history(module: types.ModuleType) -> bool:
-    """Whether the code of `module` may ask a shape which of its edges or faces are new."""
-    return any(not _HISTORY.isdisjoint(code.co_names) for code in _code_objects(module))
-
-
 def _code_objects(module: types.ModuleType) -> Iterator[types.CodeType]:
     """The code of a module, and of all that is defined in it. A folder without `__init__.py` has none."""
     spec = getattr(module, "__spec__", None)

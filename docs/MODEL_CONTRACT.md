@@ -1009,8 +1009,7 @@ default (see [§8](#8-export-formats--quality-presets)).
 call that they make to an imported component's `create` with a copy of what it
 returned before. A model needs nothing extra for this: it is ordinary Python,
 and the component's `create` can be imported under any alias, through a package
-`__init__.py`, or called via a helper in the component's own file (such as
-`reference_extrusion`).
+`__init__.py`, or called via a helper in the component's own file.
 
 - **What qualifies**: the `create` function of an imported module that declares
   `__role__ = "component"`, takes 15 ms or more, and returns a solid, a

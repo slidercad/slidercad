@@ -524,7 +524,11 @@ class WorkerState:
             self._reusing.add(meta["id"])
 
     def _notice_changed_presets(self) -> None:
-        """Use nothing made before a presets.json was edited, which any code may read as it builds."""
+        """Use nothing made before a presets.json was edited, which any code may read as it builds.
+
+        Not to be called between the parts of a render and its reference geometry: an edit in between would
+        count as noticed, and the parts from before it would stay in the render cache.
+        """
         stamps = {path: _file_stamp(path) for path in self._preset_files}
         if stamps != self._preset_files:
             self._preset_files = stamps
@@ -973,7 +977,6 @@ class WorkerState:
                 raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
             meta, module = self.load_model_module(model_id)
-            self._notice_changed_presets()
             preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
             if preview_fn is None:
                 return None, ""
@@ -987,8 +990,10 @@ class WorkerState:
 
     def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
         """Return reference/context geometry for `model_id` (captured `show_reference` or `reference(params)`), or None."""
-        result, _ = self._build_preview_with_output(model_id, params_dict, params_obj=params_obj)
-        return result
+        with self.lock:
+            self._notice_changed_presets()
+            result, _ = self._build_preview_with_output(model_id, params_dict, params_obj=params_obj)
+            return result
 
     def render(
         self,

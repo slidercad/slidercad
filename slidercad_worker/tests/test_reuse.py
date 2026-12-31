@@ -221,6 +221,36 @@ def test_presets_that_a_component_reads_as_it_builds(library: Path, tmp_path: Pa
         assert import_step(out).bounding_box().size.X == pytest.approx(next_width, abs=1e-3)
 
 
+def test_presets_saved_halfway_through_a_build_do_not_leave_old_parts_behind(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sidecar = library / "sized.presets.json"
+
+    def save(width: float) -> None:
+        _write(sidecar, json.dumps({"presets": {"wide": {"label": "Wide", "params": {"width": width}}}}))
+        os.utime(sidecar, ns=(int(width) * 10**9, int(width) * 10**9))
+
+    _write(
+        library / "sized.py",
+        "from dataclasses import dataclass\nfrom build123d import Box, Pos\nfrom slidercad import load_preset\n"
+        "@dataclass\nclass SizedParams:\n    width: float = 5.0\n"
+        "def create(params: SizedParams):\n    return Box(load_preset(SizedParams, 'wide').width, 5, 5)\n"
+        "def reference(params: SizedParams):\n    return Pos(0, 0, -20) * Box(5, 5, 5)\n",
+    )
+    save(30.0)
+    state = _state(library)
+    build_reference = state._build_preview_with_output
+
+    def save_first(*args: Any, **kwargs: Any) -> Any:
+        save(40.0)
+        return build_reference(*args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(state, "_build_preview_with_output", save_first)
+        assert state.render("lib/sized", {})["bbox"]["dx"] == 30.0
+    assert state.render("lib/sized", {})["bbox"]["dx"] == 40.0
+
+
 def test_only_declared_component_create_is_reused_and_init_reexports_work(library: Path) -> None:
     _write(
         library / "helpers" / "plain.py", "from build123d import Box\ndef block(w: float = 5.0): return Box(w, 5, 5)\n"
