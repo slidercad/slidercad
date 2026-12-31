@@ -80,13 +80,31 @@ describe('dropAt', () => {
 		});
 	});
 
-	it('takes a tab between those in a header', () => {
-		const area = { left: 1280, top: 0, width: 320, height: 900 };
-		// The middles of the tabs are at 42, 1332 and 1409.
-		expect(drop('explorer', 1285, 10)).toEqual({ to: { place: 'tab', pane: 'params', before: true }, area });
-		expect(drop('explorer', 1340, 10)).toEqual({ to: { place: 'tab', pane: 'readme', before: true }, area });
-		expect(drop('explorer', 1590, 10)).toEqual({ to: { place: 'tab', pane: 'readme', before: false }, area });
-		expect(drop('params', 5, 10)?.to).toEqual({ place: 'tab', pane: 'explorer', before: true });
+	it('changes from below to a tab to above on the way up a slot with only a title, and not back', () => {
+		const places: (string | undefined)[] = [];
+		for (let y = 899; y >= -10; y--) {
+			const place = drop('params', 100, y)?.to.place;
+			if (place !== places[places.length - 1]) places.push(place);
+		}
+		expect(places).toEqual(['below', 'tab', 'above']);
+		expect(drop('params', 5, 10)?.to).toEqual({ place: 'column', side: 'left', outside: 'explorer' });
+	});
+
+	it('takes a tab between those in a header, and lights up a bar there', () => {
+		const bar = (left: number) => ({ left, top: 8, width: 6, height: 24 });
+		// The parameters' tab is from 1292 to 1372, and the README's from 1384 to 1434.
+		expect(drop('explorer', 1285, 10)).toEqual({
+			to: { place: 'tab', pane: 'params', before: true },
+			area: bar(1283),
+		});
+		expect(drop('explorer', 1340, 10)).toEqual({
+			to: { place: 'tab', pane: 'readme', before: true },
+			area: bar(1375),
+		});
+		expect(drop('explorer', 1590, 10)).toEqual({
+			to: { place: 'tab', pane: 'readme', before: false },
+			area: bar(1437),
+		});
 	});
 
 	it('puts the tabs of a slot in another order, once the pointer is past the middle of the next one', () => {
@@ -102,11 +120,11 @@ describe('dropAt', () => {
 		expect(drop('explorer', 1400, 700, split)?.to).toEqual({ place: 'tab', pane: 'readme' });
 	});
 
-	it('swaps the slots of a stacked column, from anywhere under the header in the far part of the other', () => {
+	it('swaps the slots of a stacked column, from anywhere in the far part of the other', () => {
 		const stacked = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
 		const column = { left: 1280, width: 320 };
-		// The slots are from 0 to 449 and from 450 to 900. In cards the header reaches to 41.
-		for (const y of [41, 160]) {
+		// The slots are from 0 to 449 and from 450 to 900.
+		for (const y of [-10, 20, 41, 160]) {
 			expect(drop('readme', 1440, y, stacked)).toEqual({
 				to: { place: 'above', pane: 'params' },
 				area: { ...column, top: 0, height: 6 },
@@ -118,10 +136,9 @@ describe('dropAt', () => {
 				area: { ...column, top: 894, height: 6 },
 			});
 		}
-		// The near part would leave them as they are, and the header and the middle take a tab.
+		// The near part would leave them as they are, and the middle takes a tab.
 		expect(drop('readme', 1440, 440, stacked)).toBeNull();
-		expect(drop('params', 1440, 500, stacked)).toBeNull();
-		expect(drop('readme', 1440, 20, stacked)?.to).toMatchObject({ place: 'tab', pane: 'params' });
+		for (const y of [460, 500]) expect(drop('params', 1440, y, stacked)).toBeNull();
 		expect(drop('readme', 1440, 220, stacked)).toEqual({
 			to: { place: 'tab', pane: 'params' },
 			area: { ...column, top: 0, height: 449 },

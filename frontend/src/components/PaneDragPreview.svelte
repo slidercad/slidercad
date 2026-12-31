@@ -9,7 +9,7 @@
 	/** What letting go now would do, unless that shows already, as another order of tabs or icons does. */
 	let outcome = $derived(drag?.drop && area ? describe(drag.drop.to, drag.panes) : '');
 	/** Whether that is a bar where the panes go in beside others, rather than all of what takes them. */
-	let isBar = $derived(!!drag?.drop && ['above', 'below', 'column'].includes(drag.drop.to.place));
+	let isBar = $derived(!!drag?.drop && goesBeside(drag.drop.to));
 	/** What the drag last lit up. It stays there, faded out, while a drop would do nothing. */
 	let last = $state.raw<{ area: Area; isBar: boolean } | undefined>(undefined);
 	let { x, y } = $derived(workspaceLayout.pointer);
@@ -20,6 +20,10 @@
 		if (!drag) last = undefined;
 		else if (area) last = { area, isBar };
 	});
+
+	function goesBeside(to: Drop['to']): boolean {
+		return to.place === 'tab' ? to.before !== undefined : to.place !== 'dock';
+	}
 
 	function describe(to: Drop['to'], dragged: PaneId[]): string {
 		if (to.place === 'icon') return '';

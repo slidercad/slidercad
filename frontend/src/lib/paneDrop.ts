@@ -53,22 +53,25 @@ export interface Dock {
 	groupOnly?: boolean;
 }
 
-/** How near its side a column takes a new one beside it, and the header of a slot, which takes a tab. In px. */
+/** How near its side a column takes a new one beside it, and how tall the header of a slot is. In px. */
 const COLUMN_EDGE = 32;
 const SLOT_HEADER = 40;
 /** How much of a slot under its header splits it, at the top and at the bottom. */
 const SPLIT_SHARE = 0.3;
 /** How thick the bar is that lights up where panes would go in beside others. In px. */
 const INSERTION_BAR = 6;
+/** The gap between two tabs, as in --nav-pane-tabs-gap. In px. */
+const TAB_GAP = 12;
 /** How far into the workspace a group of dock icons can stray and still be moved in the dock. In px. */
 const DOCK_GROUP_DRAG_SLACK = 32;
 
 /**
  * Where panes dropped at a point go, or null where they would not move or would need room the window lacks.
  * They are one pane, or all those of a slot. Either half of the 3D view, and the sides of a column, take a
- * new column. A slot's header takes a tab between the ones there, which `tabs` has for every slot on
- * screen. Under the header, the middle takes a tab after the others, and the top and bottom split the slot
- * in half. Past the left side of the workspace is the dock, which a group of its icons does not leave.
+ * new column. The middle of a slot takes a tab after the others, and its top and bottom split it in half. A
+ * header with tabs takes one between them, which `tabs` has for every slot on screen, while one with only a
+ * title is part of the top. Past the left side of the workspace is the dock, which a group of its icons does
+ * not leave.
  *
  * All of this goes by where things were as the drag began. They stay there until the drop: only the tabs of
  * a slot and the icons in the dock change their order meanwhile.
@@ -101,19 +104,28 @@ export function dropAt(
 	// In a window too narrow even for what it has, what needs no more room is still taken.
 	if (!arrangementFits(result, workspace.width) && leastWidth(result) > leastWidth(screen)) return null;
 	if (to.place === 'tab' && slotWith(moved[0], columns)?.panes.includes(to.pane)) return { to, arrangement: result };
-	return { to, arrangement: result, area: areaLit(to, columns, workspace) };
+	return { to, arrangement: result, area: areaLit(to, columns, workspace, tabs) };
 }
 
 /**
- * What a drop lights up: all of a slot that takes a tab, and elsewhere a bar along the edge where the panes go
- * in. It goes by the panes as they are on screen, not as the drop leaves them, which would be over the wrong ones.
+ * What a drop lights up: all of a slot whose middle takes a tab, and elsewhere a bar where the panes go in,
+ * along an edge or between two tabs. It goes by the panes as they are on screen, not as the drop leaves them,
+ * which would be over the wrong ones.
  */
-function areaLit(to: Destination, columns: PlacedColumn[], workspace: Size): Area {
+function areaLit(to: Destination, columns: PlacedColumn[], workspace: Size, tabs: TabArea[]): Area {
 	if (to.place === 'column') return newColumnBar(to.side, to.outside, columns, workspace);
+	if (to.place === 'tab' && to.before !== undefined) return tabBar(to.pane, to.before, tabs);
 	const slot = slotWith(to.pane, columns)!.area;
 	if (to.place === 'tab') return slot;
 	const top = to.place === 'above' ? slot.top : slot.top + slot.height - INSERTION_BAR;
 	return { ...slot, top, height: INSERTION_BAR };
+}
+
+/** In the middle of the gap before or after a tab. */
+function tabBar(pane: PaneId, before: boolean, tabs: TabArea[]): Area {
+	const { area } = tabs.find((tab) => tab.pane === pane)!;
+	const gap = before ? area.left - TAB_GAP : area.left + area.width;
+	return { ...area, left: gap + (TAB_GAP - INSERTION_BAR) / 2, width: INSERTION_BAR };
 }
 
 /** Along the outer side of the column with the pane `outside`, or beside the 3D view when there is none. */
@@ -160,7 +172,7 @@ function dropInColumn(
 	const { side, index, area } = hit;
 	const slots = slotsIn(hit);
 	const slot = slots.find(({ area }) => y <= area.top + area.height) ?? slots[slots.length - 1];
-	if (y < slot.area.top + SLOT_HEADER) return dropAmongTabs(moved, x, slot.panes, tabs);
+	if (slot.panes.length > 1 && y < slot.area.top + SLOT_HEADER) return dropAmongTabs(moved, x, slot.panes, tabs);
 	const fromLeft = x - area.left;
 	const fromOuterSide = side === 'left' ? fromLeft : area.width - fromLeft;
 	const edge = Math.min(COLUMN_EDGE, area.width / 5);

@@ -79,6 +79,13 @@ describe('PaneDragPreview', () => {
 			dragTo(x, y);
 			expect(isBar(), `${x}, ${y}`).toBe(expected);
 		}
+		// Between the tabs of another slot too.
+		const tabs = [{ pane: 'params' as const, area: { left: 1292, top: 8, width: 80, height: 24 } }];
+		workspaceLayout.dragTo(['explorer'], 1300, 10, tabs, DOCK);
+		flushSync();
+		expect(place()).toEqual([1283, 8, 6, 24]);
+		expect(isBar()).toBe(true);
+		dragTo(100, 850);
 		// It is still one while it fades out.
 		dragTo(1400, 450);
 		expect(isFaded()).toBe(true);
