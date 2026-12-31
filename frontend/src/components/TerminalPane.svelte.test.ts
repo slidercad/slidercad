@@ -89,7 +89,8 @@ describe('TerminalPane', () => {
 	it('starts nothing when it is on screen as SliderCAD starts, until the user asks', async () => {
 		await mountPane();
 		expect(sent).toEqual([]);
-		expect(text()).toContain('Start a terminal in Mine.');
+		expect(document.querySelector('#terminal-pane [aria-label="Library: Mine"]')).not.toBeNull();
+		expect(document.querySelector('#terminal-pane [aria-label^="Shell"]'), 'none before one runs').toBeNull();
 		button('Start Terminal')!.click();
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', library: 'mine' }]);
@@ -114,17 +115,18 @@ describe('TerminalPane', () => {
 	it('offers every library to start in, or the home folder without any', async () => {
 		studio.config = { ...studio.config, libraries: [mine, work] };
 		await mountPane();
-		const libraries = document.querySelector<HTMLSelectElement>('.terminal-start select')!;
-		expect(libraries.value).toBe('mine');
-		libraries.value = 'work';
-		libraries.dispatchEvent(new Event('change', { bubbles: true }));
+		button('Work')!.click();
+		await tick();
+		expect(sent).toEqual([]);
+		expect(document.querySelector('#terminal-pane [aria-label="Library: Work"]')).not.toBeNull();
 		button('Start Terminal')!.click();
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', library: 'work' }]);
 		receive({ session: null, error: 'No.' });
 		studio.config = { ...studio.config, libraries: [] };
 		flushSync();
-		expect(text()).toContain('Start a terminal in your home folder.');
+		expect(text()).toContain('Home folder');
+		expect(button('Start Terminal')).toBeDefined();
 	});
 
 	it('starts over, or in another library, from its menus', async () => {

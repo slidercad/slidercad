@@ -56,9 +56,7 @@
 		{/if}
 	{/snippet}
 	{#snippet toolbar()}
-		{#if session || agentSession.starting}
-			<AgentToolbar />
-		{/if}
+		<AgentToolbar />
 	{/snippet}
 	{#if agentSession.error || terminal.error}
 		<div class="nav-pane__notice">

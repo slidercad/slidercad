@@ -65,23 +65,14 @@
 		{/if}
 	{/snippet}
 	{#if !status}
-		<div class="nav-pane__notice space-y-2">
-			<p class="nav-pane__notice--text">
-				{#if studio.activeModel}
-					{studio.activeModel.library_name || openLibraryId} is not in a git repository.
-				{:else}
-					Open a model from a library in a git repository to see its changes here.
-				{/if}
-			</p>
-			{#if sourceControl.gitLibraries.length > 0}
-				<div class="source-control__buttons">
-					{#each sourceControl.gitLibraries as library (library.library_id)}
-						<ToolbarButton
-							label="Show {library.library_name || library.library_id}"
-							onclick={() => (sourceControl.selectedLibraryId = library.library_id)}
-						/>
-					{/each}
-				</div>
+		<div class="nav-pane__notice nav-pane__notice--text">
+			{#if studio.activeModel}
+				{studio.activeModel.library_name || openLibraryId} is not in a git repository.
+				{#if sourceControl.gitLibraries.length > 0}Choose another library above.{/if}
+			{:else if sourceControl.gitLibraries.length > 0}
+				Choose a library above, or open a model from one, to see its changes here.
+			{:else}
+				Open a model from a library in a git repository to see its changes here.
 			{/if}
 		</div>
 	{:else if !status.git_available}

@@ -162,8 +162,9 @@ describe('SourceControlPane', () => {
 
 	it('offers the libraries that are in a repository when the open one is not', async () => {
 		await open({ is_git_repo: false }, [makeGitStatus({ library_id: 'other', library_name: 'Other' })]);
-		expect(text()).toContain('Lib is not in a git repository.');
-		button('Show Other')!.click();
+		expect(text()).toContain('Lib is not in a git repository. Choose another library above.');
+		expect(pane().querySelector('[aria-label="Library: Choose a library"]')).not.toBeNull();
+		button('Other')!.click();
 		flushSync();
 		expect(sourceControl.libraryId).toBe('other');
 		expect(button('Fetch')).toBeDefined();

@@ -18,18 +18,19 @@ you when an update ships a newer skill.
 ## 2. Open the AI Agent pane
 
 The desktop app can run your agent beside your model. Click the robot icon in
-the dock at the left of the window, or press **Ctrl+4** (**⌘4** on macOS), and
-pick your agent. From then on it starts when you open the pane. It works in the
-library of the model you have open, or in your own library when that one is
-read-only. The menu at the agent's name switches to another agent, starts a new
-session, or resumes the last one, for when SliderCAD closed before it was
-finished. The menu at the library's name starts the agent in another library.
+the dock at the left of the window, or press **Ctrl+4** (**⌘4** on macOS). Pick
+your agent and a library at the top of the pane, and press **Start**. From then
+on it starts when you open the pane. It works in the library of the model you
+have open, or in your own library when that one is read-only. While it runs, the
+menu at the agent's name switches to another agent, starts a new session, or
+resumes the last one, for when SliderCAD closed before it was finished. The menu
+at the library's name starts the agent in another library.
 
 The pane runs the agent's command-line program, with the account and settings
 you already use there. It finds Claude Code, Codex, Gemini CLI, Antigravity,
 GitHub Copilot, Cursor and OpenCode. If yours is missing, install its
 command-line version, check that it starts in a terminal, and press **Look for
-Agents** in the pane, which is in the agent's menu once you have started one.
+Agents**, which is in the agent's menu, or in the pane when it found none.
 
 - **The agent knows which model you have open**, with the preset and values on
   screen, so _"make the walls thicker"_ or _"save this as a preset"_ is enough.
