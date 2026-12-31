@@ -8,15 +8,17 @@
 	let area = $derived(drag?.drop && 'area' in drag.drop ? drag.drop.area : undefined);
 	/** What letting go now would do, unless that shows already, as another order of tabs or icons does. */
 	let outcome = $derived(drag?.drop && area ? describe(drag.drop.to, drag.panes) : '');
-	/** Where the drag last lit up. It stays there, faded out, while a drop would do nothing. */
-	let lastArea = $state.raw<Area | undefined>(undefined);
+	/** Whether that is a bar where the panes go in beside others, rather than all of what takes them. */
+	let isBar = $derived(!!drag?.drop && ['above', 'below', 'column'].includes(drag.drop.to.place));
+	/** What the drag last lit up. It stays there, faded out, while a drop would do nothing. */
+	let last = $state.raw<{ area: Area; isBar: boolean } | undefined>(undefined);
 	let { x, y } = $derived(workspaceLayout.pointer);
 	/** How far the pointer is from the right and bottom edges, which the name stays within. */
 	let room = $derived(`--room-x: ${workspaceLayout.width - x}px; --room-y: ${workspaceLayout.height - y}px;`);
 
 	$effect.pre(() => {
-		if (!drag) lastArea = undefined;
-		else if (area) lastArea = area;
+		if (!drag) last = undefined;
+		else if (area) last = { area, isBar };
 	});
 
 	function describe(to: Drop['to'], dragged: PaneId[]): string {
@@ -35,11 +37,12 @@
 </script>
 
 {#if drag}
-	{#if lastArea}
+	{#if last}
 		<div
 			class="pane-drop-area"
+			class:pane-drop-area--bar={last.isBar}
 			class:pane-drop-area--hidden={!area}
-			style={areaStyle(lastArea)}
+			style={areaStyle(last.area)}
 			aria-hidden="true"
 		></div>
 	{/if}

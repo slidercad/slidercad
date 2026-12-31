@@ -259,14 +259,14 @@ describe('a drag', () => {
 		return drop && 'area' in drop ? drop.area : undefined;
 	};
 
-	it('leaves every pane where it is until it ends, and lights up what the dragged one would take', () => {
+	it('leaves every pane where it is until it ends, and lights up where the dragged one would go', () => {
 		const before = shown();
 		for (const [x, y, landing] of [
-			[100, 100, { left: 0, top: 0, width: 280, height: 450 }],
+			[100, 100, { left: 0, top: 0, width: 280, height: 6 }],
 			[100, 450, { left: 0, top: 0, width: 280, height: 901 }],
-			[100, 850, { left: 0, top: 451, width: 280, height: 450 }],
-			[5, 450, { left: 0, top: 0, width: 140, height: 901 }],
-			[300, 450, { left: 281, top: 0, width: 140, height: 901 }],
+			[100, 850, { left: 0, top: 895, width: 280, height: 6 }],
+			[5, 450, { left: 0, top: 0, width: 6, height: 901 }],
+			[300, 450, { left: 281, top: 0, width: 6, height: 901 }],
 			[1400, 450, undefined],
 			[-10, 450, dock.area],
 		] as const) {
@@ -279,12 +279,11 @@ describe('a drag', () => {
 		expect(shown()).toEqual(before);
 	});
 
-	it('lays the panes out as it showed once it ends', () => {
+	it('lays the panes out anew once it ends', () => {
 		dragTo('readme', 100, 850);
-		const landing = area()!;
 		workspaceLayout.endDrag();
 		expect(workspaceLayout.grid.panes.explorer).toMatchObject({ column: 1, height: 450 });
-		expect(workspaceLayout.grid.panes.readme).toMatchObject({ column: 1, top: landing.top });
+		expect(workspaceLayout.grid.panes.readme).toMatchObject({ column: 1, top: 451 });
 		expect(workspaceLayout.isOnScreen('readme')).toBe(true);
 
 		dragTo('readme', -10, 450);

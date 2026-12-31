@@ -58,8 +58,8 @@ const COLUMN_EDGE = 32;
 const SLOT_HEADER = 40;
 /** How much of a slot under its header splits it, at the top and at the bottom. */
 const SPLIT_SHARE = 0.3;
-/** How wide a new column lights up, but no more than half of one it is beside, as all of that is a tab. In px. */
-const NEW_COLUMN_STRIP = 140;
+/** How thick the bar is that lights up where panes would go in beside others. In px. */
+const INSERTION_BAR = 6;
 /** How far into the workspace a group of dock icons can stray and still be moved in the dock. In px. */
 const DOCK_GROUP_DRAG_SLACK = 32;
 
@@ -101,31 +101,28 @@ export function dropAt(
 	// In a window too narrow even for what it has, what needs no more room is still taken.
 	if (!arrangementFits(result, workspace.width) && leastWidth(result) > leastWidth(screen)) return null;
 	if (to.place === 'tab' && slotWith(moved[0], columns)?.panes.includes(to.pane)) return { to, arrangement: result };
-	return { to, arrangement: result, area: areaTaken(to, columns, workspace) };
+	return { to, arrangement: result, area: areaLit(to, columns, workspace) };
 }
 
 /**
- * What a drop lights up: all of a slot for a tab, the half of it that the panes go to, or a strip where they
- * get a new column. It goes by the panes as they are on screen, not as the drop leaves them, which would be
- * over the wrong ones.
+ * What a drop lights up: all of a slot that takes a tab, and elsewhere a bar along the edge where the panes go
+ * in. It goes by the panes as they are on screen, not as the drop leaves them, which would be over the wrong ones.
  */
-function areaTaken(to: Destination, columns: PlacedColumn[], workspace: Size): Area {
-	if (to.place === 'column') return newColumnStrip(to.side, to.outside, columns, workspace);
+function areaLit(to: Destination, columns: PlacedColumn[], workspace: Size): Area {
+	if (to.place === 'column') return newColumnBar(to.side, to.outside, columns, workspace);
 	const slot = slotWith(to.pane, columns)!.area;
 	if (to.place === 'tab') return slot;
-	const height = Math.floor(slot.height / 2);
-	return { ...slot, height, top: to.place === 'above' ? slot.top : slot.top + slot.height - height };
+	const top = to.place === 'above' ? slot.top : slot.top + slot.height - INSERTION_BAR;
+	return { ...slot, top, height: INSERTION_BAR };
 }
 
 /** Along the outer side of the column with the pane `outside`, or beside the 3D view when there is none. */
-function newColumnStrip(side: Side, outside: PaneId | undefined, columns: PlacedColumn[], workspace: Size): Area {
+function newColumnBar(side: Side, outside: PaneId | undefined, columns: PlacedColumn[], workspace: Size): Area {
 	const onSide = columns.filter((column) => column.side === side);
-	const beside = outside && onSide.find((column) => slotWith(outside, [column]));
-	const passed = beside ? onSide.slice(0, onSide.indexOf(beside)) : onSide;
-	const fromEdge = passed.reduce((sum, { area }) => sum + area.width + SPLITTER_SIZE, 0);
-	const width = beside ? Math.min(NEW_COLUMN_STRIP, Math.floor(beside.area.width / 2)) : NEW_COLUMN_STRIP;
-	const left = side === 'left' ? fromEdge : workspace.width - fromEdge - width;
-	return { left, top: 0, width, height: workspace.height };
+	const beside = outside ? onSide.findIndex((column) => slotWith(outside, [column])) : onSide.length;
+	const fromEdge = onSide.slice(0, beside).reduce((sum, { area }) => sum + area.width + SPLITTER_SIZE, 0);
+	const left = side === 'left' ? fromEdge : workspace.width - fromEdge - INSERTION_BAR;
+	return { left, top: 0, width: INSERTION_BAR, height: workspace.height };
 }
 
 interface PlacedColumn {

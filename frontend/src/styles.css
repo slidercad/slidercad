@@ -809,10 +809,13 @@ dialog.studio-dialog {
 		--pane-dock-group-handle-icon-size: calc(var(--spacing) * 3);
 		--pane-dock-group-handle-color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
 		--pane-dock-group-handle-hover-color: var(--color-base-content);
-		/* Dragging a pane: the place it would take, the pane itself, and its name at the pointer */
+		/* Dragging a pane: what would take it, or a bar where it would go in beside others, the pane itself,
+		   and its name at the pointer */
 		--pane-drop-area-bg: color-mix(in oklab, var(--color-primary) 18%, transparent);
 		--pane-drop-area-border-color: var(--color-primary);
 		--pane-drop-area-radius: var(--radius-box);
+		--pane-drop-bar-bg: var(--pane-drop-area-border-color);
+		--pane-drop-bar-radius: var(--radius-field);
 		--pane-drop-area-transition-duration: var(--default-transition-duration);
 		--pane-drop-area-transition-timing: var(--ease-out);
 		--pane-dragging-opacity: 0.45;
@@ -3561,13 +3564,18 @@ dialog.studio-dialog {
 		border: var(--border) solid var(--pane-drop-area-border-color);
 		border-radius: var(--pane-drop-area-radius);
 		background-color: var(--pane-drop-area-bg);
-		transition-property: left, top, width, height, opacity;
+		transition-property: left, top, width, height, background-color, opacity;
 		transition-duration: var(--pane-drop-area-transition-duration);
 		transition-timing-function: var(--pane-drop-area-transition-timing);
 
 		@starting-style {
 			opacity: 0;
 		}
+	}
+
+	.pane-drop-area--bar {
+		border-radius: var(--pane-drop-bar-radius);
+		background-color: var(--pane-drop-bar-bg);
 	}
 
 	.pane-drop-area--hidden {
