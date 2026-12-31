@@ -10,7 +10,6 @@ vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
 import { ApiRequestError } from './api';
 import { SourceControlState } from './sourceControlState.svelte';
 import { studio } from './studioState.svelte';
-import { terminalSession } from './terminalSession.svelte';
 import { makeGitChange, makeGitStatus, makeModel, mockApi } from './testing/studio';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
@@ -167,12 +166,5 @@ describe('SourceControlState', () => {
 		state.openSourceControlForLibrary('other');
 		expect(state.libraryId).toBe('other');
 		expect(workspaceLayout.isOnScreen('git')).toBe(true);
-	});
-
-	it('opens a terminal in the library', () => {
-		const start = vi.spyOn(terminalSession, 'start').mockResolvedValue();
-		state.openInTerminal('lib');
-		expect(workspaceLayout.isOnScreen('terminal')).toBe(true);
-		expect(start).toHaveBeenCalledWith('lib');
 	});
 });

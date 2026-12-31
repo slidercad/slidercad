@@ -6,7 +6,6 @@ import { RequestSequence } from './requestSequence';
 import { actionNotice, commitWarnings, groupGitChanges, modelGitBadge } from './sourceControl';
 import type { GitAction, ModelGitBadge } from './sourceControl';
 import { studio } from './studioState.svelte';
-import { terminalSession } from './terminalSession.svelte';
 import type { GitActionResponse, GitDiffResponse, GitFileChange, GitLibraryStatus } from './types';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
@@ -281,13 +280,6 @@ export class SourceControlState {
 		this.diffTarget = null;
 		this.diffData = null;
 		this.diffLoading = false;
-	}
-
-	/** Shows the Terminal pane with a shell in a library, which takes the place of one that runs elsewhere. */
-	openInTerminal(libraryId: string): void {
-		studio.showTab('terminal');
-		const { session } = terminalSession;
-		if (!session?.running || session.library_id !== libraryId) void terminalSession.start(libraryId);
 	}
 
 	/** Shows the Source Control pane, for a library if one is given. */

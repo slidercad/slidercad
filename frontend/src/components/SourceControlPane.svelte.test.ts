@@ -122,16 +122,13 @@ describe('SourceControlPane', () => {
 		expect(text()).toContain('This library is read-only');
 	});
 
-	it('shows what git refused, with a way to the terminal', async () => {
+	it('shows what git refused', async () => {
 		await open();
 		mockApi.pushLibraryGit.mockRejectedValue(new ApiRequestError('Permission denied (publickey).', 422));
 		button('Push')!.click();
 		await settle();
 		const alert = pane().querySelector('[role="alert"]')!;
 		expect(alert.textContent).toContain('Permission denied (publickey).');
-		const openTerminal = vi.spyOn(sourceControl, 'openInTerminal').mockReturnValue();
-		alert.querySelector<HTMLButtonElement>('button:not([aria-label])')!.click();
-		expect(openTerminal).toHaveBeenCalledWith('lib');
 
 		const refusal = new ApiRequestError('rejected', 422, 'git_error', undefined, undefined, 'push');
 		mockApi.syncLibraryGit.mockRejectedValue(refusal);

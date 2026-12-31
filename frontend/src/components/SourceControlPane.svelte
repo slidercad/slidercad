@@ -5,7 +5,6 @@
 	import { studio } from '../lib/studioState.svelte';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 	import LucideRefreshCw from '~icons/lucide/refresh-cw';
-	import LucideTerminal from '~icons/lucide/terminal';
 	import Alert from './Alert.svelte';
 	import IconButton from './IconButton.svelte';
 	import Pane from './Pane.svelte';
@@ -52,11 +51,6 @@
 {#snippet gitError(title: string, message: string, onDismiss?: () => void)}
 	<Alert variant="error" {title} {onDismiss}>
 		<div class="source-control__output">{message}</div>
-		<ToolbarButton
-			icon={LucideTerminal}
-			label="Open Terminal"
-			onclick={() => sourceControl.openInTerminal(sourceControl.libraryId)}
-		/>
 	</Alert>
 {/snippet}
 
@@ -65,14 +59,6 @@
 		<IconButton label="Refresh" onclick={() => void sourceControl.refresh()}>
 			<LucideRefreshCw class={sourceControl.loadingDetail ? 'animate-spin' : ''} aria-hidden="true" />
 		</IconButton>
-		{#if status}
-			<IconButton
-				label="Open Terminal"
-				title="Open a terminal in this library"
-				icon={LucideTerminal}
-				onclick={() => sourceControl.openInTerminal(sourceControl.libraryId)}
-			/>
-		{/if}
 	{/snippet}
 	{#snippet toolbar()}
 		{#if sourceControl.gitLibraries.length > 0}
