@@ -1,0 +1,80 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test } from './app';
+
+const MODEL = `import time
+from dataclasses import dataclass
+
+import build123d as b3d
+from slidercad import param
+
+
+@dataclass
+class ShelfArmParams:
+    reach: float = param(30.0, unit="mm", min=20.0, max=40.0)
+    size: float = param(10.0, unit="mm", min=5.0, max=30.0)
+    cap: bool = param(False)
+
+
+def create(params: ShelfArmParams):
+    print(f"arm of {params.reach:g}")
+    parts = {"Lug": b3d.Box(params.size, params.size, params.size)}
+    if params.cap:
+        parts["Cap"] = b3d.Pos(0, 0, 10) * b3d.Box(params.size, params.size, 1)
+    return parts | {"Arm": b3d.Pos(25, 0, 0) * b3d.Box(params.reach, 4, 4)}
+
+
+def reference(params: ShelfArmParams):
+    time.sleep(1)
+    return b3d.Pos(0, 0, -20) * b3d.Box(100, 100, 2)
+`;
+
+test('an edit replaces only what changed, and leaves the view as it was', async ({ app }) => {
+	const dir = path.join(app.libraryDir, 'shelf_arm');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(path.join(dir, 'shelf_arm.py'), MODEL);
+	await expect(app.row('Shelf Arm')).toBeVisible({ timeout: 30_000 });
+	await app.row('Shelf Arm').click();
+
+	// The parts are on screen while the reference geometry is still being built.
+	const { page } = app;
+	const view = page.locator('#cad-viewer-root');
+	const exportButton = page.getByRole('button', { name: 'Export model' });
+	const names = view.locator('.tv-node-label');
+	await view.getByText('Tools', { exact: true }).click();
+	await expect(page.getByText(/^Building reference…/)).toBeVisible({ timeout: 45_000 });
+	await expect(names).toHaveText([/Shelf Arm/, /Lug/, /Arm/]);
+	await expect(exportButton).toBeEnabled();
+	await expect(names).toHaveCount(4);
+
+	const lugFaces = view.locator('[data-path$="/Lug"] .tv-icon0');
+	await lugFaces.click();
+	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
+	await view.locator('.tcv_tab_clip').click();
+	const clip = view.locator('.tcv_clip_input').first();
+	await clip.fill('5');
+	await clip.press('Enter');
+
+	const reach = app.parameters.getByRole('textbox', { name: 'Reach' });
+	await reach.fill('36');
+	await reach.press('Enter');
+	await page.getByRole('button', { name: 'Toggle build details' }).click();
+	const details = page.locator('.status-drawer');
+	await expect(details).toContainText('Parts left on screen 2 of 3');
+	await details.getByText('Show build output').click();
+	await expect(details).toContainText('arm of 36');
+	await expect(clip).toHaveValue(/^5(\.0*)?$/);
+	await view.locator('.tcv_tab_tree').click();
+	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
+
+	await app.parameters.getByRole('searchbox', { name: 'Search parameters' }).fill('cap');
+	await expect(reach).toBeHidden();
+	await app.parameters.getByRole('checkbox', { name: 'Cap' }).check();
+	await expect(names).toHaveText([/Shelf Arm/, /Lug/, /Cap/, /Arm/, /Reference/]);
+	// The arm is third now, and takes the third colour.
+	await expect(details).toContainText('Parts left on screen 2 of 4');
+
+	await page.getByRole('button', { name: 'Close model' }).click();
+	await expect(page.getByText('No model selected', { exact: true })).toBeVisible();
+	await expect(exportButton).toBeHidden();
+});

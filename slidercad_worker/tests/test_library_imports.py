@@ -4,6 +4,7 @@ import importlib
 import json
 import os
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -876,3 +877,28 @@ def test_library_info_reports_manifest_and_missing_requires(tmp_path: Path) -> N
     # Removing the dependency makes it missing.
     state.configure([{"id": "app", "name": "App", "path": str(app)}])
     assert [r["alias"] for r in state.library_info()["app"]["missing_requires"]] == ["dep", "extra"]
+
+
+def test_loaded_library_modules_are_told_by_where_their_files_really_are(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, beside = tmp_path / "lib", tmp_path / "lib_two"
+    for folder in (root, beside):
+        folder.mkdir()
+        (folder / "part.py").write_text("", encoding="utf-8")
+    places = {"inside": root / "part.py", "beside": beside / "part.py"}
+    try:
+        (root / "elsewhere.py").symlink_to(beside / "part.py")
+        (beside / "back.py").symlink_to(root / "part.py")
+        places |= {"links_out": root / "elsewhere.py", "links_in": beside / "back.py"}
+    except OSError:  # Windows, without the right to make links
+        pass
+    for name, place in places.items():
+        module = types.ModuleType(f"_where_{name}")
+        module.__file__ = str(place)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    found = library_isolation._library_module_names([root.resolve()])
+    assert {name for name in found if name.startswith("_where_")} == {
+        f"_where_{name}" for name in places if name in ("inside", "links_in")
+    }

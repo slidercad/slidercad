@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/api', async () => (await import('../lib/testing/studio')).mockedApi());
 
-import { ApiRequestError } from '../lib/api';
+import { ApiRequestError, type RenderOptions } from '../lib/api';
 import { studio } from '../lib/studioState.svelte';
 import { makeDetail, makeModel, mockApi, supportDialogs } from '../lib/testing/studio';
 import ExportModal from './ExportModal.svelte';
@@ -94,7 +94,7 @@ describe('ExportModal', () => {
 		localStorage.clear();
 		studio.hasDesktop = false;
 		studio.config = { ...studio.config, export_quality: undefined };
-		mockApi.renderModel.mockImplementation(async (_id, _params, _signal, _preview, layout: string) => {
+		mockApi.renderModel.mockImplementation(async (_id, _params, { layout = '' }: RenderOptions) => {
 			if (layout === 'broken') throw new ApiRequestError('no such side', 422, '', 'tb', 'Plain words.', 'layout');
 			return { ok: true, shapes: {}, parts: PARTS[layout], export_filename: STEMS[layout] };
 		});
@@ -177,7 +177,7 @@ describe('ExportModal', () => {
 		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
 		choose(layoutSelect()!, 'mill_back');
 		expect(submit().disabled).toBe(true);
-		const signal = mockApi.renderModel.mock.lastCall![2] as AbortSignal;
+		const signal = mockApi.renderModel.mock.lastCall![3] as AbortSignal;
 		choose(layoutSelect()!, 'print_flat');
 		expect(signal.aborted).toBe(true);
 		finish({ ok: true, parts: ['Late'], export_filename: 'late' });

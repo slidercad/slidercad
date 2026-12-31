@@ -250,7 +250,8 @@ def build_workspace(
             known_roots.append(ad_hoc_root)
             libraries.append(_entry_for_dir(ad_hoc_root, used_ids))
 
-    state = WorkerState(libraries)
+    # Every command builds from scratch: what it says must not depend on what it built before.
+    state = WorkerState(libraries, reuse=False)
     saves_to_library = _read_config(config_path).get("preset_save_scope") == "library"
     for lib in state.libraries:
         configured = in_app.get(lib["id"])

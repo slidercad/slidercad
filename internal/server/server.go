@@ -515,6 +515,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
 	s.mux.HandleFunc("GET /api/models/{id}", s.handleGetModel)
 	s.mux.HandleFunc("POST /api/models/{id}/render", s.handleRenderModel)
+	s.mux.HandleFunc("POST /api/models/{id}/close", s.handleCloseModel)
 	s.mux.HandleFunc("POST /api/models/{id}/dynamic", s.handleDynamicModel)
 	s.mux.HandleFunc("POST /api/models/{id}/export", s.handleExportModel)
 	s.mux.HandleFunc("GET /api/models/{id}/presets", s.handleGetPresets)
@@ -570,9 +571,9 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 }
 
 // writeWorkerError is writeError for a failure the worker reported, passing its traceback,
-// plain-words summary and stage through to the UI.
+// plain-words summary, stage and the model's own output through to the UI.
 func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
-	payload := errorResponse{Code: code, Error: message, Stage: detail.Stage}
+	payload := errorResponse{Code: code, Error: message, Stage: detail.Stage, Output: detail.Output}
 	if strings.TrimSpace(detail.Traceback) != "" {
 		payload.Traceback = detail.Traceback
 	}

@@ -62,6 +62,7 @@
 		readmeLinks = {},
 		onOpenReadme,
 		onUpdate,
+		matches = null,
 	} = $derived(props);
 
 	let value = $derived(fieldValue(field, rootParams));
@@ -366,6 +367,7 @@
 				{section}
 				collapsible={isCollapsible}
 				bind:open
+				searching={matches !== null}
 				inactive={hasSwitch && !isOn}
 				{links}
 				actions={hasSwitch ? groupSwitch : undefined}

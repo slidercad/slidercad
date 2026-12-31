@@ -93,10 +93,10 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """What was tessellated, by each render: `jaw@90` is the jaw, moved to 90."""
     calls: list[dict[str, Any]] = []
 
-    def tessellate_result(result: Any, name: str, cache_prefix: str = "", *, preview_result: Any = None) -> Any:
+    def tessellate_result(result: Any, name: str, *, preview_result: Any = None, meshes: Any) -> Any:
         shapes = [f"{shape.label}@{shape.at}" for _, shape, *_ in tessellate.collect_named_parts(result, name)]
-        calls.append({"shapes": shapes, "prefix": cache_prefix, "reference": preview_result is not None})
-        return {}, {}, []
+        calls.append({"shapes": shapes, "reference": preview_result is not None})
+        return {"parts": []}, {}, []
 
     monkeypatch.setattr(tessellate, "tessellate_result", tessellate_result)
     return calls
@@ -206,7 +206,6 @@ def test_rendering_layouts_builds_the_model_once(state: WorkerState, drawn: list
     assert _module(state).CALLS == ["create", "reference", ("print_flat", 0.2)]
     assert [call["shapes"] for call in drawn] == [["jaw@0", "lug@0"], ["jaw@90", "lug@0"], ["jaw@0"]]
     assert [call["reference"] for call in drawn] == [True, False, False]
-    assert len({call["prefix"] for call in drawn}) == 3
     assert [r["export_filename"] for r in (assembled, flat, mill)] == [
         "clamp_20_assembled",
         "clamp_20",

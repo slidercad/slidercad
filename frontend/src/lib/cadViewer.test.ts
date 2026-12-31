@@ -89,6 +89,7 @@ const mocks = vi.hoisted(() => {
 		};
 		updateMarker = true;
 		update = vi.fn();
+		shapes: { id: string; parts?: { id: string; name: string }[] } | null = null;
 		rendered: {
 			nestedGroup: {
 				groups: Record<
@@ -323,7 +324,7 @@ describe('CadViewportController', () => {
 
 	it('preserves camera, clip sliders (guarding open sliders on growth), lastPlaneState, and diffed tree states on same-model re-render', () => {
 		const ctrl = new CadViewportController(container, 'dark');
-		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 
 		const v = mocks.state.lastViewerInstance!;
 		const d = mocks.state.lastDisplayInstance!;
@@ -355,7 +356,7 @@ describe('CadViewportController', () => {
 		// After Viewer.render() resets new tree defaults to [1, 1], partA differs -> setStates must run
 		v.nextRenderedStates = { '/root/partA': [1, 1], '/root/partB': [1, 1] };
 
-		ctrl.renderShapes('lib/box', { v: 2 }, false);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'keep');
 		expect(v.clear).toHaveBeenCalledTimes(1);
 		expect(v.lastRenderArgs?.viewerOptions).toMatchObject({
 			position: [10, 20, 30],
@@ -380,12 +381,12 @@ describe('CadViewportController', () => {
 		// Re-render when container width changed -> resizeCadView IS called
 		rectWidth = 1000;
 		v.nextRenderedStates = { '/root/partA': [0, 1], '/root/partB': [1, 1] };
-		ctrl.renderShapes('lib/box', { v: 3 }, false);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'keep');
 		expect(v.setStates).toHaveBeenCalledTimes(1); // diffed: no change
 		expect(v.resizeCadView).toHaveBeenCalledTimes(1);
 
 		// Switching to another model resets camera/zoom/tab cleanly
-		ctrl.renderShapes('lib/other', { v: 4 }, false);
+		ctrl.renderShapes('lib/other', { id: '/root' }, 'keep');
 		expect(v.lastRenderArgs?.viewerOptions).toMatchObject({
 			position: null,
 			quaternion: null,
@@ -399,7 +400,7 @@ describe('CadViewportController', () => {
 
 	it('blocks Poly Haven HDRI requests and cleans studio dropdown DOM', async () => {
 		const ctrl = new CadViewportController(container, 'dark');
-		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 		const v = mocks.state.lastViewerInstance!;
 
 		expect(v.envManager._presetUrls).toEqual({});
@@ -425,7 +426,7 @@ describe('CadViewportController', () => {
 			onContextLost,
 			onContextRestored,
 		});
-		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 		const v = mocks.state.lastViewerInstance!;
 
 		// Trigger webglcontextlost
@@ -452,7 +453,7 @@ describe('CadViewportController', () => {
 
 	it('persists user display/material prefs via notifyCallback while ignoring studio_environment', () => {
 		const ctrl = new CadViewportController(container, 'dark');
-		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 		const v = mocks.state.lastViewerInstance!;
 
 		v.notifyCallback?.({
@@ -470,7 +471,7 @@ describe('CadViewportController', () => {
 		// New controller reads persisted prefs on cold start
 		ctrl.dispose();
 		const ctrl2 = new CadViewportController(container, 'dark');
-		ctrl2.renderShapes('lib/other', { v: 2 }, true);
+		ctrl2.renderShapes('lib/other', { id: '/root' }, 'reset');
 		expect(mocks.state.lastViewerInstance!.lastRenderArgs?.viewerOptions.ortho).toBe(false);
 		expect(mocks.state.lastViewerInstance!.lastRenderArgs?.renderOptions.metalness).toBe(0.8);
 		ctrl2.dispose();
@@ -490,7 +491,7 @@ describe('CadViewportController', () => {
 		} as DOMRect);
 
 		const ctrl = new CadViewportController(container, 'dark');
-		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 		const v = mocks.state.lastViewerInstance!;
 		expect(v.treeWidth).toBe(280);
 
@@ -512,7 +513,7 @@ describe('CadViewportController', () => {
 
 	it('follows only the pointer that resizes the tools tree panel, until the window loses the focus', () => {
 		const ctrl = new CadViewportController(container, 'dark');
-		ctrl.renderShapes('lib/box', { v: 1 }, true);
+		ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 		const v = mocks.state.lastViewerInstance!;
 		const width = v.treeWidth;
 		const handle = container.querySelector<HTMLElement>('.tcv_tree_resize_handle')!;
@@ -538,7 +539,7 @@ describe('CadViewportController', () => {
 		const ctrl = new CadViewportController(container, 'dark');
 		expect(ctrl.getShowReference()).toBe(true);
 
-		ctrl.renderShapes('lib/lug', { v: 1 }, true, ['/root/partB']);
+		ctrl.renderShapes('lib/lug', { id: '/root' }, 'reset', ['/root/partB']);
 		const v = mocks.state.lastViewerInstance!;
 		expect(v.setStates).not.toHaveBeenCalled();
 
@@ -554,7 +555,7 @@ describe('CadViewportController', () => {
 		ctrl.dispose();
 		const ctrl2 = new CadViewportController(container, 'dark');
 		expect(ctrl2.getShowReference()).toBe(false);
-		ctrl2.renderShapes('lib/lug', { v: 2 }, true, ['/root/partB']);
+		ctrl2.renderShapes('lib/lug', { id: '/root' }, 'reset', ['/root/partB']);
 		expect(mocks.state.lastViewerInstance!.setStates).toHaveBeenLastCalledWith({
 			'/root/partB': [0, 0],
 		});
@@ -569,18 +570,18 @@ describe('CadViewportController', () => {
 		const rawShapes = {
 			id: '/root',
 			parts: [
-				{ id: '/root/partA', alpha: 1.0, state: [1, 1] },
-				{ id: '/root/partB', alpha: 0.3, state: [1, 1] },
-				{ id: '/root/partC', alpha: 0.5, state: [1, 1] },
+				{ id: '/root/partA', name: 'partA', alpha: 1.0, state: [1, 1] },
+				{ id: '/root/partB', name: 'partB', alpha: 0.3, state: [1, 1] },
+				{ id: '/root/partC', name: 'partC', alpha: 0.5, state: [1, 1] },
 			],
 		};
-		ctrl.renderShapes('lib/lug', rawShapes, true, ['/root/partB']);
+		ctrl.renderShapes('lib/lug', rawShapes, 'reset', ['/root/partB']);
 		const v = mocks.state.lastViewerInstance!;
 		const rendered = v.lastRenderArgs!.shapes as {
 			parts: Array<{ id: string; alpha: number; state: [number, number] }>;
 		};
-		expect(rendered.parts[0]).toEqual({ id: '/root/partA', alpha: 1.0, state: [1, 1] });
-		expect(rendered.parts[1]).toEqual({ id: '/root/partB', alpha: 0.3, state: [1, 1] });
+		expect(rendered.parts[0]).toEqual({ id: '/root/partA', name: 'partA', alpha: 1.0, state: [1, 1] });
+		expect(rendered.parts[1]).toEqual({ id: '/root/partB', name: 'partB', alpha: 0.3, state: [1, 1] });
 		// Edge material receives initial referenceEdgeOpacity and depthWrite=false on render
 		expect(v.rendered.nestedGroup.groups['/root/partB'].edgeMaterial).toMatchObject({
 			opacity: 0.2,
@@ -590,7 +591,7 @@ describe('CadViewportController', () => {
 		});
 
 		// An override replaces one reference part's opacity, no other's, without changing the input payload
-		ctrl.renderShapes('lib/lug', rawShapes, false, ['/root/partB', '/root/partC'], {
+		ctrl.renderShapes('lib/lug', rawShapes, 'keep', ['/root/partB', '/root/partC'], {
 			'/root/partA': 0.1,
 			'/root/partB': 0.8,
 		});
@@ -643,7 +644,7 @@ describe('CadViewportController', () => {
 
 		it('start collapsed, and stay so when rendering and resizing', () => {
 			const ctrl = new CadViewportController(container, 'dark');
-			ctrl.renderShapes('lib/box', { v: 1 }, true);
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 			const v = mocks.state.lastViewerInstance!;
 			expect(v.showToolsPanel).toHaveBeenLastCalledWith(false);
 			expect(v.showInfoPanel).toHaveBeenLastCalledWith(false);
@@ -652,7 +653,7 @@ describe('CadViewportController', () => {
 			// Even if resizing resets the panels as rendering does
 			v.resizeCadView.mockImplementation(() => v.resetPanels());
 			resizeOnNextRender();
-			ctrl.renderShapes('lib/box', { v: 2 }, false);
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'keep');
 			expect(v.resizeCadView).toHaveBeenCalledTimes(1);
 			expect(openPanels()).toEqual({ tools: false, info: false });
 
@@ -663,7 +664,7 @@ describe('CadViewportController', () => {
 
 		it('keep and save what the user opens and closes', () => {
 			const ctrl = new CadViewportController(container, 'dark');
-			ctrl.renderShapes('lib/box', { v: 1 }, true);
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 
 			click('.tcv_tools_label');
 			click('.tcv_info_label');
@@ -677,23 +678,23 @@ describe('CadViewportController', () => {
 			click('.tcv_toggle_tools');
 			expect(openPanels()).toEqual({ tools: false, info: true });
 
-			ctrl.renderShapes('lib/box', { v: 2 }, false);
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'keep');
 			expect(openPanels()).toEqual({ tools: false, info: true });
 			resizeOnNextRender();
-			ctrl.renderShapes('lib/other', { v: 3 }, false);
+			ctrl.renderShapes('lib/other', { id: '/root' }, 'keep');
 			expect(openPanels()).toEqual({ tools: false, info: true });
 			expect(savedPrefs()).toMatchObject({ toolsPanelOpen: false, infoPanelOpen: true });
 			ctrl.dispose();
 
 			const ctrl2 = new CadViewportController(container, 'dark');
-			ctrl2.renderShapes('lib/box', { v: 4 }, true);
+			ctrl2.renderShapes('lib/box', { id: '/root' }, 'reset');
 			expect(openPanels()).toEqual({ tools: false, info: true });
 			ctrl2.dispose();
 		});
 
 		it('stop listening to the Info header on dispose', () => {
 			const ctrl = new CadViewportController(container, 'dark');
-			ctrl.renderShapes('lib/box', { v: 1 }, true);
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
 			const toggleInfo = vi.spyOn(mocks.state.lastDisplayInstance!, 'toggleInfo');
 			click('.tcv_info_label');
 			expect(toggleInfo).toHaveBeenCalledTimes(1);

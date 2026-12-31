@@ -9,7 +9,8 @@ import importlib.util
 import os
 import re
 import sys
-from collections.abc import Iterator
+import types
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,12 +27,31 @@ def slugify_library_id(raw: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(raw).strip().lower()).strip("-") or "library"
 
 
-def module_belongs_to_roots(mod: Any, roots: list[Path]) -> bool:
+def _resolved(place: str) -> Path:
+    return Path(place).resolve()
+
+
+def _folder_resolver() -> Callable[[str], Path]:
+    """`_resolved` for many files in few folders, which looks at each folder on the disk only once."""
+    folders: dict[str, Path] = {}
+
+    def resolve(place: str) -> Path:
+        folder, name = os.path.split(place)
+        if name in ("", ".", "..") or os.path.islink(place):
+            return _resolved(place)
+        if folder not in folders:
+            folders[folder] = _resolved(folder)
+        return folders[folder] / name
+
+    return resolve
+
+
+def module_belongs_to_roots(mod: Any, roots: list[Path], resolve: Callable[[str], Path] = _resolved) -> bool:
     """Detect whether a loaded module or namespace package originates under any of `roots`."""
-    return bool(roots) and any(path_is_within(location, roots) for location in _module_locations(mod))
+    return bool(roots) and any(path_is_within(location, roots) for location in _module_locations(mod, resolve))
 
 
-def _module_locations(mod: Any) -> Iterator[Path]:
+def _module_locations(mod: Any, resolve: Callable[[str], Path]) -> Iterator[Path]:
     """The file a module was loaded from and, for a package, the folders it holds.
 
     A PEP 420 namespace package (a folder without __init__.py) has only the folders. Reading them
@@ -44,19 +64,15 @@ def _module_locations(mod: Any) -> Iterator[Path]:
         getattr(spec, "submodule_search_locations", None),
     ):
         try:
-            yield from [Path(str(place)).resolve() for place in places or () if place]
+            yield from [resolve(str(place)) for place in places or () if place]
         except Exception:
             continue
 
 
 def path_is_within(candidate: Path, roots: list[Path]) -> bool:
-    for root in roots:
-        try:
-            candidate.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    # Text, as Path.is_relative_to is too slow to ask of every module there is.
+    place = os.path.normcase(candidate)
+    return any(place == root or place.startswith(os.path.join(root, "")) for root in map(os.path.normcase, roots))
 
 
 _PYTHON_MODULE_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
@@ -118,9 +134,10 @@ def append_to_sys_path(root: Path) -> None:
     sys.path.append(str(root))
 
 
-def _is_library_module(mod: Any, roots: list[Path]) -> bool:
+def _is_library_module(mod: Any, roots: list[Path], resolve: Callable[[str], Path]) -> bool:
     """A module imported from one of `roots`, or a namespace module standing in for a library."""
-    return bool(getattr(mod, _library_imports.NAMESPACE_MARKER, False)) or module_belongs_to_roots(mod, roots)
+    is_namespace = bool(getattr(mod, _library_imports.NAMESPACE_MARKER, False))
+    return is_namespace or module_belongs_to_roots(mod, roots, resolve)
 
 
 def _library_module_names(roots: list[Path]) -> list[str]:
@@ -129,10 +146,11 @@ def _library_module_names(roots: list[Path]) -> list[str]:
     All are found before any is removed: a namespace package such as `specs.pin` finds its
     folders through its parent's, so once `specs` is gone nothing says where it came from.
     """
+    resolve = _folder_resolver()
     return [
         name
         for name, mod in list(sys.modules.items())
-        if not name.startswith(MODEL_MODULE_PREFIX) and _is_library_module(mod, roots)
+        if not name.startswith(MODEL_MODULE_PREFIX) and _is_library_module(mod, roots, resolve)
     ]
 
 
@@ -336,6 +354,10 @@ class Libraries:
         self._install_namespaces(lib)
         importlib.invalidate_caches()
         self._active_id = library_id
+
+    def loaded_modules(self) -> list[types.ModuleType]:
+        """The modules that the active library has imported, from its own files or another library's."""
+        return [sys.modules[name] for name in _library_module_names(self.roots())]
 
     def unload_all(self) -> None:
         """Drop every model and library module from sys.modules and every root from sys.path."""

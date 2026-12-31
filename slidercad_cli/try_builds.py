@@ -369,7 +369,7 @@ def _start_process(libraries: list[dict[str, Any]], model_id: str, lib_root: Pat
     sys.dont_write_bytecode = True  # as in __main__: never leave __pycache__ in a library
     # Whatever matters is in what a build returns; the rest would be said once by every process.
     _silence_stderr()
-    state = WorkerState(libraries)
+    state = WorkerState(libraries, reuse=False)
     _builder = Builder(state, state.models[model_id], lib_root)
 
 

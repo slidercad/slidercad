@@ -1003,6 +1003,39 @@ otherwise, and say so. So does the app's Export dialog when the parts on screen
 are assembled; on a layout, it starts on that one. The worker has no such
 default (see [§8](#8-export-formats--quality-presets)).
 
+### 5.2 What is reused between edits
+
+`create` and `reference` run in full on every edit, but SliderCAD may answer a
+call that they make to another function of a library with a copy of what that
+function returned before. A model needs nothing for this: it is ordinary Python,
+and a function can be imported under any name.
+
+- **What qualifies**: a function at the top level of a module in a library that
+  takes 15 ms or more and returns a solid, a compound, or a tuple, list, dict or
+  `NamedTuple` of them.
+- **When it is reused**: when its arguments hold the same values as before, and
+  its code shows that nothing else decides the result. Values are compared by
+  what they hold, so a new params object with the same fields is the same.
+- **When it runs**: every time SliderCAD is not sure. That is so when the
+  function, or one it calls, reads a file, the clock, a random number or a
+  global that changes, prints, or takes geometry as an argument, and when it is
+  called inside a builder (`with BuildPart()`) or `Locations`.
+- **Changed code**: saving a model, component, helper or preset file builds
+  everything again.
+- **Every result is a copy.** Moving, labelling or cutting what a function
+  returned never changes what the next edit gets. A copy has no record of how it
+  was made, which `Select.LAST` and `Select.NEW` use. When a build that reused
+  something fails, SliderCAD builds it again without reuse.
+- **To gain the most**, give a function only the values it uses. One that takes
+  the model's whole params object runs again for every edit.
+
+This is only for the app's 3D view and what is exported from it. `slidercad-cli`
+builds from scratch, except for `slidercad-cli benchmark`, which
+[shows what was reused](CLI.md#benchmark-id-or-file).
+
+Reference geometry that takes longer than a quarter of a second is shown after
+the parts. Until then, that of the values before stays on screen.
+
 ---
 
 ## 6. `presets.json` & Per-Model Scoping

@@ -23,6 +23,7 @@ export const mockApi = {
 	listModels: vi.fn(),
 	getModel: vi.fn(),
 	renderModel: vi.fn(),
+	closeModel: vi.fn(async () => ({ ok: true })),
 	evaluateDynamic: vi.fn(),
 	cancelRender: vi.fn(),
 	exportModel: vi.fn(),

@@ -111,7 +111,7 @@ def test_it_is_drawn_where_it_is() -> None:
     cad_warmup.wait()
 
     for how, moved in _moved_whole().items():
-        shapes, bbox, _ = tessellate.tessellate_result(moved, "Model", cache_prefix=f"moved:{how}")
+        shapes, bbox, _ = tessellate.tessellate_result(moved, "Model")
         drawn = tuple(bbox[key] for key in ("xmin", "ymin", "zmin", "xmax", "ymax", "zmax"))
         assert drawn == pytest.approx(_corners(moved), abs=1e-3), how
         assert [part["name"] for part in shapes["parts"]] == ["a", "b"]

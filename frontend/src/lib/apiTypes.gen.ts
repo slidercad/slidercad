@@ -359,6 +359,8 @@ export interface ErrorResponse {
 	 * the half of a git sync that failed.
 	 */
 	stage?: string;
+	/** output is what the model printed before it failed. */
+	output?: string;
 }
 
 /** ExportQuality names how finely an export is tessellated; "custom" takes its own deflections. */
@@ -1246,6 +1248,13 @@ export interface RenderRequest {
 	include_preview?: boolean;
 	/** layout is the key of the export layout to draw; left out, the assembled parts are. */
 	layout?: string;
+	/**
+	 * defer_reference asks for the parts first when the reference geometry is slow to build. The answer
+	 * then says reference_pending, and the same request without this gets the rest.
+	 */
+	defer_reference?: boolean;
+	/** known_meshes are the keys of the meshes the page has already, which the answer leaves out. */
+	known_meshes?: string[];
 }
 
 /** ResolvedLibrarySource is the commit an install from GitHub would download. */
@@ -1564,6 +1573,7 @@ export interface UpdateDefaultsResponse {
 	stage?: string;
 	traceback?: string;
 	summary?: string;
+	output?: string;
 }
 
 /** UpdateLibraryRequest names the commit to update to, and what the user agreed to lose. */

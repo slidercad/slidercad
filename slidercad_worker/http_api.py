@@ -219,6 +219,8 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                     exc = exc.original
                 body["error"] = str(exc)
                 body["traceback"] = "".join(traceback.format_exception(exc))
+                if output := getattr(exc, errors.OUTPUT, ""):
+                    body["output"] = output
                 summary = errors.describe_build_error(exc)
                 if summary:
                     body["summary"] = summary
@@ -326,8 +328,17 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             if action == "render":
                 include_preview = bool(body.get("include_preview", True))
                 self._send_json(
-                    state.render(model_id, _params(body), include_preview=include_preview, layout=_layout(body))
+                    state.render(
+                        model_id,
+                        _params(body),
+                        include_preview=include_preview,
+                        layout=_layout(body),
+                        defer_reference=bool(_optional(body, "defer_reference", bool)),
+                        known_meshes={str(key) for key in _optional(body, "known_meshes", list) or []},
+                    )
                 )
+            elif action == "close":
+                self._send_json(state.close_model(model_id))
             elif action == "dynamic":
                 self._send_json(state.evaluate_dynamic(model_id, _params(body), _spec_presets(body)))
             elif action == "export-name":

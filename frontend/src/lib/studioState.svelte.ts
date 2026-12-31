@@ -4,6 +4,7 @@ import { applyAccentColors } from './accentColorsDom';
 import { updatableSkillTargetIds } from './agentSkills';
 import * as api from './api';
 import { ApiRequestError } from './api';
+import { addTimings, timingsOf, type BuildTimings } from './buildTimings';
 import type { CadViewportController } from './cadViewer';
 import { ExplorerState } from './explorerState.svelte';
 import { refactorSubject, type MovableItem, type MoveDestination, type MoveTarget } from './explorerDrag';
@@ -21,9 +22,11 @@ import {
 	type ReferencePartInfo,
 } from './referenceDisplay';
 import { loadModelExportPrefs, qualityOptions, renameModelExportPrefs } from './exportPrefs';
+import { MeshStore } from './meshStore';
 import { modelFailure } from './modelFailure';
 import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
+import { withShownReferences } from './partUpdates';
 import { pathBasename } from './paths';
 import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey } from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
@@ -66,6 +69,9 @@ import type {
 	HelperInfo,
 	ItemContents,
 	AppearanceConfig,
+	CameraChange,
+	DrawResult,
+	RenderedShapes,
 	SectionStyle,
 	AppUpdateStatus,
 	UpdateCheck,
@@ -156,17 +162,37 @@ export interface Failure {
 	traceback?: string;
 	summary?: string;
 	stage?: string;
+	/** What the model printed before it failed. */
+	output?: string;
+}
+
+/** What to build, and whether something newer has taken its place since. */
+interface BuildRequest {
+	modelId: string;
+	params: ParamsRecord;
+	layout: string;
+	/** The values and the layout, as makeRenderKey has them. */
+	key: string;
+	withPreview: boolean;
+	signal: AbortSignal;
+	isStale: () => boolean;
+}
+
+/** An answer to one, with every mesh in it. */
+interface BuildAnswer {
+	build: RenderResponse;
+	roundTripMs: number;
 }
 
 /** The failure in an answer, with `fallback` for one that does not say what it was. */
-function failureIn({ error, traceback, summary, stage }: ModelResult, fallback: string): Failure {
-	return { error: error || fallback, traceback, summary, stage };
+function failureIn({ error, traceback, summary, stage, output }: ModelResult, fallback: string): Failure {
+	return { error: error || fallback, traceback, summary, stage, output };
 }
 
 export function failureOf(err: unknown): Failure {
 	const error = errorMessage(err);
 	if (!(err instanceof ApiRequestError)) return { error };
-	return { error, traceback: err.traceback, summary: err.summary, stage: err.stage };
+	return { error, traceback: err.traceback, summary: err.summary, stage: err.stage, output: err.output };
 }
 
 /** Throws what the server said when it refused, or `fallback` when it did not say why. */
@@ -357,6 +383,7 @@ export class StudioState {
 	modelLoadError = $state('');
 	modelLoadTraceback = $state('');
 	modelLoadSummary = $state('');
+	private modelLoadOutput = $state('');
 	fields = $state<ParamField[]>([]);
 	defaults = $state<ParamsRecord>({});
 	#params = $state<ParamsRecord>({});
@@ -616,6 +643,7 @@ export class StudioState {
 			modelLoadError: this.modelLoadError,
 			modelLoadTraceback: this.modelLoadTraceback,
 			modelLoadSummary: this.modelLoadSummary,
+			modelLoadOutput: this.modelLoadOutput,
 			status: this.status,
 		}),
 	);
@@ -633,11 +661,11 @@ export class StudioState {
 	);
 
 	private viewport: CadViewportController | null = null;
-	private pendingRender: {
-		modelId: string;
-		shapes: unknown;
-		resetCamera: boolean;
-	} | null = null;
+	/** The last build, while there is no 3D view yet to draw it in. */
+	private pendingRender: { modelId: string; shapes: RenderedShapes; camera: CameraChange } | null = null;
+	private meshes = new MeshStore();
+	/** The parts on screen are built, and their reference geometry is still on its way. */
+	buildingReference = $state(false);
 	/** Unsaved values by model, for when one opens again. */
 	private paramMemory = new SvelteMap<string, ParamSnapshot>();
 	/** The models whose values are changed and not saved in a preset. */
@@ -684,12 +712,18 @@ export class StudioState {
 	}
 
 	/** Draws the last build, once there is a 3D view to draw it in. */
-	private renderPending(): void {
-		if (!this.viewport || !this.pendingRender || !this.isCurrentModel(this.pendingRender.modelId)) return;
-		const { modelId, shapes, resetCamera } = this.pendingRender;
+	private renderPending(): DrawResult | null {
+		if (!this.viewport || !this.pendingRender || !this.isCurrentModel(this.pendingRender.modelId)) return null;
+		const { modelId, shapes, camera } = this.pendingRender;
 		this.pendingRender = null;
 		this.hasMesh = true;
-		this.viewport.renderShapes(modelId, shapes, resetCamera, this.referencePartIds, this.activeReferenceOverrides);
+		return this.viewport.renderShapes(
+			modelId,
+			shapes,
+			camera,
+			this.referencePartIds,
+			this.activeReferenceOverrides,
+		);
 	}
 
 	toggleShowReference(): void {
@@ -1293,6 +1327,20 @@ export class StudioState {
 		this.presetActionTarget = null;
 	}
 
+	/** Closes the open model, and has the worker forget it. Its unsaved values are there when it opens again. */
+	async closeActiveModel(): Promise<void> {
+		const modelId = this.activeModelId;
+		if (!modelId) return;
+		this.leavePlace();
+		this.rememberUnsavedValues();
+		this.clearActiveModel();
+		try {
+			await api.closeModel(modelId);
+		} catch {
+			// The page has let go of the model, and a worker that does not answer holds none.
+		}
+	}
+
 	clearActiveModel(): void {
 		this.dynamic.reset();
 		this.abandonBuild();
@@ -1345,6 +1393,7 @@ export class StudioState {
 		this.modelLoadError = failure?.error ?? '';
 		this.modelLoadTraceback = failure?.traceback ?? '';
 		this.modelLoadSummary = failure?.summary ?? '';
+		this.modelLoadOutput = failure?.output ?? '';
 	}
 
 	/** Takes the model out of the 3D view, and forgets a build that waits for the view to be there. */
@@ -1353,6 +1402,7 @@ export class StudioState {
 		this.referenceParts = [];
 		this.renderParts = [];
 		this.pendingRender = null;
+		this.meshes.clear();
 		this.viewport?.clear();
 	}
 
@@ -1722,7 +1772,7 @@ export class StudioState {
 			const known = cache.get(key);
 			if (known) return known;
 
-			const build = await api.renderModel(modelId, params, signal, false, layoutKey);
+			const build = await api.renderModel(modelId, params, { preview: false, layout: layoutKey }, signal);
 			// Superseded, or of the model or values before a change.
 			if (build.superseded || cache !== this.layoutExportInfo) continue;
 			if (!build.ok) {
@@ -1757,7 +1807,8 @@ export class StudioState {
 	commitPreviewIfStale(): void {
 		const modelId = this.activeModelId;
 		if (!modelId || this.rendering || this.debounceTimer) return;
-		if (this.makeRenderKey(modelId, this.params) !== this.lastRendered?.key) {
+		// What it previewed also stopped any reference geometry that was still to come.
+		if (!this.isBuilt(this.makeRenderKey(modelId, this.params), this.wantsPreview)) {
 			void this.triggerRender(false);
 		}
 	}
@@ -1779,9 +1830,18 @@ export class StudioState {
 		this.cancelPendingRender();
 		this.latestRenderSeq++;
 		this.buildStartedAt = null;
+		this.buildingReference = false;
 	}
 
 	async cancelActiveBuild(): Promise<void> {
+		const { shown } = this.meshes;
+		const modelId = this.activeModelId;
+		if (this.buildingReference && shown && modelId) {
+			// The reference geometry on screen is that of the values before, which nothing replaces now.
+			const outdated = new Set(this.referencePartIds);
+			const parts = shown.parts?.filter((part) => !outdated.has(part.id));
+			this.showShapes(modelId, { ...shown, parts }, [], 'keep');
+		}
 		this.abandonBuild();
 		try {
 			await api.cancelRender();
@@ -1797,11 +1857,9 @@ export class StudioState {
 
 		if (!this.activeModelRenderable) {
 			this.abandonBuild();
-			this.hasMesh = false;
 			this.buildFailed = false;
-			this.pendingRender = null;
 			this.lastRendered = null;
-			this.viewport?.clear();
+			this.clearGeometry();
 			this.status = { kind: 'idle' };
 			return;
 		}
@@ -1809,8 +1867,7 @@ export class StudioState {
 		const params = deepClone(this.params);
 		const key = this.makeRenderKey(modelId, params);
 		const layout = this.activeLayout;
-		// Reference geometry is where the parts go, which is where they are only when assembled.
-		const withPreview = this.showReference && !layout;
+		const withPreview = this.wantsPreview;
 		if (force) this.layoutExportInfo = new Map();
 		if (!force && !resetCamera && this.isBuilt(key, withPreview)) {
 			this.abandonBuild();
@@ -1826,22 +1883,17 @@ export class StudioState {
 		this.renderAbort = abort;
 		this.inFlightRenderWithPreview = withPreview;
 		this.buildStartedAt = Date.now();
+		this.buildingReference = false;
 		// Newer params (e.g., slider drag) or another layout make a result stale even before their own build starts.
 		const isStale = () =>
 			seq !== this.latestRenderSeq
 			|| !this.isCurrentModel(modelId)
 			|| this.makeRenderKey(modelId, this.params) !== key;
 
+		const request = { modelId, params, layout, key, withPreview, signal: abort.signal, isStale };
 		const build = async () => {
 			try {
-				const resp = await api.renderModel(modelId, params, abort.signal, withPreview, layout);
-				if (resp.superseded || isStale()) return;
-				if (resp.ok) {
-					this.lastRendered = { key, withPreview };
-					this.showBuild(modelId, resp, resetCamera, key);
-				} else {
-					this.showBuildFailure(failureIn(resp, 'Model build failed'), key);
-				}
+				await this.buildAndShow(request, resetCamera);
 			} catch (err) {
 				if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
 			} finally {
@@ -1849,11 +1901,73 @@ export class StudioState {
 					this.renderAbort = null;
 					this.inFlightRenderWithPreview = null;
 					this.buildStartedAt = null;
+					this.buildingReference = false;
 				}
 			}
 		};
 		this.currentBuild = build();
 		await this.currentBuild;
+	}
+
+	/** Shows the parts, and then the reference geometry when that is slow enough to come after them. */
+	private async buildAndShow(request: BuildRequest, resetCamera: boolean): Promise<void> {
+		const parts = await this.requestBuild(request, request.withPreview);
+		if (!parts) return;
+		const camera = resetCamera ? 'reset' : 'keep';
+		if (!parts.build.ok || !parts.build.reference_pending) {
+			this.showAnswer(request, parts, camera);
+			return;
+		}
+		const timings = this.showAnswer({ ...request, withPreview: false }, parts, camera);
+		this.buildingReference = true;
+
+		const whole = await this.requestBuild(request, false);
+		if (!whole) return;
+		this.showAnswer(request, whole, resetCamera ? 'settle' : 'keep', timings);
+	}
+
+	/** Asks for a build, without the meshes on screen. Null when something newer has taken its place. */
+	private async requestBuild(request: BuildRequest, deferReference: boolean): Promise<BuildAnswer | null> {
+		const { modelId, params, layout, withPreview: preview, signal, isStale } = request;
+		const start = performance.now();
+		const knownMeshes = this.meshes.keys;
+		const build = await api.renderModel(modelId, params, { preview, layout, deferReference, knownMeshes }, signal);
+		if (build.superseded || isStale()) return null;
+		const shapes = build.shapes && this.meshes.complete(build.shapes);
+		return { build: { ...build, shapes }, roundTripMs: performance.now() - start };
+	}
+
+	/** Shows an answer, or that it failed. `earlier` is what the answer before it in the same build took. */
+	private showAnswer(
+		{ modelId, key, withPreview }: BuildRequest,
+		{ build, roundTripMs }: BuildAnswer,
+		camera: CameraChange,
+		earlier?: BuildTimings,
+	): BuildTimings | undefined {
+		if (!build.ok) {
+			this.showBuildFailure(failureIn(build, 'Model build failed'), key);
+			return undefined;
+		}
+		this.lastRendered = { key, withPreview };
+		const drawn = this.showBuild(modelId, build, camera, key);
+		const timings = timingsOf(build, roundTripMs, drawn);
+		const total = earlier ? addTimings(earlier, timings) : timings;
+		this.status = {
+			kind: 'ok',
+			buildKey: key,
+			bbox: build.bbox ?? null,
+			timings: total,
+			cached: build.cached && !earlier,
+			output: build.output,
+			previewWarning: build.preview_warning,
+			previewTraceback: build.preview_traceback,
+		};
+		return total;
+	}
+
+	/** Reference geometry is where the parts go, which is where they are only when assembled. */
+	private get wantsPreview(): boolean {
+		return this.showReference && !this.activeLayout;
 	}
 
 	/** Whether the last build is of these values, and has the reference geometry if that is wanted. */
@@ -1862,33 +1976,48 @@ export class StudioState {
 		return !this.activeModelHasPreview || withPreview === this.lastRendered.withPreview;
 	}
 
-	private showBuild(modelId: string, build: RenderResponse, resetCamera: boolean, buildKey: string): void {
+	private showBuild(
+		modelId: string,
+		build: RenderResponse,
+		camera: CameraChange,
+		buildKey: string,
+	): DrawResult | null {
 		if (build.export_filename) {
 			this.defaultExportFilename = build.export_filename;
 			if (!this.exportFilenameEdited) this.exportFilename = build.export_filename;
 		}
 		this.renderParts = this.keepLayoutExportInfo(buildKey, build).parts;
+		this.buildFailed = false;
 
 		const referenceIds = build.reference_part_ids ?? [];
-		this.referenceParts = extractReferenceParts(build.shapes, referenceIds);
 		if (build.has_preview || referenceIds.length > 0) this.observedHasPreview = true;
-
-		if (build.shapes) {
-			this.pendingRender = { modelId, shapes: build.shapes, resetCamera };
-			this.renderPending();
+		if (!build.shapes) {
+			this.referenceParts = [];
+			return null;
 		}
+		if (!build.reference_pending || camera === 'reset') {
+			return this.showShapes(modelId, build.shapes, referenceIds, camera);
+		}
+		const { shapes, referenceIds: shownIds } = withShownReferences(
+			build.shapes,
+			this.meshes.shown,
+			this.referencePartIds,
+		);
+		return this.showShapes(modelId, shapes, shownIds, camera);
+	}
 
-		this.buildFailed = false;
-		this.status = {
-			kind: 'ok',
-			buildKey,
-			bbox: build.bbox ?? null,
-			buildTimeMs: build.build_time_ms ?? 0,
-			tessellateTimeMs: build.tessellate_time_ms ?? 0,
-			cached: build.cached,
-			previewWarning: build.preview_warning,
-			previewTraceback: build.preview_traceback,
-		};
+	/** Puts parts and reference geometry in the 3D view, now or once there is one. */
+	private showShapes(
+		modelId: string,
+		shapes: RenderedShapes,
+		referenceIds: string[],
+		camera: CameraChange,
+	): DrawResult | null {
+		this.referenceParts = extractReferenceParts(shapes, referenceIds);
+		this.meshes.show(shapes);
+		// A build that was never drawn leaves its camera to the one in its place.
+		this.pendingRender = { modelId, shapes, camera: this.pendingRender?.camera ?? camera };
+		return this.renderPending();
 	}
 
 	private showBuildFailure(failure: Failure, buildKey: string): void {

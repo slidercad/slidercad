@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT, http_request, running_worker_server
-from slidercad_worker import cad_warmup, errors, export, tessellate
+from slidercad_worker import cad_warmup, errors, export, meshes, tessellate
 from slidercad_worker.state import WorkerState
 
 
@@ -128,13 +128,13 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
 
     # Faces, edges and a bbox the viewport can frame a camera on, in the b64 wire format.
     box = b3d.Box(10, 20, 30)
-    shape, bbox = tessellate._tessellate_shape(box, "parity-box")
+    shape, bbox = tessellate._tessellate_shape(box.wrapped)
     assert _buffer_len(shape["vertices"], "float32") > 0
     assert _buffer_len(shape["triangles"], "uint32") > 0
     assert _buffer_len(shape["edges"], "float32") > 0
-    assert bbox["xmax"] - bbox["xmin"] == pytest.approx(10.0, abs=1e-3)
-    assert bbox["ymax"] - bbox["ymin"] == pytest.approx(20.0, abs=1e-3)
-    assert bbox["zmax"] - bbox["zmin"] == pytest.approx(30.0, abs=1e-3)
+    assert bbox[3] - bbox[0] == pytest.approx(10.0, abs=1e-3)
+    assert bbox[4] - bbox[1] == pytest.approx(20.0, abs=1e-3)
+    assert bbox[5] - bbox[2] == pytest.approx(30.0, abs=1e-3)
 
     cyl = b3d.Cylinder(radius=15.0, height=20.0)
     draft_stl = tmp_path / "draft.stl"
@@ -197,10 +197,14 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
         state.configure([])
 
 
+def _meshed(buffers: dict[str, object], box: meshes.Bounds) -> tuple[meshes.Mesh, list[list[float]], meshes.Bounds]:
+    """What tessellate._mesh_part answers for a part that has not been moved."""
+    return meshes.Mesh("mesh", buffers, box), [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]], box
+
+
 def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_shape_data = {"vertices": "", "triangles": "", "normals": "", "edges": ""}
-    fake_bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0}
-    monkeypatch.setattr(tessellate, "_tessellate_shape", lambda shp, tag: (dict(fake_shape_data), dict(fake_bbox)))
+    monkeypatch.setattr(tessellate, "_mesh_part", lambda *_: _meshed(fake_shape_data, (0.0, 0.0, 0.0, 1.0, 1.0, 1.0)))
 
     class _FakeShape:
         def __init__(self, label: str = "") -> None:
@@ -296,15 +300,15 @@ def test_preview_hook_and_show_reference_excluded_from_export(
         encoding="utf-8",
     )
 
-    def fake_tess(shp: object, _tag: str):
+    def fake_mesh_part(shp: object, _meshes: object):
         kind = getattr(shp, "kind", "part")
         if kind in ("part", "script_part"):
-            bb = {"xmin": 0.0, "xmax": 10.0, "ymin": 0.0, "ymax": 10.0, "zmin": 0.0, "zmax": 5.0}
+            box = (0.0, 0.0, 0.0, 10.0, 10.0, 5.0)
         else:
-            bb = {"xmin": -50.0, "xmax": 50.0, "ymin": -50.0, "ymax": 50.0, "zmin": -20.0, "zmax": 20.0}
-        return {"vertices": "", "triangles": "", "normals": "", "edges": ""}, bb
+            box = (-50.0, -50.0, -20.0, 50.0, 50.0, 20.0)
+        return _meshed({"vertices": "", "triangles": "", "normals": "", "edges": ""}, box)
 
-    monkeypatch.setattr(tessellate, "_tessellate_shape", fake_tess)
+    monkeypatch.setattr(tessellate, "_mesh_part", fake_mesh_part)
     monkeypatch.setattr(
         tessellate,
         "unwrap_shape",
@@ -403,17 +407,17 @@ def test_preview_edge_cases_and_script_isolation(
             self.label = ""
             self.color = None
 
-    def fake_tess(shp: object, _tag: str):
+    def fake_mesh_part(shp: object, _meshes: object):
         kind = getattr(shp, "kind", "part")
         if kind == "ref":
-            bb = {"xmin": -50.0, "xmax": 50.0, "ymin": -50.0, "ymax": 50.0, "zmin": -20.0, "zmax": 20.0}
+            box = (-50.0, -50.0, -20.0, 50.0, 50.0, 20.0)
         elif kind == "bad_ref":
             raise RuntimeError("tessellation boom")
         else:
-            bb = {"xmin": 0.0, "xmax": 10.0, "ymin": 0.0, "ymax": 10.0, "zmin": 0.0, "zmax": 5.0}
-        return {"vertices": "", "triangles": "", "normals": "", "edges": ""}, bb
+            box = (0.0, 0.0, 0.0, 10.0, 10.0, 5.0)
+        return _meshed({"vertices": "", "triangles": "", "normals": "", "edges": ""}, box)
 
-    monkeypatch.setattr(tessellate, "_tessellate_shape", fake_tess)
+    monkeypatch.setattr(tessellate, "_mesh_part", fake_mesh_part)
     monkeypatch.setattr(
         tessellate,
         "unwrap_shape",

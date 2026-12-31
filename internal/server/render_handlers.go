@@ -122,6 +122,11 @@ type renderRequest struct {
 	IncludePreview bool `json:"include_preview,omitempty"`
 	// Layout is the key of the export layout to draw; left out, the assembled parts are.
 	Layout string `json:"layout,omitempty"`
+	// DeferReference asks for the parts first when the reference geometry is slow to build. The answer
+	// then says reference_pending, and the same request without this gets the rest.
+	DeferReference bool `json:"defer_reference,omitempty"`
+	// KnownMeshes are the keys of the meshes the page has already, which the answer leaves out.
+	KnownMeshes []string `json:"known_meshes,omitempty"`
 }
 
 // dynamicRequest is the body of an evaluation of a model's dynamic limits.
@@ -150,8 +155,26 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, req.IncludePreview, req.Layout)
+	statusCode, raw, err := s.worker.RenderRaw(r.Context(), modelID, req.Params, worker.RenderOptions{
+		IncludePreview: req.IncludePreview,
+		Layout:         req.Layout,
+		DeferReference: req.DeferReference,
+		KnownMeshes:    req.KnownMeshes,
+	})
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_build_error", "render")
+}
+
+// handleCloseModel frees the memory that a model the page no longer shows takes up in the worker.
+func (s *Server) handleCloseModel(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.worker.CloseModel(r.Context(), modelID); err != nil {
+		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, okResponse{OK: true})
 }
 
 // handleDynamicModel relays the evaluation of a model's dynamic limits: the bounds, visibility and

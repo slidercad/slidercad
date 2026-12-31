@@ -19,7 +19,7 @@
 	import DialogShell from './DialogShell.svelte';
 	import FormField from './FormField.svelte';
 	import PathInput from './PathInput.svelte';
-	import PythonTraceback from './PythonTraceback.svelte';
+	import FoldedText from './FoldedText.svelte';
 	import LucideExternalLink from '~icons/lucide/external-link';
 
 	const formId = $props.id();
@@ -245,7 +245,7 @@
 		{/if}
 		<p class="font-mono break-words whitespace-pre-wrap select-text">{failure.error}</p>
 		{#if failure.traceback}
-			<PythonTraceback traceback={failure.traceback} class="max-h-40" />
+			<FoldedText label="Show Python traceback" text={failure.traceback} class="max-h-40" />
 		{/if}
 	</Alert>
 {/snippet}

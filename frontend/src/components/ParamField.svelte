@@ -27,6 +27,8 @@
 		/** Where a README explains each field, by field path. */
 		readmeLinks?: Record<string, ReadmeLink>;
 		onOpenReadme?: (link: ReadmeLink) => void;
+		/** The paths of the fields that a search found, which are the only ones to show. Null without one. */
+		matches?: ReadonlySet<string> | null;
 	}
 </script>
 
@@ -56,6 +58,7 @@
 		onPreviewCommit,
 		readmeLinks = {},
 		onOpenReadme,
+		matches = null,
 	} = $derived(props);
 
 	let controlId = $derived(`param-${field.path}`);
@@ -64,7 +67,9 @@
 	let callout = $derived(effectiveCallout(field, fieldDynamic));
 	let calloutId = $derived(callout ? `param-${field.path}-callout` : undefined);
 	let describedBy = $derived(describedByIds(field.description && descriptionId, calloutId));
-	let isVisible = $derived(isFieldShown(field, fieldDynamic, rootParams, groupParams));
+	let isVisible = $derived(
+		(matches?.has(field.path) ?? true) && isFieldShown(field, fieldDynamic, rootParams, groupParams),
+	);
 	/** What no value is called. */
 	let nullLabel = $derived(inSpec ? 'Not set' : 'Auto');
 	let placeholder = $derived(field.nullable ? nullLabel : inSpec ? 'Required' : '');

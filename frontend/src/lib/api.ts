@@ -111,8 +111,17 @@ export class ApiRequestError extends Error {
 	traceback?: string;
 	summary?: string;
 	stage?: string;
+	output?: string;
 
-	constructor(message: string, status: number, code?: string, traceback?: string, summary?: string, stage?: string) {
+	constructor(
+		message: string,
+		status: number,
+		code?: string,
+		traceback?: string,
+		summary?: string,
+		stage?: string,
+		output?: string,
+	) {
 		super(message);
 		this.name = 'ApiRequestError';
 		this.status = status;
@@ -120,6 +129,7 @@ export class ApiRequestError extends Error {
 		this.traceback = traceback;
 		this.summary = summary;
 		this.stage = stage;
+		this.output = output;
 	}
 }
 
@@ -153,9 +163,9 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
 	const res = await send(method, url, body, signal);
 	const text = await res.text();
 	if (!res.ok) {
-		const { error, code, traceback, summary, stage } = readFailure(text);
+		const { error, code, traceback, summary, stage, output } = readFailure(text);
 		const message = error || (text ? `HTTP ${res.status}: ${text}` : `Request failed (${res.status})`);
-		throw new ApiRequestError(message, res.status, code, traceback, summary, stage);
+		throw new ApiRequestError(message, res.status, code, traceback, summary, stage, output);
 	}
 	if (!text) return undefined as T;
 	try {
@@ -318,20 +328,37 @@ export function getModel(modelId: string): Promise<ModelDetailResponse & Result>
 	return get(modelUrl(modelId));
 }
 
-/**
- * Builds a model, along with its reference geometry unless `includePreview` is false. `layout` is the key of
- * the export layout to draw, '' for the assembled parts.
- */
+export interface RenderOptions {
+	/** Builds the reference geometry too. */
+	preview?: boolean;
+	/** The key of the export layout to draw, '' for the assembled parts. */
+	layout?: string;
+	/** Answers without the reference geometry when that is slow to build. */
+	deferReference?: boolean;
+	/** The keys of the meshes the page has, which the answer leaves out. */
+	knownMeshes?: string[];
+}
+
+/** Builds a model for the 3D view, assembled and with its reference geometry unless `options` say otherwise. */
 export function renderModel(
 	modelId: string,
 	params: ParamsRecord,
+	{ preview = true, layout = '', deferReference = false, knownMeshes = [] }: RenderOptions = {},
 	signal?: AbortSignal,
-	includePreview = true,
-	layout = '',
 ): Promise<RenderResponse> {
-	const preview = includePreview ? {} : { include_preview: false };
-	const render = { params, ...preview, ...(layout ? { layout } : {}) } satisfies RenderRequest;
+	const render = {
+		params,
+		...(preview ? {} : { include_preview: false }),
+		...(layout ? { layout } : {}),
+		...(deferReference ? { defer_reference: true } : {}),
+		...(knownMeshes.length > 0 ? { known_meshes: knownMeshes } : {}),
+	} satisfies RenderRequest;
 	return post(modelUrl(modelId, '/render'), render, signal);
+}
+
+/** Lets the worker forget a model that is no longer open, to free its memory. */
+export function closeModel(modelId: string): Promise<OkResponse> {
+	return post(modelUrl(modelId, '/close'));
 }
 
 /** Says which model is on screen, for `slidercad-cli show --current`. Desktop only. */

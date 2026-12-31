@@ -387,7 +387,7 @@ class Handler(StubHandler):
         if action == "export-name":
             return self.send_json({"ok": True, "export_filename": "clamp_" + body.get("layout", "assembled")})
         if body.get("layout") == "broken":
-            return self.send_json({"ok": False, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum"}, 500)
+            return self.send_json({"ok": False, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum", "output": "said"}, 500)
         if "Nut" in body.get("parts", []):
             return self.send_json({"ok": False, "error": "No part named 'Nut'"}, 400)
         if body.get("layout") == "again" and not body.get("replace_existing"):
@@ -416,6 +416,7 @@ func wantLayoutFailure(t *testing.T, srv *Server, action, body, code string) {
 	got := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", action), body, http.StatusUnprocessableEntity)
 	want := map[string]any{
 		"ok": false, "code": code, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum",
+		"output": "said",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%s of a broken layout = %v, want %v", action, got, want)
@@ -437,6 +438,36 @@ func TestRenderForwardsLayout(t *testing.T) {
 		}
 	}
 	wantLayoutFailure(t, srv, "/render", `{"params":{},"layout":"broken"}`, "model_build_error")
+}
+
+func TestRenderForwardsWhatThePageHas(t *testing.T) {
+	srv := newLayoutServer(t, nil, "")
+	render := func(body string) map[string]any {
+		t.Helper()
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/render"), body, http.StatusOK)["echo"].(map[string]any)
+	}
+	echo := render(`{"params":{},"defer_reference":true,"known_meshes":["a","b"]}`)
+	if echo["defer_reference"] != true || !reflect.DeepEqual(echo["known_meshes"], []any{"a", "b"}) {
+		t.Errorf("the worker got %v", echo)
+	}
+	if echo = render(`{"params":{}}`); len(echo) != 1 {
+		t.Errorf("a plain render sent the worker %v, want only its params", echo)
+	}
+}
+
+func TestCloseModel(t *testing.T) {
+	srv := newLayoutServer(t, nil, "")
+	closing := func(status int) map[string]any {
+		t.Helper()
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/close"), `{}`, status)
+	}
+	// With no worker running there is nothing to free, and none is started for it.
+	closing(http.StatusOK)
+	if running, _ := srv.worker.Status(); running {
+		t.Fatal("closing a model started the worker")
+	}
+	mustServe(t, srv, http.MethodPost, modelPath("lib/clamp", "/render"), `{"params":{}}`)
+	closing(http.StatusOK)
 }
 
 func TestExportLayoutToTheDesktop(t *testing.T) {

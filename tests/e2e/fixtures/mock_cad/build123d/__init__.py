@@ -7,6 +7,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from OCP.TopLoc import TopLoc_Location
+
 __version__ = "0.0.0-mock"
 
 
@@ -48,6 +50,12 @@ class Color:
 class _MockWrapped:
     def __init__(self, bbox: tuple[float, float, float, float, float, float]) -> None:
         self.bbox = bbox
+
+    def Location(self) -> TopLoc_Location:
+        return TopLoc_Location()
+
+    def IsEqual(self, other: _MockWrapped) -> bool:
+        return self is other
 
 
 class Shape:

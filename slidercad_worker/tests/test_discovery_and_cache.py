@@ -222,9 +222,7 @@ def test_ast_discovery_cache_hits_and_invalidates(tmp_path: Path, monkeypatch: p
     assert str(p1) not in state._ast_cache
 
 
-def test_render_cache_byte_cap_and_deterministic_cache_tag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None
-) -> None:
+def test_render_cache_byte_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cad_available: None) -> None:
     lib_dir = tmp_path / "lib"
     (lib_dir / "models").mkdir(parents=True)
     p1 = lib_dir / "models" / "cube.py"
@@ -241,10 +239,8 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(
     # Keep a small byte cap to verify LRU byte eviction deterministically
     monkeypatch.setattr("slidercad_worker.state.MAX_RENDER_CACHE_BYTES", 15000)
 
-    seen_prefixes: list[str] = []
-
-    def fake_tessellate(result, model_name, cache_prefix=""):
-        seen_prefixes.append(cache_prefix)
+    def fake_tessellate(result, model_name, *, preview_result=None, meshes=None):
+        # Every size is a mesh of its own.
         payload_buf = "A" * 5000
         shapes = {
             "version": 3,
@@ -252,7 +248,12 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(
             "id": f"/{model_name}",
             "loc": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
             "bb": {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0},
-            "parts": [{"shape": {"vertices": {"dtype": "float32", "codec": "b64", "buffer": payload_buf}}}],
+            "parts": [
+                {
+                    "mesh": f"mesh-{result}",
+                    "shape": {"vertices": {"dtype": "float32", "codec": "b64", "buffer": payload_buf}},
+                }
+            ],
         }
         bbox = {
             "xmin": 0.0,
@@ -271,23 +272,23 @@ def test_render_cache_byte_cap_and_deterministic_cache_tag(
 
     state = WorkerState([{"id": "lib", "name": "Lib", "path": str(lib_dir)}])
 
-    # Verify deterministic cache_prefix after clearing cache (not dependent on monotonic_ns)
     r1 = state.render("lib/models/cube", {"size": 10.0})
     assert r1["cached"] is False
     r1_cached = state.render("lib/models/cube", {"size": 10.0})
     assert r1_cached["cached"] is True
 
-    state._render_cache.clear()
-    state.render("lib/models/cube", {"size": 10.0})
-    assert len(seen_prefixes) == 2
-    assert seen_prefixes[0] == seen_prefixes[1]
-    assert seen_prefixes[0].startswith("lib/models/cube:")
+    # A payload with a mesh that is there already takes no more room.
+    state._render_cache.put(
+        ("other", "{}", False, ""), state._render_cache.get(next(iter(state._render_cache._entries)))
+    )
+    assert (len(state._render_cache), state._render_cache.bytes) == (2, 5000)
 
-    # Adding 2 more entries (~9.3 KiB each -> > 15 KiB cap) evicts older entries
-    state.render("lib/models/cube", {"size": 20.0})
-    state.render("lib/models/cube", {"size": 30.0})
-    assert state._render_cache.bytes <= 15000
-    assert len(state._render_cache) == 1
+    # The third mesh fills the cache, and the fourth takes the place of the least recently used.
+    for size in (20.0, 30.0, 40.0):
+        state.render("lib/models/cube", {"size": size})
+        assert state._render_cache.bytes <= 15000
+    assert len(state._render_cache) == 3
+    assert ("lib/models/cube", json.dumps({"size": 10.0}, sort_keys=True), False, "") not in state._render_cache
     assert ("lib/models/cube", json.dumps({"size": 30.0}, sort_keys=True), False, "") in state._render_cache
 
     state.reload_project()

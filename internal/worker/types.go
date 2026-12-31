@@ -392,12 +392,14 @@ type LayoutInfo struct {
 }
 
 // ErrorDetail is what the worker adds to a failure beyond its message: the Python
-// traceback, a plain-words summary when the failure is a recognised geometry error, and
-// the stage that failed when it was not the build itself ("layout" for an export layout).
+// traceback, a plain-words summary when the failure is a recognised geometry error, the
+// stage that failed when it was not the build itself ("layout" for an export layout), and
+// what the model printed before it failed.
 type ErrorDetail struct {
 	Stage     string `json:"stage,omitempty"`
 	Traceback string `json:"traceback,omitempty"`
 	Summary   string `json:"summary,omitempty"`
+	Output    string `json:"output,omitempty"`
 }
 
 type SchemaResponse struct {

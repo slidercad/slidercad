@@ -313,7 +313,7 @@ describe('agent skill & library context api', () => {
 		});
 
 		const mockOff = jsonMock({ ok: true });
-		await renderModel('lib/lug', { width: 10 }, undefined, false);
+		await renderModel('lib/lug', { width: 10 }, { preview: false });
 		expect(JSON.parse((mockOff.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
 			params: { width: 10 },
 			include_preview: false,
@@ -322,7 +322,7 @@ describe('agent skill & library context api', () => {
 
 	it('names an export layout in renderModel, and says when it is what failed', async () => {
 		const mock = jsonMock({ ok: false, error: 'no such side', stage: 'layout' }, 422);
-		const failed = renderModel('lib/clamp', {}, undefined, false, 'mill_back');
+		const failed = renderModel('lib/clamp', {}, { preview: false, layout: 'mill_back' });
 		await expect(failed).rejects.toMatchObject({ message: 'no such side', status: 422, stage: 'layout' });
 		const [, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(JSON.parse(init.body as string)).toEqual({ params: {}, include_preview: false, layout: 'mill_back' });

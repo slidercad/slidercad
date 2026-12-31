@@ -6,6 +6,7 @@
 	import { statusDrawer } from '../lib/statusDrawer.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import BrandLogo from './BrandLogo.svelte';
+	import BuildDetails from './BuildDetails.svelte';
 	import MissingSdkNameNotice from './MissingSdkNameNotice.svelte';
 	import StatusDrawer from './StatusDrawer.svelte';
 	import ViewportBottomBar from './ViewportBottomBar.svelte';
@@ -21,6 +22,7 @@
 
 	const errorCopier = new Copier();
 	const warningCopier = new Copier();
+	const outputCopier = new Copier();
 
 	// A new failure opens its details; one that is fixed takes them away.
 	let failureKey = $derived.by(() => {
@@ -187,6 +189,7 @@
 				summary={studio.modelFailure.summary}
 				message={studio.modelFailure.message}
 				traceback={studio.modelFailure.traceback}
+				output={studio.modelFailure.output}
 				copier={errorCopier}
 				onDismiss={() => (statusDrawer.errorOpen = false)}
 			/>
@@ -201,6 +204,18 @@
 				copier={warningCopier}
 				onDismiss={() => (statusDrawer.warningOpen = false)}
 			/>
+		{/if}
+
+		{#if studio.status.kind === 'ok' && statusDrawer.buildOpen}
+			<StatusDrawer
+				variant="info"
+				title="Last build"
+				output={studio.status.output}
+				copier={outputCopier}
+				onDismiss={() => (statusDrawer.buildOpen = false)}
+			>
+				<BuildDetails timings={studio.status.timings} />
+			</StatusDrawer>
 		{/if}
 
 		<!-- After the details, so that what opens from it is over them. -->

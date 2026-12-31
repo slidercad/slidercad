@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from slidercad_worker import cad_warmup, memory, tessellate
+from slidercad_worker.meshes import Bounds, MeshCache
 from slidercad_worker.state import WorkerState
 
 
@@ -131,13 +132,15 @@ def test_reclaim_full(calls: list[str], ocp_cache: dict[str, str]) -> None:
 def test_tessellating_leaves_no_mesh_in_the_tessellator(
     fails: bool, ocp_cache: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def tessellate_shape(shape: Any, cache_tag: str) -> tuple[dict[str, Any], dict[str, float]]:
-        ocp_cache[cache_tag] = "data"
+    def tessellate_shape(shape: Any) -> tuple[dict[str, Any], Bounds]:
+        ocp_cache[shape.label] = "data"
         if fails and shape.label == "second":
             raise RuntimeError("bad shape")
-        return {}, dict.fromkeys(("xmin", "xmax", "ymin", "ymax", "zmin", "zmax"), 0.0)
+        return {}, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 
     monkeypatch.setattr(tessellate, "_tessellate_shape", tessellate_shape)
+    monkeypatch.setattr(tessellate, "_placement", tessellate._Placement)
+    monkeypatch.setattr(MeshCache, "key_of", lambda _, shape: shape.label)
     parts = [SimpleNamespace(label="first"), SimpleNamespace(label="second")]
     if fails:
         with pytest.raises(RuntimeError, match="bad shape"):

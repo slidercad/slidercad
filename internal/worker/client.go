@@ -301,18 +301,44 @@ func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, err
 	return &out, nil
 }
 
+// RenderOptions says what a render draws and how much of it to send.
+type RenderOptions struct {
+	// IncludePreview also builds the model's reference geometry.
+	IncludePreview bool
+	// Layout is the key of an export layout; empty, the assembled parts are drawn.
+	Layout string
+	// DeferReference lets the worker leave out reference geometry that is slow to build, for a second request.
+	DeferReference bool
+	// KnownMeshes are the keys of the meshes the page has, which are left out.
+	KnownMeshes []string
+}
+
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
-// and JSON response body without unmarshaling or re-marshaling large geometry buffers. An empty
-// layout is the assembled parts.
-func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool, layout string) (int, []byte, error) {
+// and JSON response body without unmarshaling or re-marshaling large geometry buffers.
+func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, opts RenderOptions) (int, []byte, error) {
 	payload := map[string]any{"params": orEmpty(params)}
-	if !includePreview {
+	if !opts.IncludePreview {
 		payload["include_preview"] = false
 	}
-	if layout != "" {
-		payload["layout"] = layout
+	if opts.Layout != "" {
+		payload["layout"] = opts.Layout
+	}
+	if opts.DeferReference {
+		payload["defer_reference"] = true
+	}
+	if len(opts.KnownMeshes) > 0 {
+		payload["known_meshes"] = opts.KnownMeshes
 	}
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "render"), payload)
+}
+
+// CloseModel frees the memory the worker holds for modelID. A worker that is not running holds none.
+func (m *Manager) CloseModel(ctx context.Context, modelID string) error {
+	if running, _ := m.Status(); !running {
+		return nil
+	}
+	_, err := call[struct{}](ctx, m, http.MethodPost, modelRoute(modelID, "close"), nil)
+	return err
 }
 
 // DynamicRaw asks the worker to evaluate a model's dynamic limits and returns the raw HTTP status

@@ -25,7 +25,20 @@
   directory on `sys.path`; package names (`slidercad_worker`, `slidercad_cli`)
   are unique because user model libraries share that `sys.path`.
 
+## Reuse Between Builds
+
+- `reuse.py` answers calls to a library's functions with copies of what they
+  returned before, and `purity.py` decides which are safe. A wrong shape is far
+  worse than a slow one: whatever the code does not recognise as harmless must
+  count as unsafe. Test a new rule against a fresh build of the same values.
+- `meshes.py` keeps meshes by what a shape is written out as, never by a
+  parameter, a name or the shape object.
+- Every cache has a limit in bytes and is emptied when a library, a file or a
+  preset changes. Add one only with both, and with a test.
+
 ## `slidercad_cli` Invariants
+
+- Commands build from scratch (`WorkerState(reuse=False)`), except `benchmark`.
 
 - `slidercad_cli/` (`python -m slidercad_cli`) is part of the SliderCAD
   application (PolyForm Noncommercial, embedded in `embed.go`, documented in
