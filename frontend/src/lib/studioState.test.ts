@@ -2692,6 +2692,56 @@ describe('StudioState builds that show their parts first', () => {
 		expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r2']);
 	});
 
+	describe('when an edit stops the reference geometry of a model that just opened', () => {
+		const slab = makeModel('lib/slab', { has_preview: true });
+		/** An answer that has everything at once. */
+		const complete = (key: string): RenderResponse => ({ ...parts(key), reference_pending: false });
+		const cameras = () => render.mock.calls.map((call) => call[2]);
+		const edit = async (width: number) => {
+			state.updateParam('width', width, 'immediate');
+			await vi.waitFor(() => expect(state.rendering).toBe(false));
+		};
+
+		beforeEach(async () => {
+			render.mockClear();
+			mockApi.getModel.mockResolvedValue(makeDetail(slab, 20));
+			mockApi.renderModel.mockResolvedValueOnce(parts('a')).mockReturnValueOnce(new Promise(() => {}));
+			void state.selectModel(slab.id);
+			await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+		});
+
+		it('frames everything once the edit has its own', async () => {
+			mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockResolvedValueOnce(whole('b', 'r2'));
+			await edit(30);
+			expect(cameras()).toEqual(['reset', 'keep', 'settle']);
+
+			mockApi.renderModel.mockResolvedValueOnce(parts('c')).mockResolvedValueOnce(whole('c', 'r3'));
+			await edit(40);
+			expect(cameras().slice(3)).toEqual(['keep', 'keep']);
+		});
+
+		it('frames everything when the edit has one answer', async () => {
+			mockApi.renderModel.mockResolvedValueOnce(complete('b')).mockResolvedValueOnce(complete('c'));
+			await edit(30);
+			await edit(40);
+			expect(cameras()).toEqual(['reset', 'settle', 'keep']);
+		});
+
+		it('forgets it when another model opens, or the model closes', async () => {
+			mockApi.getModel.mockResolvedValue(makeDetail(lug, 20));
+			mockApi.renderModel.mockResolvedValueOnce(complete('b')).mockResolvedValueOnce(complete('c'));
+			await state.selectModel(lug.id);
+			await edit(30);
+			expect(cameras()).toEqual(['reset', 'reset', 'keep']);
+
+			await state.closeActiveModel();
+			mockApi.renderModel.mockResolvedValueOnce(complete('d')).mockResolvedValueOnce(complete('e'));
+			await state.selectModel(lug.id);
+			await edit(40);
+			expect(cameras().slice(3)).toEqual(['reset', 'keep']);
+		});
+	});
+
 	it('has what a model printed before it failed', async () => {
 		const failed = new ApiRequestError('no reach', 422, '', 'tb', '', undefined, 'reach is 0');
 		mockApi.renderModel.mockRejectedValueOnce(failed);

@@ -748,4 +748,54 @@ describe('CadViewportController', () => {
 		expect(v.setStates).toHaveBeenCalledWith({ '/root/partA': [0, 1] });
 		ctrl.dispose();
 	});
+
+	/** A model that the viewer can change part by part, so that showing it again draws nothing. */
+	function renderUpdatable(ctrl: CadViewportController) {
+		const shapes = { id: '/root', parts: [{ id: '/root/partA', name: 'partA', mesh: 'a' }] };
+		const show = (camera: 'reset' | 'keep' | 'settle') => ctrl.renderShapes('lib/box', shapes, camera);
+		show('reset');
+		const v = mocks.state.lastViewerInstance!;
+		v.stateMap.set('activeTab', 'tree');
+		Object.assign(v, { shapes });
+		Object.assign(v.rendered.nestedGroup, { registry: { maxId: 1, size: 1 } });
+		return { v, show };
+	}
+
+	it('draws everything again after a lost WebGL context, with the camera and what was hidden as they were', () => {
+		const ctrl = new CadViewportController(container, 'dark');
+		const { v, show } = renderUpdatable(ctrl);
+		expect(show('keep')).toMatchObject({ kept: 1, drawn: 0 });
+		expect(v.render).toHaveBeenCalledTimes(1);
+
+		v.states = { '/root/partA': [0, 1] };
+		v.nextRenderedStates = { '/root/partA': [1, 1] };
+		v.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+		v.canvas.dispatchEvent(new Event('webglcontextrestored'));
+		expect(show('keep')).toMatchObject({ kept: 0, drawn: 1 });
+		expect(v.render).toHaveBeenCalledTimes(2);
+		expect(v.lastRenderArgs?.viewerOptions).toMatchObject({ position: [10, 20, 30], zoom: 1.75 });
+		expect(v.states).toEqual({ '/root/partA': [0, 1] });
+
+		// Only the first render has to.
+		show('keep');
+		expect(v.render).toHaveBeenCalledTimes(2);
+		ctrl.dispose();
+	});
+
+	it.each([
+		['still frames everything', false, null],
+		['leaves a camera that the user moved', true, [7, 20, 30]],
+	])('%s after a full redraw that rounded the camera', (_, moved, position) => {
+		const ctrl = new CadViewportController(container, 'dark');
+		const { v, show } = renderUpdatable(ctrl);
+		if (moved) v.cameraSettings.position = [7, 20, 30];
+		v.stateMap.set('activeTab', 'zebra');
+		v.render.mockImplementationOnce(() => {
+			v.cameraSettings = { ...v.cameraSettings, zoom: 1.7500000000000002 };
+		});
+		show('keep');
+		show('settle');
+		expect(v.lastRenderArgs?.viewerOptions.position).toEqual(position);
+		ctrl.dispose();
+	});
 });

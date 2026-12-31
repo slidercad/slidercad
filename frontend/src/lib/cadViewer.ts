@@ -294,6 +294,8 @@ export class CadViewportController {
 	private prefsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 	private suppressPrefsNotify = false;
 	private contextLost = false;
+	/** The WebGL context came back empty, so parts that did not change have to be drawn again too. */
+	private contextIsNew = false;
 	private canvasEl: Element | null = null;
 	private callbacks?: CadViewportCallbacks;
 
@@ -313,6 +315,7 @@ export class CadViewportController {
 
 	private onContextRestored = (): void => {
 		this.contextLost = false;
+		this.contextIsNew = true;
 		this.callbacks?.onContextRestored?.();
 	};
 
@@ -785,7 +788,8 @@ export class CadViewportController {
 		const count = shapes.parts?.length ?? 0;
 		const next = partSignatures(shapes, referencePartIds);
 		const sameModel = this.hasRendered && this.lastModelId === modelId && !this.contextLost;
-		const resetCamera = camera === 'reset' || (camera === 'settle' && this.cameraPlace() === this.framedCamera);
+		const isFramed = this.cameraPlace() === this.framedCamera;
+		const resetCamera = camera === 'reset' || (camera === 'settle' && isFramed);
 		const sameView = sameModel && !resetCamera;
 		const preserveState = sameModel && camera !== 'reset';
 		const displayed = applyReferenceDisplayToShapes(
@@ -796,11 +800,13 @@ export class CadViewportController {
 			this.prefs.showReferenceEdges,
 		);
 
-		let drawn = sameView ? this.updateShownParts(displayed, next, referencePartIds) : null;
+		let drawn = sameView && !this.contextIsNew ? this.updateShownParts(displayed, next, referencePartIds) : null;
 		if (drawn === null) {
 			drawn = count;
 			this.drawAll(modelId, displayed, preserveState, sameView, referencePartIds);
-			if (!sameView) this.framedCamera = this.cameraPlace();
+			this.contextIsNew = false;
+			// Setting the camera to where it was rounds its numbers, which is not the user moving it.
+			if (!sameView || isFramed) this.framedCamera = this.cameraPlace();
 		}
 		this.shownParts = next;
 		return { ms: performance.now() - start, kept: count - drawn, drawn };

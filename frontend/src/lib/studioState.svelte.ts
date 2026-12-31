@@ -664,6 +664,8 @@ export class StudioState {
 	private viewport: CadViewportController | null = null;
 	/** The last build, while there is no 3D view yet to draw it in. */
 	private pendingRender: { modelId: string; shapes: RenderedShapes; camera: CameraChange } | null = null;
+	/** The open model has not been framed with its reference geometry yet, only with its parts or not at all. */
+	private needsSettling = false;
 	private meshes = new MeshStore();
 	/** The parts on screen are built, and their reference geometry is still on its way. */
 	buildingReference = $state(false);
@@ -1347,6 +1349,7 @@ export class StudioState {
 		this.abandonBuild();
 		this.clearHistory();
 		this.activeModelId = null;
+		this.needsSettling = false;
 		this.modelLoading = false;
 		this.components = {};
 		this.selectedComponentPresets = {};
@@ -1527,6 +1530,7 @@ export class StudioState {
 			this.renderParts = [];
 			this.lastRendered = null;
 			this.readmeModelId = null;
+			this.needsSettling = true;
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
@@ -1925,17 +1929,24 @@ export class StudioState {
 	private async buildAndShow(request: BuildRequest, resetCamera: boolean): Promise<void> {
 		const parts = await this.requestBuild(request, request.withPreview);
 		if (!parts) return;
-		const camera = resetCamera ? 'reset' : 'keep';
 		if (!parts.build.ok || !parts.build.reference_pending) {
-			this.showAnswer(request, parts, camera);
+			this.showAnswer(request, parts, resetCamera);
 			return;
 		}
-		const timings = this.showAnswer({ ...request, withPreview: false }, parts, camera);
+		const timings = this.showAnswer({ ...request, withPreview: false }, parts, resetCamera);
 		this.buildingReference = true;
 
 		const whole = await this.requestBuild(request, false);
 		if (!whole) return;
-		this.showAnswer(request, whole, resetCamera ? 'settle' : 'keep', timings);
+		this.showAnswer(request, whole, false, timings);
+	}
+
+	/** What the camera does for a build. The first one of a model that is complete frames it all. */
+	private cameraFor(build: RenderResponse, resetCamera: boolean): CameraChange {
+		const settles = this.needsSettling && !build.reference_pending;
+		if (settles) this.needsSettling = false;
+		if (resetCamera) return 'reset';
+		return settles ? 'settle' : 'keep';
 	}
 
 	/** Asks for a build, without the meshes on screen. Null when something newer has taken its place. */
@@ -1955,7 +1966,7 @@ export class StudioState {
 	private showAnswer(
 		{ modelId, key, withPreview }: BuildRequest,
 		{ build, roundTripMs, decodeMs }: BuildAnswer,
-		camera: CameraChange,
+		resetCamera: boolean,
 		earlier?: BuildTimings,
 	): BuildTimings | undefined {
 		if (!build.ok) {
@@ -1963,7 +1974,7 @@ export class StudioState {
 			return undefined;
 		}
 		this.lastRendered = { key, withPreview };
-		const drawn = this.showBuild(modelId, build, camera, key);
+		const drawn = this.showBuild(modelId, build, this.cameraFor(build, resetCamera), key);
 		const timings = timingsOf(build, roundTripMs, drawn, decodeMs);
 		const total = earlier ? addTimings(earlier, timings) : timings;
 		this.status = {
