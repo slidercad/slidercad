@@ -325,6 +325,14 @@ describe('a drag', () => {
 		expect(workspaceLayout.isDraggingPane('explorer')).toBe(false);
 	});
 
+	it('of a group of icons drags no pane, also over the workspace', () => {
+		const source = { ...dock, groups: workspaceLayout.dockGroups(), isSource: true, groupOnly: true };
+		workspaceLayout.dragTo(['explorer', 'readme'], 100, 450, [], source);
+		expect(workspaceLayout.drag?.drop).toBeNull();
+		expect(workspaceLayout.isDraggingPane('explorer')).toBe(false);
+		workspaceLayout.endDrag(true);
+	});
+
 	it('is replaced only when it would end elsewhere', () => {
 		dragTo('readme', 100, 850);
 		const { drag } = workspaceLayout;

@@ -47,6 +47,8 @@ interface PaneDrag {
 	drop: Drop | null;
 	/** Whether it began on an icon in the dock. */
 	fromDock?: boolean;
+	/** Whether it is a whole group of icons, which only moves within the dock. */
+	groupOnly?: boolean;
 }
 
 /** The workspace's panes and their sizes. Kept per machine in localStorage, not in settings. */
@@ -114,7 +116,7 @@ class WorkspaceLayout {
 
 	/** Whether a pane is being dragged, unless that only moves its icon in the dock. */
 	isDraggingPane(pane: PaneId): boolean {
-		if (!this.drag?.panes.includes(pane)) return false;
+		if (!this.drag?.panes.includes(pane) || this.drag.groupOnly) return false;
 		return !(this.drag.fromDock && this.pointer.x < 0);
 	}
 
@@ -254,7 +256,7 @@ class WorkspaceLayout {
 		const drop = dropAt(this.arrangement, panes, x, y, this, tabs, dock);
 		// What a drop does is replaced only when that changes, and the pointer at every move.
 		if (!this.drag || JSON.stringify(drop?.to) !== JSON.stringify(this.drag.drop?.to)) {
-			this.drag = { panes, drop, fromDock: dock.isSource };
+			this.drag = { panes, drop, fromDock: dock.isSource, groupOnly: dock.groupOnly };
 		}
 	}
 
