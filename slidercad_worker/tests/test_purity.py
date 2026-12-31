@@ -1,4 +1,4 @@
-"""Which functions may be reused, judged from their code alone. Needs no build123d."""
+"""Which component functions may be reused, judged from their code and values. Needs no build123d."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from slidercad_worker import purity
+from slidercad_worker import imported_code, purity
 
 
 @pytest.fixture
@@ -42,27 +42,39 @@ SAFE = {
     "a class of its own": "from dataclasses import dataclass, field\n@dataclass\nclass Size:\n    w: float = 1\n"
     "    all: list = field(default_factory=list)\n    @property\n    def half(self): return self.w / 2\n"
     "def make(): return Size().half",
-    "a cached helper": "from functools import lru_cache\n@lru_cache\ndef once(a): return a\ndef make(a): return once(a)",
     "a call of itself": "def make(n): return 1 if n < 1 else make(n - 1)",
+    "a list in a closure": "def outer():\n    seen = [1, 2]\n    return lambda: len(seen)\nmake = outer()",
 }
 
 UNSAFE = {
     "the clock": "import time\ndef make(): return time.time()",
+    "datetime now": "from datetime import datetime\nnow = datetime.now\ndef make(): return now()",
     "a random number": "import random\ndef make(): return random.random()",
+    "random randint": "import random\ndef make(): return random.randint(1, 5)",
+    "random uniform": "import random\ndef make(): return random.uniform(1.0, 5.0)",
+    "random getrandbits": "import random\ndef make(): return random.getrandbits(8)",
     "numpy's random numbers": "import numpy as np\ndef make(): return np.random.rand()",
+    "numpy default_rng": "from numpy.random import default_rng\ndef make(): return default_rng()",
     "a file": "def make(path): return open(path).read()",
     "a path": "from pathlib import Path\ndef make(path): return Path(path).read_text()",
     "an import inside": "def make():\n    import os\n    return os.environ",
+    "a local build123d import": "def make(path):\n    import build123d as b\n    return b.import_step(path)",
     "a counter": "COUNT = 0\ndef make():\n    global COUNT\n    COUNT += 1\n    return COUNT",
     "a counter in a closure": "def outer():\n    n = 0\n    def make():\n        nonlocal n\n        n += 1\n"
     "        return n\n    return make\nmake = outer()",
     "a counter on a function": "def make():\n    make.count = getattr(make, 'count', 0) + 1\n    return make.count",
-    "a list in a closure": "def outer():\n    seen = []\n    return lambda: seen.append(1) or len(seen)\nmake = outer()",
+    "a decorated function": "from functools import lru_cache\n@lru_cache\ndef once(a): return a\n"
+    "def make(a): return once(a)",
+    "a partial": "from functools import partial\ndef add(a, b): return a + b\n"
+    "add_one = partial(add, 1)\ndef make(x): return add_one(x)",
+    "a bound method": "class Counter:\n    def value(self): return 1\n"
+    "bound = Counter().value\ndef make(): return bound()",
     "an iterator": "import itertools\nIDS = itertools.count()\ndef make(): return next(IDS)",
     "an unknown object": "class Box: pass\nBOX = Box()\ndef make(): return BOX.size",
     "printing": "def make(a):\n    print(a)\n    return a",
     "a file through a helper": "def read(path): return open(path).read()\ndef make(path): return read(path)",
-    "a file through a method": "class Reader:\n    def read(self): return open('x').read()\ndef make(): return Reader().read()",
+    "a file through a method": "class Reader:\n    def read(self): return open('x').read()\n"
+    "def make(): return Reader().read()",
     "a missing name": "def make(): return nothing_called_this",
     "made up code": "def make(a): return eval(a)",
     "an imported shape": "from build123d import import_step\ndef make(path): return import_step(path)",
@@ -71,7 +83,8 @@ UNSAFE = {
 
 @pytest.mark.parametrize("source", SAFE.values(), ids=SAFE.keys())
 def test_what_may_be_reused(source: str, library: Any) -> None:
-    assert purity.reads_of(library(source).make) is not None
+    key = purity.depends_on(library(source).make, (1,), {})
+    assert hash(key) is not None
 
 
 @pytest.mark.parametrize("source", UNSAFE.values(), ids=UNSAFE.keys())
@@ -79,19 +92,52 @@ def test_what_may_not(source: str, library: Any) -> None:
     for package in ("numpy", "build123d"):
         if package in source:
             pytest.importorskip(package)
-    assert purity.reads_of(library(source).make) is None
+    with pytest.raises(purity.Unknown):
+        purity.depends_on(library(source).make, (1,), {})
 
 
 def test_a_changed_constant_or_helper_is_noticed(library: Any) -> None:
     module = library("SIZES = [1, 2]\ndef twice(a): return a * 2\ndef make(): return twice(SIZES[0])")
-    reads = purity.reads_of(module.make)
-    assert reads is not None
-    before = reads.fingerprint()
+    before = purity.depends_on(module.make, (), {})
 
     module.SIZES.append(3)
-    assert reads.unchanged() and reads.fingerprint() != before
+    after_list = purity.depends_on(module.make, (), {})
+    assert after_list != before
+
     module.twice = lambda a: a
-    assert not reads.unchanged()
+    after_helper = purity.depends_on(module.make, (), {})
+    assert after_helper != after_list
+
+
+def test_mutable_defaults_closures_tuples_and_class_attrs_change_the_key(library: Any) -> None:
+    module = library(
+        "from dataclasses import dataclass\n"
+        "@dataclass\nclass Settings:\n    width: float = 5.0\n"
+        "config = Settings()\n"
+        "TUPLE_HOLDER = ([1],)\n"
+        "class Spec:\n    scale = 2.0\n"
+        "def from_default(settings=config): return settings.width\n"
+        "def make_closure():\n    held = Settings(width=3.0)\n    return held, (lambda: held.width)\n"
+        "closed_obj, from_closure = make_closure()\n"
+        "def from_tuple(): return TUPLE_HOLDER[0][0]\n"
+        "def from_class(): return Spec.scale\n"
+    )
+
+    k_default = purity.depends_on(module.from_default, (), {})
+    module.config.width = 9.0
+    assert purity.depends_on(module.from_default, (), {}) != k_default
+
+    k_closure = purity.depends_on(module.from_closure, (), {})
+    module.closed_obj.width = 7.0
+    assert purity.depends_on(module.from_closure, (), {}) != k_closure
+
+    k_tuple = purity.depends_on(module.from_tuple, (), {})
+    module.TUPLE_HOLDER[0].append(2)
+    assert purity.depends_on(module.from_tuple, (), {}) != k_tuple
+
+    k_class = purity.depends_on(module.from_class, (), {})
+    module.Spec.scale = 4.0
+    assert purity.depends_on(module.from_class, (), {}) != k_class
 
 
 def test_a_helper_module_is_followed_by_the_names_used(library: Any) -> None:
@@ -99,12 +145,11 @@ def test_a_helper_module_is_followed_by_the_names_used(library: Any) -> None:
     user = library(
         "import library_helper\ndef good(): return library_helper.WALL\ndef bad(): return library_helper.now()"
     )
-    reads = purity.reads_of(user.good)
-    assert reads is not None
-    before = reads.fingerprint()
+    before = purity.depends_on(user.good, (), {})
     helper.WALL = 3.0
-    assert reads.fingerprint() != before
-    assert purity.reads_of(user.bad) is None
+    assert purity.depends_on(user.good, (), {}) != before
+    with pytest.raises(purity.Unknown):
+        purity.depends_on(user.bad, (), {})
 
 
 def test_a_stand_in_is_judged_by_the_function_behind_it(library: Any) -> None:
@@ -115,14 +160,48 @@ def test_a_stand_in_is_judged_by_the_function_behind_it(library: Any) -> None:
             return time_of_the_worker()  # noqa: F821  what the stand-in itself does does not count
 
         setattr(stand_in, purity.STAND_IN, getattr(module, name))
-        assert (purity.reads_of(stand_in) is not None) == safe
+        if safe:
+            assert purity.depends_on(stand_in, (), {}) is not None
+        else:
+            with pytest.raises(purity.Unknown):
+                purity.depends_on(stand_in, (), {})
+
+
+def test_module_with_none_file_and_none_module_attr_are_handled() -> None:
+    mod = types.ModuleType("ephemeral_mod")
+    mod.__file__ = None
+
+    def make(x: int) -> int:
+        return x + 1
+
+    make.__module__ = None  # type: ignore[assignment]
+    assert purity.depends_on(make, (2,), {}) is not None
+    with pytest.raises(imported_code.CannotTell):
+        imported_code.modules_of(mod, lambda _: True)
+
+
+def test_inspect_modules_finds_local_imports_and_history_references(library: Any) -> None:
+    helper = library("VALUE = 3\n", "local_dep")
+    caller = library(
+        "def build():\n    import local_dep\n    return local_dep.VALUE\n",
+        "local_caller",
+    )
+    inspected = imported_code.inspect_modules(caller, lambda m: m in (caller, helper))
+    assert inspected.modules == [caller, helper]
+    assert inspected.uses_history is False
+
+    with_history = library(
+        "def build(p):\n    return p.edges(Select.NEW)\n",
+        "history_caller",
+    )
+    assert imported_code.inspect_modules(with_history, lambda m: m is with_history).uses_history is True
 
 
 def test_fingerprints_differ_with_the_value_and_its_type(library: Any) -> None:
     module = library(
-        "from dataclasses import dataclass\nfrom enum import Enum\nfrom functools import cached_property\n"
+        "from dataclasses import dataclass\nfrom enum import Enum\n"
         "class Side(Enum):\n    A = 1\n    B = 1.0\n    C = 2\n"
-        "@dataclass\nclass Size:\n    w: float\n    @cached_property\n    def half(self): return self.w / 2\n"
+        "@dataclass\nclass Size:\n    w: float\n"
         "@dataclass\nclass Other:\n    w: float\n"
     )
     values = [1, 1.0, True, "1", None, 0.0, -0.0, (1,), [1], {1}, {"a": 1}, {"a": 1.0}, module.Side.A, module.Side.C]
@@ -132,7 +211,6 @@ def test_fingerprints_differ_with_the_value_and_its_type(library: Any) -> None:
 
     size = module.Size(1.0)
     before = purity.fingerprint(size)
-    assert size.half == 0.5 and purity.fingerprint(size) == before  # what it cached itself is no change
     size.extra = 3
     assert purity.fingerprint(size) != before
 

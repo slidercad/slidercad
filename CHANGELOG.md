@@ -10,14 +10,14 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
-- **See where the time of a build went.** Click the build time in the status bar for how long the parts, the reference geometry, the meshes, the transfer and the 3D view took, and how much was reused from the build before. What the model printed is there too, folded away, and with the error when a build fails.
+- **See where the time of a build went.** Click the build time in the status bar for how long the parts, the reference geometry, the meshes, worker overhead, transfer, decoding and the 3D view took, and how much was reused from the build before. What the model printed is there too, folded away, and with the error when a build fails.
 - **Search the parameters.** Type in the field above them to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
 - **Close a model** with the ✕ beside its name in the status bar, which also frees the memory it used. Values you have not saved are there when you open it again.
 - **`slidercad-cli benchmark`** times how long a model takes to open and to build again after edits (`--vary reach=30,35,40`), stage by stage, with what was reused and how much memory it takes.
 
 ### Changed
 
-- **Edits are much faster in models made of several parts.** SliderCAD builds, meshes, sends and draws only the parts and components an edit changes, and keeps the rest. On a T-slot joining plate, an edit of the plate took 2.7 seconds and now takes 0.12, and on a T-slot hook, an edit of its reach went from 2.8 seconds to 0.4. Models need no changes for this. SliderCAD builds from scratch whatever it cannot be sure about, such as a function that reads a file.
+- **Edits are much faster in models made of several parts.** SliderCAD builds, meshes, sends and draws only the parts and imported components an edit changes, and keeps the rest. On a T-slot joining plate, an edit of the plate took 2.3 seconds and now takes 0.12, and on a T-slot hook, an edit of its reach went from 2.5 seconds to 0.4. Models need no changes for this. SliderCAD builds from scratch whatever it cannot be sure about, such as a component that reads a file, or a model that uses `Select`.
 - **Parts show before slow reference geometry**, which follows when it is ready. Until then, the reference geometry of the values before stays on screen.
 
 ### Fixed

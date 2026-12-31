@@ -93,7 +93,9 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """What was tessellated, by each render: `jaw@90` is the jaw, moved to 90."""
     calls: list[dict[str, Any]] = []
 
-    def tessellate_result(result: Any, name: str, *, preview_result: Any = None, meshes: Any) -> Any:
+    def tessellate_result(
+        result: Any, name: str, *, preview_result: Any = None, meshes: Any = None, **_kwargs: Any
+    ) -> Any:
         shapes = [f"{shape.label}@{shape.at}" for _, shape, *_ in tessellate.collect_named_parts(result, name)]
         calls.append({"shapes": shapes, "reference": preview_result is not None})
         return {"parts": []}, {}, []

@@ -204,7 +204,9 @@ def _meshed(buffers: dict[str, object], box: meshes.Bounds) -> tuple[meshes.Mesh
 
 def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_shape_data = {"vertices": "", "triangles": "", "normals": "", "edges": ""}
-    monkeypatch.setattr(tessellate, "_mesh_part", lambda *_: _meshed(fake_shape_data, (0.0, 0.0, 0.0, 1.0, 1.0, 1.0)))
+    monkeypatch.setattr(
+        tessellate, "_mesh_part", lambda *_, **__: _meshed(fake_shape_data, (0.0, 0.0, 0.0, 1.0, 1.0, 1.0))
+    )
 
     class _FakeShape:
         def __init__(self, label: str = "") -> None:
@@ -300,7 +302,7 @@ def test_preview_hook_and_show_reference_excluded_from_export(
         encoding="utf-8",
     )
 
-    def fake_mesh_part(shp: object, _meshes: object):
+    def fake_mesh_part(shp: object, _meshes: object, **_kwargs: object):
         kind = getattr(shp, "kind", "part")
         if kind in ("part", "script_part"):
             box = (0.0, 0.0, 0.0, 10.0, 10.0, 5.0)
@@ -407,7 +409,7 @@ def test_preview_edge_cases_and_script_isolation(
             self.label = ""
             self.color = None
 
-    def fake_mesh_part(shp: object, _meshes: object):
+    def fake_mesh_part(shp: object, _meshes: object, **_kwargs: object):
         kind = getattr(shp, "kind", "part")
         if kind == "ref":
             box = (-50.0, -50.0, -20.0, 50.0, 50.0, 20.0)

@@ -13,6 +13,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
+MAX_MESH_ENTRIES = 512
 MAX_MESH_BYTES = 64 * 1024 * 1024
 
 # xmin, ymin, zmin, xmax, ymax, zmax
@@ -59,6 +60,10 @@ class MeshCache:
         self.reused = 0
         self.built = 0
         self._entries: OrderedDict[str, tuple[int, Mesh]] = OrderedDict()
+        # Maps the hash of an original shape returned on a component cache miss to the hash of
+        # its deep copy stored in ComponentCache, so the copy hits the same mesh without retaining
+        # any shape reference.
+        self._aliases: OrderedDict[str, str] = OrderedDict()
         # The keys of shapes seen in this build. Meshing a shape changes how it is written out, so its key
         # has to be worked out before, and found again when the same shape is drawn a second time.
         self._shape_keys: dict[int, tuple[Any, str]] = {}
@@ -73,13 +78,31 @@ class MeshCache:
         """Let go of the shapes of a build that has been replaced."""
         self._shape_keys.clear()
 
-    def key_of(self, shape: Any) -> str:
-        """The key of a kernel shape that is where it was made."""
+    def known_key(self, shape: Any) -> str | None:
+        """The key of `shape` if this build already worked it out, else None."""
         known = self._shape_keys.get(hash(shape))
         if known is not None and known[0].IsEqual(shape):
             return known[1]
-        key = hashlib.sha256(written_out(shape)).hexdigest()[:32]
-        self._shape_keys[hash(shape)] = (shape, key)
+        return None
+
+    def alias_key(self, original_key: str, copy_key: str) -> None:
+        """Record that `original_key` is the pre-copy serialization of the exact geometry `copy_key`."""
+        if original_key == copy_key:
+            return
+        self._aliases[original_key] = copy_key
+        self._aliases.move_to_end(original_key)
+        while len(self._aliases) > MAX_MESH_ENTRIES:
+            self._aliases.popitem(last=False)
+
+    def key_of(self, shape: Any, *, remember: bool = True) -> str:
+        """The key of a kernel shape that is where it was made."""
+        known = self.known_key(shape)
+        if known is not None:
+            return known
+        raw_key = shape_key(shape)
+        key = self._aliases.get(raw_key, raw_key)
+        if remember:
+            self._shape_keys[hash(shape)] = (shape, key)
         return key
 
     def get(self, key: str) -> Mesh | None:
@@ -99,14 +122,33 @@ class MeshCache:
             self.bytes -= self._entries.pop(mesh.key)[0]
         self._entries[mesh.key] = (size, mesh)
         self.bytes += size
-        while self.bytes > MAX_MESH_BYTES:
+        while len(self._entries) > MAX_MESH_ENTRIES or self.bytes > MAX_MESH_BYTES:
             _, (evicted, _) = self._entries.popitem(last=False)
             self.bytes -= evicted
 
     def clear(self) -> None:
         self._entries.clear()
+        self._aliases.clear()
         self._shape_keys.clear()
         self.bytes = 0
+
+
+def shape_key(shape: Any) -> str:
+    """Content hash of a kernel shape's binary BRep without triangulation."""
+    return hashlib.sha256(written_out(shape)).hexdigest()[:32]
+
+
+def unplaced(wrapped: Any) -> Any:
+    """A rigid-placed kernel shape stripped of its top-level Location, matching tessellate._placement."""
+    from OCP.TopLoc import TopLoc_Location
+
+    location = wrapped.Location()
+    if location.IsIdentity():
+        return wrapped
+    matrix = location.Transformation()
+    if matrix.IsNegative() or abs(matrix.ScaleFactor() - 1.0) > 1e-12:
+        return wrapped
+    return wrapped.Located(TopLoc_Location())
 
 
 def written_out(shape: Any) -> bytes:

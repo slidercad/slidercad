@@ -1,21 +1,21 @@
 """Reusing the shapes of components whose inputs did not change between builds.
 
 Most of a build is often spent on parts an edit does not touch: the extrusion a plate mounts on, the lug
-of a hook. A model calls ordinary functions for those, so after a model is imported the module-level
-functions of its library are replaced by stand-ins, in every module that refers to one. While a model
-builds, a stand-in answers a call it has seen before with a copy of the shape it returned then.
+of a hook. A file that says `__role__ = "component"` promises that its `create` makes a part from its
+arguments. So once a model is imported, that `create` is replaced by a stand-in, under whatever name a
+module of the library has it. While a model builds, a stand-in answers a call it has seen before with a
+copy of the shape it returned then. No other function is replaced.
 
-It does so only when that cannot change the result:
+That is an optimization only, and any doubt means that `create` simply runs:
 
-- The function's code shows that nothing but its arguments and plain constants decides what it returns
-  (see purity), and the arguments are plain values, compared by what they hold.
+- All that decides the result has to be known and the same as before (see purity).
 - It is called outside any builder or `Locations`, which would otherwise take in what it makes.
 - What it returned is one or more solids or compounds that a copy reproduces in full.
+- No code of the model names `Select`. A copy lacks build123d's record of how the shape was made, which
+  `Select.NEW` and `Select.LAST` need.
 
-Any other call goes straight through. A copy shares nothing with the shape that is kept, so a model may
-move, relabel or cut what it gets. A copy does lack build123d's record of how the shape was made, which
-`Select.NEW` and `Select.LAST` need: `WorkerState` builds a model again without reuse when a build that
-reused something fails.
+A call that runs `create` gets the very shape it returned, and only the copy is kept. A model never runs
+twice for one build.
 """
 
 from __future__ import annotations
@@ -28,30 +28,28 @@ import types
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from slidercad._shapes import is_namedtuple
 
-from . import meshes, purity
+from . import discovery, meshes, purity
 
-# Quicker functions are not worth a copy.
+# Quicker components are not worth a copy.
 MIN_BUILD_MS = 15.0
 MAX_ENTRIES = 256
 MAX_BYTES = 96 * 1024 * 1024
 # How much larger a shape is in memory than written out, roughly.
 _MEMORY_FACTOR = 5
-# After this many calls that were too quick, or returned no shape, a function is only timed.
+# After this many calls that were too quick, or returned no shape, a component is only timed.
 _PATIENCE = 3
 
 
 @dataclass
 class _Component:
-    """A library function that has a stand-in."""
+    """The `create` of a component that has a stand-in."""
 
-    function: Callable[..., Any]
-    # What it depends on, by the classes among its arguments; None when that cannot be told.
-    reads: dict[frozenset[type], purity.Reads | None] = field(default_factory=dict)
+    create: Callable[..., Any]
     not_worthwhile: int = 0
     refused: bool = False
 
@@ -63,9 +61,9 @@ class _Entry:
 
 
 class ComponentCache:
-    """The shapes that library functions returned, least recently used out first, and the stand-ins that use them."""
+    """The shapes that components returned, least recently used out first, and the stand-ins that use them."""
 
-    def __init__(self, enabled: bool = True) -> None:
+    def __init__(self, enabled: bool = True, meshes_cache: meshes.MeshCache | None = None) -> None:
         self.enabled = enabled
         self.bytes = 0
         # Of the build under way, or the last one: components answered from here, and built.
@@ -73,6 +71,7 @@ class ComponentCache:
         self.built = 0
         self._entries: OrderedDict[Any, _Entry] = OrderedDict()
         self._building = False
+        self._meshes = meshes_cache
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -82,10 +81,10 @@ class ComponentCache:
         self.bytes = 0
 
     @contextmanager
-    def building(self) -> Iterator[None]:
-        """Reuse shapes while this is open."""
+    def building(self, allowed: bool) -> Iterator[None]:
+        """Reuse shapes while this is open, if `allowed`."""
         before = self._building
-        self._building = self.enabled
+        self._building = self.enabled and allowed
         try:
             yield
         finally:
@@ -94,99 +93,115 @@ class ComponentCache:
     def reset_counts(self) -> None:
         self.reused = self.built = 0
 
-    def install(self, modules: Iterable[types.ModuleType], leave: Iterable[Any] = ()) -> None:
-        """Put stand-ins for the functions that `modules` define wherever `modules` refer to them.
-
-        That includes a function imported under another name. Functions in `leave` are not replaced: a
-        model's own entrypoints, whose results are kept whole.
-        """
-        modules = list(modules)
-        names = {module.__name__ for module in modules}
-        left = {id(function) for function in leave}
+    def install(
+        self,
+        components: Iterable[types.ModuleType],
+        into: Iterable[types.ModuleType] | None = None,
+    ) -> None:
+        """Put a stand-in for the `create` of each component among `components` wherever `into` refer to it."""
+        components = list(components)
+        targets = list(components if into is None else into)
         stand_ins: dict[int, Any] = {}
-        for module in modules:
+        for module in components:
+            if vars(module).get("__role__") != "component":
+                continue
+            func = vars(module).get(discovery.ENTRYPOINT)
+            if not isinstance(func, types.FunctionType):
+                continue
+            original = getattr(func, purity.STAND_IN, None)
+            if original is not None:
+                if isinstance(original, types.FunctionType) and original.__module__ == module.__name__:
+                    stand_ins[id(original)] = func
+            elif func.__module__ == module.__name__:
+                stand_ins[id(func)] = self._stand_in(func)
+        if not stand_ins:
+            return
+        for module in targets:
             for name, value in list(vars(module).items()):
-                if (
-                    isinstance(value, types.FunctionType)
-                    and value.__module__ in names
-                    and id(value) not in left
-                    and not hasattr(value, purity.STAND_IN)
-                    and not hasattr(value, "__slidercad_layout__")
-                ):
-                    if id(value) not in stand_ins:
-                        stand_ins[id(value)] = self._stand_in(value)
+                if id(value) in stand_ins:
                     setattr(module, name, stand_ins[id(value)])
 
-    def _stand_in(self, function: types.FunctionType) -> Any:
-        component = _Component(function)
+    def _stand_in(self, create: types.FunctionType) -> Any:
+        component = _Component(create)
 
-        @functools.wraps(function)
+        @functools.wraps(create)
         def reusing(*args: Any, **kwargs: Any) -> Any:
             if not self._building or component.refused or _in_builder():
-                return function(*args, **kwargs)
+                return create(*args, **kwargs)
             return self._call(component, args, kwargs)
 
-        setattr(reusing, purity.STAND_IN, function)
+        setattr(reusing, purity.STAND_IN, create)
         return reusing
 
     def _call(self, component: _Component, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-        if component.not_worthwhile >= _PATIENCE:
-            started = time.perf_counter()
-            result = component.function(*args, **kwargs)
-            if (time.perf_counter() - started) * 1000.0 >= MIN_BUILD_MS and _is_reusable(result):
-                component.not_worthwhile = 0
-            return result
-
-        key = self._key(component, args, kwargs)
-        entry = self._entries.get(key) if key is not None else None
-        if entry is not None:
-            self._entries.move_to_end(key)
+        """The component's result. Runs it at most once, and lets nothing fail that it would not fail itself."""
+        worthwhile = component.not_worthwhile < _PATIENCE
+        key = _key(component, args, kwargs) if worthwhile else None
+        kept = self._copy_of(key) if key is not None else None
+        if kept is not None:
             self.reused += 1
-            return copy.deepcopy(entry.result)
+            return kept
 
         started = time.perf_counter()
-        result = component.function(*args, **kwargs)
+        result = component.create(*args, **kwargs)
         if (time.perf_counter() - started) * 1000.0 < MIN_BUILD_MS or not _is_reusable(result):
             component.not_worthwhile += 1
             return result
         component.not_worthwhile = 0
         self.built += 1
-        if key is None:
-            return result
-        if self._key(component, args, kwargs) != key:
-            component.refused = True  # it changed its arguments, or something it reads
-            return result
-        kept = copy.deepcopy(result)
-        if not _looks_like(kept, result):
-            component.refused = True
-            return result
-        self._keep(key, kept)
-        # A copy here too, so that a component is the same down to the last byte whether or not it was reused.
-        return copy.deepcopy(kept)
+        if key is not None:
+            if _key(component, args, kwargs) == key:
+                self._keep(key, result)
+            else:
+                component.refused = True  # it changed its arguments, or something it reads
+        return result
 
-    def _key(self, component: _Component, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
-        """What a call's result is kept under, or None when it cannot be reused."""
-        try:
-            given = purity.fingerprint((args, kwargs))
-            classes = frozenset(purity.classes_in((args, kwargs)))
-            reads = component.reads.get(classes)
-            if classes not in component.reads or (reads is not None and not reads.unchanged()):
-                reads = component.reads[classes] = purity.reads_of(component.function, *classes)
-            if reads is None:
-                return None
-            return component.function, given, reads.fingerprint()
-        except purity.Unknown:
+    def _copy_of(self, key: Any) -> Any:
+        entry = self._entries.get(key)
+        if entry is None:
             return None
+        self._entries.move_to_end(key)
+        return _copied(entry.result)
 
     def _keep(self, key: Any, result: Any) -> None:
-        size = sum(_size(shape) for shape in _shapes(result))
+        kept = _copied(result)
+        if kept is None:
+            return
+        kept_shapes = _shapes(kept)
+        size = sum(_size(shape) for shape in kept_shapes)
         if size > MAX_BYTES:
             return
-        self._entries[key] = _Entry(result, size)
+        if self._meshes is not None:
+            for orig_leaf, kept_leaf in zip(_leaf_shapes(result), _leaf_shapes(kept), strict=True):
+                orig_key = meshes.shape_key(meshes.unplaced(orig_leaf.wrapped))
+                kept_key = meshes.shape_key(meshes.unplaced(kept_leaf.wrapped))
+                self._meshes.alias_key(orig_key, kept_key)
+        if key in self._entries:
+            self.bytes -= self._entries.pop(key).size
+        self._entries[key] = _Entry(kept, size)
         self.bytes += size
         while len(self._entries) > MAX_ENTRIES or self.bytes > MAX_BYTES:
             _, evicted = self._entries.popitem(last=False)
             self.bytes -= evicted.size
+
+
+def _key(component: _Component, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+    """What a call's result is kept under, or None when it cannot be reused."""
+    try:
+        key = component.create, purity.depends_on(component.create, args, kwargs)
+        hash(key)
+        return key
+    except Exception:  # not only Unknown: whatever a model holds must never fail its build here
+        return None
+
+
+def _copied(result: Any) -> Any:
+    """A copy that shares nothing with `result`, or None when it cannot be copied in full."""
+    try:
+        copied = copy.deepcopy(result)
+        return copied if _looks_like(copied, result) else None
+    except Exception:
+        return None
 
 
 def _in_builder() -> bool:
@@ -211,14 +226,29 @@ def _shapes(result: Any) -> list[Any]:
     return [result]
 
 
+def _leaf_shapes(result: Any) -> list[Any]:
+    """Leaf solids/compounds as tessellation meshes them (recursing into labeled children)."""
+    leaves: list[Any] = []
+    for shape in _shapes(result):
+        children = getattr(shape, "children", None)
+        if children:
+            leaves.extend(_leaf_shapes(list(children)))
+        else:
+            leaves.append(shape)
+    return leaves
+
+
 def _is_reusable(result: Any) -> bool:
     """Whether `result` is one or more separate solids or compounds, alone or in plain containers."""
-    if not _is_plain_container(result):
+    try:
+        if not _is_plain_container(result):
+            return False
+        shapes = _shapes(result)
+        if not shapes or not all(map(_is_free_shape, shapes)):
+            return False
+        return len(shapes) == 1 or not _share_faces(shapes)
+    except Exception:
         return False
-    shapes = _shapes(result)
-    if not shapes or not all(map(_is_free_shape, shapes)):
-        return False
-    return len(shapes) == 1 or not _share_faces(shapes)
 
 
 def _is_plain_container(value: Any) -> bool:

@@ -63,17 +63,20 @@ The `group` helper comes from `slidercad`.
 
 ## Keeping edits fast
 
-After an edit, SliderCAD uses the geometry of a component again when the values
-passed to it are the same as before. Models need no code for this, but how they
-are divided matters:
+After an edit, SliderCAD uses the geometry of an imported component
+(`__role__ = "component"`) again when its `create` receives the same values as
+before. Models need no extra code for this, but how they are divided matters:
 
-- Build an expensive piece (threads, a T-slot profile, many fillets) in a
-  function at the top level of its file, and pass it only the values it uses. A
-  function that takes the model's whole params runs again on every edit.
-- Keep that function free of `print`, files and changing globals, and call it
-  outside `with BuildPart()` and `Locations`. Otherwise it runs every time.
-- Place and label the result afterwards, in `create`: a part that only moves is
-  not built or meshed again.
+- Put an expensive reusable piece (threads, a T-slot profile, a locking lug) in
+  a component (`__role__ = "component"`) with a `create(...)` function, and pass
+  it only the values it uses. Passing the model's whole params runs it again on
+  every edit.
+- Keep `create` free of `print`, files, local imports, decorators/partials and
+  changing globals, and call it outside `with BuildPart()` and `Locations`.
+  Otherwise it runs every time. Models that reference `Select` also run without
+  component reuse so operation history stays intact.
+- Place and label the result afterwards, in the model's `create`: a part that
+  only moves is not built or meshed again.
 
 `slidercad-cli benchmark <ID> --vary reach=30,35,40` shows what each edit takes
 and what it reused.

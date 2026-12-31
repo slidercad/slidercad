@@ -189,31 +189,105 @@ def test_edited_source_is_built_again(library: Path, file: str, source: str) -> 
     assert after["bbox"] != before["bbox"] or after["shapes"]["parts"] != before["shapes"]["parts"]
 
 
-def test_presets_that_a_component_reads_as_it_builds(library: Path) -> None:
+def test_presets_that_a_component_reads_as_it_builds(library: Path, tmp_path: Path) -> None:
     _write(
         library / "components" / "sized.py",
+        "__role__ = 'component'\n"
         "from dataclasses import dataclass\nfrom build123d import Box\nfrom slidercad import load_preset\n"
         "@dataclass\nclass SizedParams:\n    width: float = 5.0\n"
-        "def block():\n    width = load_preset(SizedParams, 'wide').width\n    return Box(width, 5, 5)\n",
+        "def create(params: SizedParams = SizedParams()):\n"
+        "    width = load_preset(SizedParams, 'wide').width\n    return Box(width, 5, 5)\n",
     )
-    _write(library / "uses.py", "from components.sized import block\ndef create(n: int = 1):\n    return block()\n")
+    _write(
+        library / "uses.py",
+        "from components.sized import create as make_sized\ndef create(n: int = 1):\n    return make_sized()\n",
+    )
     sidecar = library / "components" / "sized.presets.json"
     state = _state(library)
-    for turn, width in enumerate((30.0, 40.0)):
+    for turn, width in enumerate((30.0, 40.0), start=1):
         _write(sidecar, json.dumps({"presets": {"wide": {"label": "Wide", "params": {"width": width}}}}))
-        os.utime(sidecar, ns=(turn, turn))
-        state._render_cache.clear()
-        # Another value each time, so that the last build is not what is drawn.
-        assert state.render("lib/uses", {"n": turn})["bbox"]["dx"] == width
-        assert state.render("lib/uses", {"n": turn + 10})["reuse"]["components_reused"] == 1
+        os.utime(sidecar, ns=(turn * 10**9, turn * 10**9))
+        # Identical params must still see the updated sidecar (no stale _render_cache or last_build).
+        assert state.render("lib/uses", {"n": 1})["bbox"]["dx"] == width
+        assert state.render("lib/uses", {"n": 2})["reuse"]["components_reused"] == 1
+        # Export straight after a sidecar edit must also rebuild rather than reuse stale last_build.
+        next_width = width + 5.0
+        _write(sidecar, json.dumps({"presets": {"wide": {"label": "Wide", "params": {"width": next_width}}}}))
+        os.utime(sidecar, ns=((turn * 10 + 5) * 10**9, (turn * 10 + 5) * 10**9))
+        from build123d import import_step
+
+        out = tmp_path / f"sized_{turn}.step"
+        state.export("lib/uses", {"n": 2}, "step", str(out))
+        assert import_step(out).bounding_box().size.X == pytest.approx(next_width, abs=1e-3)
+
+
+def test_only_declared_component_create_is_reused_and_init_reexports_work(library: Path) -> None:
+    _write(
+        library / "helpers" / "plain.py", "from build123d import Box\ndef block(w: float = 5.0): return Box(w, 5, 5)\n"
+    )
+    _write(
+        library / "components" / "pkg" / "pkg.py",
+        "__role__ = 'component'\nfrom dataclasses import dataclass\nfrom build123d import Box\n"
+        "@dataclass\nclass PkgParams:\n    w: float = 10.0\n"
+        "def create(params: PkgParams): return Box(params.w, 6, 6)\n"
+        "def make_bar(w: float): return create(PkgParams(w=w))\n",
+    )
+    _write(library / "components" / "pkg" / "__init__.py", "from .pkg import PkgParams, create, make_bar\n")
+    _write(
+        library / "uses_pkg.py",
+        "from build123d import Pos\n"
+        "from components.pkg import PkgParams, create as make_pkg, make_bar\n"
+        "from helpers.plain import block\n"
+        "def create(shift: float = 0.0):\n"
+        "    return {'a': make_pkg(PkgParams(w=12.0)), 'b': Pos(0, 20, 0) * make_bar(12.0), "
+        "'c': Pos(shift, 40, 0) * block(8.0)}\n",
+    )
+    state = _state(library)
+    first = state.render("lib/uses_pkg", {"shift": 0.0})
+    # make_pkg builds PkgParams(12), make_bar calls create(PkgParams(12)) and reuses it; plain helper is not reused.
+    assert first["reuse"]["components_built"] == 1
+    assert first["reuse"]["components_reused"] == 1
+    second = state.render("lib/uses_pkg", {"shift": 5.0})
+    assert second["reuse"]["components_built"] == 0
+    assert second["reuse"]["components_reused"] == 2
+
+
+def test_mutable_default_on_component_does_not_return_stale_geometry(library: Path) -> None:
+    _write(
+        library / "components" / "cfg_part.py",
+        "__role__ = 'component'\nfrom dataclasses import dataclass\nfrom build123d import Box\n"
+        "@dataclass\nclass Settings:\n    width: float = 5.0\n"
+        "config = Settings()\n"
+        "def create(settings: Settings = config):\n    return Box(settings.width, 5, 5)\n",
+    )
+    _write(
+        library / "uses_cfg.py",
+        "from components import cfg_part\n"
+        "def create(w: float = 5.0):\n"
+        "    cfg_part.config.width = w\n"
+        "    return cfg_part.create()\n",
+    )
+    state = _state(library)
+    assert state.render("lib/uses_cfg", {"w": 5.0})["bbox"]["dx"] == pytest.approx(5.0)
+    assert state.render("lib/uses_cfg", {"w": 11.0})["bbox"]["dx"] == pytest.approx(11.0)
 
 
 def test_a_component_that_changes_what_it_is_given_or_reads_is_not_reused(library: Path) -> None:
     _write(
+        library / "components" / "grows.py",
+        "__role__ = 'component'\nfrom build123d import Box\n"
+        "def create(sizes):\n    sizes.append(1)\n    return Box(sum(sizes), 5, 5)\n",
+    )
+    _write(
+        library / "components" / "counts.py",
+        "__role__ = 'component'\nfrom build123d import Box\nSEEN = []\n"
+        "def create():\n    SEEN.append(1)\n    return Box(len(SEEN), 5, 5)\n",
+    )
+    _write(
         library / "changing.py",
-        "from build123d import Box\nSEEN = []\n"
-        "def grows(sizes):\n    sizes.append(1)\n    return Box(sum(sizes), 5, 5)\n"
-        "def counts():\n    SEEN.append(1)\n    return Box(len(SEEN), 5, 5)\n"
+        "from build123d import Box\n"
+        "from components.grows import create as grows\n"
+        "from components.counts import create as counts\n"
         "def create(n: int = 1):\n"
         "    sizes = [10]\n    return {'a': grows(sizes), 'b': Box(1, len(sizes), 1), 'c': counts()}\n",
     )
@@ -225,23 +299,45 @@ def test_a_component_that_changes_what_it_is_given_or_reads_is_not_reused(librar
         assert payload["reuse"]["components_reused"] == 0
 
 
-def test_a_failing_build_is_that_of_the_model_itself(library: Path) -> None:
-    """A copy does not know which edges are new. Such a model is built again from scratch, and from then on only so."""
+def test_operation_history_preserved_and_errors_never_double_execute(library: Path) -> None:
+    """Models referencing Select keep full history, and exceptions never re-run the model."""
+    _write(
+        library / "components" / "cut_block.py",
+        "__role__ = 'component'\nfrom build123d import Box\n"
+        "def create(size: float = 20.0):\n    return Box(size, size, size) - Box(5, 5, 50)\n",
+    )
     _write(
         library / "selects.py",
-        "from build123d import Box, Pos, Select\n"
-        "def block():\n    return Box(20, 20, 20) - Box(5, 5, 50)\n"
-        "def create(n: int = 1):\n    part = block()\n"
-        "    if n > 5:\n        raise ValueError(f'{n} is too many')\n"
-        "    if not hasattr(part, 'topo_children') or len(part.edges(Select.NEW)) == 0:\n"
-        "        raise RuntimeError('no new edges')\n"
+        "from build123d import Select\nfrom components.cut_block import create as make_block\n"
+        "def create(n: int = 1):\n"
+        "    part = make_block(20.0)\n"
+        "    assert len(part.edges(Select.NEW)) > 0\n"
         "    return part\n",
     )
     state = _state(library)
-    with pytest.raises(ValueError, match="6 is too many"):
-        state.render("lib/selects", {"n": 6})
-    with pytest.raises(ValueError, match="7 is too many"):
-        state.render("lib/selects", {"n": 7})
+    # First and second calls both keep Select.NEW working because reuse is disabled for models naming Select.
+    assert state.render("lib/selects", {"n": 1})["bbox"]["dx"] == pytest.approx(20.0)
+    assert state.render("lib/selects", {"n": 2})["bbox"]["dx"] == pytest.approx(20.0)
+
+    # A failing build after a component reuse hit runs create() once, never twice.
+    _write(
+        library / "fails_once.py",
+        "from components.cut_block import create as make_block\n"
+        "RUNS = 0\n"
+        "def create(n: int = 1):\n"
+        "    global RUNS\n"
+        "    RUNS += 1\n"
+        "    part = make_block(20.0)\n"
+        "    if n > 1:\n        raise ValueError(f'boom {n}')\n"
+        "    return part\n",
+    )
+    state.discover_models()
+    state.render("lib/fails_once", {"n": 1})
+    mod = state.loaded_modules["lib/fails_once"]
+    assert mod.RUNS == 1
+    with pytest.raises(ValueError, match="boom 2"):
+        state.render("lib/fails_once", {"n": 2})
+    assert mod.RUNS == 2  # ran once on the failing call, never retried
 
 
 def test_exports_are_of_the_values_and_layout_asked_for(library: Path, tmp_path: Path) -> None:
@@ -383,3 +479,149 @@ def test_printed_output_comes_with_the_render_or_the_error(library: Path) -> Non
         state.render("lib/talks", {"w": 6.0})
     assert getattr(failed.value, errors.OUTPUT) == "width 6.0\n"
     assert "output" not in state.render(ID, {})
+
+
+def test_build_output_does_not_accumulate_across_reference_failures_or_layouts(library: Path) -> None:
+    _write(
+        library / "chatty.py",
+        "from build123d import Box\nfrom slidercad import export_layout\n"
+        "def create(w: float = 4.0):\n    print('parts')\n    return Box(w, 4, 4)\n"
+        "def reference(w: float = 4.0):\n    print('ref')\n    raise RuntimeError('bad ref')\n"
+        "@export_layout('Flat')\ndef flat(part):\n    print('flat')\n    return part\n",
+    )
+    state = _state(library)
+    first = state.render("lib/chatty", {"w": 4.0})
+    second = state.render("lib/chatty", {"w": 4.0})
+    assert first["output"] == "parts\nref\n"
+    assert second["output"] == "parts\nref\n"
+    flat = state.render("lib/chatty", {"w": 4.0}, layout="flat")
+    assert flat["output"] == "parts\nflat\n"
+
+
+def test_render_cache_accounts_for_distinct_buffers_even_with_same_mesh_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(state_mod, "MAX_RENDER_CACHE_BYTES", 100)
+    cache = state_mod.RenderCache()
+    shared = "x" * 60
+    p1 = {"shapes": {"parts": [{"mesh": "same", "shape": {"v": {"buffer": shared}}}]}}
+    p2 = {"shapes": {"parts": [{"mesh": "same", "shape": {"v": {"buffer": shared}}}]}}
+    cache.put(("m", "1", True, ""), p1)
+    cache.put(("m", "2", True, ""), p2)
+    assert len(cache) == 2 and cache.bytes == 60  # shared string counted once
+
+    # Distinct string buffer with the SAME mesh hash must be counted separately and trigger eviction.
+    distinct = "".join(["y"] * 60)
+    p3 = {"shapes": {"parts": [{"mesh": "same", "shape": {"v": {"buffer": distinct}}}]}}
+    cache.put(("m", "3", True, ""), p3)
+    assert cache.bytes <= 100
+    assert len(cache) == 1 and cache.bytes == 60
+
+
+def test_mesh_cache_bounds_tiny_meshes_and_forgets_discarded_shapes(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from slidercad_worker import meshes as meshes_mod
+
+    monkeypatch.setattr(meshes_mod, "MAX_MESH_ENTRIES", 4)
+    cache = meshes_mod.MeshCache()
+    for i in range(10):
+        cache.put(meshes_mod.Mesh(f"k{i}", {"v": {"buffer": "a"}}, (0.0, 0.0, 0.0, 1.0, 1.0, 1.0)))
+    assert len(cache) == 4 and cache.bytes == 4
+
+    # Reference and layout shapes must not stay in MeshCache._shape_keys after tessellation.
+    _write(
+        library / "layered.py",
+        "from build123d import Box, Pos\nfrom slidercad import export_layout\n"
+        "def create(w: float = 5.0): return Box(w, 5, 5)\n"
+        "def reference(w: float = 5.0): return Pos(0, 0, -10) * Box(30, 30, 2)\n"
+        "@export_layout('Flat')\ndef flat(part): return Box(12, 12, 2)\n",
+    )
+    state = _state(library)
+    state.render("lib/layered", {"w": 5.0})
+    assembled_keys = set(state.meshes._shape_keys)
+    assert len(assembled_keys) == 1  # only the assembled printable shape, not the reference shape
+    state.render("lib/layered", {"w": 5.0}, layout="flat")
+    assert set(state.meshes._shape_keys) == assembled_keys  # layout shape was not retained
+
+
+def test_superseded_tessellation_stops_early_and_late_close_does_not_cancel_other_model(
+    library: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(
+        library / "multi.py",
+        "from build123d import Box, Pos\n"
+        "def create(w: float = 5.0):\n"
+        "    return {'A': Box(w, 2, 2), 'B': Pos(20, 0, 0) * Box(w, 3, 3), 'C': Pos(40, 0, 0) * Box(w, 4, 4)}\n",
+    )
+    _write(library / "other.py", "from build123d import Box\ndef create(w: float = 5.0): return Box(w, 2, 2)\n")
+    state = _state(library)
+    state.discover_models()
+
+    # Supersede mid-tessellation after the first part: remaining parts must not be meshed or cached.
+    meshed = 0
+    real_mesh_part = tessellate._mesh_part
+
+    def supersede_after_first(*args: Any, **kwargs: Any) -> Any:
+        nonlocal meshed
+        meshed += 1
+        res = real_mesh_part(*args, **kwargs)
+        if meshed == 1:
+            state._next_render_seq()
+        return res
+
+    monkeypatch.setattr(tessellate, "_mesh_part", supersede_after_first)
+    ans = state.render("lib/multi", {"w": 6.0})
+    assert ans == {"ok": False, "superseded": True, "model_id": "lib/multi"}
+    assert meshed == 1
+    assert len(state._render_cache) == 0
+
+    # A late close_model(A) arriving from another thread during render(B) must NOT supersede render(B)
+    # or wipe B's last_build once it runs.
+    import threading
+
+    monkeypatch.setattr(tessellate, "_mesh_part", real_mesh_part)
+    state.render("lib/multi", {"w": 5.0})
+    entered_b = threading.Event()
+    close_started = threading.Event()
+    close_done = threading.Event()
+
+    def close_a_thread() -> None:
+        entered_b.wait(timeout=5.0)
+        close_started.set()
+        state.close_model("lib/multi")
+        close_done.set()
+
+    def pause_mid_b(*args: Any, **kwargs: Any) -> Any:
+        entered_b.set()
+        close_started.wait(timeout=5.0)
+        # Give close_model(A) a moment to record _closed_seq before tessellation finishes.
+        deadline = threading.Event()
+        for _ in range(20):
+            with state._seq_lock:
+                if "lib/multi" in state._closed_seq:
+                    break
+            deadline.wait(0.01)
+        return real_mesh_part(*args, **kwargs)
+
+    monkeypatch.setattr(tessellate, "_mesh_part", pause_mid_b)
+    closer = threading.Thread(target=close_a_thread)
+    closer.start()
+    b_res = state.render("lib/other", {"w": 7.0})
+    closer.join(timeout=5.0)
+    assert close_done.is_set()
+    assert b_res["ok"] is True and b_res["bbox"]["dx"] == pytest.approx(7.0)
+    assert state.last_build.get("model_id") == "lib/other"
+
+    # Closing the same model during its own render DOES supersede it.
+    closed_same = False
+
+    def close_same_mid_render(*args: Any, **kwargs: Any) -> Any:
+        nonlocal closed_same
+        if not closed_same:
+            closed_same = True
+            with state._seq_lock:
+                state._closed_seq["lib/other"] = max(state._closed_seq.get("lib/other", 0), state._render_seq)
+        return real_mesh_part(*args, **kwargs)
+
+    monkeypatch.setattr(tessellate, "_mesh_part", close_same_mid_render)
+    same_res = state.render("lib/other", {"w": 8.0})
+    assert same_res == {"ok": False, "superseded": True, "model_id": "lib/other"}

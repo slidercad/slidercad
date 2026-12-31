@@ -239,9 +239,9 @@ def test_render_cache_byte_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     # Keep a small byte cap to verify LRU byte eviction deterministically
     monkeypatch.setattr("slidercad_worker.state.MAX_RENDER_CACHE_BYTES", 15000)
 
-    def fake_tessellate(result, model_name, *, preview_result=None, meshes=None):
-        # Every size is a mesh of its own.
-        payload_buf = "A" * 5000
+    def fake_tessellate(result, model_name, *, preview_result=None, meshes=None, **_kwargs):
+        # Every size is a distinct buffer of its own.
+        payload_buf = f"{result:05000}"[:5000]
         shapes = {
             "version": 3,
             "name": model_name,

@@ -27,14 +27,20 @@
 
 ## Reuse Between Builds
 
-- `reuse.py` answers calls to a library's functions with copies of what they
-  returned before, and `purity.py` decides which are safe. A wrong shape is far
-  worse than a slow one: whatever the code does not recognise as harmless must
-  count as unsafe. Test a new rule against a fresh build of the same values.
+- `reuse.py` answers calls to imported components' (`__role__ = "component"`)
+  `create` functions with copies of what they returned before, and `purity.py`
+  computes everything a call depends on (`depends_on`) without trusting whole
+  packages. `imported_code.py` walks only the library modules a model imports
+  and disables reuse when any names operation history (`Select`, `ShapeHistory`,
+  `_history`). A wrong shape is far worse than a slow one: whatever the code
+  does not recognise as harmless must count as unsafe. A cache miss returns the
+  original shape untouched, and a model never runs twice on error. Test a new
+  rule against a fresh build of the same values.
 - `meshes.py` keeps meshes by what a shape is written out as, never by a
-  parameter, a name or the shape object.
-- Every cache has a limit in bytes and is emptied when a library, a file or a
-  preset changes. Add one only with both, and with a test.
+  parameter, a name or the shape object, and does not retain strong references
+  to discarded reference or layout shapes.
+- Every cache has a limit in bytes and entries and is emptied when a library, a
+  file or a preset changes. Add one only with both, and with a test.
 
 ## `slidercad_cli` Invariants
 

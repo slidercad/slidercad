@@ -1006,28 +1006,38 @@ default (see [§8](#8-export-formats--quality-presets)).
 ### 5.2 What is reused between edits
 
 `create` and `reference` run in full on every edit, but SliderCAD may answer a
-call that they make to another function of a library with a copy of what that
-function returned before. A model needs nothing for this: it is ordinary Python,
-and a function can be imported under any name.
+call that they make to an imported component's `create` with a copy of what it
+returned before. A model needs nothing extra for this: it is ordinary Python,
+and the component's `create` can be imported under any alias, through a package
+`__init__.py`, or called via a helper in the component's own file (such as
+`reference_extrusion`).
 
-- **What qualifies**: a function at the top level of a module in a library that
-  takes 15 ms or more and returns a solid, a compound, or a tuple, list, dict or
-  `NamedTuple` of them.
-- **When it is reused**: when its arguments hold the same values as before, and
-  its code shows that nothing else decides the result. Values are compared by
-  what they hold, so a new params object with the same fields is the same.
+- **What qualifies**: the `create` function of an imported module that declares
+  `__role__ = "component"`, takes 15 ms or more, and returns a solid, a
+  compound, or a tuple, list, dict or `NamedTuple` of them.
+- **When it is reused**: when its arguments and every global, default, closure
+  and class attribute its code reaches hold the same values as before, and
+  SliderCAD recognises everything the code calls as deterministic. Values are
+  compared by what they hold, so a new params object with the same fields is the
+  same.
 - **When it runs**: every time SliderCAD is not sure. That is so when the
-  function, or one it calls, reads a file, the clock, a random number or a
-  global that changes, prints, or takes geometry as an argument, and when it is
-  called inside a builder (`with BuildPart()`) or `Locations`.
-- **Changed code**: saving a model, component, helper or preset file builds
-  everything again.
-- **Every result is a copy.** Moving, labelling or cutting what a function
-  returned never changes what the next edit gets. A copy has no record of how it
-  was made, which `Select.LAST` and `Select.NEW` use. When a build that reused
-  something fails, SliderCAD builds it again without reuse.
-- **To gain the most**, give a function only the values it uses. One that takes
-  the model's whole params object runs again for every edit.
+  component, or code it calls, reads a file, the clock, a random number or an
+  unrecognised object, imports inside a function, uses a decorator, partial or
+  bound method, mutates what it was given or reads, prints, or takes geometry as
+  an argument, and when it is called inside a builder (`with BuildPart()`) or
+  `Locations`.
+- **Operation history**: a copy lacks build123d's record of how the original was
+  made, which `Select.LAST` and `Select.NEW` use. On a cache miss, the original
+  shape is returned untouched (only a copy is stored in the cache). Whenever a
+  model or any library module it imports names `Select`, `ShapeHistory` or
+  `_history`, component reuse is disabled for that model. SliderCAD never runs a
+  model twice on error.
+- **Changed code or presets**: saving a model, component, helper or preset file
+  invalidates cached components, renders and exports so everything builds again.
+- **Every reused result is a copy.** Moving, labelling or cutting what a
+  component returned never changes what the next edit gets.
+- **To gain the most**, put expensive reusable pieces in a
+  `__role__ = "component"` module and pass its `create` only the values it uses.
 
 This is only for the app's 3D view and what is exported from it. `slidercad-cli`
 builds from scratch, except for `slidercad-cli benchmark`, which

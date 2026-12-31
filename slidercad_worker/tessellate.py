@@ -7,7 +7,7 @@ import base64
 import math
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -330,10 +330,41 @@ def _tessellate_shape(
     return _encode_shape_buffers(mesh), bounds
 
 
-def _mesh_part(shape: Any, meshes: MeshCache) -> tuple[Mesh, list[list[float]], Bounds]:
+class Cancelled(Exception):
+    """Tessellation stopped because a newer request superseded this render."""
+
+
+def _part_key(
+    shape: Any,
+    meshes: MeshCache,
+    *,
+    remember: bool,
+    seen: dict[int, tuple[Any, str]],
+) -> str:
+    if remember:
+        return meshes.key_of(shape)
+    known = meshes.known_key(shape)
+    if known is not None:
+        return known
+    shape_hash = hash(shape)
+    ephemeral = seen.get(shape_hash)
+    if ephemeral is not None and ephemeral[0].IsEqual(shape):
+        return ephemeral[1]
+    key = meshes.key_of(shape, remember=False)
+    seen[shape_hash] = (shape, key)
+    return key
+
+
+def _mesh_part(
+    shape: Any,
+    meshes: MeshCache,
+    *,
+    remember: bool = True,
+    seen: dict[int, tuple[Any, str]] | None = None,
+) -> tuple[Mesh, list[list[float]], Bounds]:
     """A part's mesh, from `meshes` when it is there, with where the part goes and its bounds there."""
     placement = _placement(getattr(shape, "wrapped", shape))
-    key = meshes.key_of(placement.shape)
+    key = _part_key(placement.shape, meshes, remember=remember, seen={} if seen is None else seen)
     mesh = meshes.get(key)
     if mesh is None:
         try:
@@ -370,11 +401,14 @@ def tessellate_result(
     *,
     preview_result: Any = None,
     meshes: MeshCache | None = None,
+    remember_shapes: bool = True,
+    cancelled: Callable[[], bool] | None = None,
 ) -> tuple[dict[str, Any], dict[str, float], list[str]]:
     """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON.
 
     Parts whose geometry is in `meshes` are not tessellated again. Each part says which mesh it has, by its
-    key, and where that goes.
+    key, and where that goes. Only assembled printable shapes are remembered in `meshes` across calls when
+    `remember_shapes` is True; reference and layout shapes are forgotten as soon as tessellation returns.
     """
     meshes = MeshCache() if meshes is None else meshes
     root_name = _sanitize_viewer_node_name(model_name, "Model")
@@ -390,12 +424,15 @@ def tessellate_result(
     reference_part_ids: list[str] = []
     printable_boxes: list[Bounds] = []
     reference_boxes: list[Bounds] = []
+    seen_ephemeral: dict[int, tuple[Any, str]] = {}
 
     taken: set[str] = set()
     for name, shp, hex_color, alpha, is_ref in printable_parts + preview_parts:
+        if cancelled is not None and cancelled():
+            raise Cancelled()
         clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
         part_id = f"{root_id}/{clean_name}"
-        mesh, loc, box = _mesh_part(shp, meshes)
+        mesh, loc, box = _mesh_part(shp, meshes, remember=remember_shapes and not is_ref, seen=seen_ephemeral)
         (reference_boxes if is_ref else printable_boxes).append(box)
         if is_ref:
             reference_part_ids.append(part_id)
