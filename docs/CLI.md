@@ -973,33 +973,34 @@ of a model makes it slow, and what the app can
   all in one session. `6,7,8` is a list, and `36:60:0.5` every 0.5 from 36 to 60
   (at most 1000 values). Other values stay as the model opened. Without it, only
   opening the model is timed. A long range shows whether memory levels off.
-- **`--no-reuse`**: build and mesh everything from scratch each time, to compare
-  with.
+- **`--no-reuse`**: clear all caches before each edit so every build, including
+  repeated values, builds and meshes everything from scratch.
 
 ```text
 Hook (my-library/hook)
 
 times in ms      parts shown     total     parts  reference   meshing  components  meshes  sent KB MB used
-open                    1509      2736      1217       1128       233         0/5     0/3      517     438
-reach=38                 391       391       245         18       122         2/3     2/3      186     436
-reach=40                 388       388       241         18       123         2/3     2/3      186     436
+open                    1639      2974      1394       1178       309         0/2     0/3      517     425
+reach=36                 375       400       242         19       126         2/2     2/3      187     422
+reach=40                 418       418       252         19       141         2/2     2/3      186     423
 
-2 edits: median 390 ms, 90% within 391 ms, slowest 391 ms; parts shown after 390 ms (median)
-memory: 436 MB halfway, 436 MB at the end
+2 edits: median 409 ms, 90% within 418 ms, slowest 418 ms; parts shown after 396 ms (median)
+memory: 423 MB halfway, 423 MB at the end
 ```
 
 - **Parts shown** is when the printable parts are ready. Reference geometry that
   is slow to build comes after them, and **total** has it too.
 - **Parts**, **reference** and **meshing** are what the total is made up of.
 - **Components** and **meshes** are how many were used again, out of how many
-  there were. A component is a function of the library that takes at least 15
-  ms.
+  there were. A component is the `create` function of an imported
+  `__role__ = "component"` module that takes at least 15 ms.
 - **Sent** is the size of the answer to the app, which leaves out the meshes the
   app already has.
 - **MB used** is the memory of the whole process, where the system tells it
   (only on Linux). Python, `build123d` and OpenCascade alone take most of it.
 - An edit that was built before in the session is marked `cached`, and is left
-  out of the summary.
+  out of the summary. A build whose `create` or `reference` fails is reported as
+  failed, left out of the summary, and exits with code `1`.
 
 It cannot time what happens in the app's window: sending the answer there,
 reading it, and drawing the 3D view. For those, click the build time in the

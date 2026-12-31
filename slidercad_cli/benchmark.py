@@ -40,9 +40,15 @@ def varied_values(vary: str) -> list[str]:
         return [f"{path}={value.strip()}" for value in text.split(",")]
     try:
         start, stop, step = (Decimal(bound.strip()) for bound in bounds)
-        count = int((stop - start) / step) + 1
-    except (InvalidOperation, ZeroDivisionError, ValueError, OverflowError):
+    except InvalidOperation:
         raise workspace.SetupError(f"--vary {path}: a range is START:STOP:STEP in numbers, got {text!r}") from None
+    if not (start.is_finite() and stop.is_finite() and step.is_finite()):
+        raise workspace.SetupError(f"--vary {path}: range bounds and step must be finite numbers, got {text!r}")
+    if step == 0:
+        raise workspace.SetupError(f"--vary {path}: step cannot be 0 in {text!r}")
+    if (stop - start) * step < 0:
+        raise workspace.SetupError(f"--vary {path}: step {step} moves away from {stop} starting at {start}")
+    count = int((stop - start) / step) + 1
     if not 0 < count <= MAX_VALUES:
         raise workspace.SetupError(f"--vary {path}: {text} has to give 1 to {MAX_VALUES} values")
     return [f"{path}={start + step * index}" for index in range(count)]
@@ -79,7 +85,7 @@ def time_build(
     row: dict[str, Any] = {"edit": edit.label, "parts_shown_ms": 0.0, "total_ms": 0.0, "sent_bytes": 0}
     row |= dict.fromkeys((*STAGES, *_REUSE), 0)
     if not reuse:
-        state.meshes.clear()
+        state.clear_caches()
     started = time.perf_counter()
     pending, first, parts_shown = True, True, 0
     while pending:
@@ -87,6 +93,8 @@ def time_build(
             model_id, edit.params, defer_reference=reuse and first, known_meshes=on_screen if reuse else ()
         )
         elapsed = (time.perf_counter() - started) * 1000.0
+        if warning := answer.get("preview_warning"):
+            return {"edit": edit.label, "error": str(warning)}, []
         pending = bool(answer.get("reference_pending"))
         stages, reused = answer.get("stages") or {}, answer.get("reuse") or {}
         row["parts_ms"] += stages.get("parts_ms", 0.0)
@@ -95,7 +103,7 @@ def time_build(
         for name in ("components_reused", "components_built", "meshes_built"):
             row[name] += reused.get(name, 0)
         # The answer with the reference geometry has the parts in it again.
-        row["meshes_reused"] += reused.get("meshes_reused", 0) - parts_shown
+        row["meshes_reused"] += max(0, reused.get("meshes_reused", 0) - parts_shown)
         if first:
             row["parts_shown_ms"] = elapsed
             row["cached"] = bool(answer["cached"])
