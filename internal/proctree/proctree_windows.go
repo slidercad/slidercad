@@ -34,6 +34,12 @@ func HideConsole(cmd *exec.Cmd) {
 	}
 }
 
+// Detach keeps cmd, made with a context, from opening a console window, which also leaves it no console
+// to ask anything in. Windows has no signal to stop it with: ending the context kills it.
+func Detach(cmd *exec.Cmd, _ syscall.Signal) {
+	HideConsole(cmd)
+}
+
 // Attach puts a process that has just started in a job of its own, which ends with SliderCAD.
 func Attach(process *os.Process) *Tree {
 	t := &Tree{process: process}

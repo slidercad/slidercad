@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { movableItem, startExplorerDrag, type ExplorerItem, type MovableItem } from '../lib/explorerDrag';
-	import type { TreeNode } from '../lib/modelTree';
+	import { modelRole, type TreeNode } from '../lib/modelTree';
+	import { sourceControl } from '../lib/sourceControlState.svelte';
 	import { studio } from '../lib/studioState.svelte';
 	import type { ModelInfo } from '../lib/types';
 	import type { ExplorerContextTarget } from './ExplorerContextMenu.svelte';
 	import LibrarySourceIcon from './LibrarySourceIcon.svelte';
 	import MissingRequires from './MissingRequires.svelte';
+	import ModelRoleIcon from './ModelRoleIcon.svelte';
 	import ModelTreeNodes from './ModelTreeNodes.svelte';
-	import LucideBox from '~icons/lucide/box';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideChevronRight from '~icons/lucide/chevron-right';
-	import LucideComponent from '~icons/lucide/component';
 	import LucideFileCode2 from '~icons/lucide/file-code-2';
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideFolderOpen from '~icons/lucide/folder-open';
@@ -19,7 +19,6 @@
 	import LucidePenLine from '~icons/lucide/pen-line';
 	import LucidePin from '~icons/lucide/pin';
 	import LucideUser from '~icons/lucide/user';
-	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import RowBadge from './RowBadge.svelte';
 	import RowIcon from './RowIcon.svelte';
@@ -78,6 +77,15 @@
 
 	let holdsLibraries = $derived(nodes.some((node) => node.kind === 'folder' && node.nodeType === 'library'));
 </script>
+
+{#snippet gitBadge(model: ModelInfo)}
+	{@const badge = sourceControl.modelBadges.get(model.id)}
+	{#if badge === 'new'}
+		<RowBadge tone="success" title="New (untracked) in git">U</RowBadge>
+	{:else if badge === 'modified'}
+		<RowBadge tone="warning" title="Modified in git">M</RowBadge>
+	{/if}
+{/snippet}
 
 <div class:nav-pane__sections={holdsLibraries}>
 	{#each nodes as node, i (node.key)}
@@ -274,11 +282,7 @@
 			</button>
 		{:else}
 			{@const isActive = studio.activeModelId === node.model.id}
-			{@const isComponent = node.model.role === 'component'}
-			{@const isSpec = node.model.role === 'spec'}
-			{@const roleLabel = isComponent ? 'Component' : isSpec ? 'Spec' : 'Model'}
 			{@const hasError = Boolean(node.model.parse_error)}
-			{@const roleIconClass = `h-3.5 w-3.5 shrink-0 ${hasError ? 'tone-text--error' : isComponent ? 'text-secondary-text' : isSpec ? 'text-accent-text' : 'text-primary-text'}`}
 			{@const hasPresets = Boolean(node.presets && node.presets.length > 0)}
 			{@const defaultCollapsed = !node.presetsExpandedByDefault}
 			{@const presetsCollapsed = hasPresets ? studio.explorer.isNodeCollapsed(node.key, defaultCollapsed) : true}
@@ -317,16 +321,7 @@
 							onkeydown={(e) => handleRowKeydown(e, { kind: 'model', model: node.model })}
 							oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 						>
-							<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
-								{#if isComponent}
-									<LucideComponent class={roleIconClass} aria-hidden="true" />
-								{:else if isSpec}
-									<LucideTable2 class={roleIconClass} aria-hidden="true" />
-								{:else}
-									<LucideBox class={roleIconClass} aria-hidden="true" />
-								{/if}
-								<span class="sr-only">{roleLabel}</span>
-							</span>
+							<ModelRoleIcon role={modelRole(node.model)} broken={hasError} />
 
 							<span class="flex min-w-0 flex-1 flex-col gap-0.5">
 								<span class="flex w-full min-w-0 items-center gap-1.5">
@@ -354,6 +349,7 @@
 											Script
 										</RowBadge>
 									{/if}
+									{@render gitBadge(node.model)}
 								</span>
 								{#if hasError}
 									<span class="tone-text--error w-full truncate text-2xs font-normal opacity-85">
@@ -410,16 +406,7 @@
 					oncontextmenu={(e) => openContextMenu(e, { kind: 'model', model: node.model })}
 				>
 					<!-- Role icon: answers model vs component vs spec; interface and health are badges. -->
-					<span class="flex h-4 shrink-0 items-center" title={roleLabel}>
-						{#if isComponent}
-							<LucideComponent class={roleIconClass} aria-hidden="true" />
-						{:else if isSpec}
-							<LucideTable2 class={roleIconClass} aria-hidden="true" />
-						{:else}
-							<LucideBox class={roleIconClass} aria-hidden="true" />
-						{/if}
-						<span class="sr-only">{roleLabel}</span>
-					</span>
+					<ModelRoleIcon role={modelRole(node.model)} broken={hasError} />
 
 					<span class="flex min-w-0 flex-1 flex-col gap-0.5">
 						<span class="flex w-full min-w-0 items-center gap-1.5">
@@ -441,6 +428,7 @@
 									Script
 								</RowBadge>
 							{/if}
+							{@render gitBadge(node.model)}
 						</span>
 						<!--
             A healthy row is one line: the description moved to the row's tooltip so the

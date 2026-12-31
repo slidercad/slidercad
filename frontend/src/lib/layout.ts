@@ -6,7 +6,7 @@
 
 import { inDesktopWindow } from './desktopWindow';
 
-export type PaneId = 'explorer' | 'params' | 'readme' | 'agent' | 'terminal';
+export type PaneId = 'explorer' | 'params' | 'readme' | 'agent' | 'terminal' | 'git';
 
 export interface Slot {
 	/** Shown as tabs, in this order, when there are several. */
@@ -53,14 +53,18 @@ export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
 	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, headerButtons: 1 },
 	agent: { title: 'AI Agent', noun: 'AI agent', minWidth: 340, width: 420, headerButtons: 1 },
 	terminal: { title: 'Terminal', noun: 'terminal', minWidth: 340, width: 420, headerButtons: 1 },
+	git: { title: 'Source Control', noun: 'source control', minWidth: 260, width: 340, headerButtons: 2 },
 };
 
-/** Those with a terminal. They run programs, so only the desktop app has them, never a browser. */
+/** Those that run programs, so only the desktop app has them, never a browser. */
+const DESKTOP_PANES: readonly PaneId[] = ['agent', 'terminal', 'git'];
+
+/** Those with a terminal. */
 const TERMINAL_PANES: readonly PaneId[] = ['agent', 'terminal'];
 
 /** The panes this window has. */
 export const PANE_IDS = (Object.keys(PANES) as PaneId[]).filter(
-	(pane) => !TERMINAL_PANES.includes(pane) || inDesktopWindow(),
+	(pane) => !DESKTOP_PANES.includes(pane) || inDesktopWindow(),
 );
 
 /**
@@ -73,6 +77,7 @@ const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
 	3: { minWidth: 256, width: 320 },
 	4: { minWidth: 292, width: 320 },
 	5: { minWidth: 328, width: 328 },
+	6: { minWidth: 364, width: 364 },
 };
 
 /** What the button that hides a section takes in its header, which it has when its column has other slots. */

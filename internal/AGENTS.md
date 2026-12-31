@@ -24,6 +24,9 @@
   over a Wails stream, never an HTTP route, and never in a `-tags server` build.
   The page names an agent and a library by ID and never sends a command or path.
   The Terminal pane's shell follows the same rules, and SliderCAD chooses it.
+- `internal/git` runs the user's git for the Source Control routes, which every
+  handler guards with `requireDesktop`. The page names a library by ID and files
+  by library-relative path. Never run git for a remote unprompted.
 - `internal/openmodel` is how `slidercad-cli` learns which model is open: a file
   in the app's own folder, never an HTTP route the CLI calls. Only
   `cmd/slidercad-cli` reads it, as only Go can check the lock that says the app

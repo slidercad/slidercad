@@ -953,6 +953,43 @@ dialog.studio-dialog {
 		--terminal-start-row-gap: calc(var(--spacing) * 2);
 		--terminal-start-max-width: calc(var(--spacing) * 96);
 
+		/* SourceControlPane: the branch and its buttons, the commit form, the changed files and the commits */
+		--source-control-gap: calc(var(--spacing) * 2);
+		--source-control-row-gap: calc(var(--spacing) * 1.5);
+		--source-control-row-pad-y: calc(var(--spacing) * 0.75);
+		--source-control-row-hover-bg: var(--list-item-hover-bg);
+		--source-control-row-radius: var(--radius-field);
+		--source-control-font-size: var(--text-xs);
+		--source-control-heading-font-weight: var(--font-weight-semibold);
+		--source-control-group-font-weight: var(--font-weight-medium);
+		--source-control-branch-font-family: var(--font-mono);
+		--source-control-branch-font-weight: var(--font-weight-medium);
+		--source-control-file-indent: var(--nav-tree-indent);
+		--source-control-composer-pad: var(--source-control-row-pad-y) var(--nav-pane-gutter) var(--source-control-gap);
+		--source-control-message-max-height: calc(var(--spacing) * 32);
+		--source-control-count-font-weight: var(--font-weight-normal);
+		--source-control-count-opacity: var(--hint-opacity);
+		--source-control-output-font-family: var(--font-mono);
+		--source-control-output-font-size: var(--text-2xs);
+		--source-control-output-max-height: calc(var(--spacing) * 48);
+
+		/* GitDiffModal: the lines of a diff */
+		--diff-font-family: var(--font-mono);
+		--diff-font-size: var(--text-2xs);
+		--diff-line-height: var(--leading-relaxed);
+		--diff-border-color: var(--pane-line-color);
+		--diff-radius: var(--radius-field);
+		--diff-pad-x: calc(var(--spacing) * 2);
+		--diff-number-width: 5ch;
+		--diff-gutter-color: color-mix(in oklab, var(--color-base-content) 60%, var(--color-base-100));
+		--diff-meta-text: var(--diff-gutter-color);
+		--diff-add-bg: color-mix(in oklab, var(--color-success) var(--soft-wash-strength), transparent);
+		--diff-add-text: var(--success-text-color);
+		--diff-del-bg: color-mix(in oklab, var(--color-error) var(--soft-wash-strength), transparent);
+		--diff-del-text: var(--error-text-color);
+		--diff-hunk-bg: color-mix(in oklab, var(--color-info) var(--soft-wash-strength), transparent);
+		--diff-hunk-text: var(--info-text-color);
+
 		/* Navigation panes (Explorer, Parameters); see the note above .nav-pane__header */
 		--nav-pane-gutter: 0.75rem;
 		--nav-pane-pad-y: 0.75rem;
@@ -1031,6 +1068,9 @@ dialog.studio-dialog {
 		--status-bar-bg: var(--titlebar-bg);
 		--status-bar-pad-x: 0.75rem;
 		--status-bar-grip-gap: var(--spacing);
+		--status-bar-git-font-family: var(--font-mono);
+		--status-bar-git-font-size: var(--text-2xs);
+		--status-bar-git-line-color: var(--field-border-color);
 		/* Between the bottom of the 3D view and the details of a failure or warning */
 		--status-drawer-offset: var(--viewport-stage-pad);
 
@@ -1378,6 +1418,8 @@ dialog.studio-dialog {
 		--row-badge-font-weight: 500;
 		--row-badge-bg: color-mix(in oklab, var(--color-base-content) 10%, transparent);
 		--row-badge-color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+
+		--row-badge-tone-bg-strength: var(--soft-wash-strength);
 
 		/* RowIcon: a bare status icon at the end of a list row (read-only padlock, a problem) */
 		--row-icon-size: calc(var(--spacing) * 3.5);
@@ -2107,6 +2149,29 @@ dialog.studio-dialog {
 		color: var(--row-badge-color);
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
+	}
+
+	.row-badge--warning,
+	.row-badge--success,
+	.row-badge--error,
+	.row-badge--info {
+		background-color: color-mix(in oklab, var(--row-badge-color) var(--row-badge-tone-bg-strength), transparent);
+	}
+
+	.row-badge--warning {
+		--row-badge-color: var(--warning-text-color);
+	}
+
+	.row-badge--success {
+		--row-badge-color: var(--success-text-color);
+	}
+
+	.row-badge--error {
+		--row-badge-color: var(--error-text-color);
+	}
+
+	.row-badge--info {
+		--row-badge-color: var(--info-text-color);
 	}
 
 	.row-icon {
@@ -2875,6 +2940,22 @@ dialog.studio-dialog {
 		padding-right: calc(var(--window-resize-corner-size) + var(--status-bar-grip-gap));
 	}
 
+	/* The open model's repository, parted from the buttons for its file. */
+	.status-bar__git {
+		position: relative;
+		margin-inline-start: var(--spacing);
+		font-family: var(--status-bar-git-font-family);
+		font-size: var(--status-bar-git-font-size);
+	}
+
+	.status-bar__git::before {
+		content: '';
+		position: absolute;
+		inset-block: 25%;
+		inset-inline-start: calc(-1 * var(--spacing));
+		border-inline-start: var(--border) solid var(--status-bar-git-line-color);
+	}
+
 	.status-drawer {
 		position: absolute;
 		inset-inline: var(--viewport-stage-pad);
@@ -3381,6 +3462,173 @@ dialog.studio-dialog {
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--terminal-start-row-gap);
+	}
+
+	/* What is above the lists: the actions, and what went wrong. */
+	.source-control__top {
+		display: flex;
+		flex-direction: column;
+		gap: var(--source-control-gap);
+		font-size: var(--source-control-font-size);
+	}
+
+	/* Among the changes: what may be wrong with a commit, and the message for it. */
+	.source-control__composer {
+		display: flex;
+		flex-direction: column;
+		gap: var(--source-control-gap);
+		padding: var(--source-control-composer-pad);
+	}
+
+	.source-control__form {
+		display: flex;
+		align-items: flex-end;
+		gap: var(--source-control-row-gap);
+	}
+
+	/* One line high until there is more in it. */
+	.source-control__message {
+		flex: 1;
+		field-sizing: content;
+		min-width: 0;
+		max-height: var(--source-control-message-max-height);
+	}
+
+	.source-control__count {
+		font-weight: var(--source-control-count-font-weight);
+		opacity: var(--source-control-count-opacity);
+	}
+
+	.source-control__line,
+	.source-control__heading,
+	.source-control__row,
+	.source-control__file {
+		display: flex;
+		align-items: center;
+		gap: var(--source-control-row-gap);
+		min-width: 0;
+	}
+
+	.source-control__buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--source-control-row-gap);
+	}
+
+	.source-control__library {
+		overflow: hidden;
+		padding-inline-start: var(--agent-picker-pad);
+		font-size: var(--agent-picker-font-size);
+		font-weight: var(--agent-picker-font-weight);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.source-control__branch {
+		overflow: hidden;
+		font-family: var(--source-control-branch-font-family);
+		font-size: var(--source-control-font-size);
+		font-weight: var(--source-control-branch-font-weight);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.source-control__heading {
+		justify-content: space-between;
+		font-size: var(--source-control-font-size);
+		font-weight: var(--source-control-heading-font-weight);
+	}
+
+	.source-control__row,
+	.source-control__commit {
+		padding: var(--source-control-row-pad-y) var(--nav-pane-gutter);
+		font-size: var(--source-control-font-size);
+	}
+
+	.source-control__row--group {
+		font-weight: var(--source-control-group-font-weight);
+	}
+
+	.source-control__row--file {
+		padding-inline-start: calc(var(--nav-pane-gutter) + var(--source-control-file-indent));
+	}
+
+	.source-control__file {
+		flex: 1;
+		border-radius: var(--source-control-row-radius);
+		text-align: start;
+		cursor: pointer;
+	}
+
+	.source-control__file:hover {
+		background-color: var(--source-control-row-hover-bg);
+	}
+
+	/* What git printed, which may be many lines. */
+	.source-control__output {
+		overflow-y: auto;
+		max-height: var(--source-control-output-max-height);
+		font-family: var(--source-control-output-font-family);
+		font-size: var(--source-control-output-font-size);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: text;
+	}
+
+	.git-diff {
+		overflow: auto;
+		min-height: 0;
+		border: var(--border) solid var(--diff-border-color);
+		border-radius: var(--diff-radius);
+		font-family: var(--diff-font-family);
+		font-size: var(--diff-font-size);
+		line-height: var(--diff-line-height);
+	}
+
+	/* As wide as its longest line, so that every line's colour reaches the end when it scrolls. */
+	.git-diff__lines {
+		width: max-content;
+		min-width: 100%;
+	}
+
+	.git-diff__line {
+		display: flex;
+	}
+
+	.git-diff__number {
+		flex-shrink: 0;
+		box-sizing: content-box;
+		width: var(--diff-number-width);
+		padding-inline: var(--diff-pad-x);
+		color: var(--diff-gutter-color);
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+		user-select: none;
+	}
+
+	.git-diff__text {
+		padding-inline: var(--diff-pad-x);
+		white-space: pre;
+		user-select: text;
+	}
+
+	.git-diff__line--meta {
+		color: var(--diff-meta-text);
+	}
+
+	.git-diff__line--hunk {
+		background-color: var(--diff-hunk-bg);
+		color: var(--diff-hunk-text);
+	}
+
+	.git-diff__line--add {
+		background-color: var(--diff-add-bg);
+		color: var(--diff-add-text);
+	}
+
+	.git-diff__line--del {
+		background-color: var(--diff-del-bg);
+		color: var(--diff-del-text);
 	}
 
 	.agent-request {

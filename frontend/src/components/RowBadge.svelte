@@ -9,10 +9,12 @@
 	interface Props {
 		/** Hover text, e.g. "5 models". */
 		title?: string;
+		/** Colours a badge that says what state something is in, such as a file's in git. */
+		tone?: 'warning' | 'success' | 'error' | 'info';
 		children: Snippet;
 	}
 
-	let { title, children }: Props = $props();
+	let { title, tone, children }: Props = $props();
 </script>
 
-<span class="row-badge" {title}>{@render children()}</span>
+<span class="row-badge {tone ? `row-badge--${tone}` : ''}" {title}>{@render children()}</span>
