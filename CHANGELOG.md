@@ -8,6 +8,8 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-31
+
 ### Added
 
 - **A Terminal pane, for the odd job without leaving SliderCAD.** It runs your own shell (`$SHELL` on Linux and macOS, PowerShell on Windows) in the open model's library, with `slidercad-cli` on its `PATH`. It stays collapsed, and nothing starts, until you open it from the dock or its dock shortcut (`Ctrl+5` / `⌘5` by default). Desktop app only.
@@ -684,7 +686,8 @@ Initial public alpha. Nothing has been released or tagged before this entry, so 
 - In-app version display with copy-to-clipboard, for bug reports.
 - Tag-triggered release workflow producing a macOS universal `.dmg`, a Windows NSIS installer and portable `.zip`, Linux `.deb` / `.rpm` / `.tar.gz`, and `SHA256SUMS.txt`.
 
-[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/slidercad/slidercad/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/slidercad/slidercad/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/slidercad/slidercad/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/slidercad/slidercad/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/slidercad/slidercad/compare/v0.14.3...v0.15.0
