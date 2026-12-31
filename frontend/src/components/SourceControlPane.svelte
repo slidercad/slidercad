@@ -10,7 +10,6 @@
 	import Pane from './Pane.svelte';
 	import SourceControlBranch from './SourceControlBranch.svelte';
 	import SourceControlChanges from './SourceControlChanges.svelte';
-	import SourceControlCommitForm from './SourceControlCommitForm.svelte';
 	import SourceControlHistory from './SourceControlHistory.svelte';
 	import SourceControlToolbar from './SourceControlToolbar.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
@@ -123,8 +122,6 @@
 							Manage Libraries
 						</button>.
 					</p>
-				{:else if !readError}
-					<SourceControlCommitForm />
 				{/if}
 			</div>
 			{#if !readError}

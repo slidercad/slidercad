@@ -74,12 +74,13 @@ describe('SourceControlPane', () => {
 			last_fetched_at: new Date(Date.now() - 4 * 60_000).toISOString(),
 			commits: [commit('abc1234', true), commit('def5678', false)],
 		});
-		expect(text()).toContain('main');
-		expect(text()).toContain('origin/main');
+		expect(pane().querySelector('.source-control__branch')!.textContent).toBe('main');
+		expect(pane().querySelector('[title*="tracks origin/main"]')).not.toBeNull();
 		expect(text()).toContain('Last fetched 4m ago');
 		expect(button('Push (2)')).toBeDefined();
 		expect(button('Pull (1)')).toBeDefined();
 		expect(text()).toContain('Working tree clean');
+		expect(pane().querySelector('form')).toBeNull();
 		const commits = [...pane().querySelectorAll('li.source-control__commit')].map((row) => row.textContent);
 		expect(commits.map((row) => row!.includes('Unpushed'))).toEqual([true, false]);
 	});
@@ -90,19 +91,21 @@ describe('SourceControlPane', () => {
 		expect(text()).toContain('Box');
 		expect(text()).toContain('Library & other files');
 		expect(submit().disabled).toBe(true);
+		expect(text()).toContain('Changes 2 of 2 selected');
 
 		pane().querySelector<HTMLInputElement>('[aria-label="Commit library.json"]')!.click();
 		const message = pane().querySelector('textarea')!;
 		message.value = 'Widen';
 		message.dispatchEvent(new Event('input', { bubbles: true }));
 		flushSync();
-		expect(submit().textContent?.trim()).toBe('Commit (1)');
+		expect(text()).toContain('Changes 1 of 2 selected');
+		expect(submit().disabled).toBe(false);
 		mockApi.commitLibraryGit.mockResolvedValue({ ok: true, output: '', status: makeGitStatus() });
 		submit().click();
 		await settle();
 		expect(mockApi.commitLibraryGit).toHaveBeenCalledWith('lib', { message: 'Widen', paths: ['box/box.py'] });
 		expect(text()).toContain('Committed 1 file.');
-		expect(message.value).toBe('');
+		expect(sourceControl.commitMessage).toBe('');
 	});
 
 	it('warns of a model that does not load', async () => {

@@ -11,6 +11,8 @@ import { workspaceLayout } from './workspaceLayout.svelte';
 
 /** Lets the events of one save, or a pull of many files, settle into one refresh. */
 const REFRESH_DELAY_MS = 300;
+/** How long the pane says that an action went well. What git refused stays until it is dismissed. */
+const NOTICE_MS = 6000;
 
 interface ActionError {
 	message: string;
@@ -243,7 +245,9 @@ export class SourceControlState {
 				this.loadingDetail = false;
 				this.takeDetail(status);
 			}
-			this.notice = { libraryId, text: actionNotice(action, output, committed) };
+			const notice = { libraryId, text: actionNotice(action, output, committed) };
+			this.notice = notice;
+			setTimeout(() => this.notice === notice && (this.notice = null), NOTICE_MS);
 		} catch (err) {
 			const refusal = err instanceof ApiRequestError ? { code: err.code, stage: err.stage } : {};
 			this.actionError = { message: errorMessage(err), ...refusal, libraryId };

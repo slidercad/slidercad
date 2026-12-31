@@ -6,6 +6,7 @@
 	import LucideFiles from '~icons/lucide/files';
 	import ModelRoleIcon from './ModelRoleIcon.svelte';
 	import RowBadge from './RowBadge.svelte';
+	import SourceControlCommitForm from './SourceControlCommitForm.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
 	/** The library's changed files by the model they belong to. A click on one shows what changed in it. */
@@ -51,7 +52,14 @@
 
 <section class="nav-pane__section" aria-label="Changes">
 	<div class="nav-pane__band source-control__heading">
-		<h3>Changes ({status.changes.length})</h3>
+		<h3>
+			Changes
+			{#if editable && status.changes.length > 0}
+				<span class="source-control__count">{selected.size} of {status.changes.length} selected</span>
+			{:else if status.changes.length > 0}
+				<span class="source-control__count">{status.changes.length}</span>
+			{/if}
+		</h3>
 		{#if editable && selectable.length > 0}
 			<ToolbarButton
 				label={allSelected ? 'Select None' : 'Select All'}
@@ -60,6 +68,9 @@
 		{/if}
 	</div>
 	<div class="nav-pane__section-body">
+		{#if editable && status.changes.length > 0}
+			<SourceControlCommitForm />
+		{/if}
 		{#each sourceControl.groups as group (group.modelId ?? '')}
 			<div class="source-control__row source-control__row--group">
 				{#if editable}

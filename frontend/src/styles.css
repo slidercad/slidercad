@@ -965,6 +965,10 @@ dialog.studio-dialog {
 		--source-control-branch-font-family: var(--font-mono);
 		--source-control-branch-font-weight: var(--font-weight-medium);
 		--source-control-file-indent: var(--nav-tree-indent);
+		--source-control-composer-pad: var(--source-control-row-pad-y) var(--nav-pane-gutter) var(--source-control-gap);
+		--source-control-message-max-height: calc(var(--spacing) * 32);
+		--source-control-count-font-weight: var(--font-weight-normal);
+		--source-control-count-opacity: var(--hint-opacity);
 		--source-control-output-font-family: var(--font-mono);
 		--source-control-output-font-size: var(--text-2xs);
 		--source-control-output-max-height: calc(var(--spacing) * 48);
@@ -3460,13 +3464,39 @@ dialog.studio-dialog {
 		gap: var(--terminal-start-row-gap);
 	}
 
-	/* What is above the lists: the branch, what went wrong, and the commit form. */
-	.source-control__top,
-	.source-control__form {
+	/* What is above the lists: the actions, and what went wrong. */
+	.source-control__top {
 		display: flex;
 		flex-direction: column;
 		gap: var(--source-control-gap);
 		font-size: var(--source-control-font-size);
+	}
+
+	/* Among the changes: what may be wrong with a commit, and the message for it. */
+	.source-control__composer {
+		display: flex;
+		flex-direction: column;
+		gap: var(--source-control-gap);
+		padding: var(--source-control-composer-pad);
+	}
+
+	.source-control__form {
+		display: flex;
+		align-items: flex-end;
+		gap: var(--source-control-row-gap);
+	}
+
+	/* One line high until there is more in it. */
+	.source-control__message {
+		flex: 1;
+		field-sizing: content;
+		min-width: 0;
+		max-height: var(--source-control-message-max-height);
+	}
+
+	.source-control__count {
+		font-weight: var(--source-control-count-font-weight);
+		opacity: var(--source-control-count-opacity);
 	}
 
 	.source-control__line,
@@ -3497,6 +3527,7 @@ dialog.studio-dialog {
 	.source-control__branch {
 		overflow: hidden;
 		font-family: var(--source-control-branch-font-family);
+		font-size: var(--source-control-font-size);
 		font-weight: var(--source-control-branch-font-weight);
 		text-overflow: ellipsis;
 		white-space: nowrap;

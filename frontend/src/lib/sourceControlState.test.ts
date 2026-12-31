@@ -103,6 +103,28 @@ describe('SourceControlState', () => {
 		expect(state.busyAction).toBeNull();
 	});
 
+	it('says that an action went well for a moment, and what git refused until it is dismissed', async () => {
+		await load(lib());
+		vi.useFakeTimers();
+		try {
+			mockApi.fetchLibraryGit.mockResolvedValue({ ok: true, output: '', status: lib() });
+			await state.fetch();
+			vi.advanceTimersByTime(4000);
+			await state.fetch();
+			vi.advanceTimersByTime(4000);
+			expect(state.actionNotice, 'the second one, though the time of the first is up').toBe('Fetched.');
+			vi.advanceTimersByTime(4000);
+			expect(state.actionNotice).toBe('');
+
+			mockApi.pushLibraryGit.mockRejectedValue(new ApiRequestError('rejected', 422));
+			await state.push();
+			vi.advanceTimersByTime(60_000);
+			expect(state.actionError?.message).toBe('rejected');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('keeps the message and what git said when a commit fails', async () => {
 		await load(lib({ changes: [makeGitChange('a')] }));
 		state.commitMessage = 'Try';

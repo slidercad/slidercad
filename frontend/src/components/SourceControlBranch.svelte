@@ -5,12 +5,10 @@
 	import LucideArrowDown from '~icons/lucide/arrow-down';
 	import LucideArrowUp from '~icons/lucide/arrow-up';
 	import LucideCloudDownload from '~icons/lucide/cloud-download';
-	import LucideGitBranch from '~icons/lucide/git-branch';
 	import LucideRefreshCw from '~icons/lucide/refresh-cw';
-	import Badge from './Badge.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
 
-	/** The current branch, how far it is from its upstream, and what brings the two together. */
+	/** What brings the current branch and its upstream together, how far apart they are, and how that went. */
 	interface Props {
 		status: GitLibraryStatus;
 		now: number;
@@ -31,25 +29,6 @@
 	let fetchedAt = $derived(status.last_fetched_at ? new Date(status.last_fetched_at).toLocaleString() : undefined);
 </script>
 
-<div class="source-control__line">
-	<LucideGitBranch class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-	<span class="source-control__branch" title={status.branch}>{status.branch}</span>
-	{#if status.detached}
-		<Badge tone="warning" title="No branch is checked out">Detached</Badge>
-	{/if}
-	{#if status.unborn}
-		<Badge title="This branch has no commits yet">Initial</Badge>
-	{/if}
-	<span class="path-text min-w-0 truncate" title={status.remote}>
-		{status.upstream ?? 'No upstream branch'}
-	</span>
-	{#if status.ahead > 0}
-		<span class="shrink-0" title="Commits to push">↑{status.ahead}</span>
-	{/if}
-	{#if status.behind > 0}
-		<span class="shrink-0" title="Commits to pull">↓{status.behind}</span>
-	{/if}
-</div>
 {#if status.nested_in_repo}
 	<p
 		class="hint"
@@ -90,7 +69,9 @@
 		/>
 	{/if}
 </div>
-<div class="hint source-control__line justify-between">
-	<span title={fetchedAt}>{formatLastFetched(status.last_fetched_at, now)}</span>
+<p class="hint">
 	<span role="status">{message}</span>
-</div>
+	{#if !message}
+		<span title={fetchedAt}>{formatLastFetched(status.last_fetched_at, now)}</span>
+	{/if}
+</p>
