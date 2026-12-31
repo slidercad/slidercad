@@ -234,3 +234,29 @@ def test_fingerprints_of_places_and_colours() -> None:
     assert purity.fingerprint(b3d.Pos(1, 2, 3)) == purity.fingerprint(b3d.Pos(1, 2, 3))
     with pytest.raises(purity.Unknown):
         purity.fingerprint(b3d.Box(1, 1, 1))
+
+
+def test_depends_on_distinguishes_callable_class_and_arity_changes(library: Any) -> None:
+    module = library(
+        """
+op = min
+def f1(): return 1
+def f2(): return 2
+class A:
+    val = 1
+class B:
+    val = 2
+def choose(fn, *rest):
+    return fn(1, 2) + f1() + f2() + A.val + B.val + len(rest)
+def use_global():
+    return op(1, 2)
+"""
+    )
+    assert purity.depends_on(module.choose, (min,), {}) != purity.depends_on(module.choose, (max,), {})
+    assert purity.depends_on(module.choose, (module.f1,), {}) != purity.depends_on(module.choose, (module.f2,), {})
+    assert purity.depends_on(module.choose, (module.A,), {}) != purity.depends_on(module.choose, (module.B,), {})
+    assert purity.depends_on(module.choose, (min,), {}) != purity.depends_on(module.choose, (min, min), {})
+
+    before = purity.depends_on(module.use_global, (), {})
+    module.op = max
+    assert purity.depends_on(module.use_global, (), {}) != before

@@ -167,15 +167,22 @@ class ComponentCache:
         kept = _copied(result)
         if kept is None:
             return
-        kept_shapes = _shapes(kept)
-        size = sum(_size(shape) for shape in kept_shapes)
-        if size > MAX_BYTES:
+        try:
+            kept_shapes = _shapes(kept)
+            size = sum(_size(shape) for shape in kept_shapes)
+            if size > MAX_BYTES:
+                return
+            if self._meshes is not None:
+                for orig_leaf, kept_leaf in zip(_leaf_shapes(result), _leaf_shapes(kept), strict=True):
+                    if (
+                        getattr(orig_leaf, "wrapped", None) is not None
+                        and getattr(kept_leaf, "wrapped", None) is not None
+                    ):
+                        orig_key = meshes.shape_key(meshes.unplaced(orig_leaf.wrapped))
+                        kept_key = meshes.shape_key(meshes.unplaced(kept_leaf.wrapped))
+                        self._meshes.alias_key(orig_key, kept_key)
+        except Exception:
             return
-        if self._meshes is not None:
-            for orig_leaf, kept_leaf in zip(_leaf_shapes(result), _leaf_shapes(kept), strict=True):
-                orig_key = meshes.shape_key(meshes.unplaced(orig_leaf.wrapped))
-                kept_key = meshes.shape_key(meshes.unplaced(kept_leaf.wrapped))
-                self._meshes.alias_key(orig_key, kept_key)
         if key in self._entries:
             self.bytes -= self._entries.pop(key).size
         self._entries[key] = _Entry(kept, size)

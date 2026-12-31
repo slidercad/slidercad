@@ -91,7 +91,7 @@ def depends_on(function: Any, args: tuple[Any, ...], kwargs: Mapping[str, Any]) 
     walk.function(function)
     for argument in (*args, *kwargs.values()):
         walk.value(argument)
-    return tuple(kwargs), tuple(walk.found)
+    return len(args), tuple(kwargs), tuple(walk.found)
 
 
 def fingerprint(value: Any, depth: int = 0) -> Any:
@@ -234,6 +234,7 @@ class _Walk:
         elif isinstance(value, (types.BuiltinFunctionType, operator.attrgetter, operator.itemgetter)):
             if value not in _FUNCTIONS:
                 raise Unknown(repr(value))
+            self.found.append(value)
         else:
             self.found.append(fingerprint(value))
             for kind in _classes_in(value):
@@ -241,13 +242,13 @@ class _Walk:
 
     def function(self, function: types.FunctionType) -> None:
         function = getattr(function, STAND_IN, function)
+        self.found.append(function)
         if not self._is_new(function) or function in _FUNCTIONS:
             return
         if (function.__module__ or "").startswith(_BUILD123D):
             return
         if vars(function):
             raise Unknown("a decorated function, or one that keeps something in its attributes")
-        self.found.append(function)
         for held in (*(function.__defaults__ or ()), *(function.__kwdefaults__ or {}).values()):
             self.value(held)
         for cell in function.__closure__ or ():
@@ -286,13 +287,13 @@ class _Walk:
 
     def kind(self, kind: type) -> None:
         """Take in a class: the code it has, and the values that its instances share."""
+        self.found.append(kind)
         if not self._is_new(kind) or kind in _FUNCTIONS or (kind.__module__ or "").startswith(_BUILD123D):
             return
         if kind.__module__ in ("builtins", "enum", "typing"):
             if kind in (enum.Enum, enum.IntEnum, enum.StrEnum, enum.Flag, enum.IntFlag, typing.Generic):
                 return
             raise Unknown(repr(kind))
-        self.found.append(kind)
         for base in kind.__bases__:
             self.kind(base)
         is_enum = issubclass(kind, enum.Enum)
