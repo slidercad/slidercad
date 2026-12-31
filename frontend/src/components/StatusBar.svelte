@@ -114,7 +114,7 @@
 				class="btn btn-square h-6 min-h-0 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
 				title="Close model and free its memory"
 				aria-label="Close model"
-				disabled={studio.exporting}
+				disabled={studio.exporting || studio.modelLoading}
 				onclick={() => void studio.closeActiveModel()}
 			>
 				<XIcon class="h-3.5 w-3.5" />

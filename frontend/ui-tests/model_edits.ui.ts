@@ -12,12 +12,12 @@ from slidercad import param
 @dataclass
 class ShelfArmParams:
     reach: float = param(30.0, unit="mm", min=20.0, max=40.0)
-    size: float = param(10.0, unit="mm", min=5.0, max=30.0)
+    size: float = param(10.0, unit="mm", min=5.0, max=300.0)
     cap: bool = param(False)
 
 
 def create(params: ShelfArmParams):
-    print(f"arm of {params.reach:g}")
+    print(f"arm of {params.reach:g}, lug of {params.size:g}")
     parts = {"Lug": b3d.Box(params.size, params.size, params.size)}
     if params.cap:
         parts["Cap"] = b3d.Pos(0, 0, 10) * b3d.Box(params.size, params.size, 1)
@@ -65,6 +65,17 @@ test('an edit replaces only what changed, and leaves the view as it was', async 
 	await expect(details).toContainText('arm of 36');
 	await expect(clip).toHaveValue(/^5(\.0*)?$/);
 	await view.locator('.tcv_tab_tree').click();
+	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
+
+	// A hidden part stays hidden when it changes itself, also when a larger grid has everything drawn again.
+	const size = app.parameters.getByRole('textbox', { name: 'Size' });
+	await size.fill('12');
+	await size.press('Enter');
+	await expect(details).toContainText('lug of 12');
+	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
+	await size.fill('240');
+	await size.press('Enter');
+	await expect(details).toContainText('Parts left on screen 0 of 3');
 	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
 
 	await app.parameters.getByRole('searchbox', { name: 'Search parameters' }).fill('cap');

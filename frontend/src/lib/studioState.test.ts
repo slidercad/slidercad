@@ -2758,6 +2758,19 @@ describe('StudioState builds that show their parts first', () => {
 		expect(options()).toMatchObject({ knownMeshes: [] });
 		expect(state.params.width).toBe(30);
 	});
+
+	it('is not left loading when the model closes before it has loaded', async () => {
+		let finishLoading = (_detail: ModelDetailResponse) => {};
+		mockApi.getModel.mockReturnValueOnce(new Promise((resolve) => (finishLoading = resolve)));
+		const loading = state.selectModel('lib/box');
+		await vi.waitFor(() => expect(state.modelLoading).toBe(true));
+
+		await state.closeActiveModel();
+		expect([state.activeModelId, state.modelLoading]).toEqual([null, false]);
+		finishLoading(makeDetail(makeModel('lib/box'), 10));
+		await loading;
+		expect([state.activeModel, state.modelLoading]).toEqual([null, false]);
+	});
 });
 
 describe('StudioState export layouts', () => {

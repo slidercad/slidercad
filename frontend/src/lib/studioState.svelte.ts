@@ -1347,6 +1347,7 @@ export class StudioState {
 		this.abandonBuild();
 		this.clearHistory();
 		this.activeModelId = null;
+		this.modelLoading = false;
 		this.components = {};
 		this.selectedComponentPresets = {};
 		this.nullableGroupMemory.clear();
