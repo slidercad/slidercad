@@ -1,7 +1,15 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './app';
 
-const boxOf = async (element: Locator) => (await element.boundingBox())!;
+type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
+
+const boxOf = async (element: Locator): Promise<Box> => (await element.boundingBox())!;
+
+/** What lights up when a pane would go above or below the one with this box. */
+const halfOf = (box: Box, half: 'upper' | 'lower'): Box => {
+	const height = Math.floor(box.height / 2);
+	return { ...box, height, y: half === 'upper' ? box.y : box.y + box.height - height };
+};
 
 /** Takes a pane by its title or tab to a point given as a share of another element's width and height. */
 async function hold(page: Page, handle: Locator, onto: Locator, across: number, down: number): Promise<void> {
@@ -55,7 +63,7 @@ test('a pane is dragged to a new place and is still there after a reload', async
 	await expectBelowExplorer();
 });
 
-test('panes stay where they are during a drag, which shows where the dragged one would land', async ({ app }) => {
+test('panes stay where they are during a drag, which lights up what the dragged one would take', async ({ app }) => {
 	const { page } = app;
 	await app.open('Gridfinity Bin');
 	const panes = [app.explorer, app.parameters, page.locator('#cad-viewer-root')];
@@ -67,9 +75,8 @@ test('panes stay where they are during a drag, which shows where the dragged one
 
 	await hold(page, title, app.parameters, 0.5, 0.9);
 	await expect(dropArea).toBeVisible();
-	const landing = await boxOf(dropArea);
-	expect([landing.x, landing.width]).toEqual([parameters.x, parameters.width]);
-	expect(landing.y).toBeGreaterThan(parameters.y);
+	expect(await boxOf(dropArea)).toEqual(halfOf(parameters, 'lower'));
+	await expect(page.getByText('Explorer · Below Parameters')).toBeVisible();
 	expect(await boxes()).toEqual(before);
 	await expect(app.explorer).toHaveCSS('opacity', '0.45');
 	await expect(app.parameters).toHaveCSS('opacity', '1');
@@ -84,7 +91,9 @@ test('panes stay where they are during a drag, which shows where the dragged one
 	expect(await boxes()).toEqual(before);
 
 	await drag(page, title, app.parameters, 0.5, 0.9);
-	await expect.poll(() => boxOf(app.explorer)).toEqual(landing);
+	await expect.poll(async () => (await boxOf(app.explorer)).x).toBe(parameters.x);
+	const above = await boxOf(app.parameters);
+	expect((await boxOf(app.explorer)).y).toBe(above.y + above.height + 1);
 	await expect(app.explorer).toHaveCSS('opacity', '1');
 });
 
@@ -106,14 +115,14 @@ for (const section_style of ['full-width', 'cards']) {
 
 			// The one below to the top of the other, just under its header.
 			await hold(page, parametersTitle, app.explorer, 0.5, 0.2);
-			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(upper);
+			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(halfOf(upper, 'upper'));
 			expect(await boxes()).toEqual(before);
 			await page.mouse.up();
 			await expect.poll(boxes).toEqual([lower, upper]);
 
 			// And the one above, now the parameters, to the bottom of the other.
 			await hold(page, parametersTitle, app.explorer, 0.5, 0.9);
-			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(lower);
+			expect(await boxOf(page.locator('.pane-drop-area'))).toEqual(halfOf(lower, 'lower'));
 			expect(await boxes()).toEqual([lower, upper]);
 			await page.mouse.up();
 			await expect.poll(boxes).toEqual(before);

@@ -53,12 +53,12 @@ describe('dropAt', () => {
 	});
 
 	it('takes a tab in the middle, and splits the slot at its top and bottom', () => {
-		// The column gets the width that the parameters ask for.
-		const whole = { left: 0, top: 0, width: 320, height: 900 };
+		// All of the Explorer or half of it, as it is now, though its column then gets wider for the parameters.
+		const whole = { left: 0, top: 0, width: 280, height: 900 };
 		expect(drop('params', 100, 450)).toEqual({ to: { place: 'tab', pane: 'explorer' }, area: whole });
 		expect(drop('params', 100, 100)).toEqual({
 			to: { place: 'above', pane: 'explorer' },
-			area: { ...whole, height: 449 },
+			area: { ...whole, height: 450 },
 		});
 		expect(drop('params', 100, 850)).toEqual({
 			to: { place: 'below', pane: 'explorer' },
@@ -90,22 +90,28 @@ describe('dropAt', () => {
 
 	it('swaps the slots of a stacked column, from anywhere under the header in the far part of the other', () => {
 		const stacked = movePanes(TABBED_ARRANGEMENT, ['readme'], { place: 'below', pane: 'params' });
-		const upper = { left: 1280, top: 0, width: 320, height: 449 };
-		// The slots start at 0 and 450. In cards the header reaches to 41.
+		const column = { left: 1280, width: 320 };
+		// The slots are from 0 to 449 and from 450 to 900. In cards the header reaches to 41.
 		for (const y of [41, 160]) {
-			expect(drop('readme', 1440, y, stacked)).toEqual({ to: { place: 'above', pane: 'params' }, area: upper });
+			expect(drop('readme', 1440, y, stacked)).toEqual({
+				to: { place: 'above', pane: 'params' },
+				area: { ...column, top: 0, height: 224 },
+			});
 		}
 		for (const y of [780, 899]) {
 			expect(drop('params', 1440, y, stacked)).toEqual({
 				to: { place: 'below', pane: 'readme' },
-				area: { ...upper, top: 450, height: 450 },
+				area: { ...column, top: 675, height: 225 },
 			});
 		}
 		// The near part would leave them as they are, and the header and the middle take a tab.
 		expect(drop('readme', 1440, 440, stacked)).toBeNull();
 		expect(drop('params', 1440, 500, stacked)).toBeNull();
 		expect(drop('readme', 1440, 20, stacked)?.to).toMatchObject({ place: 'tab', pane: 'params' });
-		expect(drop('readme', 1440, 220, stacked)?.to).toEqual({ place: 'tab', pane: 'params' });
+		expect(drop('readme', 1440, 220, stacked)).toEqual({
+			to: { place: 'tab', pane: 'params' },
+			area: { ...column, top: 0, height: 449 },
+		});
 	});
 
 	it('refuses a place the pane is already in', () => {

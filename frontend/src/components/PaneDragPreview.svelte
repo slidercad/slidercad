@@ -1,11 +1,13 @@
 <script lang="ts">
-	import { PANES } from '../lib/layout';
-	import type { Area } from '../lib/paneDrop';
+	import { PANES, type PaneId } from '../lib/layout';
+	import type { Area, Drop } from '../lib/paneDrop';
 	import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 
-	/** While panes are dragged: their names at the pointer, and their place in the layout lit up, or the dock. */
+	/** While panes are dragged: their names and what a drop does at the pointer, and where it does that lit up. */
 	let drag = $derived(workspaceLayout.drag);
 	let area = $derived(drag?.drop && 'area' in drag.drop ? drag.drop.area : undefined);
+	/** What letting go now would do, unless that shows already, as another order of tabs or icons does. */
+	let outcome = $derived(drag?.drop && area ? describe(drag.drop.to, drag.panes) : '');
 	/** Where the drag last lit up. It stays there, faded out, while a drop would do nothing. */
 	let lastArea = $state.raw<Area | undefined>(undefined);
 	let { x, y } = $derived(workspaceLayout.pointer);
@@ -16,6 +18,16 @@
 		if (!drag) lastArea = undefined;
 		else if (area) lastArea = area;
 	});
+
+	function describe(to: Drop['to'], dragged: PaneId[]): string {
+		if (to.place === 'icon') return '';
+		if (to.place === 'dock') return 'Collapse';
+		if (to.place === 'column') return 'New column';
+		// By the pane in front there, unless that is the one dragged out from among its tabs.
+		const front = workspaceLayout.frontOf(to.pane);
+		const { title } = PANES[dragged.includes(front) ? to.pane : front];
+		return `${{ tab: 'Tab with', above: 'Above', below: 'Below' }[to.place]} ${title}`;
+	}
 
 	function areaStyle({ left, top, width, height }: Area): string {
 		return `left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px;`;
@@ -37,6 +49,6 @@
 		style="left: {x}px; top: {y}px; {room}"
 		aria-hidden="true"
 	>
-		{drag.panes.map((pane) => PANES[pane].title).join(' and ')}
+		{drag.panes.map((pane) => PANES[pane].title).join(' and ')}{outcome && ` · ${outcome}`}
 	</div>
 {/if}

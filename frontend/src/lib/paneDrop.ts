@@ -30,7 +30,7 @@ export type Drop =
 	| {
 			to: Destination | { place: 'dock' };
 			arrangement: Arrangement;
-			/** What to light up: where the panes land. None when only tabs change their order. */
+			/** What to light up, over the panes as they are. None when only tabs change their order. */
 			area?: Area;
 	  }
 	| { to: { place: 'icon'; order: PaneId[] } };
@@ -98,10 +98,22 @@ export function dropAt(
 	if (sameArrangement(withoutCollapsed(result), screen)) return null;
 	// In a window too narrow even for what it has, what needs no more room is still taken.
 	if (!arrangementFits(result, workspace.width) && leastWidth(result) > leastWidth(screen)) return null;
-	const slot = columns.flatMap(slotsIn).find(({ panes }) => panes.includes(moved[0]));
-	if (to.place === 'tab' && slot?.panes.includes(to.pane)) return { to, arrangement: result };
-	const landed = columnAreas(arrangementOnScreen(result, workspace.width), workspace).flatMap(slotsIn);
-	return { to, arrangement: result, area: landed.find(({ panes }) => panes.includes(moved[0]))!.area };
+	if (to.place === 'column') {
+		const landed = columnAreas(arrangementOnScreen(result, workspace.width), workspace);
+		return { to, arrangement: result, area: slotWith(moved[0], landed)!.area };
+	}
+	if (to.place === 'tab' && slotWith(moved[0], columns)?.panes.includes(to.pane)) return { to, arrangement: result };
+	return { to, arrangement: result, area: areaTaken(to.place, slotWith(to.pane, columns)!.area) };
+}
+
+/**
+ * What a drop on a slot lights up: all of it for a tab, or else the half that the panes go to. It is of the
+ * slot as it is on screen, not as the drop leaves it, which would be over the wrong panes.
+ */
+function areaTaken(place: 'above' | 'below' | 'tab', slot: Area): Area {
+	if (place === 'tab') return slot;
+	const height = Math.floor(slot.height / 2);
+	return { ...slot, height, top: place === 'above' ? slot.top : slot.top + slot.height - height };
 }
 
 interface PlacedColumn {
@@ -170,6 +182,10 @@ function slotsIn({ column, area }: PlacedColumn): PlacedSlot[] {
 		top += heights[i] + SPLITTER_SIZE;
 		return slot;
 	});
+}
+
+function slotWith(pane: PaneId, columns: PlacedColumn[]): PlacedSlot | undefined {
+	return columns.flatMap(slotsIn).find(({ panes }) => panes.includes(pane));
 }
 
 /** Before the first tab whose middle is past the pointer, or after the last one. */

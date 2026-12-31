@@ -259,12 +259,12 @@ describe('a drag', () => {
 		return drop && 'area' in drop ? drop.area : undefined;
 	};
 
-	it('leaves every pane where it is until it ends, and says where the dragged one would land', () => {
+	it('leaves every pane where it is until it ends, and lights up what the dragged one would take', () => {
 		const before = shown();
 		for (const [x, y, landing] of [
-			[100, 100, { left: 0, top: 0, width: 320, height: 450 }],
-			[100, 450, { left: 0, top: 0, width: 320, height: 901 }],
-			[100, 850, { left: 0, top: 451, width: 320, height: 450 }],
+			[100, 100, { left: 0, top: 0, width: 280, height: 450 }],
+			[100, 450, { left: 0, top: 0, width: 280, height: 901 }],
+			[100, 850, { left: 0, top: 451, width: 280, height: 450 }],
 			[5, 450, { left: 0, top: 0, width: 320, height: 901 }],
 			[300, 450, { left: 281, top: 0, width: 320, height: 901 }],
 			[1400, 450, undefined],

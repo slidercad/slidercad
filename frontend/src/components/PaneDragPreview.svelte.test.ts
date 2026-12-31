@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { PaneId } from '../lib/layout';
 import { TABBED_ARRANGEMENT } from '../lib/testing/arrangements';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
 import PaneDragPreview from './PaneDragPreview.svelte';
@@ -15,8 +16,10 @@ const place = () => {
 	return [left, top, width, height].map(parseFloat);
 };
 
-function dragTo(x: number, y: number) {
-	workspaceLayout.dragTo(['readme'], x, y, [], DOCK);
+const label = () => document.querySelector('.pane-drag-label')?.textContent?.trim();
+
+function dragTo(x: number, y: number, panes: PaneId[] = ['readme']) {
+	workspaceLayout.dragTo(panes, x, y, [], DOCK);
 	flushSync();
 }
 
@@ -42,10 +45,10 @@ describe('PaneDragPreview', () => {
 	it('lights up nothing until the drag reaches a place to land, and appears there', () => {
 		expect(dropArea()).toBeNull();
 		dragTo(1400, 450);
-		expect(document.querySelector('.pane-drag-label')?.textContent).toContain('README');
+		expect(label()).toBe('README');
 		expect(dropArea()).toBeNull();
 		dragTo(100, 850);
-		expect(place()).toEqual([0, 451, 360, 450]);
+		expect(place()).toEqual([0, 451, 280, 450]);
 		expect(isFaded()).toBe(false);
 	});
 
@@ -53,8 +56,8 @@ describe('PaneDragPreview', () => {
 		dragTo(100, 850);
 		const element = dropArea();
 		for (const [x, y, landing] of [
-			[100, 100, [0, 0, 360, 450]],
-			[100, 450, [0, 0, 320, 901]],
+			[100, 100, [0, 0, 280, 450]],
+			[100, 450, [0, 0, 280, 901]],
 			[300, 450, [281, 0, 360, 901]],
 			[-10, 450, [-36, 0, 36, 901]],
 		] as const) {
@@ -64,13 +67,37 @@ describe('PaneDragPreview', () => {
 		}
 	});
 
+	it('says at the pointer what a drop would do', () => {
+		for (const [x, y, outcome] of [
+			[100, 100, 'README · Above Explorer'],
+			[100, 450, 'README · Tab with Explorer'],
+			[100, 850, 'README · Below Explorer'],
+			[300, 450, 'README · New column'],
+			[-10, 450, 'README · Collapse'],
+			[1400, 450, 'README'],
+		] as const) {
+			dragTo(x, y);
+			expect(label(), `${x}, ${y}`).toBe(outcome);
+		}
+		dragTo(100, 850, ['params', 'readme']);
+		expect(label()).toBe('Parameters and README · Below Explorer');
+	});
+
+	it('names a slot with tabs by the one in front, or by another when that is dragged out from there', () => {
+		workspaceLayout.show('params');
+		dragTo(1400, 450, ['explorer']);
+		expect(label()).toBe('Explorer · Tab with Parameters');
+		dragTo(1400, 850, ['params']);
+		expect(label()).toBe('Parameters · Below README');
+	});
+
 	it('fades out where it was while a drop would do nothing, and comes back', () => {
 		dragTo(100, 850);
 		const element = dropArea();
 		dragTo(1400, 450);
 		expect(dropArea()).toBe(element);
 		expect(isFaded()).toBe(true);
-		expect(place()).toEqual([0, 451, 360, 450]);
+		expect(place()).toEqual([0, 451, 280, 450]);
 		dragTo(100, 100);
 		expect(dropArea()).toBe(element);
 		expect(isFaded()).toBe(false);
