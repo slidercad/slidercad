@@ -8,6 +8,10 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ## [Unreleased]
 
+### Fixed
+
+- **Rotating and moving the 3D view is smoother on Linux with a high-refresh screen.** The window was held to 30 frames a second on a 240 Hz screen, and now reaches 120.
+
 ## [0.18.0] - 2026-12-31
 
 ### Added
