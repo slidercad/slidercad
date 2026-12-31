@@ -53,8 +53,9 @@ func TestTerminalStopEndsAJobThatIgnoresHangups(t *testing.T) {
 	p := connectTerminal(t, m)
 	p.command(startTerminal("mine"))
 	p.waitFor("prompt", func(_ State, output string) bool { return output != "" })
-	p.enter(`(trap '' HUP; exec sleep 60) & echo "job is $!."`)
-	job := regexp.MustCompile(`job is (\d+)\.`)
+	// On macOS sh is an old bash, which looks in its history for what follows a "!", unless that is a space.
+	p.enter(`(trap '' HUP; exec sleep 60) & echo job is $! .`)
+	job := regexp.MustCompile(`job is (\d+) \.`)
 	_, output := p.waitFor("job", func(_ State, output string) bool { return job.MatchString(output) })
 	pid, err := strconv.Atoi(job.FindStringSubmatch(output)[1])
 	if err != nil {
