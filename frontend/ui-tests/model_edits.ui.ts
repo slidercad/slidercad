@@ -51,7 +51,7 @@ test('an edit replaces only what changed, and leaves the view as it was', async 
 	await lugFaces.click();
 	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
 	await view.locator('.tcv_tab_clip').click();
-	const clip = view.locator('.tcv_clip_input').first();
+	const clip = view.locator('.tcv_inp_value_plane1');
 	await clip.fill('5');
 	await clip.press('Enter');
 

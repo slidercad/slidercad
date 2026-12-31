@@ -8,8 +8,12 @@ export interface BuildTimings {
 	reference: number;
 	layout: number;
 	mesh: number;
+	/** Worker overhead outside build and meshing (imports, GC, encoding). */
+	other: number;
 	/** From the worker to the page, reading what it sent included. */
 	transfer: number;
+	/** Decoding base64 mesh buffers into typed arrays in the page. */
+	decode: number;
 	view: number;
 	componentsReused: number;
 	componentsBuilt: number;
@@ -20,16 +24,30 @@ export interface BuildTimings {
 	partsDrawn: number;
 }
 
-/** The timings of one answer, which took `roundTripMs` to come and was drawn as `drawn` says. */
-export function timingsOf(build: RenderResponse, roundTripMs: number, drawn: DrawResult | null): BuildTimings {
+/** The timings of one answer, which took `roundTripMs` to come, `decodeMs` to decode and was drawn as `drawn` says. */
+export function timingsOf(
+	build: RenderResponse,
+	roundTripMs: number,
+	drawn: DrawResult | null,
+	decodeMs = 0,
+): BuildTimings {
 	const { stages, reuse } = build;
+	const waited = build.waited_ms ?? 0;
+	const parts = stages?.parts_ms ?? 0;
+	const reference = stages?.reference_ms ?? 0;
+	const layout = stages?.layout_ms ?? 0;
+	const mesh = build.tessellate_time_ms ?? 0;
+	const workerStages = waited + parts + reference + layout + mesh;
+	const other = Math.max(0, (build.worker_ms ?? workerStages) - workerStages);
 	return {
-		waited: build.waited_ms ?? 0,
-		parts: stages?.parts_ms ?? 0,
-		reference: stages?.reference_ms ?? 0,
-		layout: stages?.layout_ms ?? 0,
-		mesh: build.tessellate_time_ms ?? 0,
+		waited,
+		parts,
+		reference,
+		layout,
+		mesh,
+		other,
 		transfer: Math.max(0, roundTripMs - (build.worker_ms ?? roundTripMs)),
+		decode: Math.max(0, decodeMs),
 		view: drawn?.ms ?? 0,
 		componentsReused: reuse?.components_reused ?? 0,
 		componentsBuilt: reuse?.components_built ?? 0,
@@ -57,8 +75,8 @@ export function addTimings(first: BuildTimings, second: BuildTimings): BuildTimi
 }
 
 export function totalMs(timings: BuildTimings): number {
-	const { waited, parts, reference, layout, mesh, transfer, view } = timings;
-	return waited + parts + reference + layout + mesh + transfer + view;
+	const { waited, parts, reference, layout, mesh, other, transfer, decode, view } = timings;
+	return waited + parts + reference + layout + mesh + other + transfer + decode + view;
 }
 
 export function formatMs(ms: number): string {
@@ -78,7 +96,9 @@ export function timingRows(timings: BuildTimings): TimingRow[] {
 		['Reference', timings.reference, timings.reference > 0],
 		['Export layout', timings.layout, timings.layout > 0],
 		['Meshing', timings.mesh, true],
+		['Other', timings.other, timings.other >= 1],
 		['Transfer', timings.transfer, true],
+		['Decode', timings.decode, timings.decode >= 1],
 		['3D view', timings.view, true],
 	];
 	return stages.filter(([, , there]) => there).map(([label, ms]) => ({ label, value: formatMs(ms) }));

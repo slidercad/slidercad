@@ -182,6 +182,7 @@ interface BuildRequest {
 interface BuildAnswer {
 	build: RenderResponse;
 	roundTripMs: number;
+	decodeMs: number;
 }
 
 /** The failure in an answer, with `fallback` for one that does not say what it was. */
@@ -1776,8 +1777,8 @@ export class StudioState {
 			// Superseded, or of the model or values before a change.
 			if (build.superseded || cache !== this.layoutExportInfo) continue;
 			if (!build.ok) {
-				const { error, traceback, summary, stage } = failureIn(build, 'Export layout failed');
-				throw new ApiRequestError(error, 200, undefined, traceback, summary, stage);
+				const { error, traceback, summary, stage, output } = failureIn(build, 'Export layout failed');
+				throw new ApiRequestError(error, 200, undefined, traceback, summary, stage, output);
 			}
 			return this.keepLayoutExportInfo(key, build);
 		}
@@ -1843,12 +1844,22 @@ export class StudioState {
 			this.showShapes(modelId, { ...shown, parts }, [], 'keep');
 		}
 		this.abandonBuild();
+		const cancelSeq = this.latestRenderSeq;
+		const cancelLayout = this.activeLayout;
+		const cancelKey = modelId ? this.makeRenderKey(modelId, this.params) : '';
 		try {
 			await api.cancelRender();
 		} catch {
 			// ignore cancel errors if worker already stopped
 		}
-		this.status = { kind: 'message', message: 'Build cancelled' };
+		if (
+			this.latestRenderSeq === cancelSeq
+			&& this.activeModelId === modelId
+			&& this.activeLayout === cancelLayout
+			&& (!modelId || this.makeRenderKey(modelId, this.params) === cancelKey)
+		) {
+			this.status = { kind: 'message', message: 'Build cancelled' };
+		}
 	}
 
 	async triggerRender(resetCamera: boolean, force = false): Promise<void> {
@@ -1933,14 +1944,16 @@ export class StudioState {
 		const knownMeshes = this.meshes.keys;
 		const build = await api.renderModel(modelId, params, { preview, layout, deferReference, knownMeshes }, signal);
 		if (build.superseded || isStale()) return null;
+		const receivedAt = performance.now();
 		const shapes = build.shapes && this.meshes.complete(build.shapes);
-		return { build: { ...build, shapes }, roundTripMs: performance.now() - start };
+		const decodeMs = performance.now() - receivedAt;
+		return { build: { ...build, shapes }, roundTripMs: receivedAt - start, decodeMs };
 	}
 
 	/** Shows an answer, or that it failed. `earlier` is what the answer before it in the same build took. */
 	private showAnswer(
 		{ modelId, key, withPreview }: BuildRequest,
-		{ build, roundTripMs }: BuildAnswer,
+		{ build, roundTripMs, decodeMs }: BuildAnswer,
 		camera: CameraChange,
 		earlier?: BuildTimings,
 	): BuildTimings | undefined {
@@ -1950,7 +1963,7 @@ export class StudioState {
 		}
 		this.lastRendered = { key, withPreview };
 		const drawn = this.showBuild(modelId, build, camera, key);
-		const timings = timingsOf(build, roundTripMs, drawn);
+		const timings = timingsOf(build, roundTripMs, drawn, decodeMs);
 		const total = earlier ? addTimings(earlier, timings) : timings;
 		this.status = {
 			kind: 'ok',

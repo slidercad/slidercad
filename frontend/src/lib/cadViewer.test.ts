@@ -705,4 +705,47 @@ describe('CadViewportController', () => {
 			expect(openPanels().info).toBe(true);
 		});
 	});
+
+	it('preserves visibility, active tab and clipping when progressive settle re-frames the camera', () => {
+		const ctrl = new CadViewportController(container, 'dark');
+		ctrl.renderShapes(
+			'lib/box',
+			{ id: '/root', parts: [{ id: '/root/partA', name: 'partA', mesh: 'a' }] },
+			'reset',
+		);
+		const v = mocks.state.lastViewerInstance!;
+
+		// User hides partA and sets clip slider without moving the camera.
+		v.stateMap.set('activeTab', 'clip');
+		v.clipSliders = [5, 50, 50];
+		v.clipPlaneHelpers = true;
+		v.states = { '/root/partA': [0, 1] };
+		v.nextRenderedStates = { '/root/partA': [1, 1], '/root/partB': [1, 0] };
+
+		ctrl.renderShapes(
+			'lib/box',
+			{
+				id: '/root',
+				parts: [
+					{ id: '/root/partA', name: 'partA', mesh: 'a' },
+					{ id: '/root/partB', name: 'partB', mesh: 'b' },
+				],
+			},
+			'settle',
+			['/root/partB'],
+		);
+
+		// Camera re-frames (position/quaternion/target null), while tab, clip and visibility are preserved.
+		expect(v.lastRenderArgs?.viewerOptions).toMatchObject({
+			position: null,
+			quaternion: null,
+			target: null,
+			zoom: 1,
+			tab: 'clip',
+			clipSlider0: 5,
+			clipPlaneHelpers: true,
+		});
+		expect(v.setStates).toHaveBeenCalledWith({ '/root/partA': [0, 1] });
+		ctrl.dispose();
+	});
 });

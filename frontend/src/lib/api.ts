@@ -155,6 +155,7 @@ function readFailure(text: string): Partial<Omit<ErrorResponse, 'ok'>> {
 		traceback: textOf('traceback'),
 		summary: textOf('summary'),
 		stage: textOf('stage'),
+		output: textOf('output'),
 	};
 }
 

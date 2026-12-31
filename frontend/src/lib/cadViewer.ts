@@ -784,8 +784,10 @@ export class CadViewportController {
 		this.ensureInitialized();
 		const count = shapes.parts?.length ?? 0;
 		const next = partSignatures(shapes, referencePartIds);
+		const sameModel = this.hasRendered && this.lastModelId === modelId && !this.contextLost;
 		const resetCamera = camera === 'reset' || (camera === 'settle' && this.cameraPlace() === this.framedCamera);
-		const sameView = this.hasRendered && !resetCamera && this.lastModelId === modelId && !this.contextLost;
+		const sameView = sameModel && !resetCamera;
+		const preserveState = sameModel && camera !== 'reset';
 		const displayed = applyReferenceDisplayToShapes(
 			shapes,
 			referencePartIds,
@@ -797,7 +799,7 @@ export class CadViewportController {
 		let drawn = sameView ? this.updateShownParts(displayed, next, referencePartIds) : null;
 		if (drawn === null) {
 			drawn = count;
-			this.drawAll(modelId, displayed, sameView, referencePartIds);
+			this.drawAll(modelId, displayed, preserveState, sameView, referencePartIds);
 			if (!sameView) this.framedCamera = this.cameraPlace();
 		}
 		this.shownParts = next;
@@ -842,8 +844,14 @@ export class CadViewportController {
 		this.applyReferenceEdgeOpacity(ids);
 	}
 
-	/** Draws every part, in the view as the user left it when `preserveState`. */
-	private drawAll(modelId: string, shapes: RenderedShapes, preserveState: boolean, referencePartIds: string[]): void {
+	/** Draws every part, keeping view state when `preserveState` and camera pose when `preserveCamera`. */
+	private drawAll(
+		modelId: string,
+		shapes: RenderedShapes,
+		preserveState: boolean,
+		preserveCamera: boolean,
+		referencePartIds: string[],
+	): void {
 		if (!this.viewer) return;
 
 		let savedStates: Record<string, VisibilityState> | null = null;
@@ -852,10 +860,12 @@ export class CadViewportController {
 
 		if (preserveState) {
 			let savedCam: ReturnType<Viewer['getCameraLocationSettings']> | null = null;
-			try {
-				savedCam = this.viewer.getCameraLocationSettings();
-			} catch {
-				savedCam = null;
+			if (preserveCamera) {
+				try {
+					savedCam = this.viewer.getCameraLocationSettings();
+				} catch {
+					savedCam = null;
+				}
 			}
 			try {
 				savedStates = this.viewer.getStates();

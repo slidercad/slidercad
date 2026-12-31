@@ -2711,6 +2711,35 @@ describe('StudioState builds that show their parts first', () => {
 		expect(drawnIds()).toEqual(['/lug/Lug b']);
 		expect(state.referencePartIds).toEqual([]);
 		expect(state.buildingReference).toBe(false);
+		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
+	});
+
+	it('does not let a late cancelRender completion overwrite a newer edit or close', async () => {
+		let finishCancel!: () => void;
+		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel = resolve)));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+		const cancelling = state.cancelActiveBuild();
+
+		mockApi.renderModel.mockResolvedValueOnce(parts('c')).mockResolvedValueOnce(whole('c', 'r3'));
+		state.updateParam('width', 40, 'immediate');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.status.kind).toBe('ok');
+
+		finishCancel();
+		await cancelling;
+		expect(state.status.kind).toBe('ok');
+
+		// Closing while cancelRender is still in flight leaves status idle.
+		let finishCancel2!: () => void;
+		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel2 = resolve)));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 45, 'immediate');
+		const cancelling2 = state.cancelActiveBuild();
+		await state.closeActiveModel();
+		finishCancel2();
+		await cancelling2;
+		expect(state.status.kind).toBe('idle');
 	});
 
 	it('closes the model, here and in the worker, and remembers its unsaved values', async () => {

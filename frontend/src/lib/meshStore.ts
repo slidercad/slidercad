@@ -7,7 +7,11 @@ function isEncoded(value: unknown): value is EncodedBuffer {
 }
 
 function decode({ buffer, dtype }: EncodedBuffer): Float32Array | Uint32Array {
-	const bytes = Uint8Array.from(atob(buffer), (char) => char.charCodeAt(0));
+	const binary = atob(buffer);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) {
+		bytes[i] = binary.charCodeAt(i);
+	}
 	return new ARRAY_TYPES[dtype](bytes.buffer);
 }
 
