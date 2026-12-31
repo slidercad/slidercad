@@ -148,24 +148,16 @@ class WorkspaceLayout {
 	}
 
 	/**
-	 * The panes grouped with this one in the dock, itself included: those collapsed together so they open as
-	 * one, or those sharing its slot (including any that are collapsed), plus any folded into that slot by a
-	 * narrow window.
+	 * The panes grouped with this one in the dock, itself included: those that share its slot as tabs, also
+	 * while collapsed, and any that a narrow window folds into that slot on screen. Panes that were only
+	 * collapsed together are not, so that their icons stay put.
 	 */
 	dockGroupOf(pane: PaneId): PaneId[] {
-		const collapsed = this.view.collapsedGroups?.find((group) => group.length > 1 && group.includes(pane));
-		if (collapsed) return collapsed;
-		const inMultiCollapsed = (other: PaneId) =>
-			this.view.collapsedGroups?.some((group) => group.length > 1 && group.includes(other)) ?? false;
-		const baseSlot = slotOf(this.view, pane).panes;
-		const screenSlot = baseSlot.flatMap((member) =>
-			this.isCollapsed(member) ? [] : slotOf(this.screen, member).panes,
-		);
-		const members = new Set<PaneId>([...baseSlot, ...screenSlot]);
-		for (const member of [...members]) {
-			for (const peer of slotOf(this.view, member).panes) members.add(peer);
-		}
-		return [...members].filter((other) => !inMultiCollapsed(other));
+		const slot = slotOf(this.view, pane).panes;
+		const onScreen = slot.find((tab) => !this.isCollapsed(tab));
+		if (!onScreen) return slot;
+		// Each tab on screen brings those of its own slot that are collapsed.
+		return [...new Set(slotOf(this.screen, onScreen).panes.flatMap((tab) => slotOf(this.view, tab).panes))];
 	}
 
 	/** Collapses panes together, which leaves their room to those beside them. */

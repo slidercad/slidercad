@@ -209,6 +209,15 @@ test('the dock collapses what is dropped on it, and its icons can be put in anot
 	await expect(app.parameters).toBeVisible();
 	expect(await names()).toEqual(['README', 'Explorer', 'Parameters']);
 
+	// Collapsing the parameters and README together moves neither icon, and either opens both.
+	await app.parameters.getByRole('button', { name: 'Collapse Column' }).click();
+	await expect(app.parameters).toBeHidden();
+	await expect(dock.getByTitle('Drag to reorder group')).toHaveCount(0);
+	expect(await names()).toEqual(['README', 'Explorer', 'Parameters']);
+	await icon('README').click();
+	await expect(app.parameters).toBeVisible();
+	expect(await names()).toEqual(['README', 'Explorer', 'Parameters']);
+
 	// Onto the screen, where it takes its place among the panes.
 	await drag(page, icon('Explorer'), page.locator('#cad-viewer-root'), 0.1, 0.5);
 	await expect(app.explorer).toBeVisible();

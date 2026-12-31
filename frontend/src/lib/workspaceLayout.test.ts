@@ -184,39 +184,116 @@ describe('the dock', () => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 901;
 		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
 	});
 
-	it('groups the tabs of a slot even while collapsed, and what was collapsed together', () => {
-		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
-		expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer']);
+	/** What must stay the same in the dock when panes are only collapsed: its order, and with that its shortcuts. */
+	const dock = () => ({
+		icons: workspaceLayout.dockIcons,
+		groups: workspaceLayout.dockIconGroups,
+		resting: workspaceLayout.dockGroups(),
+	});
+	const collapsed = () => PANE_IDS.filter((pane) => workspaceLayout.isCollapsed(pane));
 
+	it('groups the tabs of a slot, also while any or all of them are collapsed', () => {
+		const expectGrouped = () => {
+			expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
+			expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+			expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer']);
+		};
+		expectGrouped();
 		workspaceLayout.collapse(['readme']);
-		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
-		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		expectGrouped();
 		workspaceLayout.collapse(['params']);
-		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params', 'readme']);
-		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		expectGrouped();
 		workspaceLayout.show('params');
 		workspaceLayout.show('readme');
+		workspaceLayout.collapse(['params', 'readme']);
+		expectGrouped();
+	});
 
-		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
-		workspaceLayout.collapse(['readme']);
-		workspaceLayout.collapseColumn('params');
-		expect(workspaceLayout.dockGroupOf('params')).toEqual(['explorer', 'params']);
-		expect(workspaceLayout.dockGroupOf('explorer')).toEqual(['explorer', 'params']);
-		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['readme']);
+	describe.each<{ order: PaneId[] }>([
+		{ order: ['explorer', 'params', 'readme'] },
+		{ order: ['params', 'explorer', 'readme'] },
+	])('in the order $order', ({ order }) => {
+		beforeEach(() => {
+			workspaceLayout.dockOrder = order;
+		});
 
-		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
-		expect(workspaceLayout.dockGroupOf('params')).toEqual(['params']);
+		it.each<PaneId>(['params', 'readme'])(
+			'stays as it is when a column of separate slots collapses and its %s icon opens it all',
+			(clicked) => {
+				workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+				const before = dock();
+				expect(before.icons).toEqual(order);
+				expect(before.groups).toEqual(order.map((pane) => [pane]));
+
+				workspaceLayout.collapseColumn('params');
+				expect(collapsed()).toEqual(['params', 'readme']);
+				expect(dock()).toEqual(before);
+				workspaceLayout.show(clicked);
+				expect(collapsed()).toEqual([]);
+				expect(dock()).toEqual(before);
+			},
+		);
+
+		it.each([
+			{ name: 'separate slots', arrangement: DEFAULT_ARRANGEMENT },
+			{ name: 'tabs', arrangement: TABBED_ARRANGEMENT },
+		])('stays as it is when every column collapses and opens again, with $name', ({ arrangement }) => {
+			workspaceLayout.setArrangement(arrangement);
+			const before = dock();
+			workspaceLayout.toggleAll();
+			expect(collapsed()).toEqual(PANE_IDS);
+			expect(dock()).toEqual(before);
+			workspaceLayout.toggleAll();
+			expect(collapsed()).toEqual([]);
+			expect(dock()).toEqual(before);
+		});
+
+		it.each<{ first: PaneId[] }>([{ first: [] }, { first: ['readme'] }, { first: ['params'] }])(
+			'groups only the tabs of a collapsed column that has another slot, with $first collapsed before it',
+			({ first }) => {
+				workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
+				const before = dock();
+				expect(before.groups).toHaveLength(2);
+				expect(before.groups).toContainEqual(['params', 'readme']);
+				expect(before.groups).toContainEqual(['explorer']);
+
+				if (first.length > 0) workspaceLayout.collapse(first);
+				expect(dock()).toEqual(before);
+				workspaceLayout.collapseColumn('explorer');
+				expect(collapsed()).toEqual(PANE_IDS);
+				expect(dock()).toEqual(before);
+				workspaceLayout.show('explorer');
+				expect(collapsed()).toEqual(first);
+				expect(dock()).toEqual(before);
+			},
+		);
+	});
+
+	it('groups what a narrow window folds into tabs only while that is on screen', () => {
+		workspaceLayout.move(['readme'], { place: 'column', side: 'right' });
+		workspaceLayout.dockOrder = ['params', 'explorer', 'readme'];
+		const apart = [['params'], ['explorer'], ['readme']];
+		const folded = [['params', 'readme'], ['explorer']];
+		expect(workspaceLayout.dockIconGroups).toEqual(apart);
+		workspaceLayout.width = 1000;
+		expect(workspaceLayout.tabsWith('params')).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockIconGroups).toEqual(folded);
+
 		workspaceLayout.collapseColumn('params');
-		expect(workspaceLayout.dockGroupOf('readme')).toEqual(['params', 'readme']);
+		expect(collapsed()).toEqual(['params', 'readme']);
+		expect(workspaceLayout.dockIconGroups).toEqual(apart);
+		workspaceLayout.show('readme');
+		expect(collapsed()).toEqual([]);
+		expect(workspaceLayout.dockIconGroups).toEqual(folded);
 	});
 
 	it('keeps grouped icons contiguous in dockIcons even when dockOrder puts another icon between them', () => {
 		workspaceLayout.dockOrder = ['params', 'explorer', 'readme'];
 		expect(workspaceLayout.dockIcons).toEqual(['params', 'readme', 'explorer']);
 		expect(workspaceLayout.dockGroups()).toEqual([['params', 'readme'], ['explorer']]);
-		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
 	});
 });
 
