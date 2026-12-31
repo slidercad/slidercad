@@ -796,7 +796,7 @@ dialog.studio-dialog {
 		--pane-dock-icon-indicator-width: var(--border);
 		--pane-dock-icon-indicator-inset: calc(var(--spacing) * 1.5);
 		--pane-dock-icon-indicator-radius: var(--radius-field);
-		/* The frame around neighbouring icons whose panes share a slot, or open together */
+		/* The frame around neighbouring icons whose panes share a slot as tabs */
 		--pane-dock-group-bg: color-mix(in oklab, var(--color-base-content) 5%, transparent);
 		--pane-dock-group-border-color: color-mix(in oklab, var(--color-base-content) 16%, transparent);
 		--pane-dock-group-collapsed-border-color: color-mix(in oklab, var(--color-base-content) 12%, transparent);

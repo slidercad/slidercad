@@ -16,10 +16,10 @@
 
 	/**
 	 * The strip at the left of the window with an icon for every pane, which shows whether that is on screen,
-	 * behind another's tab, or collapsed. Panes that share a slot or open together stay grouped in one frame,
-	 * highlight together on hover, and move together when reordered in the dock. A click brings a pane to the
-	 * front, collapses the one that is there, or opens one that is collapsed, with those that were collapsed
-	 * together with it. Dragging an icon moves its pane, or reorders the dock. The handle above a group moves the
+	 * behind another's tab, or collapsed. Panes that share a slot as tabs stay grouped in one frame, highlight
+	 * together on hover, and move together when reordered in the dock. A click brings a pane to the front,
+	 * collapses the one that is there, or opens one that is collapsed, with those that were collapsed together
+	 * with it. Dragging an icon moves its pane, or reorders the dock. The handle above a group moves the
 	 * whole group in the dock. What is dropped here collapses. At the bottom, apart from them, is the button for
 	 * the settings. A pane that is hidden with the focus in it hands the focus to its icon.
 	 */

@@ -64,6 +64,7 @@ describe('Pane', () => {
 		workspaceLayout.width = 1600;
 		workspaceLayout.height = 900;
 		workspaceLayout.setArrangement(TABBED_ARRANGEMENT);
+		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
 		workspaceLayout.show('params');
 	});
 
@@ -243,8 +244,6 @@ describe('Pane', () => {
 	});
 
 	it('is framed in the dock with neighbours it shares a slot with, and lit when one is pointed at', () => {
-		// Another test may have moved the icons.
-		workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
 		const icon = mountDock();
 		const groupOf = (name: string) => icon(name).closest<HTMLElement>('.pane-dock__group')!;
 		expect(groupOf('Explorer').classList).not.toContain('pane-dock__group--framed');
@@ -276,6 +275,40 @@ describe('Pane', () => {
 		expect(groupOf('Parameters').classList).toContain('pane-dock__group--collapsed');
 	});
 
+	it('keeps its icon in place and unframed when its column of separate sections collapses', async () => {
+		workspaceLayout.setArrangement(DEFAULT_ARRANGEMENT);
+		const [params, readme] = (['params', 'readme'] as const).map(mountPane);
+		const icon = mountDock();
+		const names = () =>
+			[...document.querySelectorAll('.pane-dock__item button')].map((each) => each.getAttribute('aria-label'));
+		for (const [order, expected] of [
+			[
+				['explorer', 'params', 'readme'],
+				['Explorer', 'Parameters', 'README'],
+			],
+			[
+				['params', 'explorer', 'readme'],
+				['Parameters', 'Explorer', 'README'],
+			],
+		] as [PaneId[], string[]][]) {
+			workspaceLayout.dockOrder = order;
+			flushSync();
+			const expectUngrouped = () => {
+				expect(names()).toEqual(expected);
+				expect(document.querySelector('.pane-dock__group--framed, .pane-dock__group-handle')).toBeNull();
+			};
+			expectUngrouped();
+			columnButton(params)!.click();
+			await tick();
+			expect([params, readme].map(isHidden)).toEqual([true, true]);
+			expectUngrouped();
+			icon('README').click();
+			await tick();
+			expect([params, readme].map(isHidden)).toEqual([false, false]);
+			expectUngrouped();
+		}
+	});
+
 	it('collapses where it is dropped on the dock, and an icon dragged there only changes the order', () => {
 		const explorer = mountPane('explorer');
 		const icon = mountDock();
@@ -298,7 +331,6 @@ describe('Pane', () => {
 	describe('grouped with another in the dock', () => {
 		/** The dock with the Explorer from 5 to 31, and the group under it (frame 33..99, icons 45..71 and 73..99). */
 		function mountGroupedDock() {
-			workspaceLayout.dockOrder = ['explorer', 'params', 'readme'];
 			mountPane('explorer');
 			const icon = mountDock();
 			mounted.push(mount(PaneDragPreview, { target: document.body }));
