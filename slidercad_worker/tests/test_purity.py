@@ -172,7 +172,80 @@ def test_what_the_members_of_an_enum_hold_changes_the_key(library: Any) -> None:
     before = purity.depends_on(module.from_class, (), {})
     assert purity.depends_on(module.from_class, (), {}) == before
     module.Size.M4.across = 9
-    assert purity.depends_on(module.from_class, (), {}) != before
+    after = purity.depends_on(module.from_class, (), {})
+    assert after != before
+    module.Size.M4._across_ = 9
+    assert purity.depends_on(module.from_class, (), {}) != after
+
+
+ENUM_CODE = {
+    "a private method": "class Size(enum.Enum):\n    M3 = 3.0\n    def _bore(self): return self.value + read()\n"
+    "def make(size=Size.M3): return size._bore()",
+    "a method of a flag": "class Size(enum.Flag):\n    M3 = 1\n    def __str__(self): return str(read())\n"
+    "def make(size=Size.M3): return str(size)",
+    "__init__": "class Size(enum.Enum):\n    M3 = 3.0\n    def __init__(self, across): self.across = across + read()\n"
+    "def make(): return Size.M3.across",
+    "_missing_": "class Size(enum.Enum):\n    M3 = 3.0\n    @classmethod\n    def _missing_(cls, value):\n"
+    "        read()\n        return cls.M3\ndef make(): return Size(4)",
+    "__new__": "class Size(enum.Enum):\n    def __new__(cls, value):\n        member = object.__new__(cls)\n"
+    "        member._value_ = value + read()\n        return member\n    M3 = 3.0\ndef make(): return Size.M3.value",
+    "the value of a member": "@dataclass(frozen=True)\nclass Screw:\n    across: float\n"
+    "    def bore(self): return self.across + read()\nclass Size(enum.Enum):\n    M3 = Screw(3.0)\n"
+    "def make(): return Size.M3.value.bore()",
+}
+ENUM_SOURCE = "import enum\nfrom dataclasses import dataclass\n"
+
+
+# Not __new__, which has to call another __new__ and so is refused whatever it reads.
+@pytest.mark.parametrize("name", [name for name in ENUM_CODE if name != "__new__"])
+def test_a_global_that_the_code_of_an_enum_reads_changes_the_key(name: str, library: Any) -> None:
+    module = library(f"{ENUM_SOURCE}GAP = 0.0\ndef read(): return GAP\n{ENUM_CODE[name]}")
+    before = purity.depends_on(module.make, (), {})
+    assert purity.depends_on(module.make, (), {}) == before
+    module.GAP = 1.0
+    assert purity.depends_on(module.make, (), {}) != before
+
+
+@pytest.mark.parametrize("source", ENUM_CODE.values(), ids=ENUM_CODE.keys())
+def test_code_of_an_enum_that_reads_a_file_is_refused(source: str, library: Any, tmp_path: Path) -> None:
+    (tmp_path / "gap").write_text("1", encoding="utf-8")
+    path = str(tmp_path / "gap")
+    module = library(f"{ENUM_SOURCE}def read(): return float(open({path!r}).read())\n{source}")
+    with pytest.raises(purity.Unknown):
+        purity.depends_on(module.make, (), {})
+
+
+def test_a_member_passed_in_is_judged_by_the_class_of_its_value(library: Any) -> None:
+    module = library(
+        f"{ENUM_SOURCE}GAP = 0.0\ndef read(): return GAP\n{ENUM_CODE['the value of a member']}\n"
+        "def bore(size): return size.value.bore()\n"
+    )
+    before = purity.depends_on(module.bore, (module.Size.M3,), {})
+    module.GAP = 1.0
+    assert purity.depends_on(module.bore, (module.Size.M3,), {}) != before
+
+
+@pytest.mark.parametrize(
+    "size",
+    [
+        "class Size(enum.Enum):\n    A = 1\n    B = 2",
+        "class Size(enum.IntEnum):\n    A = 1\n    B = 2",
+        "class Size(enum.StrEnum):\n    A = enum.auto()\n    B = 'b'",
+        "class Size(enum.Flag):\n    A = enum.auto()\n    B = enum.auto()",
+        "class Size(enum.IntFlag):\n    A = 1\n    B = 2",
+        "class Size(float, enum.Enum):\n    A = 1.5\n    B = 2.5",
+        "class Size(enum.Enum):\n    A = [1]\n    B = [2]\n    def _first(self): return self.value[0]",
+        "@dataclass(frozen=True)\nclass Screw:\n    across: float\nclass Size(Screw, enum.Enum):\n    A = 1.5\n    B = 2.5",
+    ],
+    ids=["Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "of floats", "with a method", "of dataclasses"],
+)
+def test_plain_enums_may_be_reused(size: str, library: Any) -> None:
+    module = library(f"{ENUM_SOURCE}{size}\ndef make(size): return size is Size.A or size in Size\n")
+    before = purity.depends_on(module.make, (module.Size.A,), {})
+    if issubclass(module.Size, module.enum.Flag):
+        assert ~module.Size.A is module.Size.B  # which a flag remembers
+    assert purity.depends_on(module.make, (module.Size.A,), {}) == before
+    assert purity.depends_on(module.make, (module.Size.B,), {}) != before
 
 
 def test_a_helper_module_is_followed_by_the_names_used(library: Any) -> None:

@@ -71,6 +71,16 @@ _DATACLASS_METHODS = frozenset(
     }
 )  # fmt: skip
 _NAMED_TUPLE_METHODS = frozenset(vars(collections.namedtuple("_Empty", ()))) - {"_field_defaults"}
+# What the enum module of Python 3.11 to 3.14 keeps in an enum. It refuses these names in a class body.
+_ENUM_BOOKKEEPING = frozenset(
+    {
+        "_all_bits_", "_boundary_", "_flag_mask_", "_hashable_values_", "_inverted_", "_member_map_",
+        "_member_names_", "_member_type_", "_new_member_", "_singles_mask_", "_unhashable_values_",
+        "_unhashable_values_map_", "_use_args_", "_value2member_map_", "_value_repr_",
+    }
+)  # fmt: skip
+# What it keeps in a member. The name and the value are compared by themselves.
+_MEMBER_BOOKKEEPING = frozenset({"__objclass__", "_inverted_", "_name_", "_sort_order_", "_value_"})
 
 _REFUSED_STEPS = frozenset({"DELETE_GLOBAL", "IMPORT_NAME", "LOAD_BUILD_CLASS", "LOAD_NAME", "STORE_GLOBAL"})
 
@@ -140,8 +150,8 @@ def _attributes(instance: Any) -> dict[str, Any]:
     ]
     fields = [field.name for field in dataclasses.fields(instance)] if dataclasses.is_dataclass(instance) else []
     held = {name: getattr(instance, name, _MISSING) for name in (*fields, *slots)} | getattr(instance, "__dict__", {})
-    if isinstance(instance, enum.Enum):  # what enum itself keeps there, like _value_
-        return {name: value for name, value in held.items() if not (name.startswith("_") and name.endswith("_"))}
+    if isinstance(instance, enum.Enum):
+        return {name: value for name, value in held.items() if name not in _MEMBER_BOOKKEEPING}
     return held
 
 
@@ -175,6 +185,7 @@ def _classes_in(value: Any) -> Iterator[type]:
             yield from _classes_in(pair)
     elif isinstance(value, enum.Enum):
         yield kind
+        yield from _classes_in(value.value)
         yield from _classes_in(_attributes(value))
     elif isinstance(value, tuple):
         yield kind
@@ -313,13 +324,13 @@ class _Walk:
         is_enum = issubclass(kind, enum.Enum)
         if is_enum:
             for member in kind.__members__.values():
-                self.found.append(fingerprint(member))
+                self.value(member)
         for name, value in vars(kind).items():
             if name in _CLASS_BOOKKEEPING or isinstance(
                 value, (types.MemberDescriptorType, types.GetSetDescriptorType)
             ):
                 continue
-            if is_enum and (name.startswith("_") or name in kind.__members__):
+            if is_enum and (name in kind.__members__ or _is_from_enum(kind, name)):
                 continue
             if name in _DATACLASS_METHODS and _is_generated(value):
                 continue
@@ -358,6 +369,14 @@ class _Walk:
             except ValueError:
                 raise Unknown("an unset closure variable") from None
             self.value(held)
+
+
+def _is_from_enum(kind: type[enum.Enum], name: str) -> bool:
+    """Whether the enum module put this attribute there: its bookkeeping, or a method of its own classes."""
+    if name in _ENUM_BOOKKEEPING:
+        return True
+    held = getattr(kind, name, None)
+    return any(held is getattr(base, name, _MISSING) for base in kind.__mro__ if base.__module__ == "enum")
 
 
 def _is_generated(method: Any) -> bool:
