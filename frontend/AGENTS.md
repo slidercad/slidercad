@@ -83,16 +83,18 @@ a style plays a role in more than one place it becomes a component, a role class
   its place in the grid, and a header with its slot's tabs and its buttons, by
   which it is dragged and collapsed), `Splitter` (the draggable line between
   panes), `MenuItem` inside a `.menu-list` panel, `Badge`, `NoticeDot`,
-  `RowBadge`, `RowIcon`, `RowActionButton`, `RowNotice` (a message under a list
-  row with its buttons at the right), and the text role classes `.hint`
-  (`.hint--error`, `.hint--warning`), `.path-text`, and `.quiet-action`. Extend
-  a shared component rather than restyling a copy.
+  `RowBadge`, `RowIcon`, `ModelRoleIcon` (whether a row is a model, component or
+  spec), `RowActionButton`, `RowNotice` (a message under a list row with its
+  buttons at the right), and the text role classes `.hint` (`.hint--error`,
+  `.hint--warning`), `.path-text`, and `.quiet-action`. Extend a shared
+  component rather than restyling a copy.
 - **Badges, notice dots and counts:** Use `Badge`, `NoticeDot`, `RowBadge`, and
   `RowIcon`, never a hand-styled `<span>`. `Badge` defaults to the house style
   (daisyUI soft, `badge-xs`, no colour); pass `tone`, `variant` (`solid`,
   `outline`, `ghost`, `dash`), or `size="compact"` only when a badge is meant to
   differ. At the end of a list row, data goes in a `RowBadge` and status goes in
-  a bare `RowIcon`. Sizes and colours live in `src/styles.css`
+  a bare `RowIcon`, except the letter of a git state (`M`, `U`, `D`), which is a
+  `RowBadge` with a `tone`. Sizes and colours live in `src/styles.css`
   (`--notice-dot-*`, `--row-badge-*`, `--row-icon-*`, `--badge-compact-*`). A
   state shown on more than one screen (_Update available_, _Modified_) takes its
   word and colour from `STATUS_BADGES` in `src/lib/statusBadges.ts`.

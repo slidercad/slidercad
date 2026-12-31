@@ -68,7 +68,10 @@ slidercad/
 │   │   ├── app_server.go    #   Headless HTTP/SSE server mode (//go:build server)
 │   │   ├── window_*.go      #   Frameless window chrome & Windows WndProc guard
 │   │   └── icon_*.go        #   Linux .desktop entry & icon provisioning
+│   ├── diagnostics/         # Log and crash files, and what Save Diagnostics… gathers
+│   ├── filelock/            # Locks files between processes
 │   ├── fsutil/              # Shared filesystem helpers (atomic writes, link detection)
+│   ├── git/                 # The user's own git, for the Source Control pane (desktop only)
 │   ├── libraries/           # Installs, tracks & updates model libraries downloaded from GitHub
 │   ├── openmodel/           # Tells slidercad-cli which model is open in the desktop app
 │   ├── presets/             # presets.json storage & sparse diffs
@@ -77,7 +80,9 @@ slidercad/
 │   ├── remote/              # Outbound network access: GitHub API client & archive downloads
 │   ├── server/              # Web-portable Go net/http REST API + SSE (zero Wails imports)
 │   ├── setup/               # Python/uv detection, provisioning, starter downloads
+│   ├── shellpath/           # The PATH the user has in a terminal, to find git and AI agents
 │   ├── skills/              # Bundled modeling-skill install & packaging
+│   ├── testutil/            # Set-up shared by the tests of several packages
 │   ├── updates/             # Checks GitHub for a newer SliderCAD release
 │   ├── watcher/             # Recursive fsnotify hot-reload watcher
 │   └── worker/              # Persistent Python worker supervisor & bearer-token IPC
