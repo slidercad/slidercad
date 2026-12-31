@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { sourceControl } from '../lib/sourceControlState.svelte';
 	import LucideGitBranch from '~icons/lucide/git-branch';
-	import LucideLayers from '~icons/lucide/layers';
-	import AgentPicker from './AgentPicker.svelte';
 	import Badge from './Badge.svelte';
-	import MenuItem from './MenuItem.svelte';
+	import LibraryPicker from './LibraryPicker.svelte';
 
-	/** The library the Source Control pane shows, whose menu picks another when several are in a repository, and its branch. */
+	/** The library the Source Control pane shows, whose menu has all that are in a repository, and its branch. */
 
 	let status = $derived(sourceControl.status);
-	let libraries = $derived(sourceControl.gitLibraries);
+	let libraries = $derived(
+		sourceControl.gitLibraries.map(({ library_id: id, library_name: name }) => ({ id, name })),
+	);
 	let name = $derived(status ? status.library_name || status.library_id : 'Choose a library');
 	let branchTitle = $derived(
 		[status?.branch, status?.upstream && `tracks ${status.upstream}`, status?.remote].filter(Boolean).join('\n'),
@@ -17,22 +17,13 @@
 </script>
 
 <div class="terminal-toolbar items-center">
-	{#if libraries.length > 1}
-		<AgentPicker icon={LucideLayers} label="Library" value={name} title="Library: {name}">
-			{#each libraries as library (library.library_id)}
-				<li>
-					<MenuItem
-						icon={LucideLayers}
-						label={library.library_name || library.library_id}
-						selected={library.library_id === sourceControl.libraryId}
-						onclick={() => (sourceControl.selectedLibraryId = library.library_id)}
-					/>
-				</li>
-			{/each}
-		</AgentPicker>
-	{:else if status}
-		<span class="source-control__library" title={name}>{name}</span>
-	{/if}
+	<LibraryPicker
+		{libraries}
+		selected={sourceControl.libraryId}
+		value={name}
+		title={status ? `Library: ${name}` : undefined}
+		onPick={(id) => (sourceControl.selectedLibraryId = id)}
+	/>
 	{#if status?.branch}
 		<span class="source-control__line" title={branchTitle}>
 			<LucideGitBranch class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

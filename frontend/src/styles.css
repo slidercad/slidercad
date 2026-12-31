@@ -3456,7 +3456,6 @@ dialog.studio-dialog {
 		max-width: var(--terminal-start-max-width);
 	}
 
-	.terminal-start__library,
 	.terminal-start__buttons {
 		display: flex;
 		flex-wrap: wrap;
@@ -3513,15 +3512,6 @@ dialog.studio-dialog {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--source-control-row-gap);
-	}
-
-	.source-control__library {
-		overflow: hidden;
-		padding-inline-start: var(--agent-picker-pad);
-		font-size: var(--agent-picker-font-size);
-		font-weight: var(--agent-picker-font-weight);
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 
 	.source-control__branch {

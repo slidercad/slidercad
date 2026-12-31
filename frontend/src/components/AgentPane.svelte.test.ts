@@ -31,6 +31,7 @@ vi.mock('./AgentTerminal.svelte', async () => {
 	return { default: () => void agentSession.attach(terminal) };
 });
 
+import { agentSession } from '../lib/agentSession.svelte';
 import * as api from '../lib/api';
 import type { Arrangement, PaneId } from '../lib/layout';
 import { studio } from '../lib/studioState.svelte';
@@ -97,13 +98,19 @@ describe('AgentPane', () => {
 
 	afterEach(async () => {
 		receive({}); // The session outlives the pane, as in the app.
+		agentSession.pickedAgentId = agentSession.pickedLibraryId = '';
 		await unmount(pane);
 		document.body.innerHTML = '';
 	});
 
-	it('offers the agents found, and starts the one picked', async () => {
+	it('offers the first agent found, and starts the one picked', async () => {
 		receive({});
-		expect(text()).toContain('Start your AI agent in Mine');
+		expect(button('Start Claude Code')).toBeDefined();
+		expect(document.querySelector('#agent-pane [aria-label="Library: Mine"]')).not.toBeNull();
+		button('Cursor')!.click();
+		await tick();
+		expect(sent).toEqual([]);
+		expect(document.querySelector('#agent-pane [aria-label="Agent: Cursor"]')).not.toBeNull();
 		button('Start Cursor')!.click();
 		await tick();
 		expect(sent).toEqual([
@@ -152,13 +159,26 @@ describe('AgentPane', () => {
 	it('starts the first session in the library picked', async () => {
 		studio.config = { ...studio.config, libraries: [mine, { id: 'work', name: 'Work', path: '/work' }] };
 		receive({});
-		const libraries = document.querySelector<HTMLSelectElement>('.terminal-start select')!;
-		expect(libraries.value).toBe('mine');
-		libraries.value = 'work';
-		libraries.dispatchEvent(new Event('change', { bubbles: true }));
-		button('Start Cursor')!.click();
+		expect(document.querySelector('#agent-pane [aria-label="Library: Mine"]')).not.toBeNull();
+		button('Work')!.click();
 		await tick();
-		expect(sent).toMatchObject([{ type: 'start', agent: 'cursor', library: 'work' }]);
+		expect(sent).toEqual([]);
+		expect(document.querySelector('#agent-pane [aria-label="Library: Work"]')).not.toBeNull();
+		button('Start Claude Code')!.click();
+		await tick();
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude', library: 'work' }]);
+	});
+
+	it('offers the agent used last, and starts another that is picked when the pane is opened again', async () => {
+		receive({ recent: ['cursor'] });
+		expect(button('Start Cursor')).toBeDefined();
+		button('Claude Code')!.click();
+		workspaceLayout.collapse(['agent']);
+		flushSync();
+		workspaceLayout.show('agent');
+		flushSync();
+		await tick();
+		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
 
 	it('says which program an agent is, and which one failed', () => {
@@ -167,7 +187,8 @@ describe('AgentPane', () => {
 		const agents = [{ ...claude, ...program }, cursor];
 		receive({ agents });
 		expect(button('Start Claude Code')!.title).toBe(details);
-		expect(button('Start Cursor')!.hasAttribute('title')).toBe(false);
+		expect(button('Claude Code')!.title).toBe(details);
+		expect(button('Cursor')!.hasAttribute('title')).toBe(false);
 
 		const ran = { ...session, agent_version: program.version, agent_path: program.path };
 		receive({ agents, session: ran });
@@ -187,6 +208,7 @@ describe('AgentPane', () => {
 	it('says how to get an agent when there is none', () => {
 		receive({ agents: [] });
 		expect(text()).toContain('No AI agent found');
+		expect(document.querySelector('#agent-pane .terminal-toolbar')).toBeNull();
 		button('Look for Agents')!.click();
 		expect(sent).toEqual([{ type: 'look' }]);
 	});

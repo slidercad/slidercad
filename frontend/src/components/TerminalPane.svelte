@@ -36,9 +36,7 @@
 		{/if}
 	{/snippet}
 	{#snippet toolbar()}
-		{#if session || terminalSession.starting}
-			<TerminalToolbar />
-		{/if}
+		<TerminalToolbar />
 	{/snippet}
 	{#if terminalSession.error || terminal.error}
 		<div class="nav-pane__notice">

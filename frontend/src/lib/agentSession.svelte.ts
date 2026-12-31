@@ -16,7 +16,8 @@ class AgentSession extends PaneSession<AgentState, AgentCommand> {
 	request = $state.raw<Request | null>(null);
 	/** Set while it is typed into the prompt. */
 	sending = $state(false);
-	/** The library the user picked for the next session, '' for the one it would have anyway. */
+	/** The agent and the library the user picked for the next session, '' for the ones it would have anyway. */
+	pickedAgentId = $state('');
 	pickedLibraryId = $state('');
 
 	looking = $derived(this.state.looking);
@@ -27,7 +28,11 @@ class AgentSession extends PaneSession<AgentState, AgentCommand> {
 	/** Every agent found, those the user has run before the others. */
 	byLastUse = $derived([...new Set([...this.recent, ...this.agents])]);
 	/** The agent that has a request, or would start for one. None before the user picked one. */
-	current = $derived(this.agents.find((agent) => agent.id === this.session?.agent_id) ?? this.recent[0]);
+	current = $derived(
+		this.agents.find((agent) => agent.id === (this.session?.agent_id ?? this.pickedAgentId)) ?? this.recent[0],
+	);
+	/** The agent that the pane offers to start, when there is any. */
+	offered = $derived(this.current ?? this.agents[0]);
 
 	/**
 	 * Where a new session works: where the last one did, or else the library of the open model, unless
