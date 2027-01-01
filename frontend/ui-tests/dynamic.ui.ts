@@ -65,6 +65,8 @@ function addModel(libraryDir: string): void {
 
 test('limits, visibility and spec presets follow the other values', async ({ app }) => {
 	addModel(app.libraryDir);
+	// Tall enough to show every parameter: clicking one that is cut off scrolls the pane, which closes its menu.
+	await app.page.setViewportSize({ width: 1400, height: 1200 });
 	await expect(app.row('Dynamic Demo')).toBeVisible({ timeout: 30_000 });
 	await app.open('Dynamic Demo');
 	const params = app.parameters;
