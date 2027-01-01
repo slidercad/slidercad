@@ -22,6 +22,7 @@ import inspect
 import itertools
 import math
 import operator
+import sys
 import types
 import typing
 from collections.abc import Mapping
@@ -34,7 +35,7 @@ STAND_IN = "__slidercad_component__"
 
 _BUILTINS = frozenset(
     {
-        "abs", "all", "any", "bool", "dict", "divmod", "enumerate", "filter", "float", "frozenset", "getattr",
+        "abs", "all", "any", "bool", "bytes", "dict", "divmod", "enumerate", "filter", "float", "frozenset", "getattr",
         "hasattr", "int", "isinstance", "issubclass", "len", "list", "map", "max", "min", "next", "object", "pow",
         "property", "range", "reversed", "round", "set", "slice", "sorted", "str", "sum", "super", "tuple", "zip",
     }
@@ -56,6 +57,9 @@ _BUILD123D = (
     "build123d.topology",
 )  # fmt: skip
 
+# Where a build123d value keeps the geometry that _geometry() reads, which cannot be compared as it is.
+_KERNEL_ATTRIBUTES = frozenset({"_wrapped", "local_coord_system", "wrapped"})
+
 # The one file that those modules read is a font given by its path, to Text and make_text.
 _FONT_ARGUMENT = "font_path"
 _FONT_FILES = (".otf", ".pfa", ".pfb", ".ttc", ".ttf")
@@ -74,7 +78,8 @@ _DATACLASS_METHODS = frozenset(
         "__repr__", "__setattr__", "__setstate__",
     }
 )  # fmt: skip
-_NAMED_TUPLE_METHODS = frozenset(vars(collections.namedtuple("_Empty", ()))) - {"_field_defaults"}
+# What collections.namedtuple makes for each field.
+_NamedTupleField = type(vars(collections.namedtuple("_One", "field"))["field"])
 # What the enum module of Python 3.11 to 3.14 keeps in an enum. It refuses these names in a class body.
 _ENUM_BOOKKEEPING = frozenset(
     {
@@ -85,6 +90,9 @@ _ENUM_BOOKKEEPING = frozenset(
 )  # fmt: skip
 # What it keeps in a member. The name and the value are compared by themselves.
 _MEMBER_BOOKKEEPING = frozenset({"__objclass__", "_inverted_", "_name_", "_sort_order_", "_value_"})
+
+# The attribute of a dataclass field that holds anything at all, and that a class is not judged by.
+_FIELD_METADATA = "metadata"
 
 _REFUSED_STEPS = frozenset({"DELETE_GLOBAL", "IMPORT_NAME", "LOAD_BUILD_CLASS", "LOAD_NAME", "STORE_GLOBAL"})
 
@@ -107,6 +115,10 @@ def depends_on(function: Any, args: tuple[Any, ...], kwargs: Mapping[str, Any]) 
     for argument in (*args, *kwargs.values()):
         walk.value(argument)
     return len(args), tuple(kwargs), tuple(walk.found)
+
+
+# What stands for the default of a dataclass field that has a default_factory, which is judged by itself.
+_MADE_BY_FACTORY = dataclasses._HAS_DEFAULT_FACTORY  # type: ignore[attr-defined]
 
 
 # What fingerprint() came across: each value by its id, with its number, which is None until all of it was read.
@@ -163,9 +175,23 @@ def _contents(value: Any, seen: _Seen, depth: int) -> tuple[Any, ...]:
         return kind, each(tuple.__iter__(value)), tuple(held), each(held.values())
     if dataclasses.is_dataclass(kind) and not issubclass(kind, _HOLDING_MORE):
         return kind, tuple(held), each(held.values())
-    if kind.__module__ == "build123d.geometry":
-        return kind, _geometry(value)
+    if kind.__module__ == "build123d.geometry" and _is_build123d(kind):
+        others = {name: other for name, other in held.items() if name not in _KERNEL_ATTRIBUTES}
+        return kind, _geometry(value), tuple(others), each(others.values())
     raise Unknown(f"a {kind.__name__}")
+
+
+def _is_build123d(thing: Any) -> bool:
+    """Whether a function or class is the one that build123d defines, and not one that took over its name.
+
+    functools.wraps gives a function the `__module__` of what it wraps, whatever else it does.
+    """
+    module = sys.modules.get(thing.__module__ or "")
+    if module is None or not module.__name__.startswith(_BUILD123D):
+        return False
+    if isinstance(thing, types.FunctionType):
+        return thing.__globals__ is vars(module)
+    return vars(module).get(thing.__qualname__) is thing
 
 
 _MISSING = object()
@@ -194,7 +220,7 @@ def _stored(instance: Any) -> dict[str, Any]:
 
 
 def _geometry(value: Any) -> tuple[Any, ...]:
-    """The numbers in a build123d Vector, Location, Plane, Axis or Color."""
+    """The numbers in a build123d Vector, Location, Plane, Axis, Color or Matrix."""
     import build123d as b3d
 
     def numbers(vector: Any) -> tuple[str, ...]:
@@ -209,6 +235,8 @@ def _geometry(value: Any) -> tuple[Any, ...]:
         return numbers(value.position), numbers(value.direction)
     if isinstance(value, (b3d.Vector, b3d.Color)):
         return numbers(value)
+    if isinstance(value, b3d.Matrix):
+        return tuple(float(value.wrapped.Value(row, column)).hex() for row in range(1, 4) for column in range(1, 5))
     raise Unknown(f"a {type(value).__name__}")
 
 
@@ -227,11 +255,18 @@ def _names_font_file(constant: Any) -> bool:
     return isinstance(constant, str) and (constant == _FONT_ARGUMENT or constant.lower().endswith(_FONT_FILES))
 
 
+def _refused_name(code: types.CodeType) -> str:
+    """What the names and constants of a piece of code say that it uses, if that cannot be judged."""
+    if _FONT_ARGUMENT in code.co_names or _names_font_file(code.co_consts):
+        return "a font file"
+    return "the metadata of a field" if _FIELD_METADATA in (*code.co_names, *code.co_consts) else ""
+
+
 @functools.lru_cache(maxsize=2048)
 def _names_in(code: types.CodeType) -> _Names:
     paths: set[tuple[str, ...]] = set()
     path: tuple[str, ...] = ()
-    refused = "a font file" if _FONT_ARGUMENT in code.co_names or _names_font_file(code.co_consts) else ""
+    refused = _refused_name(code)
     freevars = frozenset(code.co_freevars)
     for step in dis.get_instructions(code):
         name = step.argval
@@ -301,14 +336,11 @@ class _Walk:
         self.found.append(function)
         if not self._is_new(function) or function in _FUNCTIONS:
             return
-        if (function.__module__ or "").startswith(_BUILD123D):
+        if _is_build123d(function):
             return
         if vars(function):
             raise Unknown("a decorated function, or one that keeps something in its attributes")
-        defaults, named_defaults = function.__defaults__ or (), function.__kwdefaults__ or {}
-        self.found.append((len(defaults), tuple(named_defaults)))
-        for held in (*defaults, *named_defaults.values()):
-            self.value(held)
+        self._defaults(function)
         for cell in function.__closure__ or ():
             try:
                 held = cell.cell_contents
@@ -316,6 +348,13 @@ class _Walk:
                 raise Unknown("an unset closure variable") from None
             self.value(held)
         self._code(function.__code__, function.__globals__)
+
+    def _defaults(self, function: types.FunctionType) -> None:
+        defaults, named_defaults = function.__defaults__ or (), function.__kwdefaults__ or {}
+        self.found.append((len(defaults), tuple(named_defaults)))
+        for held in (*defaults, *named_defaults.values()):
+            if held is not _MADE_BY_FACTORY:
+                self.value(held)
 
     def _code(self, code: types.CodeType, namespace: Mapping[str, Any]) -> None:
         names = _names_in(code)
@@ -347,7 +386,7 @@ class _Walk:
     def kind(self, kind: type) -> None:
         """Take in a class: the code it has, and the values that its instances share."""
         self.found.append(kind)
-        if not self._is_new(kind) or kind in _FUNCTIONS or (kind.__module__ or "").startswith(_BUILD123D):
+        if not self._is_new(kind) or kind in _FUNCTIONS or _is_build123d(kind):
             return
         if kind.__module__ in ("builtins", "enum", "typing"):
             if kind in (enum.Enum, enum.IntEnum, enum.StrEnum, enum.Flag, enum.IntFlag, typing.Generic):
@@ -369,6 +408,8 @@ class _Walk:
             if is_enum and (name in kind.__members__ or _is_from_enum(kind, name)):
                 continue
             if name in _DATACLASS_METHODS and _is_generated(value):
+                if name == "__init__":
+                    self._defaults(value)
                 continue
             if name == "__post_init__" and hasattr(value, "_after_binding"):
                 if value._after_binding is not None:
@@ -376,7 +417,7 @@ class _Walk:
                 continue
             if name == "__setattr__" and getattr(value, "__module__", None) == "slidercad.bindings":
                 continue
-            if hasattr(kind, "_fields") and (name in _NAMED_TUPLE_METHODS or name in kind._fields):
+            if hasattr(kind, "_fields") and _is_from_named_tuple(value):
                 continue
             self.found.append(name)
             self._class_attribute(value)
@@ -415,6 +456,17 @@ def _is_from_enum(kind: type[enum.Enum], name: str) -> bool:
         return True
     held = getattr(kind, name, None)
     return any(held is getattr(base, name, _MISSING) for base in kind.__mro__ if base.__module__ == "enum")
+
+
+def _is_from_named_tuple(value: Any) -> bool:
+    """Whether collections.namedtuple made this attribute: one for a field, or a method of its own."""
+    if isinstance(value, _NamedTupleField):
+        return True
+    function = value.__func__ if isinstance(value, (classmethod, staticmethod)) else value
+    if not isinstance(function, types.FunctionType):
+        return False
+    defined_in = function.__globals__.get("__name__") or ""
+    return function.__globals__ is vars(collections) or defined_in.startswith("namedtuple_")
 
 
 def _is_generated(method: Any) -> bool:

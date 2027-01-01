@@ -43,6 +43,7 @@ SAFE = {
     "    all: list = field(default_factory=list)\n    @property\n    def half(self): return self.w / 2\n"
     "def make(): return Size().half",
     "a call of itself": "def make(n): return 1 if n < 1 else make(n - 1)",
+    "bytes": "MARK = b'x'\ndef make(a): return bytes(MARK)",
     "a list in a closure": "def outer():\n    seen = [1, 2]\n    return lambda: len(seen)\nmake = outer()",
 }
 
@@ -369,6 +370,79 @@ def test_text_may_be_reused_but_not_with_a_font_from_a_file(library: Any) -> Non
     for function, args in refused:
         with pytest.raises(purity.Unknown, match="a font file"):
             purity.depends_on(function, args, {})
+
+
+_PAIR = "from typing import NamedTuple\nclass Pair(NamedTuple):\n    w: float = 1\nclass Own(Pair):\n"
+_READS_SIZES = {
+    "a field that a subclass of a named tuple makes up": _PAIR
+    + "    @property\n    def w(self): return SIZES['w']\ndef make(): return Own().w",
+    "a method that it replaces": _PAIR
+    + "    def _asdict(self): return dict(SIZES)\ndef make(): return Own()._asdict()['w']",
+    "how it is made": _PAIR
+    + "    def __new__(cls): return tuple.__new__(cls, (SIZES['w'],))\ndef make(): return Own()[0]",
+    "a class that says it is another module's": "class Own:\n    __module__ = 'build123d.objects_part'\n"
+    "    def size(self): return SIZES['w']\ndef make(): return Own().size()",
+    "a function that says it is another module's": "def size(): return SIZES['w']\n"
+    "size.__module__ = 'build123d.operations_generic'\ndef make(): return size()",
+    "the metadata of a field": "from dataclasses import dataclass, field, fields\n@dataclass\nclass Size:\n"
+    "    w: float = field(default=1, metadata=SIZES)\ndef make(): return fields(Size)[0].metadata['w']",
+}
+
+
+@pytest.mark.parametrize("source", _READS_SIZES.values(), ids=_READS_SIZES.keys())
+def test_code_that_may_be_overlooked_is_noticed_or_refused(source: str, library: Any) -> None:
+    module = library(f"SIZES = {{'w': 1}}\n{source}")
+    assert module.make() == 1
+
+    def key() -> Any:
+        try:
+            return purity.depends_on(module.make, (), {})
+        except purity.Unknown:
+            return object()  # like no other
+
+    before = key()
+    module.SIZES["w"] = 2
+    assert module.make() == 2
+    assert key() != before
+
+
+def test_a_changed_default_of_a_dataclass_is_noticed(library: Any) -> None:
+    module = library(
+        "from dataclasses import dataclass, field\n@dataclass(slots=True)\nclass Size:\n    w: float = 1\n"
+        "    all: list = field(default_factory=list)\ndef make(): return Size().w"
+    )
+    before = purity.depends_on(module.make, (), {})
+    module.Size.__init__.__defaults__ = (2, *module.Size.__init__.__defaults__[1:])
+    assert module.make() == 2
+    assert purity.depends_on(module.make, (), {}) != before
+
+
+@pytest.mark.cad
+def test_a_wrapper_of_a_build123d_function_is_not_taken_for_it(library: Any) -> None:
+    pytest.importorskip("build123d")
+    module = library(
+        "import functools\nfrom build123d import fillet\nSIZES = {'w': 1}\n"
+        "@functools.wraps(fillet)\ndef softened(*edges): return fillet(*edges, SIZES['w'])\n"
+        "def plain(edges): return fillet(edges, 1)\ndef wrapped(edges): return softened(edges)\n"
+    )
+    purity.depends_on(module.plain, (1,), {})
+    with pytest.raises(purity.Unknown, match="decorated"):
+        purity.depends_on(module.wrapped, (1,), {})
+
+
+@pytest.mark.cad
+def test_what_a_build123d_value_has_besides_its_geometry_changes_the_key() -> None:
+    b3d = pytest.importorskip("build123d")
+    for make, name in (
+        (lambda: b3d.Vector(1, 2, 3), "vector_index"),
+        (lambda: b3d.Location((1, 2, 3)), "location_index"),
+        (lambda: b3d.Plane((1, 2, 3)), "label"),
+        (lambda: b3d.Axis((0, 0, 1), (1, 0, 0)), "label"),
+        (lambda: b3d.Color(1, 0, 0), "label"),
+    ):
+        plain, same, other = make(), make(), make()
+        setattr(other, name, 7)
+        assert purity.fingerprint(plain) == purity.fingerprint(same) != purity.fingerprint(other)
 
 
 def test_looking_at_a_value_runs_none_of_its_code(library: Any) -> None:
