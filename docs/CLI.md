@@ -10,8 +10,8 @@ build pipeline headlessly without launching the desktop app or a display server.
 SliderCAD installs a `slidercad-cli` command, so no Python setup is needed:
 
 ```bash
-slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
-slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
+slidercad-cli check <id or path>... [--json] [--preset KEY] [--with PATH=VALUE]... [--no-build] [--print] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
+slidercad-cli check --current [--json] [--with PATH=VALUE]... [--no-build] [--print] [--sliders [--only PATH]... [--timeout SECONDS]] [--preview [FILE.png]] [--strict] [--quiet] [--library DIR]...
 slidercad-cli list [libraries|models|components|specs|helpers|scripts] [--in DIR] [--json | --markdown] [--library DIR]...
 slidercad-cli show <id or file> [--preset KEY] [--with PATH=VALUE]... [--json] [--library DIR]...
 slidercad-cli show --current [--with PATH=VALUE]... [--json] [--library DIR]...
@@ -144,6 +144,9 @@ built, so one that fails does not hide the next:
       with `arrange=False`.
     - `no-bed-contact`: a part of a model that touches the bed with no flat
       area, only at a point or along an edge, as a ball does.
+
+    [`--print`](#--print) adds warnings about thin walls and overhangs.
+
 5. **Preview** (skipped with `--no-build`): when `reference` is defined, checks
    for every preset that built that its reference geometry builds cleanly and
    has a non-zero bounding box.
@@ -255,6 +258,39 @@ left out.
 Presets that fail with the same message at the same place share one line,
 `[base, wide, tall] ...`.
 
+#### `--print`
+
+Also looks for what will not print well in everything that step 4 builds. These
+are warnings, and never fail a check, not even with `--strict`, as a thin fin or
+a steep slope may well be meant:
+
+| Code          | What was found                                                                        | What to do                                                                                |
+| :------------ | :------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------- |
+| `thin-wall`   | An upright wall less than 0.9 mm thick                                                | Make it thicker                                                                           |
+| `overhang`    | A face more than 45° from upright, or flat, held at one side or not held at all       | Put a 45° chamfer or a gusset under it, turn the part, or print it with supports          |
+| `long-bridge` | A flat face, or the roof of a sideways hole, held on both sides more than 10 mm apart | Bring what holds it closer, give a hole a teardrop shape, or print the part with supports |
+
+```text
+  warn  [base / print_flat] 'Hook' has an overhang reaching 12.0 mm, 90° from upright, at X -15.00 to -3.00, Y -10.00 to 10.00, Z 25.00 to 25.00, and 1 more: past 45° a face needs something under it
+```
+
+There is one line for each kind in a part, with the worst and how many more
+there are; [`measure`](#measure-id-or-file) lists them all. An `ok` line
+(`print`) says when nothing of the kind was found. Not judged are:
+
+- A component, a plain script, and the assembled parts of a model with export
+  layouts, as only what is laid out for the print bed shows which way up it
+  prints. They get no line.
+- A part that is not on the bed.
+- Walls of a part with too much fine detail, such as a wavy vase, as they would
+  take too long. An `ok` line names the part.
+- The values that `--sliders` tries.
+
+What is in doubt is left out, so no warning does not prove that a part prints:
+small ledges, engraved or raised text, sharp edges, and walls that are thin only
+at one spot, as between two round holes, are not reported. Floors and roofs are
+not walls. `--print` cannot go with `--no-build` (exit `2`).
+
 #### `--sliders`
 
 The steps above build only presets, so a slider that breaks the part at one end
@@ -332,8 +368,8 @@ which controls no preset shows. `--json` keeps an item for each try.
 #### Exit Codes
 
 - `0`: all checks passed (`errors == 0`; warnings allowed unless `--strict`).
-- `1`: one or more check errors (or, with `--strict`, warnings that are not
-  about user presets).
+- `1`: one or more check errors (or, with `--strict`, warnings that are neither
+  about user presets nor from `--print`).
 - `2`: invalid arguments, a target that is neither a path nor an ID, a missing
   `--library` folder, no models found, missing `build123d` when building, or
   missing `numpy` with `--preview`.
@@ -715,12 +751,12 @@ Two kinds of line help to place the part:
 - **`--json`**: print one JSON object in place of the text.
 
 Prints to `stdout` the PNG path, view layout, scale (`px/mm`), what `--focus`
-frames and each section plane, then what `check` says of the geometry: its size,
-volume, parts, build time and bounds, and a `warning:` line for each thing that
-looks wrong, such as solids that do not join. Geometry that is not valid is
-drawn too, with that as a warning. Last come the size and place of the reference
-geometry, if any is drawn, whether the preset is the user's or has their
-changes, and the export layout, if one is drawn.
+frames and each section plane, then what `check`, without `--print`, says of the
+geometry: its size, volume, parts, build time and bounds, and a `warning:` line
+for each thing that looks wrong, such as solids that do not join. Geometry that
+is not valid is drawn too, with that as a warning. Last come the size and place
+of the reference geometry, if any is drawn, whether the preset is the user's or
+has their changes, and the export layout, if one is drawn.
 
 ```text
 /tmp/slidercad-preview/tslot_hook.png
@@ -800,7 +836,8 @@ followed on `stderr` by where it was raised, as in `check`.
 
 Measures what a model builds from its exact geometry, not from a mesh or a
 picture: how far apart its parts are, where they overlap, how much of them lies
-on the print bed, and how wide its holes are.
+on the print bed, and how wide its holes are. It also lists what will not print
+well, which is found on a fine mesh and is within about 0.02 mm.
 
 - **`--preset KEY`**: measure the named preset instead of Base.
 - **`--with PATH=VALUE`** (repeatable): change a value on top of `--preset`,
@@ -837,6 +874,11 @@ CLEARANCES
 
 CYLINDRICAL FACES
   Base: concave, diameter 4.000 mm, depth 10.000 mm, 360.0°, axis (0.000, 0.000, 1.000), center (10.000, 10.000, 5.000)
+
+PRINTING
+  Arm: wall 0.60 mm thick at X 44.00 to 44.60, Y 0.00 to 20.00, Z 2.00 to 10.00
+
+warning: 'Arm' has a wall 0.60 mm thick at X 44.00 to 44.60, Y 0.00 to 20.00, Z 2.00 to 10.00: a wall under 0.9 mm prints badly
 ```
 
 - **Parts**: the size and place, number of solids, volume, surface area and
@@ -854,8 +896,12 @@ CYLINDRICAL FACES
   pin or a rounded edge. The degrees tell them apart: a full hole is 360°, and a
   rounded square corner 90°. A hole that other geometry cuts through can be
   several faces. The depth is along the axis, and the center is halfway.
-- A `warning:` line follows for each thing that `check` would warn about in the
-  geometry, and when the reference geometry fails to build. The parts are
+- **Printing**: every thin wall, overhang and long bridge, with its size and
+  place, as [`check --print`](#--print) finds them, or why the model was not
+  judged. To judge a model with export layouts, name an arranged one with
+  `--layout`.
+- A `warning:` line follows for each thing that `check --print` would warn about
+  in the geometry, and when the reference geometry fails to build. The parts are
   measured all the same.
 
 #### `measure --json` Schema
@@ -933,7 +979,28 @@ In mm, mm² and mm³:
 			"center": [10.0, 10.0, 5.0]
 		}
 	],
-	"warnings": []
+	"printing": {
+		"judged": true,
+		"limits": { "min_wall": 0.9, "max_overhang": 45.0, "max_bridge": 10.0 },
+		"findings": [
+			{
+				"code": "thin-wall",
+				"part": "Arm",
+				"size": 0.6,
+				"bounds": {
+					"size": [0.6, 20.0, 8.0],
+					"min": [44.0, 0.0, 2.0],
+					"max": [44.6, 20.0, 10.0]
+				}
+			}
+		]
+	},
+	"warnings": [
+		{
+			"code": "thin-wall",
+			"message": "'Arm' has a wall 0.60 mm thick at X 44.00 to 44.60, Y 0.00 to 20.00, Z 2.00 to 10.00: a wall under 0.9 mm prints badly"
+		}
+	]
 }
 ```
 
@@ -948,6 +1015,14 @@ In mm, mm² and mm³:
   `overlap_bounds` is there only for `overlapping`.
 - `holes` is there only with `--holes`. An `axis` is a unit vector whose first
   component that is not zero is positive.
+- `printing.judged` is `true` with no `findings` when nothing was found, and
+  `false` when the model was not judged, with why in `reason`. Parts whose walls
+  alone were not judged are named in `walls_not_judged`, which is otherwise left
+  out. `limits` are in mm, and `max_overhang` in degrees from upright.
+- A finding's `code` is `thin-wall`, `overhang` or `long-bridge`. Its `size` is
+  the thickness of the wall, how far the overhang reaches from what holds it
+  (`null` when nothing does), or the length of the bridge. An `overhang` also
+  has an `angle`, in degrees from upright: 90 is flat.
 - `warnings` are each a `code` and a `message`. `reference_error` is there only
   when the reference geometry failed to build, and says why and where.
 
