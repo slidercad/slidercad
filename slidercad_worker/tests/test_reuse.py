@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -161,6 +162,27 @@ def test_an_edit_rebuilds_and_meshes_only_what_it_changes(library: Path) -> None
     assert moved["reuse"]["meshes_built"] == 0
     [before], [after] = ([p for p in r["shapes"]["parts"] if p["name"] == "Rail"] for r in (longer, moved))
     assert after["mesh"] == before["mesh"] and after["loc"] != before["loc"]
+
+
+def test_parts_are_sent_with_where_they_go(library: Path) -> None:
+    np = pytest.importorskip("numpy")
+    _write(
+        library / "tilted.py",
+        "from build123d import Box, Pos, Rot\n"
+        "def create(w: float = 10.0): return {'Tilted': Pos(10, 20, 30) * Rot(20, 35, 50) * Box(w, 6, 2)}\n",
+    )
+    state = _state(library)
+    [part] = state.render("lib/tilted", {})["shapes"]["parts"]
+    made = np.frombuffer(base64.b64decode(part["shape"]["vertices"]["buffer"]), "<f4").reshape(-1, 3)
+    # As three.js takes it: the axis, and then the scalar.
+    move, (*axis, scalar) = part["loc"]
+    placed = made + 2 * np.cross(axis, np.cross(axis, made) + scalar * made) + move
+    corners = [tuple(corner) for corner in state.last_build["result"]["Tilted"].vertices()]
+    assert len(corners) == 8
+    for corner in corners:
+        assert np.linalg.norm(placed - corner, axis=1).min() < 1e-4
+    for point in placed:
+        assert np.linalg.norm(np.array(corners) - point, axis=1).min() < 1e-4
 
 
 def test_without_reuse_nothing_is_kept(library: Path) -> None:
@@ -587,8 +609,25 @@ def test_build_output_does_not_accumulate_across_reference_failures_or_layouts(l
     assert flat["output"] == "parts\nflat\n"
 
 
+def test_render_cache_counts_what_each_payload_has_of_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    buffer = {"v": {"buffer": "x" * 60}}
+    many = {"shapes": {"parts": [{"mesh": "same", "shape": buffer}] * 1000}, "output": "o" * 5000}
+    cache = state_mod.RenderCache()
+    cache.put(("m", "p" * 3000, True, ""), many)
+    size = cache.bytes
+    assert size > 1000 * 256 + 5000 + 3000
+
+    monkeypatch.setattr(state_mod, "MAX_RENDER_CACHE_BYTES", 2 * size)
+    for step in range(4):
+        cache.put(("m", f"{step}" * 3000, True, ""), many)
+    assert (len(cache), cache.bytes <= 2 * size) == (2, True)
+    cache.drop_model("m")
+    assert (len(cache), cache.bytes) == (0, 0)
+
+
 def test_render_cache_accounts_for_distinct_buffers_even_with_same_mesh_hash(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(state_mod, "MAX_RENDER_CACHE_BYTES", 100)
+    monkeypatch.setattr(state_mod, "_own_bytes", lambda key, payload: 0)
     cache = state_mod.RenderCache()
     shared = "x" * 60
     p1 = {"shapes": {"parts": [{"mesh": "same", "shape": {"v": {"buffer": shared}}}]}}

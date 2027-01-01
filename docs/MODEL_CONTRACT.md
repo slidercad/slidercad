@@ -1020,11 +1020,11 @@ and the component's `create` can be imported under any alias, through a package
   compared by what they hold, so a new params object with the same fields is the
   same.
 - **When it runs**: every time SliderCAD is not sure. That is so when the
-  component, or code it calls, reads a file, the clock, a random number or an
-  unrecognised object, imports inside a function, uses a decorator, partial or
-  bound method, mutates what it was given or reads, prints, or takes geometry as
-  an argument, and when it is called inside a builder (`with BuildPart()`) or
-  `Locations`.
+  component, or code it calls, reads a file (a font given by `font_path` is
+  one), the clock, a random number or an unrecognised object, imports inside a
+  function, uses a decorator, partial or bound method, mutates what it was given
+  or reads, prints, or takes geometry as an argument, and when it is called
+  inside a builder (`with BuildPart()`) or `Locations`.
 - **Operation history**: a copy lacks build123d's record of how the original was
   made, which `Select.LAST` and `Select.NEW` use. On a cache miss, the original
   shape is returned untouched (only a copy is stored in the cache). Whenever a

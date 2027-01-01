@@ -333,6 +333,42 @@ def test_one_object_given_twice_is_not_two_equal_ones(library: Any) -> None:
     assert twice == purity.depends_on(module.same, (equal, equal), {})
     table, copied = (purity.depends_on(module.is_table, (sizes,), {}) for sizes in (module.SIZES, [1, 2]))
     assert table != copied
+    one, equal = float("3.5"), float("3.5")
+    twice, apart = (purity.depends_on(module.same, (one, other), {}) for other in (one, equal))
+    assert twice != apart
+
+
+def test_an_attribute_or_default_under_another_name_changes_the_key(library: Any) -> None:
+    module = library(
+        "class Settings:\n    width = 5\n"
+        "def read(): return getattr(Settings, 'width', 10)\n"
+        "def take(*, a=1, b=2): return a\n"
+    )
+    before = [purity.depends_on(function, (), {}) for function in (module.read, module.take)]
+    del module.Settings.width
+    module.Settings.height = 5
+    module.take.__kwdefaults__ = {"b": 1, "a": 2}
+    after = [purity.depends_on(function, (), {}) for function in (module.read, module.take)]
+    assert all(one != other for one, other in zip(before, after, strict=True))
+
+
+@pytest.mark.cad
+def test_text_may_be_reused_but_not_with_a_font_from_a_file(library: Any) -> None:
+    pytest.importorskip("build123d")
+    module = library(
+        "from build123d import Compound, Text\nFONT = 'fonts/Own.TTF'\n"
+        "def named(text, font='Arial'): return Text(text, 5, font)\n"
+        "def by_keyword(path): return Compound.make_text('a', 5, font_path=path)\n"
+        "def by_position(): return Text('a', 5, 'Own', 'fonts/own.otf')\n"
+        "def from_global(): return Text('a', 5, 'Own', FONT)\n"
+        "def from_options(options): return Text('a', 5, **options)\n"
+    )
+    purity.depends_on(module.named, ("a",), {})
+    refused = [(module.by_keyword, (None,)), (module.by_position, ()), (module.from_global, ())]
+    refused += [(module.from_options, ({"font_path": "own"},)), (module.named, ("a", "own.ttf"))]
+    for function, args in refused:
+        with pytest.raises(purity.Unknown, match="a font file"):
+            purity.depends_on(function, args, {})
 
 
 def test_looking_at_a_value_runs_none_of_its_code(library: Any) -> None:

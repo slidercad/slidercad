@@ -56,6 +56,10 @@ _BUILD123D = (
     "build123d.topology",
 )  # fmt: skip
 
+# The one file that those modules read is a font given by its path, to Text and make_text.
+_FONT_ARGUMENT = "font_path"
+_FONT_FILES = (".otf", ".pfa", ".pfb", ".ttc", ".ttf")
+
 _CLASS_BOOKKEEPING = frozenset(
     {
         "__abstractmethods__", "__annotate__", "__annotate_func__", "__annotations__", "__annotations_cache__",
@@ -113,17 +117,16 @@ _Seen = dict[int, tuple[int | None, Any]]
 def fingerprint(value: Any, seen: _Seen | None = None, depth: int = 0) -> Any:
     """`value` as nested tuples that are equal only for equal values of the same types.
 
-    What is in `seen` already is given by its number, as code may ask whether two values are one object.
+    What is in `seen` already is given by its number, as code may ask whether two values are one object,
+    numbers and text included.
     Runs no code of the value's class. Raises Unknown for anything but plain data, dataclasses of it and
     build123d's own small value types.
     """
     if depth > _MAX_DEPTH:
         raise Unknown("nested too deeply")
     kind = type(value)
-    if value is None or value is _MISSING or kind in (bool, int, str, bytes):
+    if value is None or value is _MISSING or kind is bool:
         return kind, value
-    if kind is float:
-        return kind, value.hex()  # tells -0.0 from 0.0, and a NaN is equal to itself
     seen = {} if seen is None else seen
     if id(value) in seen:
         number, _ = seen[id(value)]
@@ -142,6 +145,12 @@ def _contents(value: Any, seen: _Seen, depth: int) -> tuple[Any, ...]:
         return tuple([fingerprint(item, seen, depth + 1) for item in items])
 
     kind = type(value)
+    if kind is float:
+        return kind, value.hex()  # tells -0.0 from 0.0, and a NaN is equal to itself
+    if kind in (int, str, bytes):
+        if _names_font_file(value):
+            raise Unknown("a font file")
+        return kind, value
     if kind in (tuple, list, set, frozenset):  # a set in its order, which a function may follow
         return kind, each(value)
     if kind is dict:
@@ -211,11 +220,18 @@ class _Names:
     refused: str = ""
 
 
+def _names_font_file(constant: Any) -> bool:
+    """Whether a value, or one of the constants in a tuple, is the path of a font or names the argument for one."""
+    if isinstance(constant, tuple):
+        return any(map(_names_font_file, constant))
+    return isinstance(constant, str) and (constant == _FONT_ARGUMENT or constant.lower().endswith(_FONT_FILES))
+
+
 @functools.lru_cache(maxsize=2048)
 def _names_in(code: types.CodeType) -> _Names:
     paths: set[tuple[str, ...]] = set()
     path: tuple[str, ...] = ()
-    refused = ""
+    refused = "a font file" if _FONT_ARGUMENT in code.co_names or _names_font_file(code.co_consts) else ""
     freevars = frozenset(code.co_freevars)
     for step in dis.get_instructions(code):
         name = step.argval
@@ -289,7 +305,9 @@ class _Walk:
             return
         if vars(function):
             raise Unknown("a decorated function, or one that keeps something in its attributes")
-        for held in (*(function.__defaults__ or ()), *(function.__kwdefaults__ or {}).values()):
+        defaults, named_defaults = function.__defaults__ or (), function.__kwdefaults__ or {}
+        self.found.append((len(defaults), tuple(named_defaults)))
+        for held in (*defaults, *named_defaults.values()):
             self.value(held)
         for cell in function.__closure__ or ():
             try:
@@ -311,6 +329,7 @@ class _Walk:
 
     def _path(self, path: tuple[str, ...], namespace: Mapping[str, Any]) -> None:
         """What `math.sin` or `sizes.WALL` is: the attributes of modules are followed, any other are not."""
+        self.found.append(path)
         name, *attributes = path
         if name not in namespace:
             if name not in _BUILTINS and getattr(builtins, name, None) not in _FUNCTIONS:
@@ -359,10 +378,12 @@ class _Walk:
                 continue
             if hasattr(kind, "_fields") and (name in _NAMED_TUPLE_METHODS or name in kind._fields):
                 continue
+            self.found.append(name)
             self._class_attribute(value)
         if dataclasses.is_dataclass(kind):
             for field in dataclasses.fields(kind):
                 if field.default_factory is not dataclasses.MISSING:
+                    self.found.append(field.name)
                     self._factory(field.default_factory)
 
     def _class_attribute(self, value: Any) -> None:

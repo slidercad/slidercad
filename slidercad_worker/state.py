@@ -74,6 +74,17 @@ def _held_text(payload: dict[str, Any]) -> dict[int, int]:
     }
 
 
+# Roughly what a payload takes besides its meshes: by itself, and for each of its parts.
+_PAYLOAD_BYTES = 4096
+_PART_BYTES = 1024
+
+
+def _own_bytes(key: RenderKey, payload: dict[str, Any]) -> int:
+    """Roughly how much a kept payload takes that no other shares."""
+    parts = payload["shapes"].get("parts") or ()
+    return _PAYLOAD_BYTES + _PART_BYTES * len(parts) + len(key[1]) + len(payload.get("output", ""))
+
+
 def _without_known_meshes(payload: dict[str, Any], known: Collection[str]) -> dict[str, Any]:
     """A payload that leaves out the meshes the page already has."""
     shapes = payload["shapes"]
@@ -87,13 +98,14 @@ def _without_known_meshes(payload: dict[str, Any], known: Collection[str]) -> di
 class RenderCache:
     """Recent render payloads by (model id, params JSON, with reference, layout), least recently used out first.
 
-    Bounded both by entry count and by the size of their meshes, since one detailed model can
-    outweigh dozens of simple ones. Payloads often share buffers, which count once. The same mesh made
-    twice does not share any, so it is the buffers that are counted and not the meshes.
+    Bounded both by entry count and by size, since one detailed model can outweigh dozens of simple
+    ones. Payloads often share the buffers of their meshes, which count once. The same mesh made twice
+    does not share any, so it is the buffers that are counted and not the meshes.
     """
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[RenderKey, tuple[dict[int, int], dict[str, Any]]] = OrderedDict()
+        # With each payload, its buffers and what it takes besides them.
+        self._entries: OrderedDict[RenderKey, tuple[dict[int, int], int, dict[str, Any]]] = OrderedDict()
         # By identity, which is safe as every buffer counted here is held by an entry.
         self._users: Counter[int] = Counter()
         self.bytes = 0
@@ -109,17 +121,19 @@ class RenderCache:
         if entry is None:
             return None
         self._entries.move_to_end(key)
-        return entry[1]
+        return entry[2]
 
     def put(self, key: RenderKey, payload: dict[str, Any]) -> None:
         """Store a payload, evicting the least recently used until both limits hold. A payload
         larger than the whole byte budget is not cached at all.
         """
         sizes = _held_text(payload)
-        if sum(sizes.values()) > MAX_RENDER_CACHE_BYTES:
+        own = _own_bytes(key, payload)
+        if own + sum(sizes.values()) > MAX_RENDER_CACHE_BYTES:
             return
         self._drop(key)
-        self._entries[key] = (sizes, payload)
+        self._entries[key] = (sizes, own, payload)
+        self.bytes += own
         for text, size in sizes.items():
             if not self._users[text]:
                 self.bytes += size
@@ -128,7 +142,8 @@ class RenderCache:
             self._drop(next(iter(self._entries)))
 
     def _drop(self, key: RenderKey) -> None:
-        sizes, _ = self._entries.pop(key, ({}, None))
+        sizes, own, _ = self._entries.pop(key, ({}, 0, None))
+        self.bytes -= own
         for text, size in sizes.items():
             self._users[text] -= 1
             if not self._users[text]:
