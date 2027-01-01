@@ -3099,6 +3099,16 @@ describe('StudioState builds that show their parts first', () => {
 			stop();
 		});
 
+		it('has the output of a cancelled build that nobody followed, also when no worker starts after it', async () => {
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			mockApi.cancelRender.mockRejectedValueOnce(
+				new ApiRequestError('no worker', 502, 'worker_cancel_failed', '', '', undefined, 'lug of 30'),
+			);
+			await state.cancelActiveBuild();
+			expect(state.status).toMatchObject({ kind: 'cancelled', output: 'lug of 30' });
+		});
+
 		it('leaves the output of a build out when a later edit is cancelled before its own began', async () => {
 			mockApi.renderModel.mockImplementation(never);
 			state.updateParam('width', 30, 'immediate');

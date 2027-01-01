@@ -48,18 +48,22 @@ class StatusDrawerState {
 	warning = $derived(studio.status.kind === 'ok' ? (studio.status.previewWarning ?? '') : '');
 	warningTraceback = $derived(studio.status.kind === 'ok' ? studio.status.previewTraceback : undefined);
 
-	/** What the model printed before it failed. Gone once the next build starts, which has its own. */
-	errorOutput = $derived(studio.rendering ? undefined : studio.modelFailure?.output);
+	/** What the model printed before it failed. Gone once its values change or the next build starts. */
+	errorOutput = $derived(
+		studio.rendering || studio.isOutdated(studio.modelFailure?.buildKey) ? undefined : studio.modelFailure?.output,
+	);
 
-	/** The build under way, or else the last one. Null without one, and once the values of a cancelled one change. */
+	/**
+	 * The build under way, or else the last one, whose output goes once its values change. Null without a build, and
+	 * for a cancelled one that has nothing else to show then.
+	 */
 	build = $derived.by<BuildSummary | null>(() => {
 		const { status } = studio;
 		if (studio.rendering) return { title: 'Building', output: studio.liveOutput, hint: 'Nothing printed yet' };
-		if (status.kind === 'cancelled' && status.buildKey === studio.currentKey) {
-			return { title: 'Build cancelled', output: status.output, hint: 'Nothing printed' };
-		}
-		if (status.kind === 'ok') return { title: 'Last build', output: status.output, timings: status.timings };
-		return null;
+		if (status.kind !== 'ok' && status.kind !== 'cancelled') return null;
+		const output = studio.isOutdated(status.buildKey) ? undefined : status.output;
+		if (status.kind === 'ok') return { title: 'Last build', output, timings: status.timings };
+		return output === undefined ? null : { title: 'Build cancelled', output, hint: 'Nothing printed' };
 	});
 
 	private setOpen(drawer: Drawer, open: boolean): void {

@@ -520,7 +520,7 @@ export class StudioState {
 		const status = this.status;
 		if (this.rendering || (status.kind !== 'ok' && status.kind !== 'error')) return undefined;
 		// Values changed since, by a slider still being dragged, have not been built.
-		if (status.buildKey && status.buildKey !== this.currentKey) return undefined;
+		if (this.isOutdated(status.buildKey)) return undefined;
 		if (status.kind === 'ok') {
 			const { previewWarning, previewTraceback } = status;
 			return previewWarning
@@ -1794,6 +1794,11 @@ export class StudioState {
 		return true;
 	}
 
+	/** Whether the values or the layout are no longer those of the build `buildKey`, as while a slider is dragged. */
+	isOutdated(buildKey: string | undefined): boolean {
+		return Boolean(buildKey) && buildKey !== this.currentKey;
+	}
+
 	private makeRenderKey(modelId: string, params: ParamsRecord, layout = this.activeLayout): string {
 		return `${modelId}:${layout}:${JSON.stringify(params)}`;
 	}
@@ -1928,13 +1933,10 @@ export class StudioState {
 		this.clearStatusMessageTimer();
 		this.status = { kind: 'cancelled', buildKey: currentKey, output: liveOutput };
 		const cancelled = this.status;
-		try {
-			// Only that status gets the rest of the output, and not one of a newer build or another model.
-			const { output } = await api.cancelRender(building.id);
-			if (building.key === currentKey && output.length > liveOutput.length) cancelled.output = output;
-		} catch {
-			// The worker had stopped already.
-		}
+		// The build is stopped also when this fails, as it does when no worker starts in place of the old one.
+		const { output = '' } = await api.cancelRender(building.id).catch(failureOf);
+		// Only that status gets the rest of the output, and not one of a newer build or another model.
+		if (building.key === currentKey && output.length > liveOutput.length) cancelled.output = output;
 	}
 
 	/** Builds the model anew, from its files and with nothing that was kept from before. */

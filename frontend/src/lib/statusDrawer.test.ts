@@ -7,6 +7,7 @@ import { OUTPUT_PAUSE_MS } from './buildOutput';
 import { statusDrawer } from './statusDrawer.svelte';
 import { studio } from './studioState.svelte';
 import { makeDetail, makeModel, mockApi } from './testing/studio';
+import type { RenderResponse } from './types';
 
 const DRAWERS = ['errorOpen', 'warningOpen', 'buildOpen'] as const;
 const open = () => DRAWERS.filter((drawer) => statusDrawer[drawer]);
@@ -94,6 +95,48 @@ describe('statusDrawer', () => {
 			edit(40);
 			expect(statusDrawer.errorOutput).toBeUndefined();
 			expect(statusDrawer.build).toMatchObject({ title: 'Building', output: '' });
+		});
+
+		describe('whose build ends while a slider is dragged on', () => {
+			/** Builds 30 and drags on to 31 before that ends, which the caller does with what this returns. */
+			const dragOn = () => {
+				let end!: { resolve: (built: RenderResponse) => void; reject: (err: unknown) => void };
+				mockApi.renderModel.mockReturnValueOnce(new Promise((resolve, reject) => (end = { resolve, reject })));
+				edit(30);
+				studio.updateParam('width', 31, 'preview');
+				return end;
+			};
+			const failed = (output: string) =>
+				new ApiRequestError('too wide', 422, 'model_build_error', '', '', undefined, output);
+			const ended = () => vi.waitFor(() => expect(studio.rendering).toBe(false));
+
+			it.each(['built', 'failed'])('have nothing of the build before once it has %s', async (outcome) => {
+				const end = dragOn();
+				const builds = mockApi.renderModel.mock.calls.length;
+				if (outcome === 'built') end.resolve({ ok: true, shapes: { id: '/box' }, output: 'box of 30' });
+				else end.reject(failed('box of 30'));
+				await ended();
+				expect(statusDrawer.build?.output).toBeUndefined();
+				expect(statusDrawer.errorOutput).toBeUndefined();
+				expect(mockApi.renderModel).toHaveBeenCalledTimes(builds);
+
+				studio.updateParam('width', 20, 'preview');
+				expect(statusDrawer.build).toMatchObject({ title: 'Last build', output: 'box of 20' });
+				expect(mockApi.renderModel).toHaveBeenCalledTimes(builds);
+			});
+
+			it('have nothing of a failed build before either', async () => {
+				mockApi.renderModel.mockRejectedValueOnce(failed('box of 25'));
+				edit(25);
+				await vi.waitFor(() => expect(statusDrawer.errorOutput).toBe('box of 25'));
+				const end = dragOn();
+				const builds = mockApi.renderModel.mock.calls.length;
+				end.resolve({ ok: true, shapes: { id: '/box' }, output: 'box of 30' });
+				await ended();
+				expect(statusDrawer.errorOutput).toBeUndefined();
+				expect(statusDrawer.build?.output).toBeUndefined();
+				expect(mockApi.renderModel).toHaveBeenCalledTimes(builds);
+			});
 		});
 
 		it('have what a cancelled build printed, until the values change', async () => {
