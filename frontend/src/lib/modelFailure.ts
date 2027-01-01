@@ -73,6 +73,7 @@ export function modelFailure({
 			summary: status.summary,
 			message: status.error,
 			traceback: status.traceback ?? '',
+			output: status.output,
 		};
 	}
 	if (status.kind === 'error') {

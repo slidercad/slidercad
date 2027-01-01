@@ -73,9 +73,15 @@ describe('modelFailure', () => {
 	it('titles a failed side action for what it is, not as a build failure', () => {
 		const failure = modelFailure({
 			...healthy,
-			status: { kind: 'error', error: 'disk full', traceback: 'tb', action: 'Export failed' },
+			status: { kind: 'error', error: 'disk full', traceback: 'tb', output: 'on B', action: 'Export failed' },
 		});
-		expect(failure).toEqual({ stage: 'action', title: 'Export failed', message: 'disk full', traceback: 'tb' });
+		expect(failure).toEqual({
+			stage: 'action',
+			title: 'Export failed',
+			message: 'disk full',
+			traceback: 'tb',
+			output: 'on B',
+		});
 	});
 
 	it('tells a failed export layout from a failed build', () => {

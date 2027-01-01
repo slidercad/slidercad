@@ -2777,6 +2777,14 @@ describe('StudioState builds that show their parts first', () => {
 		expect(state.referencePartIds).toEqual([]);
 	});
 
+	it('takes it off when another window has the worker drop the build of its replacement', async () => {
+		mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockResolvedValueOnce({ ok: false, superseded: true });
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(drawnIds()).toEqual(['/lug/Lug b']);
+		expect(state.referencePartIds).toEqual([]);
+	});
+
 	it('leaves reference geometry that belongs to the parts on screen when a build is cancelled', async () => {
 		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));

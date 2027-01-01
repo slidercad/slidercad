@@ -95,7 +95,9 @@ describe('ExportModal', () => {
 		studio.hasDesktop = false;
 		studio.config = { ...studio.config, export_quality: undefined };
 		mockApi.renderModel.mockImplementation(async (_id, _params, { layout = '' }: RenderOptions) => {
-			if (layout === 'broken') throw new ApiRequestError('no such side', 422, '', 'tb', 'Plain words.', 'layout');
+			if (layout === 'broken') {
+				throw new ApiRequestError('no such side', 422, '', 'tb', 'Plain words.', 'layout', 'turning it over');
+			}
 			return { ok: true, shapes: {}, parts: PARTS[layout], export_filename: STEMS[layout] };
 		});
 	});
@@ -163,6 +165,7 @@ describe('ExportModal', () => {
 		await vi.waitFor(() => expect(text()).toContain('no such side'));
 		expect(text()).toContain('Export layout failed');
 		expect(text()).toContain('Plain words.');
+		expect(text()).toContain('turning it over');
 		expect(submit().disabled).toBe(true);
 		expect(studio.modelFailure).toBeNull();
 		choose(layoutSelect()!, 'print_flat');

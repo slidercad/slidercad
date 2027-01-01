@@ -247,6 +247,9 @@
 		{#if failure.traceback}
 			<FoldedText label="Show Python traceback" text={failure.traceback} class="max-h-40" />
 		{/if}
+		{#if failure.output}
+			<FoldedText label="Show build output" text={failure.output} class="max-h-40" />
+		{/if}
 	</Alert>
 {/snippet}
 

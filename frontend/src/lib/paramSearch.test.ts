@@ -25,7 +25,10 @@ const fields = [
 	field('count', 'Count', { dynamic: ['when'] }),
 	field('holes', 'Holes', {
 		type: 'list',
-		item: field('holes', 'Hole', { type: 'group', children: [field('holes.bore', 'Bore')] }),
+		item: field('holes', 'Hole', {
+			type: 'group',
+			children: [field('holes.bore', 'Bore'), field('holes.sink', 'Sink', { when: { kind: 'flat' } })],
+		}),
 	}),
 ];
 const found = (query: string, params: ParamsRecord = {}, dynamic: DynamicState = {}) => {
@@ -45,6 +48,12 @@ describe('searchParams', () => {
 
 	it('finds a list by what its items have', () => {
 		expect(found('bore')).toEqual(['holes']);
+	});
+
+	it('finds a list only by what one of its items shows', () => {
+		expect(found('sink', { holes: [{ kind: 'round' }, { kind: 'flat' }] })).toEqual(['holes']);
+		expect(found('sink', { holes: [{ kind: 'round' }] })).toEqual([]);
+		expect(found('sink', { holes: [] })).toEqual(['holes']);
 	});
 
 	it('leaves out what the other values hide', () => {

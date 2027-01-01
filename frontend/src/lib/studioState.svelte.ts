@@ -1844,16 +1844,19 @@ export class StudioState {
 		this.buildingReference = false;
 	}
 
-	async cancelActiveBuild(): Promise<void> {
+	/** Takes reference geometry of values before those of the parts off the screen, for when nothing replaces it. */
+	private dropOutdatedReference(): void {
 		const { shown } = this.meshes;
+		if (!this.referenceOutdated || !shown || !this.activeModelId) return;
+		const outdated = new Set(this.referencePartIds);
+		const parts = shown.parts?.filter((part) => !outdated.has(part.id));
+		this.showShapes(this.activeModelId, { ...shown, parts }, [], 'keep');
+		this.referenceOutdated = false;
+	}
+
+	async cancelActiveBuild(): Promise<void> {
 		const modelId = this.activeModelId;
-		if (this.referenceOutdated && shown && modelId) {
-			// Nothing replaces the reference geometry of the values before now.
-			const outdated = new Set(this.referencePartIds);
-			const parts = shown.parts?.filter((part) => !outdated.has(part.id));
-			this.showShapes(modelId, { ...shown, parts }, [], 'keep');
-			this.referenceOutdated = false;
-		}
+		this.dropOutdatedReference();
 		this.abandonBuild();
 		const cancelSeq = this.latestRenderSeq;
 		const cancelLayout = this.activeLayout;
@@ -1943,7 +1946,11 @@ export class StudioState {
 		this.buildingReference = true;
 
 		const whole = await this.requestBuild(request, false);
-		if (!whole) return;
+		if (!whole) {
+			// Another window had the worker drop this build for one of its own.
+			if (!request.isStale()) this.dropOutdatedReference();
+			return;
+		}
 		this.showAnswer(request, whole, false, timings);
 	}
 
