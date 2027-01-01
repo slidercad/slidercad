@@ -110,6 +110,11 @@ def _refactor_request(body: dict[str, Any]) -> file_refactor.Request:
     )
 
 
+def encoded(payload: dict[str, Any]) -> bytes:
+    """An answer as it is sent."""
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
 def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHandler]:
     """Build the request handler class serving `state` to callers that carry `auth_token`."""
 
@@ -125,7 +130,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             status: int = 200,
             headers: dict[str, str] | None = None,
         ) -> None:
-            body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            body = encoded(payload)
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")

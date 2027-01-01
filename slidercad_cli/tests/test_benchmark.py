@@ -139,6 +139,15 @@ def test_edits_reuse_what_did_not_change(arm: str, capsys: pytest.CaptureFixture
     assert report["summary"]["edits"] == 2
 
 
+def test_opening_includes_importing_what_the_model_uses(arm: str, tmp_path: Path) -> None:
+    lug = Path(arm).parents[1] / "components" / "lug.py"
+    imports = tmp_path / "imports.txt"
+    lug.write_text(f"{_LUG}\nwith open({str(imports)!r}, 'a') as log:\n    log.write('x')\n", encoding="utf-8")
+    assert cli_main(["benchmark", arm, "--vary", "reach=25"]) == 0
+    # Once to read the values, and once again as the model opens.
+    assert imports.read_text(encoding="utf-8") == "xx"
+
+
 def test_without_reuse_everything_is_built_again(arm: str, capsys: pytest.CaptureFixture[str]) -> None:
     code, report = _benchmark(capsys, arm, "--vary", "reach=25,20,25", "--with", "size=9", "--no-reuse")
     assert (code, report["reuse"], report["with"]) == (0, False, ["size=9"])

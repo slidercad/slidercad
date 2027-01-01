@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from slidercad_worker import cad_warmup
+from slidercad_worker import cad_warmup, http_api
 from slidercad_worker.state import WorkerState
 
 from . import evaluate, items, workspace
@@ -110,7 +110,7 @@ def time_build(
         row["total_ms"] = elapsed
         # Measuring what is sent is not part of what a build takes.
         before = time.perf_counter()
-        row["sent_bytes"] += len(json.dumps(answer))
+        row["sent_bytes"] += len(http_api.encoded(answer))
         # The reference geometry of the build before stays on screen until its replacement is there.
         shown = _mesh_keys(answer)
         on_screen = [*shown, *on_screen] if pending else shown
@@ -212,8 +212,8 @@ def run(args: argparse.Namespace) -> int:
         except Exception as exc:
             workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
-        # Reading the values imported the model, which opening it includes.
-        state.evict_model(model_id)
+        # Reading the values imported the model and all that it uses, which opening it includes.
+        state.reload_project()
 
         edits = [Edit(label, case.params) for label, case in zip(["open", *variations], cases, strict=True)]
         width = max(len(edit.label) for edit in edits) + 2
