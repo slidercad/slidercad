@@ -24,17 +24,27 @@ describe('ComparePresetModal', () => {
 		flushSync();
 	};
 
+	const wide: Preset = {
+		key: 'wide',
+		label: 'Wide',
+		description: '',
+		source: 'library',
+		params: { width: 40 },
+		resolved_params: { width: 40 },
+	};
+	/** As when another program writes the file of the presets, which leaves unsaved values alone. */
+	const presetsBecome = async (presets: Preset[]) => {
+		mockApi.getPresets.mockResolvedValueOnce({ ok: true, presets });
+		mockApi.listModels.mockResolvedValueOnce({ ok: true, libraries: [], models: [] });
+		const state = studio as unknown as { handlePresetsChanged(path: string): Promise<void> };
+		await state.handlePresetsChanged('/user/lib/box.json');
+		flushSync();
+		expect([studio.selectedPresetKey, studio.params.width]).toEqual(['wide', 45]);
+	};
+
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		supportDialogs();
-		const wide: Preset = {
-			key: 'wide',
-			label: 'Wide',
-			description: '',
-			source: 'library',
-			params: { width: 40 },
-			resolved_params: { width: 40 },
-		};
 		const detail = makeDetail(makeModel('lib/box'), 20, 'wide');
 		mockApi.getModel.mockResolvedValue({ ...detail, presets: [...detail.presets, wide] });
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: {} });
@@ -77,5 +87,32 @@ describe('ComparePresetModal', () => {
 		open(true);
 		expect(choices()).toEqual([]);
 		expect(rows()).toEqual(['width 20 → 21']);
+	});
+
+	it('compares with Base as it was customised once the selected preset is deleted elsewhere', async () => {
+		open(true);
+		expect(rows()).toEqual(['width 40 → 45']);
+		const base = studio.presets.find((preset) => preset.key === 'base')!;
+		await presetsBecome([{ ...base, user_layer: { params: { width: 22 } }, resolved_params: { width: 22 } }]);
+		expect(choices()).toEqual([]);
+		expect(document.body.textContent).toContain('Current values against Base');
+		expect(rows()).toEqual(['width 22 → 45']);
+	});
+
+	it('has nothing to compare a spec with once its selected preset is deleted elsewhere', async () => {
+		mockApi.getModel.mockResolvedValue({
+			...makeDetail(makeModel('lib/screw', { role: 'spec' }), 20, 'wide'),
+			presets: [wide],
+		});
+		await studio.selectModel('lib/screw');
+		studio.updateParam('width', 45, 'preview');
+		open(true);
+		expect(choices()).toEqual([]);
+		expect(rows()).toEqual(['width 40 → 45']);
+
+		await presetsBecome([{ ...wide, key: 'narrow', label: 'Narrow' }]);
+		const { textContent } = document.body;
+		expect(textContent).toContain('No preset available to compare with');
+		expect(textContent).not.toMatch(/Base|No differences|Current values/);
 	});
 });

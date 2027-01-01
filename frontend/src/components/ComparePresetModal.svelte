@@ -10,17 +10,20 @@
 	let againstBase = $state(false);
 
 	const base = $derived(studio.presets.find((preset) => preset.key === BASE_PRESET_KEY) ?? null);
-	const preset = $derived(againstBase ? base : studio.selectedPreset);
-	// A spec has no Base.
-	const hasChoice = $derived(studio.selectedPresetKey !== BASE_PRESET_KEY && !studio.activeModelIsSpec);
+	// Null also when its file lost it while there were unsaved changes, which keep its name.
+	const selected = $derived(studio.selectedPreset);
+	const preset = $derived(againstBase ? base : (selected ?? base));
+	// A spec has no Base, listed or not, so without the selected preset there is nothing to compare with.
+	const isUnavailable = $derived(studio.activeModelIsSpec && !selected);
+	const hasChoice = $derived(selected !== null && selected !== base && !studio.activeModelIsSpec);
 	const choices = $derived([
-		{ label: studio.selectedPreset?.label ?? studio.selectedPresetKey, isBase: false },
+		{ label: selected?.label, isBase: false },
 		{ label: base?.label || BASE_DEFAULT_LABEL, isBase: true },
 	]);
 
 	let isOpen = $derived(studio.comparePresetModalOpen && studio.activeModelReady);
 	const rows = $derived(
-		isOpen
+		isOpen && !isUnavailable
 			? comparePresetDiff(
 					preset,
 					studio.params,
@@ -47,32 +50,36 @@
 	onclose={() => (studio.comparePresetModalOpen = false)}
 >
 	<div class="space-y-3">
-		<div class="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-			<span>Current values against</span>
-			{#if hasChoice}
-				<div class="join min-w-0" role="group" aria-label="Compare with">
-					{#each choices as { label, isBase } (isBase)}
-						<button
-							type="button"
-							class="btn join-item min-w-0 px-2 btn-xs {againstBase === isBase
-								? 'btn-primary'
-								: 'border-(--field-border-color) btn-ghost'}"
-							aria-pressed={againstBase === isBase}
-							title={label}
-							onclick={() => (againstBase = isBase)}
-						>
-							<span class="max-w-40 truncate">{label}</span>
-						</button>
-					{/each}
-				</div>
-			{:else}
-				<span class="font-semibold">{preset?.label || BASE_DEFAULT_LABEL}</span>
-			{/if}
-		</div>
-		{#if rows.length > 0}
-			<ParamDiffTable {rows} />
+		{#if isUnavailable}
+			<p class="hint">No preset available to compare with</p>
 		{:else}
-			<p class="hint">No differences</p>
+			<div class="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+				<span>Current values against</span>
+				{#if hasChoice}
+					<div class="join min-w-0" role="group" aria-label="Compare with">
+						{#each choices as { label, isBase } (isBase)}
+							<button
+								type="button"
+								class="btn join-item min-w-0 px-2 btn-xs {againstBase === isBase
+									? 'btn-primary'
+									: 'border-(--field-border-color) btn-ghost'}"
+								aria-pressed={againstBase === isBase}
+								title={label}
+								onclick={() => (againstBase = isBase)}
+							>
+								<span class="max-w-40 truncate">{label}</span>
+							</button>
+						{/each}
+					</div>
+				{:else}
+					<span class="font-semibold">{preset?.label || BASE_DEFAULT_LABEL}</span>
+				{/if}
+			</div>
+			{#if rows.length > 0}
+				<ParamDiffTable {rows} />
+			{:else}
+				<p class="hint">No differences</p>
+			{/if}
 		{/if}
 	</div>
 </DialogShell>

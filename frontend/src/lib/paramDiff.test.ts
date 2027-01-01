@@ -329,6 +329,27 @@ describe('comparePresetDiff', () => {
 			expect(compare(slotted([{}]), live([{ width: 10, depth: 4, label: null }]), undefined, fields)).toEqual([]);
 		});
 
+		it('tells an item that is None from one with the default values, in every diff', () => {
+			const optional = [
+				...FIELDS,
+				{ ...slots, item: { ...slots.item!, nullable: true, default: { width: 10 } } },
+			];
+			const library = slotted([null]);
+			const edited = live([{ width: 10 }]);
+			const rows = [{ path: 'slots', before: '[null]', after: '[{"width":10}]' }];
+			expect(compare(library, edited, undefined, optional)).toEqual(rows);
+			expect(compare(library, live([null]), undefined, optional)).toEqual([]);
+			for (const scope of ['user', 'library'] as const) {
+				expect(
+					updatePresetDiff(library, scope, edited, { fastener: 'm3' }, DEFAULTS, optional, COMPONENTS),
+				).toEqual(rows);
+			}
+			const layered = { ...library, user_layer: { params: edited }, resolved_params: edited };
+			expect(revertPresetDiff(layered, DEFAULTS, optional, COMPONENTS)).toEqual([
+				{ path: 'slots', before: '[{"width":10}]', after: '[null]' },
+			]);
+		});
+
 		it('lists every value of an item that was added or taken out', () => {
 			const more = [...long, { width: 7 }];
 			expect(compare(slotted(long), live(more), undefined, fields)).toEqual([

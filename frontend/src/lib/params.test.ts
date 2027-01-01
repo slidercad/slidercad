@@ -130,6 +130,30 @@ describe('params helpers', () => {
 		});
 	});
 
+	it('normalizeParamsWithFields leaves an item that is None alone where the list allows it', () => {
+		const slots = (nullable: boolean): ParamField => ({
+			name: 'slots',
+			path: 'slots',
+			label: 'Slots',
+			type: 'list',
+			default: [],
+			description: '',
+			item: {
+				name: 'item',
+				path: '',
+				label: 'Slot',
+				type: 'group',
+				nullable,
+				default: { width: 10 },
+				description: '',
+				children: [],
+			},
+		});
+		const params = { slots: [null, {}] };
+		expect(normalizeParamsWithFields(params, [slots(true)])).toEqual({ slots: [null, { width: 10 }] });
+		expect(normalizeParamsWithFields(params, [slots(false)])).toEqual({ slots: [{ width: 10 }, { width: 10 }] });
+	});
+
 	it('evaluateWhen resolves dotted root paths, bare group keys, and array membership', () => {
 		const root: ParamsRecord = { core: { shape: 'round' }, lid: { style: 'beaded', size: 20 } };
 		const group = root.lid as ParamsRecord;
