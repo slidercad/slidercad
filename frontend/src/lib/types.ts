@@ -159,6 +159,8 @@ export type StatusState =
 			previewTraceback?: string;
 	  }
 	| { kind: 'message'; message: string }
+	/** The user stopped the build. `output` is what the model had printed. */
+	| { kind: 'cancelled'; output: string }
 	/**
 	 * `action` names a failed side action (export, open in editor, ...); a build or reload failure leaves it
 	 * unset. `buildKey` says which values a failed build was of; a failure to read the model again has none.

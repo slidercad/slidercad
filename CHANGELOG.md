@@ -11,6 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **See where the time of a build went.** Click the build time in the status bar for how long the parts, the reference geometry, the meshes, worker overhead, transfer, decoding and the 3D view took, and how much was reused from the build before. What the model printed is there too, folded away, and with the error when a build fails.
+- **See what a model prints while it still builds.** Click **Building…** in the status bar. What a build that hangs has printed can be read before you cancel it, and stays there afterwards.
 - **Search the parameters** with the magnifier above them, or `Ctrl+F` / `⌘F`, to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
 - **Close a model** with the ✕ beside its name in the status bar, which also frees the memory it used. Values you have not saved are there when you open it again.
 - **`slidercad-cli benchmark`** times how long a model takes to open and to build again after edits (`--vary reach=30,35,40`), stage by stage, with what was reused and how much memory it takes.

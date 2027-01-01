@@ -334,6 +334,12 @@ func (s *Server) handleSetupInstallEnv(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, installEnvResponse{OK: true, PythonPath: res.PythonPath})
 }
 
+// cancelResponse says whether there was anything to stop.
+type cancelResponse struct {
+	OK        bool `json:"ok"`
+	Cancelled bool `json:"cancelled"`
+}
+
 func (s *Server) handleSetupCancel(w http.ResponseWriter, r *http.Request) {
 	cancelled := s.cancelSetupTask()
 	writeJSON(w, http.StatusOK, cancelResponse{OK: true, Cancelled: cancelled})

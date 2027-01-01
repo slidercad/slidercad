@@ -1054,6 +1054,24 @@ for `slidercad-cli benchmark`, which
 Reference geometry that takes longer than a quarter of a second is shown after
 the parts. Until then, that of the values before stays on screen.
 
+### 5.3 What a model prints
+
+What a model prints or logs while it is imported and built is in the build
+details: click the build time in the status bar, or **Building…** while the
+build goes on, which also shows how far one that hangs got. It stays there after
+a build fails or is cancelled.
+
+- **Only code that runs prints.** A component that SliderCAD
+  [reuses](#52-what-is-reused-between-edits) does not run. One that prints is
+  never reused, so its output is there on every edit, but it also takes its full
+  time on every edit: take the `print` out once you are done with it.
+- **Printed on import**: a file is imported once, and what it printed then is
+  repeated with each build until it is imported again.
+- **Without a new build**: going back to values that SliderCAD still has the
+  result of shows what was printed when it was built.
+- **At most 16,000 characters** of each call (the import, `create`, `reference`
+  and a layout) are kept, from its start.
+
 ---
 
 ## 6. `presets.json` & Per-Model Scoping

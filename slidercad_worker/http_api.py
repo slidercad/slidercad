@@ -344,6 +344,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                         defer_reference=bool(_optional(body, "defer_reference", bool)),
                         known_meshes={str(key) for key in _optional(body, "known_meshes", list) or []},
                         from_scratch=bool(_optional(body, "from_scratch", bool)),
+                        build_id=_optional(body, "build_id", str) or "",
                     )
                 )
             elif action == "close":

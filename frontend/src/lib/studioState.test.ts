@@ -17,6 +17,7 @@ vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
 
 import type { CadViewportController } from './cadViewer';
 import { ApiRequestError, type RenderOptions } from './api';
+import { OUTPUT_PAUSE_MS } from './buildOutput';
 import { StudioState } from './studioState.svelte';
 import { makeDetail, makeModel, makeViewport, mockApi, resetPanes } from './testing/studio';
 import { workspaceLayout } from './workspaceLayout.svelte';
@@ -680,7 +681,7 @@ describe('StudioState', () => {
 					signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')));
 				}),
 		);
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 
 		const renderPromise = state.triggerRender(false, true);
 		expect(state.rendering).toBe(true);
@@ -690,7 +691,7 @@ describe('StudioState', () => {
 		expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
 		expect(state.rendering).toBe(false);
 		expect(state.buildStartedAt).toBeNull();
-		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
+		expect(state.status).toEqual({ kind: 'cancelled', output: '' });
 
 		// skipOnboarding saves onboarding_skipped: true
 		state.onboardingOpen = true;
@@ -837,9 +838,9 @@ describe('StudioState', () => {
 		expect(state.exporting).toBe(false);
 
 		// Cancelled preserves previous status & lastExportPath silently
-		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		const cancelRes = await state.exportActiveModel('step');
-		expect(cancelRes).toEqual({ ok: true, cancelled: true });
+		expect(cancelRes).toEqual({ ok: true, cancelled: true, output: '' });
 		expect(state.lastExportPath).toBe('/exports/box_50mm.stl');
 		expect(state.status).toEqual({ kind: 'message', message: 'Exported box_50mm.stl (2 KB)' });
 
@@ -2753,7 +2754,7 @@ describe('StudioState builds that show their parts first', () => {
 	});
 
 	it('takes outdated reference geometry off when its build is cancelled', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
@@ -2763,11 +2764,11 @@ describe('StudioState builds that show their parts first', () => {
 		expect(drawnIds()).toEqual(['/lug/Lug b']);
 		expect(state.referencePartIds).toEqual([]);
 		expect(state.buildingReference).toBe(false);
-		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
+		expect(state.status).toEqual({ kind: 'cancelled', output: '' });
 	});
 
 	it('takes it off too when the edit after it is cancelled before its parts are there', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
 		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
@@ -2788,7 +2789,7 @@ describe('StudioState builds that show their parts first', () => {
 	});
 
 	it('leaves reference geometry that belongs to the parts on screen when a build is cancelled', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
 
@@ -2800,7 +2801,7 @@ describe('StudioState builds that show their parts first', () => {
 	describe('closing a model while it builds', () => {
 		beforeEach(() => {
 			vi.useFakeTimers();
-			mockApi.cancelRender.mockResolvedValue({ ok: true, cancelled: true });
+			mockApi.cancelRender.mockResolvedValue({ ok: true, cancelled: true, output: '' });
 			mockApi.closeModel.mockReturnValue(new Promise(() => {}));
 			mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 			state.updateParam('width', 30, 'immediate');
@@ -2900,8 +2901,13 @@ describe('StudioState builds that show their parts first', () => {
 	});
 
 	it('does not let a late cancelRender completion overwrite a newer edit or close', async () => {
-		let finishCancel!: () => void;
-		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel = resolve)));
+		const finishCancels: (() => void)[] = [];
+		mockApi.cancelRender.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					finishCancels.push(() => resolve({ ok: true, cancelled: true, output: 'late' }));
+				}),
+		);
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
 		const cancelling = state.cancelActiveBuild();
@@ -2911,20 +2917,116 @@ describe('StudioState builds that show their parts first', () => {
 		await vi.waitFor(() => expect(state.rendering).toBe(false));
 		expect(state.status.kind).toBe('ok');
 
-		finishCancel();
+		finishCancels[0]();
 		await cancelling;
-		expect(state.status.kind).toBe('ok');
+		expect(state.status).toMatchObject({ kind: 'ok', output: undefined });
 
 		// Closing while cancelRender is still in flight leaves status idle.
-		let finishCancel2!: () => void;
-		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel2 = resolve)));
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 45, 'immediate');
 		const cancelling2 = state.cancelActiveBuild();
 		await state.closeActiveModel();
-		finishCancel2();
+		finishCancels[1]();
 		await cancelling2;
-		expect(state.status.kind).toBe('idle');
+		expect(state.status).toEqual({ kind: 'idle' });
+		mockApi.cancelRender.mockReset();
+	});
+
+	describe('what a build prints while it runs', () => {
+		const buildIdOf = (call = -1) => options(call).buildId;
+		const never = () => new Promise<never>(() => {});
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			mockApi.getBuildOutput.mockImplementation(async (id: string) => ({ ok: true, output: `from ${id}` }));
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			mockApi.getBuildOutput.mockReset();
+			mockApi.cancelRender.mockReset();
+		});
+
+		it('has one name for both requests of an edit, and another for the next edit', async () => {
+			mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockResolvedValueOnce(whole('b', 'r2'));
+			state.updateParam('width', 30, 'immediate');
+			await vi.waitFor(() => expect(state.rendering).toBe(false));
+			const [opened, openedReference, edited, editedReference] = [0, 1, 2, 3].map(
+				(call) => (mockApi.renderModel.mock.calls[call][2] as RenderOptions).buildId,
+			);
+			expect(opened).toMatch(/^[0-9a-f]{32}$/);
+			expect([openedReference, editedReference]).toEqual([opened, edited]);
+			expect(edited).not.toBe(opened);
+		});
+
+		it('follows the build under way, and nothing without one', async () => {
+			expect(state.followOutput()).toBeUndefined();
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			const stop = state.followOutput()!;
+			expect(state.liveOutput).toBeNull();
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			expect(state.liveOutput).toBe(`from ${buildIdOf()}`);
+			stop();
+		});
+
+		it('leaves out what comes of a build after the next one began', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			let answer!: (output: { ok: true; output: string }) => void;
+			mockApi.getBuildOutput.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+
+			state.updateParam('width', 40, 'immediate');
+			answer({ ok: true, output: 'of the older edit' });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(state.liveOutput).toBeNull();
+			stop();
+		});
+
+		it('keeps the output of a cancelled build, and then has all of it', async () => {
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			const buildId = buildIdOf();
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			let answer!: (cancelled: { ok: true; cancelled: true; output: string }) => void;
+			mockApi.cancelRender.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+			const cancelling = state.cancelActiveBuild();
+			expect(state.status).toEqual({ kind: 'cancelled', output: `from ${buildId}` });
+			expect(mockApi.cancelRender).toHaveBeenCalledWith(buildId);
+			answer({ ok: true, cancelled: true, output: 'all of it' });
+			await cancelling;
+			expect(state.status).toEqual({ kind: 'cancelled', output: 'all of it' });
+			stop();
+		});
+
+		it('keeps what is known of a cancelled build when the rest cannot be had', async () => {
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			const buildId = buildIdOf();
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			mockApi.cancelRender.mockRejectedValueOnce(new Error('gone'));
+			await state.cancelActiveBuild();
+			expect(state.status).toEqual({ kind: 'cancelled', output: `from ${buildId}` });
+			stop();
+		});
+
+		it('shows no output of one model under another', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: 'of the lug' });
+			await state.cancelActiveBuild();
+			expect(state.status).toMatchObject({ output: 'of the lug' });
+
+			mockApi.getModel.mockImplementationOnce(never);
+			void state.selectModel('lib/box');
+			await vi.advanceTimersByTimeAsync(0);
+			expect([state.status, state.liveOutput]).toEqual([{ kind: 'idle' }, null]);
+		});
 	});
 
 	it('closes the model, here and in the worker, and remembers its unsaved values', async () => {

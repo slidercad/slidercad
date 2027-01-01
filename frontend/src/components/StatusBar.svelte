@@ -68,6 +68,19 @@
 	});
 </script>
 
+{#snippet buildDetailsButton(text: string, className: string)}
+	<button
+		type="button"
+		class="btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 font-normal whitespace-nowrap btn-xs {className}"
+		aria-expanded={statusDrawer.buildOpen}
+		aria-label="Toggle build details"
+		title="Build details"
+		onclick={() => (statusDrawer.buildOpen = !statusDrawer.buildOpen)}
+	>
+		{text}
+	</button>
+{/snippet}
+
 <div
 	class="status-bar @container grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 py-0.5 text-xs"
 	class:status-bar--resize-grip={hasResizeGrip}
@@ -155,9 +168,10 @@
 			<span class="text-2xs opacity-50">No model selected</span>
 		{:else if studio.rendering}
 			<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
-			<span class="font-mono text-2xs whitespace-nowrap opacity-85">
-				{studio.buildingReference ? 'Building reference' : 'Building'}… ({(elapsedMs / 1000).toFixed(1)}s)
-			</span>
+			{@render buildDetailsButton(
+				`${studio.buildingReference ? 'Building reference' : 'Building'}… (${(elapsedMs / 1000).toFixed(1)}s)`,
+				'font-mono text-2xs opacity-85',
+			)}
 			<button
 				type="button"
 				class="tone-text--error btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 btn-xs"
@@ -182,6 +196,8 @@
 					{studio.modelFailure.title}
 				</span>
 			</button>
+		{:else if studio.status.kind === 'cancelled'}
+			{@render buildDetailsButton('Build cancelled', 'text-2xs')}
 		{:else if studio.status.kind === 'message'}
 			<span
 				class="tone-text--success max-w-full truncate text-2xs font-medium select-text"
@@ -199,19 +215,10 @@
 					</span>
 					<span class="hidden shrink-0 opacity-40 @[600px]:inline" aria-hidden="true">·</span>
 				{/if}
-				<button
-					type="button"
-					class="btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 font-[inherit] text-[length:inherit] font-normal btn-xs {studio
-						.status.bbox
-						? 'hidden @[600px]:inline-flex'
-						: ''}"
-					aria-expanded={statusDrawer.buildOpen}
-					aria-label="Toggle build details"
-					title="Where the time of the last build went, and what it reused"
-					onclick={() => (statusDrawer.buildOpen = !statusDrawer.buildOpen)}
-				>
-					{studio.status.cached ? 'cached' : formatMs(totalMs(studio.status.timings))}
-				</button>
+				{@render buildDetailsButton(
+					studio.status.cached ? 'cached' : formatMs(totalMs(studio.status.timings)),
+					`font-[inherit] text-[length:inherit] ${studio.status.bbox ? 'hidden @[600px]:inline-flex' : ''}`,
+				)}
 			</div>
 			{#if statusDrawer.warning}
 				<button

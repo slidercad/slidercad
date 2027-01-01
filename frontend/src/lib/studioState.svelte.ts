@@ -4,6 +4,7 @@ import { applyAccentColors } from './accentColorsDom';
 import { updatableSkillTargetIds } from './agentSkills';
 import * as api from './api';
 import { ApiRequestError } from './api';
+import { followBuildOutput, newBuildId } from './buildOutput';
 import { addTimings, timingsOf, type BuildTimings } from './buildTimings';
 import type { CadViewportController } from './cadViewer';
 import { ExplorerState } from './explorerState.svelte';
@@ -182,6 +183,7 @@ interface BuildRequest {
 	key: string;
 	withPreview: boolean;
 	fromScratch: boolean;
+	buildId: string;
 	signal: AbortSignal;
 	isStale: () => boolean;
 }
@@ -600,6 +602,10 @@ export class StudioState {
 	// Render & status
 	buildStartedAt = $state<number | null>(null);
 	rendering = $derived(this.buildStartedAt !== null);
+	/** What the build under way is called, for its output; '' without one. */
+	private buildId = $state('');
+	/** What that build has printed so far, or null until that is known: see followOutput. */
+	liveOutput = $state<string | null>(null);
 	exporting = $state(false);
 	hasMesh = $state(false);
 	/** The reference parts on screen, as the active model has them. */
@@ -1557,6 +1563,8 @@ export class StudioState {
 			this.lastRendered = null;
 			this.readmeModelId = null;
 			this.needsSettling = true;
+			// The last build, and what it printed, was of the model before.
+			if (this.status.kind !== 'message') this.status = { kind: 'idle' };
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
@@ -1565,7 +1573,7 @@ export class StudioState {
 		this.setLastExport('');
 		this.nameExport('');
 		this.pendingRender = null;
-		this.cancelPendingRender();
+		this.abandonBuild();
 
 		try {
 			const resp = await api.getModel(modelId);
@@ -1861,8 +1869,31 @@ export class StudioState {
 	private abandonBuild(): void {
 		this.cancelPendingRender();
 		this.latestRenderSeq++;
+		this.endBuild();
+	}
+
+	private beginBuild(): string {
+		this.buildId = newBuildId();
+		this.liveOutput = null;
+		this.buildStartedAt = Date.now();
+		this.buildingReference = false;
+		return this.buildId;
+	}
+
+	private endBuild(): void {
+		this.buildId = '';
+		this.liveOutput = null;
 		this.buildStartedAt = null;
 		this.buildingReference = false;
+	}
+
+	/** Keeps liveOutput up to date for the build under way, until the returned function is called. */
+	followOutput(): (() => void) | undefined {
+		const { buildId, buildStartedAt } = this;
+		if (buildStartedAt === null) return undefined;
+		return followBuildOutput(buildId, buildStartedAt, (output) => {
+			if (this.buildId === buildId) this.liveOutput = output;
+		});
 	}
 
 	/** Takes reference geometry of values before those of the parts off the screen, for when nothing replaces it. */
@@ -1876,24 +1907,18 @@ export class StudioState {
 	}
 
 	async cancelActiveBuild(): Promise<void> {
-		const modelId = this.activeModelId;
+		const { buildId, liveOutput } = this;
 		this.dropOutdatedReference();
 		this.abandonBuild();
-		const cancelSeq = this.latestRenderSeq;
-		const cancelLayout = this.activeLayout;
-		const cancelKey = modelId ? this.makeRenderKey(modelId, this.params) : '';
+		this.clearStatusMessageTimer();
+		this.status = { kind: 'cancelled', output: liveOutput ?? '' };
+		const cancelled = this.status;
 		try {
-			await api.cancelRender();
+			// Only that status gets the rest of the output, and not one of a newer build or another model.
+			const { output } = await api.cancelRender(buildId);
+			if (output) cancelled.output = output;
 		} catch {
-			// ignore cancel errors if worker already stopped
-		}
-		if (
-			this.latestRenderSeq === cancelSeq
-			&& this.activeModelId === modelId
-			&& this.activeLayout === cancelLayout
-			&& (!modelId || this.makeRenderKey(modelId, this.params) === cancelKey)
-		) {
-			this.status = { kind: 'message', message: 'Build cancelled' };
+			// The worker had stopped already.
 		}
 	}
 
@@ -1934,26 +1959,25 @@ export class StudioState {
 		const abort = new AbortController();
 		this.renderAbort = abort;
 		this.inFlightRenderWithPreview = withPreview;
-		this.buildStartedAt = Date.now();
-		this.buildingReference = false;
+		const buildId = this.beginBuild();
 		// Newer params (e.g., slider drag) or another layout make a result stale even before their own build starts.
 		const isStale = () =>
 			seq !== this.latestRenderSeq
 			|| !this.isCurrentModel(modelId)
 			|| this.makeRenderKey(modelId, this.params) !== key;
 
-		const request = { modelId, params, layout, key, withPreview, fromScratch, signal: abort.signal, isStale };
+		const { signal } = abort;
+		const request = { modelId, params, layout, key, withPreview, fromScratch, buildId, signal, isStale };
 		const build = async () => {
 			try {
 				await this.buildAndShow(request, resetCamera);
 			} catch (err) {
-				if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
+				if (!signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
 			} finally {
 				if (seq === this.latestRenderSeq) {
 					this.renderAbort = null;
 					this.inFlightRenderWithPreview = null;
-					this.buildStartedAt = null;
-					this.buildingReference = false;
+					this.endBuild();
 				}
 			}
 		};
@@ -1992,9 +2016,9 @@ export class StudioState {
 
 	/** Asks for a build, without the meshes on screen. Null when something newer has taken its place. */
 	private async requestBuild(request: BuildRequest, deferReference: boolean): Promise<BuildAnswer | null> {
-		const { modelId, params, layout, withPreview: preview, fromScratch, signal, isStale } = request;
+		const { modelId, params, layout, withPreview: preview, fromScratch, buildId, signal, isStale } = request;
 		const start = performance.now();
-		const options = { preview, layout, deferReference, fromScratch, knownMeshes: this.meshes.keys };
+		const options = { preview, layout, deferReference, fromScratch, buildId, knownMeshes: this.meshes.keys };
 		const build = await api.renderModel(modelId, params, options, signal);
 		if (build.superseded || isStale()) return null;
 		const receivedAt = performance.now();

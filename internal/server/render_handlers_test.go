@@ -208,7 +208,10 @@ class Handler(StubHandler):
         if not self.authorized(): return
         body = self.read_json()
         if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
-        if self.path == "/models/lib%2Fslow/render":
+        if self.path in ("/models/lib%2Fslow/render", "/models/lib%2Fcrash/render"):
+            with open(sys.argv[sys.argv.index("--output-file") + 1], "w", encoding="utf-8") as file:
+                file.write(body["build_id"] + "\nreach 40\n")
+            if "crash" in self.path: os._exit(3)
             time.sleep(30)
             return self.send_json({"ok": True})
         if self.path == "/models/lib%2Ffast/render":
@@ -256,18 +259,29 @@ class Handler(StubHandler):
 	// Start slow render in background and cancel it via POST /api/render/cancel
 	slowDone := make(chan int, 1)
 	go func() {
-		r := serve(srv, http.MethodPost, modelPath("lib/slow", "/render"), `{"params":{}}`)
+		r := serve(srv, http.MethodPost, modelPath("lib/slow", "/render"), `{"params":{},"build_id":"edit-1"}`)
 		slowDone <- r.Code
 	}()
-	time.Sleep(100 * time.Millisecond)
 
-	rec = mustServe(t, srv, http.MethodPost, "/api/render/cancel", `{}`)
-	var cancelResp struct {
-		OK        bool `json:"ok"`
-		Cancelled bool `json:"cancelled"`
+	// What it prints is there while it hangs, under its own ID only.
+	outputOf := func(buildID string) string {
+		var resp buildOutputResponse
+		decode(t, mustServe(t, srv, http.MethodGet, "/api/render/"+buildID+"/output", nil), &resp)
+		return resp.Output
 	}
+	for deadline := time.Now().Add(5 * time.Second); outputOf("edit-1") == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no output of the slow render")
+		}
+	}
+	if got, other := outputOf("edit-1"), outputOf("edit-2"); got != "reach 40\n" || other != "" {
+		t.Fatalf("output %q, and %q of another build", got, other)
+	}
+
+	rec = mustServe(t, srv, http.MethodPost, "/api/render/cancel", `{"build_id":"edit-1"}`)
+	var cancelResp cancelRenderResponse
 	decode(t, rec, &cancelResp)
-	if !cancelResp.OK || !cancelResp.Cancelled {
+	if want := (cancelRenderResponse{OK: true, Cancelled: true, Output: "reach 40\n"}); cancelResp != want {
 		t.Fatalf("unexpected cancel response: %s", rec.Body.String())
 	}
 
@@ -279,6 +293,24 @@ class Handler(StubHandler):
 
 	// Subsequent render succeeds on the respawned worker
 	mustServe(t, srv, http.MethodPost, modelPath("lib/fast", "/render"), `{"params":{}}`)
+
+	// A build that takes the worker down fails with what it printed.
+	rec = serve(srv, http.MethodPost, modelPath("lib/crash", "/render"), `{"params":{},"build_id":"edit-3"}`)
+	var crashed errorResponse
+	decode(t, rec, &crashed)
+	if rec.Code != http.StatusBadGateway || crashed.Code != "worker_error" || crashed.Output != "reach 40\n" {
+		t.Fatalf("crash: %d %s", rec.Code, rec.Body.String())
+	}
+
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodPost, modelPath("lib/fast", "/render"), `{"params":{},"build_id":"two\nlines"}`},
+		{http.MethodPost, "/api/render/cancel", `{"build_id":"two\nlines"}`},
+		{http.MethodGet, "/api/render/" + strings.Repeat("x", 65) + "/output", ""},
+	} {
+		if rec = serve(srv, tc.method, tc.path, tc.body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s %s with a bad build ID = %d", tc.method, tc.path, rec.Code)
+		}
+	}
 }
 
 func TestExportServerDownloadAndQualityValidation(t *testing.T) {
