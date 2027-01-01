@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
+from itertools import islice
 from typing import TYPE_CHECKING, NamedTuple
 
 from .geometry import Bounds
@@ -28,6 +29,14 @@ _MIN_LENGTH = 1.2
 _AGAINST = 0.05
 # How many pairs of triangles are looked at together, which bounds the memory it takes.
 _BATCH = 1 << 20
+# How many pairs are looked at in all, and how many of those are measured: a few seconds' worth. Only the mesh of a
+# freeform surface, such as a wavy vase's, goes past either.
+_MOST_PAIRS = 40_000_000
+_MOST_MEASURED = 20_000
+
+
+class TooDetailed(Exception):
+    """Measuring the walls of a part would take too long."""
 
 
 class ThinWall(NamedTuple):
@@ -48,14 +57,17 @@ class _Patch(NamedTuple):
 def thin_walls(surface: Surface, scene: Surface, limit: float) -> list[ThinWall]:
     """Every wall of a part that is thinner than `limit` mm, measured horizontally, the thinnest first.
 
-    `scene` is every part that is printed along with it, itself included.
+    `scene` is every part that is printed along with it, itself included. Raises TooDetailed.
     """
     import numpy as np
 
     limit -= DEFLECTION  # a wall of just the limit may come out this much thinner on the mesh
+    pairs = list(islice(_opposite(surface, limit), _MOST_MEASURED + 1))
+    if len(pairs) > _MOST_MEASURED:
+        raise TooDetailed
     patches = [
         patch
-        for one, other in _opposite(surface, limit)
+        for one, other in pairs
         if (patch := _patch(surface.corners[one], surface.normals[one], surface.corners[other], limit))
     ]
     if not patches:
@@ -109,6 +121,8 @@ def _opposite(surface: Surface, limit: float) -> Iterator[tuple[int, int]]:
     opposite = heading + math.pi
     first = np.searchsorted(around, opposite - slack)
     counts = np.searchsorted(around, opposite + slack) - first
+    if counts.sum() > _MOST_PAIRS:
+        raise TooDetailed
 
     corners = surface.corners[upright]
     low, high = corners.min(axis=1) - (limit, limit, 0), corners.max(axis=1)

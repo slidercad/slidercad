@@ -384,14 +384,13 @@ def _cylinder_line(cylinder: Mapping[str, Any]) -> str:
     )
 
 
-def _printing_lines(verdict: Mapping[str, Any]) -> list[str]:
-    if not verdict["judged"]:
-        return [f"not judged: {verdict['reason']}"]
-    found = [
-        (f["part"], printing.Finding(f["code"], f["part"], f["size"], _bounds(f["bounds"]), f.get("angle")))
-        for f in verdict["findings"]
-    ]
-    return [f"{part}: {finding}" for part, finding in found] or [f"{printing.Verdict()}"]
+def _printing_lines(measured: Mapping[str, Any]) -> list[str]:
+    findings = tuple(
+        printing.Finding(f["code"], f["part"], f["size"], _bounds(f["bounds"]), f.get("angle"))
+        for f in measured["findings"]
+    )
+    verdict = printing.Verdict(findings, measured.get("reason", ""), tuple(measured.get("walls_not_judged", ())))
+    return [*(f"{finding.part}: {finding}" for finding in findings), *verdict.remarks()]
 
 
 def _point_text(point: Sequence[float]) -> str:

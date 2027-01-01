@@ -7,7 +7,7 @@ fine: a warning about what prints well costs more trust than a missed one.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -65,17 +65,24 @@ class Verdict:
 
     findings: tuple[Finding, ...] = ()
     not_judged: str = ""
+    walls_not_judged: tuple[str, ...] = ()  # the parts whose walls would take too long to measure
 
-    def __str__(self) -> str:
-        """What there is to say when nothing was found."""
+    def remarks(self) -> list[str]:
+        """What there is to say besides the findings."""
         if self.not_judged:
-            return f"not judged for printing: {self.not_judged}"
-        return "no thin walls, overhangs or long bridges"
+            return [f"not judged for printing: {self.not_judged}"]
+        said = []
+        if not self.findings:
+            said.append(f"no {'' if self.walls_not_judged else 'thin walls, '}overhangs or long bridges")
+        if self.walls_not_judged:
+            said.append(f"walls too detailed to judge: {', '.join(self.walls_not_judged)}")
+        return said
 
     def to_json(self) -> dict[str, Any]:
         return {
             "judged": not self.not_judged,
             **({"reason": self.not_judged} if self.not_judged else {}),
+            **({"walls_not_judged": list(self.walls_not_judged)} if self.walls_not_judged else {}),
             "limits": dataclasses.asdict(LIMITS),
             "findings": [finding.to_json() for finding in self.findings],
         }
@@ -96,21 +103,22 @@ def judge(built: Geometry, shapes: Iterable[Any], *, printable: bool) -> Verdict
     try:
         meshes = [surface.surface_of(shape) for shape in shapes]
         scene = surface.joined(meshes)
-        on_bed = [(part.name, mesh) for part, mesh in zip(built.parts, meshes, strict=True) if part.bounds.is_on_bed]
-        return Verdict(tuple(finding for name, mesh in on_bed for finding in _findings(name, mesh, scene)))
+        findings, too_detailed = [], []
+        for part, mesh in zip(built.parts, meshes, strict=True):
+            if not part.bounds.is_on_bed:
+                continue
+            try:
+                thin = walls.thin_walls(mesh, scene, LIMITS.min_wall)
+            except walls.TooDetailed:
+                thin = []
+                too_detailed.append(part.name)
+            hanging, bridges = overhangs.hanging(mesh, scene, LIMITS.max_overhang, LIMITS.max_bridge)
+            findings += [Finding(THIN_WALL, part.name, wall.thickness, wall.bounds) for wall in thin]
+            findings += [Finding(OVERHANG, part.name, one.reach, one.bounds, one.angle) for one in hanging]
+            findings += [Finding(LONG_BRIDGE, part.name, bridge.span, bridge.bounds) for bridge in bridges]
+        return Verdict(tuple(findings), walls_not_judged=tuple(too_detailed))
     except Exception as exc:
         return Verdict(not_judged=f"{type(exc).__name__}: {exc}")
-
-
-def _findings(part: str, mesh: surface.Surface, scene: surface.Surface) -> Iterator[Finding]:
-    """What is wrong with one part, kind by kind and the worst first. `scene` is all that prints along with it."""
-    for wall in walls.thin_walls(mesh, scene, LIMITS.min_wall):
-        yield Finding(THIN_WALL, part, wall.thickness, wall.bounds)
-    hanging, bridges = overhangs.hanging(mesh, scene, LIMITS.max_overhang, LIMITS.max_bridge)
-    for overhang in hanging:
-        yield Finding(OVERHANG, part, overhang.reach, overhang.bounds, overhang.angle)
-    for bridge in bridges:
-        yield Finding(LONG_BRIDGE, part, bridge.span, bridge.bounds)
 
 
 # Why each is a problem. Its keys are the codes that are advice, and fail no check.

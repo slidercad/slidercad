@@ -182,8 +182,8 @@ def _check_geometry(
         verdict = printing.judge(built, shapes, printable=printable)
         for problem, message in printing.problems(verdict):
             add(problem, "warning", f"{label}{message}", **where)
-        if not verdict.findings:
-            add("print", "ok", f"{label}{verdict}", **where)
+        for remark in verdict.remarks():
+            add("print", "ok", f"{label}{remark}", **where)
     return True
 
 

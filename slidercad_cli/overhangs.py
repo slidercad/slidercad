@@ -217,10 +217,11 @@ def _judge(region: _Region, scene: Surface, max_span: float) -> Overhang | Bridg
     far = loose & (span > max_span + _SPAN_TOLERANCE)
     if far.sum() < enough:
         return None
-    # Last, as it looks at the whole scene and few regions come this far.
-    rests = _rests(points, scene)
-    for point in points[rests]:
-        reach = np.minimum(reach, np.linalg.norm(points[:, :2] - point[:2], axis=1))
+    # Last, as it looks at the whole scene and few regions come this far. Those beside an edge that holds the region
+    # add nothing to it.
+    spacing = math.sqrt(area)
+    resting = points[_rests(points, scene) & (reach > spacing)]
+    reach = _reach_or_rest(region, points, resting, spacing)
     far &= reach > _LEDGE
     if far.sum() < enough:
         return None
@@ -232,13 +233,23 @@ def _judge(region: _Region, scene: Surface, max_span: float) -> Overhang | Bridg
     angle = float(angles[far].max())
     if not np.isfinite(reach[far]).all():
         return Overhang(None, angle, bounds)
-    furthest = reach[far].max()
-    if not rests.any():
-        # The points are inside the region, which ends a little further out.
-        ends = region.edges.reshape(-1, 2)
-        beside = np.linalg.norm(ends[:, None] - points[far][None, :, :2], axis=2).min(axis=1) <= 2 * math.sqrt(area)
-        furthest = _reach(region, ends[beside]).max(initial=furthest)
+    # The points are inside the region, which ends a little further out.
+    ends = region.edges.reshape(-1, 2)
+    beside = np.linalg.norm(ends[:, None] - points[far][None, :, :2], axis=2).min(axis=1) <= 2 * spacing
+    furthest = _reach_or_rest(region, ends[beside], resting, spacing).max(initial=reach[far].max())
     return Overhang(float(furthest), angle, bounds)
+
+
+def _reach_or_rest(region: _Region, points: np.ndarray, resting: np.ndarray, spacing: float) -> np.ndarray:
+    """How far each point is from what holds it: an edge, or one of the points in `resting`, `spacing` apart."""
+    import numpy as np
+
+    reach = _reach(region, points)
+    if len(resting):
+        # Where the resting ends is not known closer than the points are apart. Counted nearer, so as not to warn.
+        gaps = np.linalg.norm(points[:, None, :2] - resting[None, :, :2], axis=2).min(axis=1) - spacing
+        reach = np.minimum(reach, np.maximum(gaps, 0))
+    return reach
 
 
 def _points(region: _Region) -> tuple[np.ndarray, np.ndarray, float]:
