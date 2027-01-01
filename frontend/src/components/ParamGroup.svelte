@@ -19,6 +19,8 @@
 		/** Whether the header opens and closes the body. Otherwise the body always shows. */
 		collapsible?: boolean;
 		open?: boolean;
+		/** Whether the user searches the parameters, which opens the groups with matches in them for as long. */
+		searching?: boolean;
 		/** Shows the body faded and out of reach, for a group that is switched off. */
 		inactive?: boolean;
 		/** Follow the label: links to the README, and to the component. */
@@ -35,6 +37,7 @@
 		section = false,
 		collapsible = false,
 		open = $bindable(true),
+		searching = false,
 		inactive = false,
 		links,
 		actions,
@@ -46,14 +49,24 @@
 	let groupClass = $derived(`param-group ${section ? 'nav-pane__section' : 'param-group--card'}`);
 	let headerClass = $derived(`param-group__header ${section ? 'nav-pane__band' : ''}`);
 
+	let openInSearch = $state(true);
+	$effect(() => {
+		if (!searching) openInSearch = true;
+	});
+	const isOpen = () => (searching ? openInSearch : open);
+	function setOpen(value: boolean) {
+		if (searching) openInSearch = value;
+		else open = value;
+	}
+
 	$effect(() => {
 		if (!section || !collapsible) return;
 		return paramSections.add({
 			get open() {
-				return open;
+				return isOpen();
 			},
 			set open(value) {
-				open = value;
+				setOpen(value);
 			},
 			get inactive() {
 				return inactive;
@@ -95,7 +108,7 @@
 {/snippet}
 
 {#if collapsible}
-	<details class={groupClass} bind:open>
+	<details class={groupClass} bind:open={isOpen, setOpen}>
 		<summary class={headerClass} aria-describedby={describedBy}>
 			{@render header()}
 			<LucideChevronDown class="param-group__chevron" aria-hidden="true" />

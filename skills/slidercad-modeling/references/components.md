@@ -61,6 +61,26 @@ The `group` helper comes from `slidercad`.
 - Never edit a shared component file to suit one model. Override through
   `group(..., params={...})` or the model's presets.
 
+## Keeping edits fast
+
+After an edit, SliderCAD uses the geometry of an imported component
+(`__role__ = "component"`) again when its `create` receives the same values as
+before. Models need no extra code for this, but how they are divided matters:
+
+- Put an expensive reusable piece (threads, a T-slot profile, a locking lug) in
+  a component (`__role__ = "component"`) with a `create(...)` function, and pass
+  it only the values it uses. Passing the model's whole params runs it again on
+  every edit.
+- Keep `create` free of `print`, files, local imports, decorators/partials and
+  changing globals, and call it outside `with BuildPart()` and `Locations`.
+  Otherwise it runs every time. Models that reference `Select` also run without
+  component reuse so operation history stays intact.
+- Place and label the result afterwards, in the model's `create`: a part that
+  only moves is not built or meshed again.
+
+`slidercad-cli benchmark <ID> --vary reach=30,35,40` shows what each edit takes
+and what it reused.
+
 ## Model presets that use component presets
 
 A model preset can name a component preset:

@@ -224,7 +224,7 @@ func (s *Server) defaultEnvOps() envOps {
 		stopWorker:     s.worker.Stop,
 		restartWorker: func(upgraded bool, venvDir string) {
 			if upgraded {
-				s.handlePyFileChanged(venvDir)
+				s.handleSourceFileChanged(venvDir)
 				return
 			}
 			s.startWorkerReporting()

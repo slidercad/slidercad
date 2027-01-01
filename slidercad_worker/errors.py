@@ -33,6 +33,10 @@ class LayoutError(Exception):
         self.original = original
 
 
+# Set on an exception from model code: what the model printed before it failed.
+OUTPUT = "slidercad_build_output"
+
+
 _OCCT_NOT_DONE = ("StdFail_NotDone", "Standard_Failure", "Standard_ConstructionError")
 _EMPTY_RESULT = re.compile(
     r"\bempty (shape|solid|compound|result|part|boolean)\b|\bnothing (left|remains)\b", re.IGNORECASE

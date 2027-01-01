@@ -7,6 +7,8 @@ import base64
 import math
 import re
 import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from slidercad._shapes import (
@@ -21,6 +23,7 @@ from slidercad._shapes import (
 )
 
 from . import cad_warmup, memory
+from .meshes import Bounds, Mass, Mesh, MeshCache
 
 DEFAULT_REFERENCE_HEX = "#8c94a3"
 DEFAULT_REFERENCE_ALPHA = 0.25
@@ -168,7 +171,7 @@ def collect_named_parts(
     return parts
 
 
-def compute_bbox_bounds(wrapped: Any) -> tuple[float, float, float, float, float, float]:
+def compute_bbox_bounds(wrapped: Any) -> Bounds:
     """Compute (xmin, ymin, zmin, xmax, ymax, zmax) compatible across OCCT 7.7-7.9+."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
@@ -219,13 +222,128 @@ def _encode_shape_buffers(raw_shape: dict[str, Any]) -> dict[str, Any]:
     return encoded
 
 
+_AT_ORIGIN: tuple[list[float], list[float]] = ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0])
+
+# A row of a rotation is taken as an axis when it is this close to one.
+_AXIS_TOLERANCE = 1e-12
+
+
+@dataclass(frozen=True)
+class _Placement:
+    """Where a part is: its shape as it was made, and how that is turned and moved."""
+
+    shape: Any
+    # The rotation, row by row, and the move after it.
+    turn: tuple[float, ...] = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    move: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    quaternion: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+
+    @property
+    def viewer_loc(self) -> list[list[float]]:
+        return [list(self.move), list(self.quaternion)]
+
+    def bounds(self, mesh: Mesh) -> Bounds:
+        """The bounds of the part where it is."""
+        rows = [self.turn[start : start + 3] for start in (0, 3, 6)]
+        if all(sum(abs(abs(n) - 1.0) < _AXIS_TOLERANCE for n in row) == 1 for row in rows):
+            # Turned by right angles, or not at all: the box turns with it.
+            sides = [[(n * mesh.bounds[axis], n * mesh.bounds[axis + 3]) for axis, n in enumerate(row)] for row in rows]
+            # Each side by itself, as an angle may be off by so little that the row still counts as an axis.
+            x0, y0, z0 = (sum(map(min, side)) for side in sides)
+            x1, y1, z1 = (sum(map(max, side)) for side in sides)
+            turned: Bounds = (x0, y0, z0, x1, y1, z1)
+        elif (known := mesh.turned_bounds.get(self.turn)) is not None:
+            turned = known
+        else:
+            turned = _exact_bounds(_turned(self.shape, self.quaternion))
+            mesh.keep_turned_bounds(self.turn, turned)
+        x, y, z = self.move
+        return (turned[0] + x, turned[1] + y, turned[2] + z, turned[3] + x, turned[4] + y, turned[5] + z)
+
+    def measure(self, mesh: Mesh) -> list[float]:
+        """Numbers that tell the part from nearly any other, and from itself in another place."""
+        *spread, x, y, z = mesh.mass
+        rows = [self.turn[start : start + 3] for start in (0, 3, 6)]
+        centre = [row[0] * x + row[1] * y + row[2] * z + by for row, by in zip(rows, self.move, strict=True)]
+        return [*spread, *centre, *self.bounds(mesh)]
+
+
+def _turned(shape: Any, quaternion: tuple[float, float, float, float]) -> Any:
+    from OCP.gp import gp_Quaternion, gp_Trsf
+    from OCP.TopLoc import TopLoc_Location
+
+    turn = gp_Trsf()
+    turn.SetRotation(gp_Quaternion(*quaternion))
+    return shape.Located(TopLoc_Location(turn))
+
+
+def _placement(wrapped: Any) -> _Placement:
+    """Take a kernel shape apart into the shape as made and its place."""
+    from OCP.TopLoc import TopLoc_Location
+
+    location = wrapped.Location()
+    if location.IsIdentity():
+        return _Placement(wrapped)
+    matrix = location.Transformation()
+    if matrix.IsNegative() or abs(matrix.ScaleFactor() - 1.0) > _AXIS_TOLERANCE:
+        return _Placement(wrapped)  # a mirrored or scaled part is meshed where it is
+    move, turn = matrix.TranslationPart(), matrix.GetRotation()
+    return _Placement(
+        shape=wrapped.Located(TopLoc_Location()),
+        turn=tuple(matrix.Value(row, column) for row in range(1, 4) for column in range(1, 4)),
+        move=(move.X(), move.Y(), move.Z()),
+        quaternion=(turn.X(), turn.Y(), turn.Z(), turn.W()),
+    )
+
+
+def _exact_bounds(shape: Any) -> Bounds:
+    """The bounds of a kernel shape's surfaces. Drops any mesh it has, which OCCT would measure instead.
+
+    That mesh may also be a finer one of an export, which tessellating would use again.
+    """
+    from OCP.BRepTools import BRepTools
+
+    BRepTools.Clean_s(shape)
+    return compute_bbox_bounds(shape)
+
+
+def _mass(shape: Any) -> Mass:
+    """The mass of a kernel shape: of its solids or, without any, its faces. All zero when it has none."""
+    try:
+        from OCP.BRepGProp import BRepGProp
+        from OCP.GProp import GProp_GProps
+        from OCP.TopAbs import TopAbs_ShapeEnum
+        from OCP.TopExp import TopExp_Explorer
+
+        weigh = (
+            BRepGProp.VolumeProperties_s
+            if TopExp_Explorer(shape, TopAbs_ShapeEnum.TopAbs_SOLID).More()
+            else BRepGProp.SurfaceProperties_s
+        )
+        found = GProp_GProps()
+        weigh(shape, found)
+        centre, spread = found.CentreOfMass(), sorted(found.PrincipalProperties().Moments())
+        return (found.Mass(), spread[0], spread[1], spread[2], centre.X(), centre.Y(), centre.Z())
+    except Exception:  # no reason to draw nothing: its bounds still tell it from others
+        return (0.0,) * 7
+
+
+def same_measures(one: Any, other: Any) -> bool:
+    """Whether two lists of parts, each a name and a measure, are of the same geometry, rounding aside."""
+    return len(one) == len(other) and all(
+        name == other_name
+        and len(numbers) == len(other_numbers)
+        and all(math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-4) for a, b in zip(numbers, other_numbers, strict=True))
+        for (name, numbers), (other_name, other_numbers) in zip(one, other, strict=True)
+    )
+
+
 def _tessellate_shape(
     shape: Any,
-    cache_tag: str,
     linear_deflection: float = 0.1,
     angular_deflection: float = 0.2,
-) -> tuple[dict[str, Any], dict[str, float]]:
-    """Tessellate a shape with ocp_tessellate, which SliderCAD requires to render."""
+) -> tuple[dict[str, Any], Bounds]:
+    """Tessellate a kernel shape with ocp_tessellate, which SliderCAD requires to render."""
     if not cad_warmup.HAS_OCP_TESSELLATE:
         raise RuntimeError(
             "ocp_tessellate is not installed in this Python environment, so SliderCAD "
@@ -235,29 +353,77 @@ def _tessellate_shape(
 
     from ocp_tessellate.tessellator import tessellate as ocp_tess
 
-    wrapped = getattr(shape, "wrapped", shape)
-    xmin, ymin, zmin, xmax, ymax, zmax = compute_bbox_bounds(wrapped)
-    diag = math.sqrt((xmax - xmin) ** 2 + (ymax - ymin) ** 2 + (zmax - zmin) ** 2)
+    bounds = _exact_bounds(shape)
+    diag = math.dist(bounds[:3], bounds[3:])
     defl = max(0.02, min(linear_deflection, diag * 0.002 if diag > 0 else 0.1))
 
     mesh = ocp_tess(
-        [wrapped],
-        cache_tag,
+        [shape],
+        None,
         quality=defl,
         deviation=defl,
         angular_tolerance=angular_deflection,
         compute_edges=True,
         compute_faces=True,
     )
-    bbox = {
-        "xmin": xmin,
-        "xmax": xmax,
-        "ymin": ymin,
-        "ymax": ymax,
-        "zmin": zmin,
-        "zmax": zmax,
+    return _encode_shape_buffers(mesh), bounds
+
+
+class Cancelled(Exception):
+    """Tessellation stopped because a newer request superseded this render."""
+
+
+def _part_key(
+    shape: Any,
+    meshes: MeshCache,
+    *,
+    remember: bool,
+    seen: dict[int, tuple[Any, str]],
+) -> str:
+    if remember:
+        return meshes.key_of(shape)
+    known = meshes.known_key(shape)
+    if known is not None:
+        return known
+    shape_hash = hash(shape)
+    ephemeral = seen.get(shape_hash)
+    if ephemeral is not None and ephemeral[0].IsEqual(shape):
+        return ephemeral[1]
+    key = meshes.key_of(shape, remember=False)
+    seen[shape_hash] = (shape, key)
+    return key
+
+
+def _mesh_part(
+    shape: Any,
+    meshes: MeshCache,
+    *,
+    remember: bool = True,
+    seen: dict[int, tuple[Any, str]] | None = None,
+) -> tuple[Mesh, _Placement]:
+    """A part's mesh, from `meshes` when it is there, with where the part goes."""
+    placement = _placement(getattr(shape, "wrapped", shape))
+    key = _part_key(placement.shape, meshes, remember=remember, seen={} if seen is None else seen)
+    mesh = meshes.get(key)
+    if mesh is None:
+        try:
+            buffers, bounds = _tessellate_shape(placement.shape)
+        finally:
+            memory.clear_ocp_tessellate_cache()
+        mesh = Mesh(key, buffers, bounds, _mass(placement.shape))
+        meshes.put(mesh)
+    return mesh, placement
+
+
+def _around(boxes: Sequence[Bounds]) -> dict[str, float]:
+    """The box around all of `boxes`, as the viewer has it."""
+    low = [min(box[axis] for box in boxes) for axis in range(3)]
+    high = [max(box[axis + 3] for box in boxes) for axis in range(3)]
+    return {
+        f"{axis}{end}": _finite_float(corner[index])
+        for index, axis in enumerate("xyz")
+        for end, corner in (("min", low), ("max", high))
     }
-    return _encode_shape_buffers(mesh), bbox
 
 
 def _sanitize_viewer_node_name(raw: str, fallback: str = "Model") -> str:
@@ -271,11 +437,19 @@ def _sanitize_viewer_node_name(raw: str, fallback: str = "Model") -> str:
 def tessellate_result(
     result: Any,
     model_name: str,
-    cache_prefix: str = "",
     *,
     preview_result: Any = None,
+    meshes: MeshCache | None = None,
+    remember_shapes: bool = True,
+    cancelled: Callable[[], bool] | None = None,
 ) -> tuple[dict[str, Any], dict[str, float], list[str]]:
-    """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON."""
+    """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON.
+
+    Parts whose geometry is in `meshes` are not tessellated again. Each part says which mesh it has, by its
+    key, where that goes, and its `measure`, which stays in the worker. Only assembled printable shapes are remembered in `meshes` across calls when
+    `remember_shapes` is True; reference and layout shapes are forgotten as soon as tessellation returns.
+    """
+    meshes = MeshCache() if meshes is None else meshes
     root_name = _sanitize_viewer_node_name(model_name, "Model")
     printable_parts = collect_named_parts(result, root_name, is_reference=False)
     if not printable_parts:
@@ -283,84 +457,50 @@ def tessellate_result(
     preview_parts = (
         collect_named_parts(preview_result, "Reference", is_reference=True) if preview_result is not None else []
     )
-    named_parts = printable_parts + preview_parts
 
     root_id = f"/{root_name}"
     viewer_parts: list[dict[str, Any]] = []
     reference_part_ids: list[str] = []
-    g_xmin = g_ymin = g_zmin = float("inf")
-    g_xmax = g_ymax = g_zmax = float("-inf")
-    p_xmin = p_ymin = p_zmin = float("inf")
-    p_xmax = p_ymax = p_zmax = float("-inf")
+    printable_boxes: list[Bounds] = []
+    reference_boxes: list[Bounds] = []
+    seen_ephemeral: dict[int, tuple[Any, str]] = {}
 
     taken: set[str] = set()
-    try:
-        for name, shp, hex_color, alpha, is_ref in named_parts:
-            clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
+    for name, shp, hex_color, alpha, is_ref in printable_parts + preview_parts:
+        if cancelled is not None and cancelled():
+            raise Cancelled()
+        clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
+        part_id = f"{root_id}/{clean_name}"
+        mesh, place = _mesh_part(shp, meshes, remember=remember_shapes and not is_ref, seen=seen_ephemeral)
+        (reference_boxes if is_ref else printable_boxes).append(place.bounds(mesh))
+        if is_ref:
+            reference_part_ids.append(part_id)
+        viewer_parts.append(
+            {
+                "version": 3,
+                "id": part_id,
+                "name": clean_name,
+                "type": "shapes",
+                "subtype": "solid",
+                "state": [1, 1],
+                "color": hex_color,
+                "alpha": alpha,
+                "loc": place.viewer_loc,
+                "measure": place.measure(mesh),
+                "mesh": mesh.key,
+                "shape": mesh.buffers,
+            }
+        )
 
-            part_id = f"{root_id}/{clean_name}"
-            if is_ref:
-                reference_part_ids.append(part_id)
-
-            tag_name = f"ref:{clean_name}" if is_ref else clean_name
-            cache_tag = f"{cache_prefix}:{tag_name}" if cache_prefix else tag_name
-            shape_data, bb = _tessellate_shape(shp, cache_tag)
-            g_xmin = min(g_xmin, bb["xmin"])
-            g_xmax = max(g_xmax, bb["xmax"])
-            g_ymin = min(g_ymin, bb["ymin"])
-            g_ymax = max(g_ymax, bb["ymax"])
-            g_zmin = min(g_zmin, bb["zmin"])
-            g_zmax = max(g_zmax, bb["zmax"])
-
-            if not is_ref:
-                p_xmin = min(p_xmin, bb["xmin"])
-                p_xmax = max(p_xmax, bb["xmax"])
-                p_ymin = min(p_ymin, bb["ymin"])
-                p_ymax = max(p_ymax, bb["ymax"])
-                p_zmin = min(p_zmin, bb["zmin"])
-                p_zmax = max(p_zmax, bb["zmax"])
-
-            viewer_parts.append(
-                {
-                    "version": 3,
-                    "id": part_id,
-                    "name": clean_name,
-                    "type": "shapes",
-                    "subtype": "solid",
-                    "state": [1, 1],
-                    "color": hex_color,
-                    "alpha": alpha,
-                    "loc": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
-                    "shape": shape_data,
-                }
-            )
-    finally:
-        memory.clear_ocp_tessellate_cache()
-
-    overall_bb = {
-        "xmin": _finite_float(g_xmin),
-        "xmax": _finite_float(g_xmax),
-        "ymin": _finite_float(g_ymin),
-        "ymax": _finite_float(g_ymax),
-        "zmin": _finite_float(g_zmin),
-        "zmax": _finite_float(g_zmax),
-    }
     shapes_root = {
         "version": 3,
         "name": root_name,
         "id": root_id,
-        "loc": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
-        "bb": overall_bb,
+        "loc": [list(part) for part in _AT_ORIGIN],
+        "bb": _around(printable_boxes + reference_boxes),
         "parts": viewer_parts,
     }
-    summary_bb = {
-        "xmin": _finite_float(p_xmin),
-        "xmax": _finite_float(p_xmax),
-        "ymin": _finite_float(p_ymin),
-        "ymax": _finite_float(p_ymax),
-        "zmin": _finite_float(p_zmin),
-        "zmax": _finite_float(p_zmax),
-    }
+    summary_bb = _around(printable_boxes)
     bbox_summary = {
         **summary_bb,
         "dx": round(summary_bb["xmax"] - summary_bb["xmin"], 3),

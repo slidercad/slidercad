@@ -24,6 +24,8 @@ type errorResponse struct {
 	// Stage is "layout" when an export layout failed on parts that built, and "pull" or "push" for
 	// the half of a git sync that failed.
 	Stage string `json:"stage,omitempty"`
+	// Output is what the model printed before it failed.
+	Output string `json:"output,omitempty"`
 }
 
 // cancelledResponse answers work the user stopped, in place of what it would have reported.

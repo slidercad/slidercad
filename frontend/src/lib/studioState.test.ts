@@ -7,13 +7,16 @@ import type {
 	ModelInfo,
 	Preset,
 	ReadOnlyLibraryChange,
+	MeshBuffers,
+	RenderedPart,
+	RenderedShapes,
 	RenderResponse,
 } from './types';
 
 vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
 
 import type { CadViewportController } from './cadViewer';
-import { ApiRequestError } from './api';
+import { ApiRequestError, type RenderOptions } from './api';
 import { StudioState } from './studioState.svelte';
 import { makeDetail, makeModel, makeViewport, mockApi, resetPanes } from './testing/studio';
 import { workspaceLayout } from './workspaceLayout.svelte';
@@ -78,7 +81,7 @@ describe('StudioState', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.renderModel.mockResolvedValueOnce({
 			ok: true,
-			shapes: { version: 3, id: '/box' },
+			shapes: { id: '/box', parts: [] },
 			build_time_ms: 12,
 			tessellate_time_ms: 4,
 		} satisfies RenderResponse);
@@ -88,7 +91,7 @@ describe('StudioState', () => {
 
 		state.attachViewport(fakeViewport);
 		expect(state.hasMesh).toBe(true);
-		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { version: 3, id: '/box' }, true, [], {});
+		expect(fakeViewport.renderShapes).toHaveBeenCalledWith('lib/box', { id: '/box', parts: [] }, 'reset', [], {});
 	});
 
 	it('clears viewport and resets hasMesh on clearActiveModel and selectModel failure', async () => {
@@ -671,7 +674,7 @@ describe('StudioState', () => {
 		// cancelActiveBuild aborts render & clears buildStartedAt
 		let rejectRender!: (err: unknown) => void;
 		mockApi.renderModel.mockImplementationOnce(
-			(_id: string, _p: unknown, signal?: AbortSignal) =>
+			(_id: string, _p: unknown, _options: unknown, signal?: AbortSignal) =>
 				new Promise((_res, rej) => {
 					rejectRender = rej;
 					signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')));
@@ -939,9 +942,8 @@ describe('StudioState', () => {
 		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
 			'lib/script_ref',
 			{ width: 25 },
+			expect.objectContaining({ preview: true, layout: '' }),
 			expect.any(AbortSignal),
-			true,
-			'',
 		);
 	});
 });
@@ -1041,9 +1043,8 @@ describe('StudioState agent skill update badge', () => {
 		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
 			'lib/lug',
 			{ width: 20 },
+			expect.objectContaining({ preview: false, layout: '' }),
 			expect.any(AbortSignal),
-			false,
-			'',
 		);
 
 		mockApi.renderModel.mockResolvedValueOnce({
@@ -1057,9 +1058,8 @@ describe('StudioState agent skill update badge', () => {
 		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
 			'lib/lug',
 			{ width: 20 },
+			expect.objectContaining({ preview: true, layout: '' }),
 			expect.any(AbortSignal),
-			true,
-			'',
 		);
 
 		// Subsequent toggle off/on stays GPU-side with no extra render call.
@@ -1114,9 +1114,8 @@ describe('StudioState agent skill update badge', () => {
 		expect(mockApi.renderModel).toHaveBeenLastCalledWith(
 			'lib/lug',
 			{ width: 30 },
+			expect.objectContaining({ preview: true, layout: '' }),
 			expect.any(AbortSignal),
-			true,
-			'',
 		);
 	});
 
@@ -1171,7 +1170,7 @@ describe('StudioState agent skill update badge', () => {
 		const ids = ['/lug/Bar', '/lug/Magnet'];
 		mockApi.renderModel.mockResolvedValue({ ok: true, shapes, reference_part_ids: ids });
 		await state.selectModel('lib/lug');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, {});
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, 'reset', ids, {});
 		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 1 });
 
 		state.setReferenceOpacity(0.15);
@@ -1191,7 +1190,7 @@ describe('StudioState agent skill update badge', () => {
 			reference_part_ids: expandedIds,
 		});
 		await state.triggerRender(false, true);
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', expandedShapes, false, expandedIds, {
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', expandedShapes, 'keep', expandedIds, {
 			'/lug/Bar': 0.15,
 			'/lug/Magnet': 0.15,
 			'/lug/Bolt': 0.15,
@@ -1199,14 +1198,14 @@ describe('StudioState agent skill update badge', () => {
 		expect(state.referenceOpacity).toEqual({ min: 0.15, max: 0.15 });
 
 		await state.triggerRender(false, true);
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, uniform);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, 'keep', ids, uniform);
 		const other = { ...makeModel('lib/other'), has_preview: true };
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(other, 20));
 		await state.selectModel('lib/other');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, true, ids, {});
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/other', shapes, 'reset', ids, {});
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(model, 20));
 		await state.selectModel('lib/lug');
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, true, ids, uniform);
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, 'reset', ids, uniform);
 
 		state.setReferenceEdgeOpacity(0.1);
 		expect(state.referenceEdgeOpacity).toBe(0.1);
@@ -1228,7 +1227,7 @@ describe('StudioState agent skill update badge', () => {
 		expect(state.referenceOpacity).toEqual({ min: 0.25, max: 0.6 });
 		expect(state.referenceDisplayCustomized).toBe(true);
 		await state.triggerRender(false, true);
-		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, false, ids, { '/lug/Magnet': 0.6 });
+		expect(renderShapes).toHaveBeenLastCalledWith('lib/lug', shapes, 'keep', ids, { '/lug/Magnet': 0.6 });
 		state.resetReferenceDisplay();
 		expect(state.referenceDisplayCustomized).toBe(false);
 	});
@@ -2025,7 +2024,9 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 	};
 
 	const invokePresetsChanged = (s: StudioState) =>
-		(s as unknown as { handlePresetsChanged(): Promise<void> }).handlePresetsChanged();
+		(s as unknown as { handlePresetsChanged(path: string): Promise<void> }).handlePresetsChanged(
+			'/user/lib/box.json',
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -2588,6 +2589,375 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 	});
 });
 
+describe('StudioState builds that show their parts first', () => {
+	const lug = makeModel('lib/lug', { has_preview: true });
+	const part = (name: string, mesh: string, shape?: MeshBuffers): RenderedPart => ({
+		id: `/lug/${name}`,
+		name,
+		mesh,
+		...(shape ? { shape } : {}),
+	});
+	const mesh = { vertices: [0] };
+	const render = vi.fn();
+	const drawnIds = (call = -1) =>
+		(render.mock.calls.slice(call)[0][1] as RenderedShapes).parts!.map(({ id, mesh: key }) => `${id} ${key}`);
+	const options = (call = -1) => mockApi.renderModel.mock.calls.slice(call)[0][2] as RenderOptions;
+	const parts = (key: string): RenderResponse => ({
+		ok: true,
+		reference_pending: true,
+		has_preview: true,
+		shapes: { id: '/lug', parts: [part('Lug', key, mesh)] },
+		stages: { parts_ms: 30, reference_ms: 0, layout_ms: 0 },
+	});
+	const whole = (key: string, reference: string): RenderResponse => ({
+		ok: true,
+		has_preview: true,
+		reference_part_ids: ['/lug/Rail'],
+		shapes: { id: '/lug', parts: [part('Lug', key), part('Rail', reference, mesh)] },
+		stages: { parts_ms: 0, reference_ms: 900, layout_ms: 0 },
+	});
+	let state: StudioState;
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		render.mockReturnValue({ ms: 5, kept: 0, drawn: 1 });
+		mockApi.getModel.mockResolvedValue(makeDetail(lug, 20));
+		state = new StudioState();
+		state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }] };
+		state.attachViewport(makeViewport({ renderShapes: render }));
+		mockApi.renderModel.mockResolvedValueOnce(parts('a')).mockResolvedValueOnce(whole('a', 'r1'));
+		await state.selectModel(lug.id);
+	});
+
+	afterEach(() => {
+		state.destroy();
+		mockApi.getModel.mockReset();
+		mockApi.renderModel.mockReset();
+	});
+
+	it('draws the parts, then the reference geometry, and adds up what both took', () => {
+		expect(render.mock.calls.map((call) => call[2])).toEqual(['reset', 'settle']);
+		expect(drawnIds(0)).toEqual(['/lug/Lug a']);
+		expect(drawnIds()).toEqual(['/lug/Lug a', '/lug/Rail r1']);
+		expect(options(0)).toMatchObject({ deferReference: true, knownMeshes: [] });
+		expect(options()).toMatchObject({ deferReference: false, knownMeshes: ['a'] });
+		expect(state.rendering).toBe(false);
+		expect(state.status).toMatchObject({ kind: 'ok', timings: { parts: 30, reference: 900, view: 10 } });
+	});
+
+	it('keeps the reference geometry on screen while the next is built', async () => {
+		let finish!: (build: RenderResponse) => void;
+		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
+		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+		expect(options(-2).knownMeshes).toEqual(['a', 'r1']);
+		expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r1']);
+		expect(state.referencePartIds).toEqual(['/lug/Rail']);
+
+		finish(whole('b', 'r2'));
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r2']);
+		expect(render.mock.lastCall![2]).toBe('keep');
+	});
+
+	it('drops the reference geometry of an edit that another has replaced', async () => {
+		let finish!: (build: RenderResponse) => void;
+		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
+		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+
+		mockApi.renderModel.mockResolvedValueOnce(parts('c')).mockResolvedValueOnce(whole('c', 'r3'));
+		state.updateParam('width', 40, 'immediate');
+		finish(whole('b', 'r2'));
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(drawnIds()).toEqual(['/lug/Lug c', '/lug/Rail r3']);
+		expect(render.mock.calls.some((_, call) => drawnIds(call).includes('/lug/Rail r2'))).toBe(false);
+	});
+
+	it('builds the reference geometry that a slider stopped, once it is back where it was', async () => {
+		let finish!: (build: RenderResponse) => void;
+		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
+		mockApi.renderModel.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+		state.updateParam('width', 35, 'preview');
+		finish(whole('b', 'r2'));
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r1']);
+
+		mockApi.renderModel.mockResolvedValueOnce(whole('b', 'r2'));
+		state.updateParam('width', 30, 'preview');
+		state.commitPreviewIfStale();
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r2']);
+	});
+
+	describe('when an edit stops the reference geometry of a model that just opened', () => {
+		const slab = makeModel('lib/slab', { has_preview: true });
+		/** An answer that has everything at once. */
+		const complete = (key: string): RenderResponse => ({ ...parts(key), reference_pending: false });
+		const cameras = () => render.mock.calls.map((call) => call[2]);
+		const edit = async (width: number) => {
+			state.updateParam('width', width, 'immediate');
+			await vi.waitFor(() => expect(state.rendering).toBe(false));
+		};
+
+		beforeEach(async () => {
+			render.mockClear();
+			mockApi.getModel.mockResolvedValue(makeDetail(slab, 20));
+			mockApi.renderModel.mockResolvedValueOnce(parts('a')).mockReturnValueOnce(new Promise(() => {}));
+			void state.selectModel(slab.id);
+			await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+		});
+
+		it('frames everything once the edit has its own', async () => {
+			mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockResolvedValueOnce(whole('b', 'r2'));
+			await edit(30);
+			expect(cameras()).toEqual(['reset', 'keep', 'settle']);
+
+			mockApi.renderModel.mockResolvedValueOnce(parts('c')).mockResolvedValueOnce(whole('c', 'r3'));
+			await edit(40);
+			expect(cameras().slice(3)).toEqual(['keep', 'keep']);
+		});
+
+		it('frames everything when the edit has one answer', async () => {
+			mockApi.renderModel.mockResolvedValueOnce(complete('b')).mockResolvedValueOnce(complete('c'));
+			await edit(30);
+			await edit(40);
+			expect(cameras()).toEqual(['reset', 'settle', 'keep']);
+		});
+
+		it('forgets it when another model opens, or the model closes', async () => {
+			mockApi.getModel.mockResolvedValue(makeDetail(lug, 20));
+			mockApi.renderModel.mockResolvedValueOnce(complete('b')).mockResolvedValueOnce(complete('c'));
+			await state.selectModel(lug.id);
+			await edit(30);
+			expect(cameras()).toEqual(['reset', 'reset', 'keep']);
+
+			await state.closeActiveModel();
+			mockApi.renderModel.mockResolvedValueOnce(complete('d')).mockResolvedValueOnce(complete('e'));
+			await state.selectModel(lug.id);
+			await edit(40);
+			expect(cameras().slice(3)).toEqual(['reset', 'keep']);
+		});
+	});
+
+	it('has what a model printed before it failed', async () => {
+		const failed = new ApiRequestError('no reach', 422, '', 'tb', '', undefined, 'reach is 0');
+		mockApi.renderModel.mockRejectedValueOnce(failed);
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.modelFailure).toMatchObject({ stage: 'build', message: 'no reach', output: 'reach is 0' });
+	});
+
+	it('takes outdated reference geometry off when its build is cancelled', async () => {
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+
+		await state.cancelActiveBuild();
+		expect(drawnIds()).toEqual(['/lug/Lug b']);
+		expect(state.referencePartIds).toEqual([]);
+		expect(state.buildingReference).toBe(false);
+		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
+	});
+
+	it('takes it off too when the edit after it is cancelled before its parts are there', async () => {
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 40, 'immediate');
+
+		await state.cancelActiveBuild();
+		expect(drawnIds()).toEqual(['/lug/Lug b']);
+		expect(state.referencePartIds).toEqual([]);
+	});
+
+	it('takes it off when another window has the worker drop the build of its replacement', async () => {
+		mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockResolvedValueOnce({ ok: false, superseded: true });
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(drawnIds()).toEqual(['/lug/Lug b']);
+		expect(state.referencePartIds).toEqual([]);
+	});
+
+	it('leaves reference geometry that belongs to the parts on screen when a build is cancelled', async () => {
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+
+		await state.cancelActiveBuild();
+		expect(drawnIds()).toEqual(['/lug/Lug a', '/lug/Rail r1']);
+		expect(state.referencePartIds).toEqual(['/lug/Rail']);
+	});
+
+	describe('closing a model while it builds', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+			mockApi.cancelRender.mockResolvedValue({ ok: true, cancelled: true });
+			mockApi.closeModel.mockReturnValue(new Promise(() => {}));
+			mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+			state.updateParam('width', 30, 'immediate');
+		});
+		afterEach(() => {
+			vi.useRealTimers();
+			mockApi.closeModel.mockReset();
+			mockApi.closeModel.mockResolvedValue({ ok: true });
+		});
+
+		it('leaves a build that is soon over alone', async () => {
+			mockApi.closeModel.mockResolvedValue({ ok: true });
+			await state.closeActiveModel();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(mockApi.closeModel).toHaveBeenCalledWith(lug.id);
+			expect(mockApi.cancelRender).not.toHaveBeenCalled();
+			expect([state.activeModelId, state.rendering]).toEqual([null, false]);
+		});
+
+		it('stops one that goes on, as the worker answers nothing until it is over', async () => {
+			const closing = state.closeActiveModel();
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(mockApi.cancelRender).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1500);
+			await closing;
+			expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
+		});
+
+		it('stops one at once that has gone on for long', async () => {
+			await vi.advanceTimersByTimeAsync(10_000);
+			const closing = state.closeActiveModel();
+			await vi.advanceTimersByTimeAsync(0);
+			await closing;
+			expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves it to the next model when that is open by then', async () => {
+			const closing = state.closeActiveModel();
+			mockApi.getModel.mockReturnValueOnce(new Promise(() => {}));
+			void state.selectModel(lug.id);
+			await vi.advanceTimersByTimeAsync(10_000);
+			await closing;
+			expect(mockApi.cancelRender).not.toHaveBeenCalled();
+		});
+	});
+
+	/** An answer with every mesh, as for values that are not on screen. */
+	const redrawn: RenderResponse = {
+		...whole('b', 'r2'),
+		shapes: { id: '/lug', parts: [part('Lug', 'b', mesh), part('Rail', 'r2', mesh)] },
+	};
+
+	it('rebuilds from scratch, all in one answer', async () => {
+		mockApi.renderModel.mockResolvedValueOnce(redrawn);
+		await state.rebuild();
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(3);
+		expect(options()).toMatchObject({ fromScratch: true, deferReference: false });
+
+		mockApi.renderModel.mockResolvedValueOnce(redrawn);
+		await state.triggerRender(false, true);
+		expect(options()).toMatchObject({ fromScratch: false, deferReference: true });
+	});
+
+	it('asks again when presets in a library change, which the code of a model may read', async () => {
+		const presetsChanged = async (path: string) => {
+			await (state as unknown as { handlePresetsChanged(path: string): Promise<void> }).handlePresetsChanged(
+				path,
+			);
+			return mockApi.renderModel.mock.calls.length;
+		};
+		mockApi.getPresets.mockResolvedValue({ ok: false, presets: [] });
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [lug] });
+		mockApi.renderModel.mockResolvedValue(whole('a', 'r1'));
+		expect(await presetsChanged('/home/me/.config/slidercad/presets/lib/lug.json')).toBe(2);
+		expect(await presetsChanged('/library/lug.presets.json')).toBe(2);
+		expect(await presetsChanged('/lib/lug.presets.json')).toBe(3);
+	});
+
+	it('draws the model again when an export shows that the view was outdated', async () => {
+		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: false, path: '/out/lug.stl', size: 10 });
+		await state.exportActiveModel('stl');
+		expect([state.viewWasOutdated, mockApi.renderModel.mock.calls.length]).toEqual([false, 2]);
+
+		mockApi.exportModel.mockResolvedValueOnce({
+			ok: true,
+			cancelled: false,
+			path: '/out/lug.stl',
+			size: 10,
+			view_outdated: true,
+		});
+		mockApi.renderModel.mockResolvedValueOnce(redrawn);
+		await state.exportActiveModel('stl');
+		await vi.waitFor(() => expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r2']));
+		expect(state.viewWasOutdated).toBe(true);
+		state.dismissOutdatedView();
+		expect(state.viewWasOutdated).toBe(false);
+	});
+
+	it('does not let a late cancelRender completion overwrite a newer edit or close', async () => {
+		let finishCancel!: () => void;
+		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel = resolve)));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+		const cancelling = state.cancelActiveBuild();
+
+		mockApi.renderModel.mockResolvedValueOnce(parts('c')).mockResolvedValueOnce(whole('c', 'r3'));
+		state.updateParam('width', 40, 'immediate');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.status.kind).toBe('ok');
+
+		finishCancel();
+		await cancelling;
+		expect(state.status.kind).toBe('ok');
+
+		// Closing while cancelRender is still in flight leaves status idle.
+		let finishCancel2!: () => void;
+		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel2 = resolve)));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 45, 'immediate');
+		const cancelling2 = state.cancelActiveBuild();
+		await state.closeActiveModel();
+		finishCancel2();
+		await cancelling2;
+		expect(state.status.kind).toBe('idle');
+	});
+
+	it('closes the model, here and in the worker, and remembers its unsaved values', async () => {
+		mockApi.renderModel.mockResolvedValue(whole('b', 'r1'));
+		mockApi.renderModel.mockResolvedValueOnce({ ...whole('b', 'r1'), shapes: { id: '/lug', parts: [] } });
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+
+		await state.closeActiveModel();
+		expect(mockApi.closeModel).toHaveBeenCalledWith(lug.id);
+		expect([state.activeModelId, state.hasMesh, state.status.kind]).toEqual([null, false, 'idle']);
+		expect([...state.unsavedModelIds]).toEqual([lug.id]);
+
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/lug', parts: [] } });
+		await state.selectModel(lug.id);
+		expect(options()).toMatchObject({ knownMeshes: [] });
+		expect(state.params.width).toBe(30);
+	});
+
+	it('is not left loading when the model closes before it has loaded', async () => {
+		let finishLoading = (_detail: ModelDetailResponse) => {};
+		mockApi.getModel.mockReturnValueOnce(new Promise((resolve) => (finishLoading = resolve)));
+		const loading = state.selectModel('lib/box');
+		await vi.waitFor(() => expect(state.modelLoading).toBe(true));
+
+		await state.closeActiveModel();
+		expect([state.activeModelId, state.modelLoading]).toEqual([null, false]);
+		finishLoading(makeDetail(makeModel('lib/box'), 10));
+		await loading;
+		expect([state.activeModel, state.modelLoading]).toEqual([null, false]);
+	});
+});
+
 describe('StudioState export layouts', () => {
 	const PRINT = { key: 'print_flat', label: '3D print', description: 'On the bed.', arrange: true };
 	const MILL = { key: 'mill_back', label: 'Mill, side 2', description: '', arrange: false };
@@ -2598,7 +2968,7 @@ describe('StudioState export layouts', () => {
 
 	/** Builds as the worker does: the first layout has the plain file name, and `failing` ones raise. */
 	const failing = new Set<string>();
-	function answerRender(_id: string, _params: unknown, _signal: unknown, _preview: boolean, layout: string) {
+	function answerRender(_id: string, _params: unknown, { layout = '' }: RenderOptions) {
 		if (failing.has(layout)) {
 			return Promise.reject(new ApiRequestError('no such side', 422, 'model_build_error', 'tb', 'sum', 'layout'));
 		}
@@ -2611,7 +2981,10 @@ describe('StudioState export layouts', () => {
 			parts: layout === 'mill_back' ? ['Jaw'] : ['Jaw', 'Lug'],
 		});
 	}
-	const lastRender = () => mockApi.renderModel.mock.lastCall!.slice(3);
+	const lastRender = () => {
+		const { preview, layout } = mockApi.renderModel.mock.lastCall![2] as RenderOptions;
+		return [preview, layout];
+	};
 
 	beforeEach(async () => {
 		vi.clearAllMocks();

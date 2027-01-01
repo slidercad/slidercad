@@ -13,14 +13,13 @@
 	} from '../lib/dynamic';
 	import {
 		componentPresetValues,
-		getGroupDefaultsForField,
 		getParamByPath,
 		isPlainObject,
 		isSpecField,
 		paramsEqual,
 		setParamByPath,
 	} from '../lib/params';
-	import { fieldValue, listGroupValues } from '../lib/paramValues';
+	import { fieldValue, groupFieldValues, listGroupValues } from '../lib/paramValues';
 	import type { ParamsRecord } from '../lib/types';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideComponent from '~icons/lucide/component';
@@ -62,11 +61,12 @@
 		readmeLinks = {},
 		onOpenReadme,
 		onUpdate,
+		matches = null,
 	} = $derived(props);
 
 	let value = $derived(fieldValue(field, rootParams));
 	let presetDefault = $derived(fieldValue(field, presetDefaults));
-	let groupValues = $derived(isPlainObject(value) ? value : getGroupDefaultsForField(field));
+	let groupValues = $derived(groupFieldValues(field, rootParams));
 	let fieldDynamic = $derived(dynamicState[field.path]);
 	let callout = $derived(effectiveCallout(field, fieldDynamic));
 	let calloutId = $derived(callout ? `param-${field.path}-callout` : undefined);
@@ -366,6 +366,7 @@
 				{section}
 				collapsible={isCollapsible}
 				bind:open
+				searching={matches !== null}
 				inactive={hasSwitch && !isOn}
 				{links}
 				actions={hasSwitch ? groupSwitch : undefined}

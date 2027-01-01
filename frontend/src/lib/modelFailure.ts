@@ -11,6 +11,8 @@ export interface ModelFailure {
 	summary?: string;
 	message: string;
 	traceback: string;
+	/** What the model printed before it failed. */
+	output?: string;
 }
 
 export interface ModelFailureInput {
@@ -18,6 +20,7 @@ export interface ModelFailureInput {
 	modelLoadError: string;
 	modelLoadTraceback: string;
 	modelLoadSummary?: string;
+	modelLoadOutput?: string;
 	status: StatusState;
 }
 
@@ -40,6 +43,7 @@ export function modelFailure({
 	modelLoadError,
 	modelLoadTraceback,
 	modelLoadSummary,
+	modelLoadOutput,
 	status,
 }: ModelFailureInput): ModelFailure | null {
 	if (activeModel?.parse_error) {
@@ -49,6 +53,7 @@ export function modelFailure({
 			summary: modelLoadSummary,
 			message: modelLoadError || activeModel.parse_error,
 			traceback: modelLoadTraceback,
+			...(modelLoadOutput ? { output: modelLoadOutput } : {}),
 		};
 	}
 	if (modelLoadError) {
@@ -58,6 +63,7 @@ export function modelFailure({
 			summary: modelLoadSummary,
 			message: modelLoadError,
 			traceback: modelLoadTraceback,
+			...(modelLoadOutput ? { output: modelLoadOutput } : {}),
 		};
 	}
 	if (status.kind === 'error' && status.action) {
@@ -67,6 +73,7 @@ export function modelFailure({
 			summary: status.summary,
 			message: status.error,
 			traceback: status.traceback ?? '',
+			output: status.output,
 		};
 	}
 	if (status.kind === 'error') {
@@ -77,6 +84,7 @@ export function modelFailure({
 			summary: status.summary,
 			message: status.error,
 			traceback: status.traceback ?? '',
+			output: status.output,
 		};
 	}
 	return null;

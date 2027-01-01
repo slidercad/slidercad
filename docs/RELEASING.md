@@ -121,6 +121,10 @@ Commit as `chore: release vX.Y.Z`.
     - `python -m slidercad_cli check ../slidercad-models` against a
       [`slidercad/models`](https://github.com/slidercad/models) checkout beside
       `slidercad`: that library's CI runs it only when the library changes
+    - Edit every model of the reference library at random, with reuse between
+      builds and from scratch, and expect the same geometry (a few minutes; CI
+      does so for the demo library only):
+      `SLIDERCAD_WALK_LIBRARIES=../slidercad-models SLIDERCAD_WALK_EDITS=8 pytest -n 8 slidercad_worker/tests/test_reuse_walk.py`
     - Verify `git status` shows no scratch files or `bin/` output.
 
 ### 4. Dry-run the packaging

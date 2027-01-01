@@ -1003,6 +1003,57 @@ otherwise, and say so. So does the app's Export dialog when the parts on screen
 are assembled; on a layout, it starts on that one. The worker has no such
 default (see [§8](#8-export-formats--quality-presets)).
 
+### 5.2 What is reused between edits
+
+`create` and `reference` run in full on every edit, but SliderCAD may answer a
+call that they make to an imported component's `create` with a copy of what it
+returned before. A model needs nothing extra for this: it is ordinary Python,
+and the component's `create` can be imported under any alias, through a package
+`__init__.py`, or called via a helper in the component's own file.
+
+- **What qualifies**: the `create` function of an imported module that declares
+  `__role__ = "component"`, takes 15 ms or more, and returns a solid, a
+  compound, or a tuple, list, dict or `NamedTuple` of them.
+- **When it is reused**: when its arguments and every global, default, closure
+  and class attribute its code reaches hold the same values as before, and
+  SliderCAD recognises everything the code calls as deterministic. Values are
+  compared by what they hold, so a new params object with the same fields is the
+  same.
+- **When it runs**: every time SliderCAD is not sure. That is so when the
+  component, or code it calls, reads a file (a font given by `font_path` is
+  one), the clock, a random number or an unrecognised object, imports inside a
+  function, uses a decorator, partial or bound method, reads the `metadata` of a
+  field, mutates what it was given or reads, prints, or takes geometry as an
+  argument, and when it is called inside a builder (`with BuildPart()`) or
+  `Locations`.
+- **Operation history**: a copy lacks build123d's record of how the original was
+  made, which `Select.LAST` and `Select.NEW` use. On a cache miss, the original
+  shape is returned untouched (only a copy is stored in the cache). Whenever a
+  model or any library module it imports names `Select`, `ShapeHistory` or
+  `_history`, component reuse is disabled for that model. SliderCAD never runs a
+  model twice on error.
+- **Changed files**: everything builds again after a model, component, helper or
+  preset file is saved, and after any other file in a library changes that a
+  model may read, such as a STEP file, a font or a table. Notes (`.md`) and the
+  export folder do not count. SliderCAD cannot watch a file outside your
+  libraries: after changing one, use **Rebuild** (`Ctrl+R` / `⌘R`).
+- **Exports never rely on it**: the app builds an export from scratch, with the
+  code read again. If that gives other geometry than the 3D view had for the
+  same values, SliderCAD says so, draws the model again, and no longer reuses
+  its components until some of its code is edited. **Rebuild** uses nothing that
+  was kept either.
+- **Every reused result is a copy.** Moving, labelling or cutting what a
+  component returned never changes what the next edit gets.
+- **To gain the most**, put expensive reusable pieces in a
+  `__role__ = "component"` module and pass its `create` only the values it uses.
+
+This is only for the app's 3D view. `slidercad-cli` builds from scratch, except
+for `slidercad-cli benchmark`, which
+[shows what was reused](CLI.md#benchmark-id-or-file).
+
+Reference geometry that takes longer than a quarter of a second is shown after
+the parts. Until then, that of the values before stays on screen.
+
 ---
 
 ## 6. `presets.json` & Per-Model Scoping

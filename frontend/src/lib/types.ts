@@ -12,6 +12,7 @@ import type {
 	OkResponse,
 	ParamCallout,
 } from './apiTypes.gen';
+import type { BuildTimings } from './buildTimings';
 
 export type * from './apiTypes.gen';
 
@@ -28,6 +29,8 @@ export interface ModelResult extends Result {
 	summary?: string;
 	/** `layout` when an export layout failed on parts that built. */
 	stage?: string;
+	/** What the model printed. */
+	output?: string;
 }
 
 /** The answer to work the user can stop. Stopped, it is a `CancelledResponse` with none of the rest. */
@@ -66,15 +69,64 @@ interface BBox {
 	dz: number;
 }
 
+/** An array as the worker sends it. */
+export interface EncodedBuffer {
+	dtype: 'float32' | 'int32' | 'uint32';
+	codec: 'b64';
+	buffer: string;
+}
+
+/** A mesh's vertices, triangles, edges and so on. */
+export type MeshBuffers = Record<string, unknown>;
+
+/** A part of a render, as three-cad-viewer takes it, with the key of its mesh. */
+export interface RenderedPart {
+	id: string;
+	name: string;
+	/** Stands for the geometry itself: two parts with the same key have the same mesh. */
+	mesh?: string;
+	/** Left out when the page has the mesh. */
+	shape?: MeshBuffers;
+	/** Where the mesh goes: its position, and its rotation as a quaternion. */
+	loc?: number[][];
+	color?: string;
+	alpha?: number;
+	state?: number[];
+}
+
+export interface RenderedShapes {
+	id: string;
+	name?: string;
+	parts?: RenderedPart[];
+}
+
+/** What drawing a render took, and how many parts were left as they were. */
+export interface DrawResult {
+	ms: number;
+	kept: number;
+	drawn: number;
+}
+
+/** What the camera does when a build is drawn: `settle` frames it all again unless the user has moved it. */
+export type CameraChange = 'keep' | 'reset' | 'settle';
+
 /** POST /api/models/{id}/render: the worker's answer, passed on as it came. */
 export interface RenderResponse extends ModelResult {
 	superseded?: boolean;
 	cached?: boolean;
 	build_time_ms?: number;
 	tessellate_time_ms?: number;
+	/** How long the request waited for the worker, and how long it took there in all. */
+	waited_ms?: number;
+	worker_ms?: number;
+	/** What the build time is made up of. Absent from a cached answer, as is `reuse`. */
+	stages?: { parts_ms: number; reference_ms: number; layout_ms: number };
+	reuse?: { components_reused: number; components_built: number; meshes_reused: number; meshes_built: number };
 	bbox?: BBox | null;
-	shapes?: unknown;
+	shapes?: RenderedShapes;
 	has_preview?: boolean;
+	/** The reference geometry is slow to build and still to come: ask again without `defer_reference`. */
+	reference_pending?: boolean;
 	reference_part_ids?: string[];
 	preview_warning?: string;
 	preview_traceback?: string;
@@ -99,9 +151,10 @@ export type StatusState =
 			/** Which values were built. */
 			buildKey?: string;
 			bbox: BBox | null;
-			buildTimeMs: number;
-			tessellateTimeMs: number;
+			timings: BuildTimings;
 			cached?: boolean;
+			/** What the model printed. */
+			output?: string;
 			previewWarning?: string;
 			previewTraceback?: string;
 	  }
@@ -117,6 +170,8 @@ export type StatusState =
 			traceback?: string;
 			summary?: string;
 			stage?: string;
+			/** What the model printed before it failed. */
+			output?: string;
 			action?: string;
 			buildKey?: string;
 	  };

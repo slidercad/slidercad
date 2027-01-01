@@ -1,11 +1,17 @@
 import { isFieldShown, type DynamicState } from './dynamic';
-import { getParamByPath, isPlainObject } from './params';
+import { getGroupDefaultsForField, getParamByPath, isPlainObject } from './params';
 import type { ParamField, ParamsRecord } from './types';
 
 /** A field's value in `params`, or its default where they have none. */
 export function fieldValue(field: ParamField, params: ParamsRecord): unknown {
 	const value = getParamByPath(params, field.path);
 	return value !== undefined ? value : field.default;
+}
+
+/** The values in a group, or its defaults while it has none. */
+export function groupFieldValues(group: ParamField, params: ParamsRecord): ParamsRecord {
+	const value = fieldValue(group, params);
+	return isPlainObject(value) ? value : getGroupDefaultsForField(group);
 }
 
 /** A value as text to read, such as in "Reset Width to 20 mm". `unset` is what null is called. */

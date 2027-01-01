@@ -305,13 +305,14 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 		s.broadcastSSE("worker-error", workerErrorEvent{Error: msg})
 	})
 	s.envOps = s.defaultEnvOps()
-	s.watcher = watcher.New(s.handlePyFileChanged, s.handlePresetFileChanged)
+	s.watcher = watcher.New(s.handleSourceFileChanged, s.handlePresetFileChanged)
 	s.readOnly = newReadOnlyChanges(
 		readOnlyChangeDebounce,
 		func() []config.Library { return s.cfgStore.Get().Libraries },
 		func(ev readOnlyChangeEvent) { s.broadcastSSE("readonly-library-changed", ev) },
 	)
 	s.watcher.OnFileChange(s.readOnly.record)
+	s.watcher.IgnoreExports(func() string { return s.cfgStore.Get().ExportDir })
 	// A folder with nothing to reload in it only changes what the Explorer lists.
 	s.watcher.OnFolderChange(s.broadcastFoldersChanged)
 	s.watchUserPresets()
@@ -515,6 +516,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/models", s.handleListModels)
 	s.mux.HandleFunc("GET /api/models/{id}", s.handleGetModel)
 	s.mux.HandleFunc("POST /api/models/{id}/render", s.handleRenderModel)
+	s.mux.HandleFunc("POST /api/models/{id}/close", s.handleCloseModel)
 	s.mux.HandleFunc("POST /api/models/{id}/dynamic", s.handleDynamicModel)
 	s.mux.HandleFunc("POST /api/models/{id}/export", s.handleExportModel)
 	s.mux.HandleFunc("GET /api/models/{id}/presets", s.handleGetPresets)
@@ -570,9 +572,9 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 }
 
 // writeWorkerError is writeError for a failure the worker reported, passing its traceback,
-// plain-words summary and stage through to the UI.
+// plain-words summary, stage and the model's own output through to the UI.
 func writeWorkerError(w http.ResponseWriter, status int, code, message string, detail worker.ErrorDetail) {
-	payload := errorResponse{Code: code, Error: message, Stage: detail.Stage}
+	payload := errorResponse{Code: code, Error: message, Stage: detail.Stage, Output: detail.Output}
 	if strings.TrimSpace(detail.Traceback) != "" {
 		payload.Traceback = detail.Traceback
 	}
@@ -665,7 +667,7 @@ func (s *Server) broadcastSSE(eventName string, payload any) {
 	}
 }
 
-func (s *Server) handlePyFileChanged(path string) {
+func (s *Server) handleSourceFileChanged(path string) {
 	if s.shuttingDown.Load() {
 		return
 	}
@@ -683,7 +685,7 @@ func (s *Server) handlePyFileChanged(path string) {
 			return
 		}
 	} else {
-		log.Printf("Python file changed (%s) -> warm reloaded worker", cmp.Or(path, "several"))
+		log.Printf("Library file changed (%s) -> warm reloaded worker", cmp.Or(path, "several"))
 	}
 	s.broadcastSSE("file-changed", pathEvent{Path: path})
 }
@@ -740,6 +742,8 @@ func (s *Server) handlePresetFileChanged(path string) {
 		return
 	}
 	log.Printf("Presets file changed (%s)", cmp.Or(path, "several"))
+	// A model may take its defaults from them. The worker notices by itself.
+	s.worker.InvalidateSchemas()
 	s.broadcastSSE("presets-changed", pathEvent{Path: path})
 }
 

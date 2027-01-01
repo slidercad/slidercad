@@ -38,6 +38,8 @@
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import IconButton from './IconButton.svelte';
+	import PaneSearchButton from './PaneSearchButton.svelte';
+	import PaneSearchField from './PaneSearchField.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 	import Pane from './Pane.svelte';
 	import Splitter from './Splitter.svelte';
@@ -76,7 +78,6 @@
 	// A preset's tags are edited from the Explorer's preset menu, through the same dialog.
 	let tagsPreset = $derived(studio.presetForAction('tags'));
 	let sidebarEl: HTMLElement | undefined = $state();
-	let searchInputEl: HTMLInputElement | undefined = $state();
 	let tagBarEl: HTMLDivElement | undefined = $state();
 	let treeScrollEl: HTMLDivElement | undefined = $state();
 	let tagBarMaxHeightPx = $state<number | null>(loadTagBarHeight());
@@ -90,11 +91,11 @@
 	$effect(() => {
 		if (
 			!studio.hasLibraries
-			&& (studio.explorer.searchQuery
+			&& (studio.explorer.search.isOpen
 				|| studio.explorer.filterDrawerOpen
 				|| studio.explorer.hasActiveFilterDrawer)
 		) {
-			studio.explorer.searchQuery = '';
+			studio.explorer.search.close();
 			studio.explorer.filterDrawerOpen = false;
 			studio.explorer.clearFilterDrawer();
 		}
@@ -135,17 +136,6 @@
 	function closeContextMenu() {
 		if (!contextMenu.open) return;
 		contextMenu = { ...contextMenu, open: false };
-	}
-
-	function handleSearchKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			if (studio.explorer.searchQuery) {
-				studio.explorer.searchQuery = '';
-			} else {
-				searchInputEl?.blur();
-			}
-		}
 	}
 
 	/** Returns what sets the tag list's height from how far its divider has moved since. */
@@ -205,6 +195,7 @@
 		</IconButton>
 
 		{#if studio.hasLibraries}
+			<PaneSearchButton search={studio.explorer.search} />
 			<CollapseAllButton
 				anyOpen={studio.explorer.hasExpandedTreeNodes}
 				canExpand={studio.explorer.canExpandFolders}
@@ -214,20 +205,15 @@
 		{/if}
 	{/snippet}
 	{#snippet toolbar()}
-		{#if studio.hasLibraries}
+		{#if studio.hasLibraries && (studio.explorer.search.isOpen || studio.explorer.filterDrawerOpen)}
 			<div class="flex items-center gap-1">
-				<input
-					id="model-search-input"
-					bind:this={searchInputEl}
-					type="search"
-					aria-label="Filter models, tags, and folders"
-					bind:value={studio.explorer.searchQuery}
-					onkeydown={handleSearchKeydown}
+				<PaneSearchField
+					search={studio.explorer.search}
+					label="Search models, presets, tags and folders"
 					placeholder={studio.config.libraries.length > 1
-						? 'Filter libraries, models, tags...'
-						: 'Filter models, tags, folders...'}
-					title="Search models, presets, and tags (Ctrl/Cmd+F · Supports tag:<name>, is:component, is:spec, is:model, is:preset, is:helper)"
-					class="input-bordered input min-w-0 flex-1 input-xs"
+						? 'Search libraries, models, tags...'
+						: 'Search models, tags, folders...'}
+					title="Takes tag:<name>, is:component, is:spec, is:model, is:preset and is:helper too"
 				/>
 				<IconButton
 					icon={LucideListFilter}
@@ -366,7 +352,7 @@
 
 			{#if !hasTagContent}
 				<p class="hint">
-					{studio.explorer.searchQuery.trim() !== '' || studio.explorer.hasActiveRoleFilter
+					{studio.explorer.search.query.trim() !== '' || studio.explorer.hasActiveRoleFilter
 						? 'No matching tags.'
 						: 'No tags yet.'}
 				</p>
@@ -448,8 +434,8 @@
 			<div class="nav-pane__notice nav-pane__notice--text space-y-2">
 				{#if studio.explorer.isFiltering}
 					<div>
-						No models match the current filter{#if studio.explorer.searchQuery.trim()}
-							("{studio.explorer.searchQuery.trim()}"){/if}.
+						No models match the current filter{#if studio.explorer.search.query.trim()}
+							("{studio.explorer.search.query.trim()}"){/if}.
 					</div>
 					<button type="button" class="btn btn-outline btn-xs" onclick={() => studio.explorer.clearFilters()}>
 						Clear filters

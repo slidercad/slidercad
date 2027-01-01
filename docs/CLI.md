@@ -21,6 +21,7 @@ slidercad-cli preview <id or file> [--preset KEY] [--with PATH=VALUE]... [--sect
 slidercad-cli preview --current [--with PATH=VALUE]... [--section AXIS[=MM]]... [--views VIEWS] [--focus X,Y,Z --radius MM] [--out FILE.png] [--size PX] [--no-reference] [--json] [--library DIR]...
 slidercad-cli measure <id or file> [--preset KEY] [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
 slidercad-cli measure --current [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
+slidercad-cli benchmark <id or file> [--preset KEY] [--with PATH=VALUE]... [--vary PATH=VALUES]... [--no-reuse] [--json] [--library DIR]...
 slidercad-cli doc <symbol> [--json]
 slidercad-cli --version
 ```
@@ -956,6 +957,66 @@ or with `--current` while the app has no values for the model); `2` on invalid
 arguments, `--current` with nothing open, or missing `build123d`. An error
 raised by the model's code is followed on `stderr` by where it was raised, as in
 `check`.
+
+---
+
+### `benchmark <id or file>`
+
+Times what SliderCAD does when a model opens and when its values change, with
+the app's own worker code and nothing written to disk. Use it to see which part
+of a model makes it slow, and what the app can
+[use again after an edit](MODEL_CONTRACT.md#52-what-is-reused-between-edits).
+
+- **`--preset KEY`** and **`--with PATH=VALUE`** (repeatable): the values to
+  open the model with, as `measure` takes them.
+- **`--vary PATH=VALUES`** (repeatable): then build once for each of `VALUES`,
+  all in one session. `6,7,8` is a list, and `36:60:0.5` every 0.5 from 36 to 60
+  (at most 1000 values). Other values stay as the model opened. Without it, only
+  opening the model is timed. A long range shows whether memory levels off.
+- **`--no-reuse`**: clear all caches before each edit so every build, including
+  repeated values, builds and meshes everything from scratch.
+
+```text
+Hook (my-library/hook)
+
+times in ms      parts shown     total     parts  reference   meshing  components  meshes  sent KB MB used
+open                    1639      2974      1394       1178       309         0/2     0/3      517     425
+reach=36                 375       400       242         19       126         2/2     2/3      187     422
+reach=40                 418       418       252         19       141         2/2     2/3      186     423
+
+2 edits: median 409 ms, 90% within 418 ms, slowest 418 ms; parts shown after 396 ms (median)
+memory: 423 MB halfway, 423 MB at the end
+```
+
+- **Parts shown** is when the printable parts are ready. Reference geometry that
+  is slow to build comes after them, and **total** has it too.
+- **Parts**, **reference** and **meshing** are what the total is made up of.
+- **Components** and **meshes** are how many were used again, out of how many
+  there were. A component is the `create` function of an imported
+  `__role__ = "component"` module that takes at least 15 ms.
+- **Sent** is the size of the answer to the app, which leaves out the meshes the
+  app already has.
+- **MB used** is the memory of the whole process, where the system tells it
+  (only on Linux). Python, `build123d` and OpenCascade alone take most of it.
+- An edit that was built before in the session is marked `cached`, and is left
+  out of the summary. A build whose `create` or `reference` fails is reported as
+  failed, left out of the summary, and exits with code `1`.
+
+It cannot time what happens in the app's window: sending the answer there,
+reading it, and drawing the 3D view. For those, click the build time in the
+app's status bar.
+
+`--json` prints an object with `version`, `id`, `name`, `preset`, `with`,
+`reuse`, the `builds` in order, and their `summary` (`null` without edits). A
+build has the numbers above as `edit`, `parts_shown_ms`, `total_ms`, `parts_ms`,
+`reference_ms`, `mesh_ms`, `components_reused`, `components_built`,
+`meshes_reused`, `meshes_built`, `sent_bytes`, `cached` and `memory_mb` (`null`
+where it is not known), and `cache_mb`, how much is kept to be used again as the
+worker counts it against its limits. A build that failed has only its `edit` and
+`error`.
+
+Exit codes: `0` on success; `1` when the preset or one of the builds fails; `2`
+on invalid arguments or missing `build123d`.
 
 ---
 

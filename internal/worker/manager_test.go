@@ -88,7 +88,7 @@ func waitForFile(t *testing.T, path string) {
 // expectRender renders modelID on a supervisedStub worker.
 func expectRender(ctx context.Context, t *testing.T, mgr *Manager, modelID string) {
 	t.Helper()
-	status, raw, err := mgr.RenderRaw(ctx, modelID, nil, true, "")
+	status, raw, err := mgr.RenderRaw(ctx, modelID, nil, RenderOptions{IncludePreview: true})
 	if err != nil {
 		t.Fatalf("render of %s: %v", modelID, err)
 	}
@@ -235,7 +235,7 @@ func TestWorkerCancelAndRestartKillsInfiniteLoop(t *testing.T) {
 	go func() {
 		_, _, err := mgr.RenderRaw(context.Background(), "lib/loop", map[string]any{
 			"marker_file": markerFile,
-		}, true, "")
+		}, RenderOptions{IncludePreview: true})
 		renderErrCh <- err
 	}()
 
@@ -286,7 +286,7 @@ func TestWorkerExportForwardsItsOptions(t *testing.T) {
 
 	lin := 0.0025
 	ang := 0.15
-	raw, err := mgr.ExportBytes(context.Background(), "code-cad/sub/part", map[string]any{"x": 1}, ExportOptions{
+	raw, _, err := mgr.ExportBytes(context.Background(), "code-cad/sub/part", map[string]any{"x": 1}, ExportOptions{
 		Format:            "stl",
 		Quality:           "custom",
 		LinearDeflection:  &lin,
@@ -415,7 +415,7 @@ class Handler(StubHandler):
         os._exit(1)
 `)
 
-	if _, _, err := mgr.RenderRaw(context.Background(), "lib/box", nil, false, ""); err == nil {
+	if _, _, err := mgr.RenderRaw(context.Background(), "lib/box", nil, RenderOptions{}); err == nil {
 		t.Fatal("render succeeded although the worker died answering it")
 	}
 	if running, _ := mgr.Status(); running {

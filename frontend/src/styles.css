@@ -2254,7 +2254,8 @@ dialog.studio-dialog {
 		padding: var(--nav-pane-toolbar-pad-y) var(--nav-pane-gutter);
 	}
 
-	.nav-pane__toolbar:empty {
+	/* Not :empty, as there is white space between rows that are not drawn. */
+	.nav-pane__toolbar:not(:has(*)) {
 		display: none;
 	}
 

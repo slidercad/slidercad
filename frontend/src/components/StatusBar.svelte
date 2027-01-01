@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatMs, totalMs } from '../lib/buildTimings';
 	import { PANE_IDS } from '../lib/layout';
 	import { pathBasename, revealActionLabel } from '../lib/paths';
 	import { statusBarSummary } from '../lib/sourceControl';
@@ -14,6 +15,7 @@
 	import LucideGitBranch from '~icons/lucide/git-branch';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
+	import XIcon from './XIcon.svelte';
 
 	/** The bar along the bottom of the window: the open file, how its last build went, and exporting it. */
 
@@ -102,11 +104,21 @@
 					class="btn btn-square h-6 min-h-0 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
 					title="Rebuild (Ctrl+R)"
 					aria-label="Rebuild model"
-					onclick={() => void studio.triggerRender(false, true)}
+					onclick={() => void studio.rebuild()}
 				>
 					<LucideRotateCw class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			{/if}
+			<button
+				type="button"
+				class="btn btn-square h-6 min-h-0 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
+				title="Close model and free its memory"
+				aria-label="Close model"
+				disabled={studio.exporting || studio.modelLoading}
+				onclick={() => void studio.closeActiveModel()}
+			>
+				<XIcon class="h-3.5 w-3.5" />
+			</button>
 			{#if git}
 				<button
 					type="button"
@@ -144,7 +156,7 @@
 		{:else if studio.rendering}
 			<span class="loading loading-xs shrink-0 loading-spinner text-primary-text"></span>
 			<span class="font-mono text-2xs whitespace-nowrap opacity-85">
-				Building… ({(elapsedMs / 1000).toFixed(1)}s)
+				{studio.buildingReference ? 'Building reference' : 'Building'}… ({(elapsedMs / 1000).toFixed(1)}s)
 			</span>
 			<button
 				type="button"
@@ -187,18 +199,19 @@
 					</span>
 					<span class="hidden shrink-0 opacity-40 @[600px]:inline" aria-hidden="true">·</span>
 				{/if}
-				<span
-					class={studio.status.bbox
-						? 'hidden shrink-0 whitespace-nowrap @[600px]:inline'
-						: 'shrink-0 whitespace-nowrap'}
-					title="Build + Tessellate time"
+				<button
+					type="button"
+					class="btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 font-[inherit] text-[length:inherit] font-normal btn-xs {studio
+						.status.bbox
+						? 'hidden @[600px]:inline-flex'
+						: ''}"
+					aria-expanded={statusDrawer.buildOpen}
+					aria-label="Toggle build details"
+					title="Where the time of the last build went, and what it reused"
+					onclick={() => (statusDrawer.buildOpen = !statusDrawer.buildOpen)}
 				>
-					{#if studio.status.cached}
-						cached
-					{:else}
-						{Math.round(studio.status.buildTimeMs)}ms + {Math.round(studio.status.tessellateTimeMs)}ms
-					{/if}
-				</span>
+					{studio.status.cached ? 'cached' : formatMs(totalMs(studio.status.timings))}
+				</button>
 			</div>
 			{#if statusDrawer.warning}
 				<button

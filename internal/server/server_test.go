@@ -244,7 +244,7 @@ func TestServerShutdownWithActiveWatcherEdits(t *testing.T) {
 		time.Sleep(30 * time.Millisecond)
 	}
 
-	// Wait just past one debounce tick so handlePyFileChanged may be in-flight during Shutdown()
+	// Wait just past one debounce tick so handleSourceFileChanged may be in-flight during Shutdown()
 	time.Sleep(240 * time.Millisecond)
 	srv.Shutdown()
 

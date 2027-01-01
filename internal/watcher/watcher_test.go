@@ -105,7 +105,7 @@ func TestWatcherMultiRootAndNestedDirCreation(t *testing.T) {
 	case <-time.After(400 * time.Millisecond):
 	}
 
-	// 5. Writing library.json triggers onPyChange so worker refreshes manifests & namespaces
+	// 5. Writing library.json triggers onSourceChange so worker refreshes manifests & namespaces
 	manifestPath := filepath.Join(rootB, "library.json")
 	testutil.WriteFile(t, manifestPath, `{"id":"root_b"}`+"\n")
 	expectEvent(t, pyEvents, manifestPath)
@@ -615,4 +615,37 @@ func TestWatcherReportsNewFolderWithoutModels(t *testing.T) {
 		t.Fatalf("also reported as a folder: %q", p)
 	case <-time.After(500 * time.Millisecond):
 	}
+}
+
+func TestWatcherReportsFilesThatAModelMayRead(t *testing.T) {
+	root := t.TempDir()
+	exports := filepath.Join(root, "out")
+	if err := os.Mkdir(exports, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan string, 16)
+	w := New(func(p string) { events <- p }, func(string) {})
+	w.IgnoreExports(func() string { return exports })
+	defer w.Stop()
+	if err := w.Watch([]string{root}); err != nil {
+		t.Fatalf("Watch failed: %v", err)
+	}
+
+	for _, name := range []string{"bracket.step", "Own.TTF", "sizes.csv", "library.json"} {
+		path := filepath.Join(root, name)
+		testutil.WriteFile(t, path, "x")
+		expectEvent(t, events, path)
+	}
+	// Notes, leftovers and SliderCAD's own exports are not read by a model.
+	for _, name := range []string{"NOTES.md", "LICENSE", ".bracket.step.swp", "bracket.step~", "out/part.stl"} {
+		testutil.WriteFile(t, filepath.Join(root, name), "x")
+	}
+	select {
+	case p := <-events:
+		t.Fatalf("reported %q", p)
+	case <-time.After(500 * time.Millisecond):
+	}
+	code := filepath.Join(exports, "jig.py")
+	testutil.WriteFile(t, code, "x = 1\n")
+	expectEvent(t, events, code)
 }

@@ -315,5 +315,5 @@ test('tabs are all names or all icons, whichever is in front', async ({ app }) =
 	await row.getByRole('tab', { name: 'README' }).click();
 	await expect(app.explorer).toBeHidden();
 	await page.keyboard.press('Control+f');
-	await expect(page.locator('#model-search-input')).toBeFocused();
+	await expect(app.explorer.getByRole('searchbox')).toBeFocused();
 });

@@ -3,6 +3,7 @@
 	import { externalComponentLibraries } from '../lib/modelTree';
 	import { noParametersHint } from '../lib/modelFailure';
 	import { splitFields } from '../lib/params';
+	import { searchParams } from '../lib/paramSearch';
 	import { paramSections } from '../lib/paramSections.svelte';
 	import { modelReadmeDir } from '../lib/readmeLinks';
 	import { linkedGroups, readmeLinksByPath } from '../lib/readmeParameters';
@@ -14,9 +15,18 @@
 	import Pane from './Pane.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamGroup from './ParamGroup.svelte';
+	import PaneSearchButton from './PaneSearchButton.svelte';
+	import PaneSearchField from './PaneSearchField.svelte';
 	import PresetBar from './PresetBar.svelte';
 
 	let split = $derived(splitFields(studio.fields));
+	let coreOpen = $state(true);
+	let matches = $derived(searchParams(studio.fields, studio.paramSearch.query, studio.params, studio.dynamicState));
+	$effect(() => {
+		void studio.activeModelId;
+		studio.paramSearch.close();
+	});
+
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
 	// Load and parse failures leave no parameters; build and action failures keep them editable.
 	let modelBroken = $derived(
@@ -102,12 +112,16 @@
 		onResetComponentGroup={(path) => studio.resetComponentGroupToPreset(path)}
 		onOpenComponent={(compId) => void studio.openComponent(compId)}
 		{readmeLinks}
+		{matches}
 		onOpenReadme={(link) => studio.showReadme(link.modelId, link.headingId)}
 	/>
 {/snippet}
 
 <Pane pane="params" id="model-workspace">
 	{#snippet actions()}
+		{#if studio.canSearchParams}
+			<PaneSearchButton search={studio.paramSearch} />
+		{/if}
 		<CollapseAllButton
 			anyOpen={paramSections.anyOpen}
 			canExpand={paramSections.canExpand}
@@ -118,6 +132,15 @@
 	{#snippet toolbar()}
 		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript}
 			<PresetBar />
+			{#if studio.canSearchParams && studio.paramSearch.isOpen}
+				<div class="flex">
+					<PaneSearchField
+						search={studio.paramSearch}
+						label="Search parameters"
+						placeholder="Search parameters..."
+					/>
+				</div>
+			{/if}
 		{/if}
 	{/snippet}
 	{#if studio.modelLoading && !studio.activeModel}
@@ -156,7 +179,7 @@
 								type="button"
 								class="btn btn-primary btn-xs"
 								disabled={isBusy}
-								onclick={() => void studio.triggerRender(false, true)}
+								onclick={() => void studio.rebuild()}
 							>
 								Rebuild
 							</button>
@@ -164,8 +187,17 @@
 					</Alert>
 				</div>
 			{:else}
-				{#if split.coreFields.length > 0}
-					<ParamGroup label="Core Parameters" section collapsible>
+				{#if matches?.size === 0}
+					<div class="nav-pane__notice nav-pane__notice--text">No parameters match your search.</div>
+				{/if}
+				{#if split.coreFields.some((field) => matches?.has(field.path) ?? true)}
+					<ParamGroup
+						label="Core Parameters"
+						section
+						collapsible
+						bind:open={coreOpen}
+						searching={matches !== null}
+					>
 						{#each split.coreFields as field (`${studio.activeModelId}:${field.path}`)}
 							{@render paramField(field)}
 						{/each}

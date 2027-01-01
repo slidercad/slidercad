@@ -90,6 +90,14 @@
 		if (e.type === 'mouseup') navigate(e.button === 3 ? 'back' : 'forward');
 	}
 
+	// The pane that Ctrl+F searches, which is the one of the two that was used last.
+	let searchablePane: 'explorer' | 'params' = 'explorer';
+	function notePaneUse({ target }: Event) {
+		if (!(target instanceof Element)) return;
+		const pane = target.closest<HTMLElement>('[data-workspace-pane]')?.dataset.workspacePane;
+		if (pane === 'explorer' || pane === 'params') searchablePane = pane;
+	}
+
 	function handleWindowKeydown(e: KeyboardEvent) {
 		const direction = navigationKey(e);
 		if (direction) {
@@ -107,13 +115,13 @@
 
 		if (mod && !e.altKey && key === 'f') {
 			e.preventDefault();
-			if (!studio.hasLibraries) return;
-			studio.showTab('explorer');
-			void tick().then(() => {
-				const searchEl = document.getElementById('model-search-input') as HTMLInputElement | null;
-				searchEl?.focus();
-				searchEl?.select();
-			});
+			if (searchablePane === 'params' && studio.canSearchParams) {
+				studio.showTab('params');
+				void studio.paramSearch.open();
+			} else if (studio.hasLibraries) {
+				studio.showTab('explorer');
+				void studio.explorer.search.open();
+			}
 			return;
 		}
 
@@ -180,7 +188,7 @@
 		if (!inEditable && ((mod && !e.altKey && key === 'r') || e.key === 'F5')) {
 			e.preventDefault();
 			if (studio.activeModel && studio.activeModelRenderable && !studio.activeModelBroken) {
-				void studio.triggerRender(false, true);
+				void studio.rebuild();
 			}
 		}
 	}
@@ -224,6 +232,8 @@
 	onmousedown={handleMouseButton}
 	onmouseup={handleMouseButton}
 	onfocus={handleWindowFocus}
+	onpointerdown={notePaneUse}
+	onfocusin={notePaneUse}
 />
 
 <Header />
@@ -235,6 +245,15 @@
 				<DiagnosticsButton class="h-6 min-h-0 btn-ghost px-2 btn-xs" />
 			{/snippet}
 			SliderCAD closed unexpectedly last time.
+		</Alert>
+	</AppBanner>
+{/if}
+
+{#if studio.viewWasOutdated}
+	<AppBanner>
+		<Alert variant="warning" compact onDismiss={() => studio.dismissOutdatedView()}>
+			The 3D view was out of date and is being redrawn. Your export is up to date, as exports are built from
+			scratch.
 		</Alert>
 	</AppBanner>
 {/if}

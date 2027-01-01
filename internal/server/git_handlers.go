@@ -168,7 +168,7 @@ func (s *Server) handleGitPull(w http.ResponseWriter, r *http.Request) {
 	defer s.holdRepository(lib)()
 	pulled, err := s.git.Pull(actionContext(r), lib.Path)
 	if pulled.Changed {
-		s.handlePyFileChanged(lib.Path)
+		s.handleSourceFileChanged(lib.Path)
 	}
 	s.answerGitAction(w, r, lib, pulled.Output, err, "")
 }
@@ -190,7 +190,7 @@ func (s *Server) handleGitSync(w http.ResponseWriter, r *http.Request) {
 	defer s.holdRepository(lib)()
 	synced, err := s.git.Sync(actionContext(r), lib.Path)
 	if synced.Pulled {
-		s.handlePyFileChanged(lib.Path)
+		s.handleSourceFileChanged(lib.Path)
 	}
 	s.answerGitAction(w, r, lib, synced.Output, err, string(synced.Stage))
 }

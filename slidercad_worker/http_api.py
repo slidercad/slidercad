@@ -59,6 +59,9 @@ def _model_action(path: str) -> tuple[str, str]:
     return unquote(m.group(1)), m.group(2)
 
 
+# On an export that is sent as a file, which has no other place for it: see WorkerState.export.
+VIEW_OUTDATED_HEADER = "X-SliderCAD-View-Outdated"
+
 _JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string", list: "a list", bool: "true or false"}
 
 
@@ -110,6 +113,11 @@ def _refactor_request(body: dict[str, Any]) -> file_refactor.Request:
     )
 
 
+def encoded(payload: dict[str, Any]) -> bytes:
+    """An answer as it is sent."""
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
 def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHandler]:
     """Build the request handler class serving `state` to callers that carry `auth_token`."""
 
@@ -125,7 +133,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             status: int = 200,
             headers: dict[str, str] | None = None,
         ) -> None:
-            body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+            body = encoded(payload)
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
@@ -219,6 +227,8 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                     exc = exc.original
                 body["error"] = str(exc)
                 body["traceback"] = "".join(traceback.format_exception(exc))
+                if output := getattr(exc, errors.OUTPUT, ""):
+                    body["output"] = output
                 summary = errors.describe_build_error(exc)
                 if summary:
                     body["summary"] = summary
@@ -326,8 +336,18 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             if action == "render":
                 include_preview = bool(body.get("include_preview", True))
                 self._send_json(
-                    state.render(model_id, _params(body), include_preview=include_preview, layout=_layout(body))
+                    state.render(
+                        model_id,
+                        _params(body),
+                        include_preview=include_preview,
+                        layout=_layout(body),
+                        defer_reference=bool(_optional(body, "defer_reference", bool)),
+                        known_meshes={str(key) for key in _optional(body, "known_meshes", list) or []},
+                        from_scratch=bool(_optional(body, "from_scratch", bool)),
+                    )
                 )
+            elif action == "close":
+                self._send_json(state.close_model(model_id))
             elif action == "dynamic":
                 self._send_json(state.evaluate_dynamic(model_id, _params(body), _spec_presets(body)))
             elif action == "export-name":
@@ -360,7 +380,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             of the one file, or of a zip when each part gets its own.
             """
             separate_files = bool(_optional(body, "separate_files", bool))
-            meta_resp, raw_bytes = state.export(
+            info, raw_bytes = state.export(
                 model_id,
                 _params(body),
                 body.get("format", "step"),
@@ -375,11 +395,13 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                 replace_existing=bool(_optional(body, "replace_existing", bool)),
                 stem_override=_optional(body, "stem_override", str) or "",
             )
-            if meta_resp is not None:
-                self._send_json(meta_resp)
+            if raw_bytes is None:
+                assert info is not None
+                self._send_json(info)
                 return
-            assert raw_bytes is not None
             self.send_response(200)
+            if info and info.get("view_outdated"):
+                self.send_header(VIEW_OUTDATED_HEADER, "1")
             self.send_header("Content-Type", "application/zip" if separate_files else "application/octet-stream")
             self.send_header("Content-Length", str(len(raw_bytes)))
             self.end_headers()

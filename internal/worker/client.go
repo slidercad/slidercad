@@ -66,20 +66,28 @@ func (m *Manager) send(ctx context.Context, method, path string, body []byte) (*
 // request makes one request, with payload as JSON when it is not nil, and returns the worker's status
 // code and body as they came.
 func (m *Manager) request(ctx context.Context, method, path string, payload any) (status int, raw []byte, err error) {
+	status, _, raw, err = m.requestWithHeader(ctx, method, path, payload)
+	return status, raw, err
+}
+
+// requestWithHeader is request, with the header of the answer too.
+func (m *Manager) requestWithHeader(
+	ctx context.Context, method, path string, payload any,
+) (status int, header http.Header, raw []byte, err error) {
 	var body []byte
 	if payload != nil {
 		if body, err = json.Marshal(payload); err != nil {
-			return 0, nil, err
+			return 0, nil, nil, err
 		}
 	}
 	resp, err := m.send(ctx, method, path, body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer resp.Body.Close()
 
 	raw, err = io.ReadAll(resp.Body)
-	return resp.StatusCode, raw, err
+	return resp.StatusCode, resp.Header, raw, err
 }
 
 // fetch makes one request and reads the worker's answer, whatever its status, as a T.
@@ -301,18 +309,49 @@ func (m *Manager) PrepareSave(ctx context.Context, body any) (*PreparedSave, err
 	return &out, nil
 }
 
+// RenderOptions says what a render draws and how much of it to send.
+type RenderOptions struct {
+	// IncludePreview also builds the model's reference geometry.
+	IncludePreview bool
+	// Layout is the key of an export layout; empty, the assembled parts are drawn.
+	Layout string
+	// DeferReference lets the worker leave out reference geometry that is slow to build, for a second request.
+	DeferReference bool
+	// KnownMeshes are the keys of the meshes the page has, which are left out.
+	KnownMeshes []string
+	// FromScratch has the worker read the model's code again and use nothing that it made before.
+	FromScratch bool
+}
+
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
-// and JSON response body without unmarshaling or re-marshaling large geometry buffers. An empty
-// layout is the assembled parts.
-func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, includePreview bool, layout string) (int, []byte, error) {
+// and JSON response body without unmarshaling or re-marshaling large geometry buffers.
+func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[string]any, opts RenderOptions) (int, []byte, error) {
 	payload := map[string]any{"params": orEmpty(params)}
-	if !includePreview {
+	if !opts.IncludePreview {
 		payload["include_preview"] = false
 	}
-	if layout != "" {
-		payload["layout"] = layout
+	if opts.Layout != "" {
+		payload["layout"] = opts.Layout
+	}
+	if opts.DeferReference {
+		payload["defer_reference"] = true
+	}
+	if len(opts.KnownMeshes) > 0 {
+		payload["known_meshes"] = opts.KnownMeshes
+	}
+	if opts.FromScratch {
+		payload["from_scratch"] = true
 	}
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "render"), payload)
+}
+
+// CloseModel frees the memory the worker holds for modelID. A worker that is not running holds none.
+func (m *Manager) CloseModel(ctx context.Context, modelID string) error {
+	if running, _ := m.Status(); !running {
+		return nil
+	}
+	_, err := call[struct{}](ctx, m, http.MethodPost, modelRoute(modelID, "close"), nil)
+	return err
 }
 
 // DynamicRaw asks the worker to evaluate a model's dynamic limits and returns the raw HTTP status
@@ -440,13 +479,17 @@ type ExportError struct {
 func (e *ExportError) Error() string { return e.Message }
 
 // export asks the worker for an export and returns its answer, or an *ExportError when that is a failure.
-func (m *Manager) export(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
-	status, raw, err := m.request(ctx, http.MethodPost, modelRoute(modelID, "export"), exportRequest{orEmpty(params), opts})
+func (m *Manager) export(
+	ctx context.Context, modelID string, params map[string]any, opts ExportOptions,
+) (http.Header, []byte, error) {
+	status, header, raw, err := m.requestWithHeader(
+		ctx, http.MethodPost, modelRoute(modelID, "export"), exportRequest{orEmpty(params), opts},
+	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if status == http.StatusOK {
-		return raw, nil
+		return header, raw, nil
 	}
 	var failure struct {
 		Error    string   `json:"error"`
@@ -457,14 +500,14 @@ func (m *Manager) export(ctx context.Context, modelID string, params map[string]
 	if failure.Error == "" {
 		failure.Error = fmt.Sprintf("export failed (HTTP %d)", status)
 	}
-	return nil, &ExportError{
+	return nil, nil, &ExportError{
 		Status: status, Message: failure.Error, Existing: failure.Existing, ErrorDetail: failure.ErrorDetail,
 	}
 }
 
 // ExportToPath exports a model to opts.OutputPath, or to opts.OutputDir with a file for each part.
 func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) (*ExportResponse, error) {
-	raw, err := m.export(ctx, modelID, params, opts)
+	_, raw, err := m.export(ctx, modelID, params, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -475,9 +518,16 @@ func (m *Manager) ExportToPath(ctx context.Context, modelID string, params map[s
 	return out, nil
 }
 
+// ViewOutdatedHeader is on the worker's answer, and on the server's own, when an export that is sent as a
+// file differs from what the page was shown: see ExportResponse.ViewOutdated.
+const ViewOutdatedHeader = "X-SliderCAD-View-Outdated"
+
 // ExportBytes exports a model and returns the contents of the file, or of a zip when each part gets
-// its own.
-func (m *Manager) ExportBytes(ctx context.Context, modelID string, params map[string]any, opts ExportOptions) ([]byte, error) {
+// its own, and whether the page was shown something else.
+func (m *Manager) ExportBytes(
+	ctx context.Context, modelID string, params map[string]any, opts ExportOptions,
+) (raw []byte, viewOutdated bool, err error) {
 	opts.OutputPath, opts.OutputDir = "", ""
-	return m.export(ctx, modelID, params, opts)
+	header, raw, err := m.export(ctx, modelID, params, opts)
+	return raw, header.Get(ViewOutdatedHeader) != "", err
 }

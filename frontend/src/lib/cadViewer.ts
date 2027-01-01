@@ -22,9 +22,12 @@ import {
 	DEFAULT_REFERENCE_EDGE_OPACITY,
 	DEFAULT_SHOW_REFERENCE_EDGES,
 } from './referenceDisplay';
+import { partSignatures, planPartUpdate } from './partUpdates';
 import { followPointer } from './pointerDrag';
 import { readStored, writeStored } from './storage';
 import { LIGHT_THEMES } from './themes';
+import type { CameraChange, DrawResult, RenderedPart, RenderedShapes } from './types';
+import { updateParts } from './viewerParts';
 
 const VIEWER_PREFS_STORAGE_KEY = 'slidercad-viewer-prefs';
 
@@ -63,47 +66,24 @@ export interface ViewerDisplayPrefs {
 	infoPanelOpen: boolean;
 }
 
+/** `shapes` with its reference parts as the user wants to see them. */
 function applyReferenceDisplayToShapes(
-	shapes: unknown,
+	shapes: RenderedShapes,
 	referencePartIds: string[],
 	opacityOverrides: Record<string, number>,
 	showReference: boolean,
 	showReferenceEdges: boolean,
-): unknown {
-	if (referencePartIds.length === 0 || !shapes || typeof shapes !== 'object') {
-		return shapes;
-	}
-	const refSet = new Set(referencePartIds);
-	const refState: VisibilityState = showReference ? [1, showReferenceEdges ? 1 : 0] : [0, 0];
-
-	const visit = (node: unknown): unknown => {
-		if (!node || typeof node !== 'object') return node;
-		const rec = node as Record<string, unknown>;
-		const refId = typeof rec.id === 'string' && refSet.has(rec.id) ? rec.id : null;
-		let nextParts = rec.parts;
-		let partsChanged = false;
-		if (Array.isArray(rec.parts)) {
-			const mapped = rec.parts.map((child) => {
-				const nextChild = visit(child);
-				if (nextChild !== child) partsChanged = true;
-				return nextChild;
-			});
-			if (partsChanged) {
-				nextParts = mapped;
-			}
-		}
-		if (refId === null && !partsChanged) return node;
-		const cloned: Record<string, unknown> = { ...rec };
-		if (partsChanged) cloned.parts = nextParts;
-		if (refId !== null) {
-			// Without an override, the part keeps the opacity its model gave it.
-			if (refId in opacityOverrides) cloned.alpha = opacityOverrides[refId];
-			cloned.state = refState;
-		}
-		return cloned;
+): RenderedShapes {
+	const references = new Set(referencePartIds);
+	const state: VisibilityState = showReference ? [1, showReferenceEdges ? 1 : 0] : [0, 0];
+	const display = (part: RenderedPart): RenderedPart => {
+		if (!references.has(part.id)) return { ...part };
+		// Without an override, the part keeps the opacity its model gave it.
+		const alpha = opacityOverrides[part.id] ?? part.alpha;
+		return { ...part, state, ...(alpha === undefined ? {} : { alpha }) };
 	};
-
-	return visit(shapes);
+	// The viewer keeps these objects and changes them, so it gets its own.
+	return { ...shapes, parts: shapes.parts?.map(display) };
 }
 
 const DEFAULT_DISPLAY_PREFS: ViewerDisplayPrefs = {
@@ -300,6 +280,10 @@ export class CadViewportController {
 	private viewer: Viewer | null = null;
 	private hasRendered = false;
 	private lastModelId: string | null = null;
+	/** The parts on screen by ID, with what they look like. */
+	private shownParts = new Map<string, string>();
+	/** Where the last build that framed everything left the camera. */
+	private framedCamera = '';
 	private theme: Theme = 'dark';
 	private treeWidth = 280;
 	private detachTreeResize: (() => void) | null = null;
@@ -310,6 +294,8 @@ export class CadViewportController {
 	private prefsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 	private suppressPrefsNotify = false;
 	private contextLost = false;
+	/** The WebGL context came back empty, so parts that did not change have to be drawn again too. */
+	private contextIsNew = false;
 	private canvasEl: Element | null = null;
 	private callbacks?: CadViewportCallbacks;
 
@@ -329,6 +315,7 @@ export class CadViewportController {
 
 	private onContextRestored = (): void => {
 		this.contextLost = false;
+		this.contextIsNew = true;
 		this.callbacks?.onContextRestored?.();
 	};
 
@@ -785,17 +772,93 @@ export class CadViewportController {
 		}
 	}
 
+	/**
+	 * Shows a build. Of the same model, only the parts that changed are drawn, unless the view has to fit
+	 * itself to them.
+	 */
 	renderShapes(
 		modelId: string,
-		shapes: unknown,
-		resetCamera = false,
+		shapes: RenderedShapes,
+		camera: CameraChange = 'keep',
 		referencePartIds: string[] = [],
 		referenceOpacityOverrides: Record<string, number> = {},
-	): void {
+	): DrawResult {
+		const start = performance.now();
 		this.ensureInitialized();
-		if (!this.viewer) return;
+		const count = shapes.parts?.length ?? 0;
+		const next = partSignatures(shapes, referencePartIds);
+		const sameModel = this.hasRendered && this.lastModelId === modelId && !this.contextLost;
+		const isFramed = this.cameraPlace() === this.framedCamera;
+		const resetCamera = camera === 'reset' || (camera === 'settle' && isFramed);
+		const sameView = sameModel && !resetCamera;
+		const preserveState = sameModel && camera !== 'reset';
+		const displayed = applyReferenceDisplayToShapes(
+			shapes,
+			referencePartIds,
+			referenceOpacityOverrides,
+			this.prefs.showReference,
+			this.prefs.showReferenceEdges,
+		);
 
-		const preserveState = this.hasRendered && !resetCamera && this.lastModelId === modelId && !this.contextLost;
+		let drawn = sameView && !this.contextIsNew ? this.updateShownParts(displayed, next, referencePartIds) : null;
+		if (drawn === null) {
+			drawn = count;
+			this.drawAll(modelId, displayed, preserveState, sameView, referencePartIds);
+			this.contextIsNew = false;
+			// Setting the camera to where it was rounds its numbers, which is not the user moving it.
+			if (!sameView || isFramed) this.framedCamera = this.cameraPlace();
+		}
+		this.shownParts = next;
+		return { ms: performance.now() - start, kept: count - drawn, drawn };
+	}
+
+	/** Where the camera is, to tell whether the user moved it. */
+	private cameraPlace(): string {
+		if (!this.viewer || !this.hasRendered) return '';
+		try {
+			return JSON.stringify(this.viewer.getCameraLocationSettings());
+		} catch {
+			return '';
+		}
+	}
+
+	/** Draws only the parts that changed, and says how many. Null when everything has to be drawn. */
+	private updateShownParts(
+		shapes: RenderedShapes,
+		next: ReadonlyMap<string, string>,
+		referencePartIds: string[],
+	): number | null {
+		if (!this.viewer || !this.display) return null;
+		const update = planPartUpdate(this.shownParts, next);
+		this.suppressPrefsNotify = true;
+		try {
+			if (!updateParts(this.viewer, this.display, shapes, update)) return null;
+			const added = new Set(update.add);
+			this.applyReferenceDisplay(referencePartIds.filter((id) => added.has(id)));
+			return update.add.length;
+		} catch (err) {
+			console.warn('Drawing everything again, as changing only some parts failed:', err);
+			return null;
+		} finally {
+			this.suppressPrefsNotify = false;
+		}
+	}
+
+	/** Shows reference parts that were just drawn as the user wants them. */
+	private applyReferenceDisplay(ids: string[]): void {
+		if (!this.prefs.showReference) this.applyReferenceStates(ids);
+		this.applyReferenceEdgeOpacity(ids);
+	}
+
+	/** Draws every part, keeping view state when `preserveState` and camera pose when `preserveCamera`. */
+	private drawAll(
+		modelId: string,
+		shapes: RenderedShapes,
+		preserveState: boolean,
+		preserveCamera: boolean,
+		referencePartIds: string[],
+	): void {
+		if (!this.viewer) return;
 
 		let savedStates: Record<string, VisibilityState> | null = null;
 		let renderOptions: RenderOptions;
@@ -803,10 +866,12 @@ export class CadViewportController {
 
 		if (preserveState) {
 			let savedCam: ReturnType<Viewer['getCameraLocationSettings']> | null = null;
-			try {
-				savedCam = this.viewer.getCameraLocationSettings();
-			} catch {
-				savedCam = null;
+			if (preserveCamera) {
+				try {
+					savedCam = this.viewer.getCameraLocationSettings();
+				} catch {
+					savedCam = null;
+				}
 			}
 			try {
 				savedStates = this.viewer.getStates();
@@ -945,14 +1010,7 @@ export class CadViewportController {
 				}
 			}
 
-			const renderedShapes = applyReferenceDisplayToShapes(
-				shapes,
-				referencePartIds,
-				referenceOpacityOverrides,
-				this.prefs.showReference,
-				this.prefs.showReferenceEdges,
-			);
-			this.viewer.render(renderedShapes as Shapes, renderOptions, viewerOptions);
+			this.viewer.render(shapes as unknown as Shapes, renderOptions, viewerOptions);
 			this.applyPanelStates();
 			this.hasRendered = true;
 			this.lastModelId = modelId;
@@ -967,12 +1025,7 @@ export class CadViewportController {
 					this.viewer.setStates(savedStates);
 				}
 			}
-			if (!this.prefs.showReference && referencePartIds.length > 0) {
-				this.setReferenceVisibility(referencePartIds, false);
-			}
-			if (referencePartIds.length > 0) {
-				this.applyReferenceEdgeOpacity(referencePartIds);
-			}
+			this.applyReferenceDisplay(referencePartIds);
 		} finally {
 			this.suppressPrefsNotify = false;
 		}
@@ -998,6 +1051,7 @@ export class CadViewportController {
 		}
 		this.hasRendered = false;
 		this.lastModelId = null;
+		this.shownParts.clear();
 	}
 
 	dispose(): void {

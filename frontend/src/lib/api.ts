@@ -111,8 +111,17 @@ export class ApiRequestError extends Error {
 	traceback?: string;
 	summary?: string;
 	stage?: string;
+	output?: string;
 
-	constructor(message: string, status: number, code?: string, traceback?: string, summary?: string, stage?: string) {
+	constructor(
+		message: string,
+		status: number,
+		code?: string,
+		traceback?: string,
+		summary?: string,
+		stage?: string,
+		output?: string,
+	) {
 		super(message);
 		this.name = 'ApiRequestError';
 		this.status = status;
@@ -120,6 +129,7 @@ export class ApiRequestError extends Error {
 		this.traceback = traceback;
 		this.summary = summary;
 		this.stage = stage;
+		this.output = output;
 	}
 }
 
@@ -145,6 +155,7 @@ function readFailure(text: string): Partial<Omit<ErrorResponse, 'ok'>> {
 		traceback: textOf('traceback'),
 		summary: textOf('summary'),
 		stage: textOf('stage'),
+		output: textOf('output'),
 	};
 }
 
@@ -153,9 +164,9 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
 	const res = await send(method, url, body, signal);
 	const text = await res.text();
 	if (!res.ok) {
-		const { error, code, traceback, summary, stage } = readFailure(text);
+		const { error, code, traceback, summary, stage, output } = readFailure(text);
 		const message = error || (text ? `HTTP ${res.status}: ${text}` : `Request failed (${res.status})`);
-		throw new ApiRequestError(message, res.status, code, traceback, summary, stage);
+		throw new ApiRequestError(message, res.status, code, traceback, summary, stage, output);
 	}
 	if (!text) return undefined as T;
 	try {
@@ -318,20 +329,40 @@ export function getModel(modelId: string): Promise<ModelDetailResponse & Result>
 	return get(modelUrl(modelId));
 }
 
-/**
- * Builds a model, along with its reference geometry unless `includePreview` is false. `layout` is the key of
- * the export layout to draw, '' for the assembled parts.
- */
+export interface RenderOptions {
+	/** Builds the reference geometry too. */
+	preview?: boolean;
+	/** The key of the export layout to draw, '' for the assembled parts. */
+	layout?: string;
+	/** Answers without the reference geometry when that is slow to build. */
+	deferReference?: boolean;
+	/** The keys of the meshes the page has, which the answer leaves out. */
+	knownMeshes?: string[];
+	/** Reads the model's files again and uses nothing that was made before. */
+	fromScratch?: boolean;
+}
+
+/** Builds a model for the 3D view, assembled and with its reference geometry unless `options` say otherwise. */
 export function renderModel(
 	modelId: string,
 	params: ParamsRecord,
+	{ preview = true, layout = '', deferReference = false, knownMeshes = [], fromScratch = false }: RenderOptions = {},
 	signal?: AbortSignal,
-	includePreview = true,
-	layout = '',
 ): Promise<RenderResponse> {
-	const preview = includePreview ? {} : { include_preview: false };
-	const render = { params, ...preview, ...(layout ? { layout } : {}) } satisfies RenderRequest;
+	const render = {
+		params,
+		...(preview ? {} : { include_preview: false }),
+		...(layout ? { layout } : {}),
+		...(deferReference ? { defer_reference: true } : {}),
+		...(knownMeshes.length > 0 ? { known_meshes: knownMeshes } : {}),
+		...(fromScratch ? { from_scratch: true } : {}),
+	} satisfies RenderRequest;
 	return post(modelUrl(modelId, '/render'), render, signal);
+}
+
+/** Lets the worker forget a model that is no longer open, to free its memory. */
+export function closeModel(modelId: string): Promise<OkResponse> {
+	return post(modelUrl(modelId, '/close'));
 }
 
 /** Says which model is on screen, for `slidercad-cli show --current`. Desktop only. */
@@ -380,7 +411,14 @@ export async function exportModel(
 	const fallback = `${safeStem}.${extension}`;
 	const filename = parseContentDispositionFilename(res.headers.get('Content-Disposition'), fallback);
 	downloadBlob(blob, filename);
-	return { ok: true, cancelled: false, path: filename, size: blob.size };
+	const outdated = res.headers.has('X-SliderCAD-View-Outdated');
+	return {
+		ok: true,
+		cancelled: false,
+		path: filename,
+		size: blob.size,
+		...(outdated ? { view_outdated: true } : {}),
+	};
 }
 
 export function getPresets(modelId: string): Promise<PresetsResponse> {
@@ -484,7 +522,7 @@ export function syncLibraryGit(libraryId: string): Promise<GitActionResponse> {
 
 interface SSEHandlers {
 	onFileChanged: (path: string) => void;
-	onPresetsChanged: () => void;
+	onPresetsChanged: (path: string) => void;
 	onWorkerError: (error: string) => void;
 	onReadOnlyLibraryChanged: (event: ReadOnlyLibraryChange) => void;
 	onReadmeChanged: () => void;
@@ -527,7 +565,7 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 		const on = <T>(name: string, handle: (data: T) => void) =>
 			source?.addEventListener(name, (evt: MessageEvent<string>) => handle(JSON.parse(evt.data) as T));
 		on<PathEvent>('file-changed', ({ path }) => handlers.onFileChanged(path));
-		on('presets-changed', handlers.onPresetsChanged);
+		on<PathEvent>('presets-changed', ({ path }) => handlers.onPresetsChanged(path));
 		on('readme-changed', handlers.onReadmeChanged);
 		on('folders-changed', handlers.onFoldersChanged);
 		on('readonly-library-changed', handlers.onReadOnlyLibraryChanged);

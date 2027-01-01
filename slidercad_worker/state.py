@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import inspect
 import json
@@ -11,10 +10,10 @@ import tempfile
 import threading
 import time
 import traceback
-from collections import OrderedDict
-from collections.abc import Callable
+from collections import Counter, OrderedDict
+from collections.abc import Callable, Collection
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from slidercad.bindings import validate_bindings
 from slidercad.layouts import ASSEMBLED, LayoutSpec, collect_items, discover_layouts, find_layout, run_layout
@@ -22,6 +21,7 @@ from slidercad.params import check_spec_presets
 from slidercad.when import validate_when
 
 from . import (
+    build_output,
     cad_warmup,
     coercion,
     discovery,
@@ -31,89 +31,160 @@ from . import (
     file_refactor,
     folder_imports,
     folders,
+    imported_code,
     library_isolation,
     library_items,
     memory,
     model_loader,
+    presets,
     qualify_imports,
     schema,
     tessellate,
     update_defaults,
 )
+from .meshes import MeshCache
+from .reuse import ComponentCache
 
 MAX_RENDER_CACHE = 24
 
 MAX_RENDER_CACHE_BYTES = 128 * 1024 * 1024
 
+# How many builds it is remembered of what the app was shown.
+MAX_SHOWN = 64
+
+# Reference geometry that takes longer than this to build is worth showing the parts without it first.
+SLOW_REFERENCE_MS = 250.0
+
 # How many of a folder's other files its description names; the rest are only counted.
 MAX_NAMED_FILES = 8
 
+_T = TypeVar("_T")
 
-def _estimate_render_payload_bytes(payload: dict[str, Any]) -> int:
-    """Estimate serialized payload size in O(#parts) without full JSON traversal."""
-    total = 4096
+
+RenderKey = tuple[str, str, bool, str]
+
+# The name and the measure of each part: see tessellate.
+Measures = list[tuple[str, list[float]]]
+
+
+def _held_text(payload: dict[str, Any]) -> dict[int, int]:
+    """How long each encoded buffer that a render payload holds is, by the identity of its text."""
     shapes = payload.get("shapes")
-    if not isinstance(shapes, dict):
-        return total
-    parts = shapes.get("parts")
-    if not isinstance(parts, list):
-        return total
-    for part in parts:
-        total += 256
-        shape = part.get("shape") if isinstance(part, dict) else None
-        if isinstance(shape, dict):
-            for buf in shape.values():
-                if isinstance(buf, dict):
-                    raw_buf = buf.get("buffer")
-                    if isinstance(raw_buf, str):
-                        total += len(raw_buf)
-    return total
+    parts = shapes.get("parts") if isinstance(shapes, dict) else ()
+    return {
+        id(buffer["buffer"]): len(buffer["buffer"])
+        for part in parts or ()
+        if isinstance(part, dict) and isinstance(part.get("shape"), dict)
+        for buffer in part["shape"].values()
+        if isinstance(buffer, dict) and isinstance(buffer.get("buffer"), str)
+    }
+
+
+# Roughly what a payload takes besides its meshes: by itself, and for each of its parts.
+_PAYLOAD_BYTES = 4096
+_PART_BYTES = 1024
+
+
+def _own_bytes(key: RenderKey, payload: dict[str, Any]) -> int:
+    """Roughly how much a kept payload takes that no other shares."""
+    parts = payload["shapes"].get("parts") or ()
+    return _PAYLOAD_BYTES + _PART_BYTES * len(parts) + len(key[1]) + len(payload.get("output", ""))
+
+
+def _for_page(payload: dict[str, Any], known: Collection[str]) -> dict[str, Any]:
+    """A payload without the measures of its parts, and without the meshes in `known`, which the page has."""
+    shapes = payload["shapes"]
+    parts = [
+        {
+            name: value
+            for name, value in part.items()
+            if name != "measure" and not (name == "shape" and part["mesh"] in known)
+        }
+        for part in shapes["parts"]
+    ]
+    return {**payload, "shapes": {**shapes, "parts": parts}}
+
+
+def _measures(shapes: dict[str, Any], reference_part_ids: Collection[str]) -> Measures | None:
+    """What tells the geometry of the printable parts from any other, or None when some has nothing that does."""
+    printable = [part for part in shapes.get("parts") or () if part.get("id") not in reference_part_ids]
+    if not all("measure" in part for part in printable):
+        return None
+    return [(part["name"], part["measure"]) for part in printable]
 
 
 class RenderCache:
     """Recent render payloads by (model id, params JSON, with reference, layout), least recently used out first.
 
-    Bounded both by entry count and by an estimate of the payloads' size, since one detailed
-    model can outweigh dozens of simple ones.
+    Bounded both by entry count and by size, since one detailed model can outweigh dozens of simple
+    ones. Payloads often share the buffers of their meshes, which count once. The same mesh made twice
+    does not share any, so it is the buffers that are counted and not the meshes.
     """
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[tuple[str, str, bool, str], tuple[int, dict[str, Any]]] = OrderedDict()
+        # With each payload, its buffers and what it takes besides them.
+        self._entries: OrderedDict[RenderKey, tuple[dict[int, int], int, dict[str, Any]]] = OrderedDict()
+        # By identity, which is safe as every buffer counted here is held by an entry.
+        self._users: Counter[int] = Counter()
         self.bytes = 0
 
     def __len__(self) -> int:
         return len(self._entries)
 
-    def __contains__(self, key: tuple[str, str, bool, str]) -> bool:
+    def __contains__(self, key: RenderKey) -> bool:
         return key in self._entries
 
-    def get(self, key: tuple[str, str, bool, str]) -> dict[str, Any] | None:
+    def get(self, key: RenderKey) -> dict[str, Any] | None:
         entry = self._entries.get(key)
         if entry is None:
             return None
         self._entries.move_to_end(key)
-        return entry[1]
+        return entry[2]
 
-    def put(self, key: tuple[str, str, bool, str], payload: dict[str, Any]) -> None:
+    def put(self, key: RenderKey, payload: dict[str, Any]) -> None:
         """Store a payload, evicting the least recently used until both limits hold. A payload
         larger than the whole byte budget is not cached at all.
         """
-        entry_bytes = _estimate_render_payload_bytes(payload)
-        if entry_bytes > MAX_RENDER_CACHE_BYTES:
+        sizes = _held_text(payload)
+        own = _own_bytes(key, payload)
+        if own + sum(sizes.values()) > MAX_RENDER_CACHE_BYTES:
             return
-        if key in self._entries:
-            old_bytes, _ = self._entries.pop(key)
-            self.bytes = max(0, self.bytes - old_bytes)
-        self._entries[key] = (entry_bytes, payload)
-        self.bytes += entry_bytes
-        self._entries.move_to_end(key)
+        self._drop(key)
+        self._entries[key] = (sizes, own, payload)
+        self.bytes += own
+        for text, size in sizes.items():
+            if not self._users[text]:
+                self.bytes += size
+            self._users[text] += 1
         while len(self._entries) > MAX_RENDER_CACHE or self.bytes > MAX_RENDER_CACHE_BYTES:
-            _, (evicted_bytes, _) = self._entries.popitem(last=False)
-            self.bytes = max(0, self.bytes - evicted_bytes)
+            self._drop(next(iter(self._entries)))
+
+    def _drop(self, key: RenderKey) -> None:
+        sizes, own, _ = self._entries.pop(key, ({}, 0, None))
+        self.bytes -= own
+        for text, size in sizes.items():
+            self._users[text] -= 1
+            if not self._users[text]:
+                del self._users[text]
+                self.bytes -= size
+
+    def drop_model(self, model_id: str) -> None:
+        for key in [key for key in self._entries if key[0] == model_id]:
+            self._drop(key)
 
     def clear(self) -> None:
         self._entries.clear()
+        self._users.clear()
         self.bytes = 0
+
+
+def _file_stamp(path: Path) -> tuple[int, int] | None:
+    """What changes when a file is written, or None when there is no such file."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
 
 
 def _validate_model_id(model_id: str) -> None:
@@ -141,12 +212,21 @@ class WorkerState:
     and one that is no longer the newest when its turn comes (or when its build finishes)
     returns {"superseded": true} instead of a stale result, so dragging a slider never makes
     the viewer replay every intermediate value.
+
+    With `reuse`, a build takes the components that did not change from the ones before it (see
+    reuse.ComponentCache). Without, every build runs all of the model's code.
+
+    A wrong shape is far worse than a slow one, so what was kept is never all there is to go by. Every render
+    checks the files that the loaded code came from, and an export builds from scratch and tells when the app
+    was shown something else.
     """
 
-    def __init__(self, libraries: list[dict[str, Any]] | None = None) -> None:
+    def __init__(self, libraries: list[dict[str, Any]] | None = None, *, reuse: bool = True) -> None:
         self.lock = threading.RLock()
         self._seq_lock = threading.Lock()
         self._render_seq = 0
+        # Highest render sequence closed per model; closes only supersede that model's own renders.
+        self._closed_seq: dict[str, int] = {}
         self.libraries = library_isolation.Libraries()
         self.library_errors: dict[str, str] = {}
         # Discovered models by id, rebuilt by every discover_models().
@@ -161,9 +241,28 @@ class WorkerState:
         self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
+        # The model of the latest render, also when that came from the render cache and left last_build alone.
+        self._last_rendered = ""
         # Builds so far, which paces memory.reclaim_after_build().
         self._build_count = 0
         self._render_cache = RenderCache()
+        self.meshes = MeshCache()
+        self.components = ComponentCache(enabled=reuse, meshes_cache=self.meshes)
+        # The loaded models whose builds may reuse components.
+        self._reusing: set[str] = set()
+        # The files of all loaded code, and the presets that may be beside each, with what tells whether it changed.
+        self._source_files: dict[Path, tuple[int, int] | None] = {}
+        # How often something changed that models are made from, as far as is known.
+        self._edits = 0
+        # What the app was last shown for a model and its values, and after how many of those edits. It outlives
+        # the caches, as what is on screen does.
+        self._shown: OrderedDict[tuple[str, str], tuple[int, Measures]] = OrderedDict()
+        # Models that were shown something else than a build from scratch gives, until some of their code is edited.
+        self._distrusted: set[str] = set()
+        # What each loaded model printed while it was imported.
+        self._import_output: dict[str, str] = {}
+        # How long each model's reference geometry last took to build.
+        self._reference_ms: dict[str, float] = {}
         # Per-file discovery results; see discovery.read_model_file.
         self._ast_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = {}
         self._last_good_ast: dict[str, dict[str, Any]] = {}
@@ -171,40 +270,99 @@ class WorkerState:
         if libraries:
             self.configure(libraries)
 
+    def cache_bytes(self) -> int:
+        """The size of what is kept to be used again: components, meshes and whole renders."""
+        return self.components.bytes + self.meshes.bytes + self._render_cache.bytes
+
     def _next_render_seq(self) -> int:
         with self._seq_lock:
             self._render_seq += 1
             return self._render_seq
 
-    def _latest_render_seq(self) -> int:
+    def _is_superseded(self, model_id: str, seq: int) -> bool:
         with self._seq_lock:
-            return self._render_seq
+            return seq != self._render_seq or seq <= self._closed_seq.get(model_id, 0)
 
     def evict_model(self, model_id: str) -> None:
         """Drop `model_id`'s imported module and script captures so its next load runs fresh."""
         with self.lock:
-            self.loaded_modules.pop(model_id, None)
-            self._script_captures.pop(model_id, None)
-            self._script_ref_captures.pop(model_id, None)
-            self._dynamic_plans.pop(model_id, None)
+            for kept in (
+                self.loaded_modules,
+                self._script_captures,
+                self._script_ref_captures,
+                self._dynamic_plans,
+                self._import_output,
+                self._reference_ms,
+            ):
+                kept.pop(model_id, None)
+            self._reusing.discard(model_id)
             sys.modules.pop(model_loader.module_name(model_id), None)
 
-    def _evict_project_modules(self) -> None:
+    def _drop_geometry(self, *, keep_meshes: bool = False) -> None:
+        """Let go of the last build and of all that later builds could have reused.
+
+        Meshes may be kept, as each is found by the very geometry it was made from.
+        """
+        self.last_build = {}
+        self.components.clear()
+        if keep_meshes:
+            self.meshes.forget_shapes()
+        else:
+            self.meshes.clear()
+
+    def clear_caches(self) -> None:
+        """Drop every cached render, build, component and mesh so the next render builds from scratch."""
+        with self.lock:
+            self._drop_geometry()
+            self._render_cache.clear()
+
+    def close_model(self, model_id: str) -> dict[str, Any]:
+        """Free the memory that `model_id` holds: its module, its geometry and its renders.
+
+        A render of `model_id` that is under way or waiting is superseded; a render of another
+        model is left alone.
+        """
+        _validate_model_id(model_id)
+        with self._seq_lock:
+            self._closed_seq[model_id] = max(self._closed_seq.get(model_id, 0), self._render_seq)
+        with self.lock:
+            self.evict_model(model_id)
+            self._render_cache.drop_model(model_id)
+            for shown in [key for key in self._shown if key[0] == model_id]:
+                del self._shown[shown]
+            if self._last_rendered == model_id:
+                self._drop_geometry()
+            memory.reclaim_full()
+            return {"ok": True, "model_id": model_id}
+
+    def _evict_project_modules(self, *, keep_meshes: bool = False) -> None:
         """Forget every imported model and library module, for a warm reload."""
         self.libraries.unload_all()
         self.loaded_modules.clear()
         self._script_captures.clear()
         self._script_ref_captures.clear()
         self._dynamic_plans.clear()
-        self.last_build.clear()
+        self._import_output.clear()
+        self._source_files.clear()
+        self._reference_ms.clear()
+        self._reusing.clear()
+        self._drop_geometry(keep_meshes=keep_meshes)
         self._render_cache.clear()
         memory.reclaim_full()
         importlib.invalidate_caches()
 
-    def reload_project(self) -> tuple[list[dict[str, Any]], dict[str, str]]:
-        """Warm-reload project scripts without restarting Python or re-importing build123d."""
+    def reload_project(
+        self, *, keep_meshes: bool = False, edited: bool = True
+    ) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        """Warm-reload project scripts without restarting Python or re-importing build123d.
+
+        `edited` says that something changed, which is why the app asks for this.
+        """
         with self.lock:
-            self._evict_project_modules()
+            if edited:
+                self._edits += 1
+                self._distrusted.clear()
+            self._evict_project_modules(keep_meshes=keep_meshes)
             return self.discover_models()
 
     def configure(self, libraries: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
@@ -395,14 +553,68 @@ class WorkerState:
             if model_id in self.loaded_modules:
                 return meta, self.loaded_modules[model_id]
 
-            module, captured = model_loader.load(model_id, meta, self.libraries)
+            with build_output.recorded() as output:
+                try:
+                    module, captured = model_loader.load(model_id, meta, self.libraries)
+                except Exception as exc:
+                    setattr(exc, errors.OUTPUT, output.text)
+                    raise
+            self._import_output[model_id] = output.text
             if captured is not None:
                 printable_cap, ref_cap = captured
                 self._script_captures[model_id] = printable_cap
                 if ref_cap:
                     self._script_ref_captures[model_id] = ref_cap
             self.loaded_modules[model_id] = module
+            self._note_source_files()
+            self._install_stand_ins(meta, module)
             return meta, module
+
+    def _install_stand_ins(self, meta: dict[str, Any], module: Any) -> None:
+        """Let builds of `module` reuse the components it imports, unless some of its code speaks against that."""
+        if meta.get("parametric") is False or not self.components.enabled or meta["id"] in self._distrusted:
+            return
+        try:
+            inspected = imported_code.inspect_modules(module, self.libraries.is_library_module)
+        except Exception:  # code that cannot be read is no reason to fail, only not to reuse anything
+            return
+        if len(inspected.modules) > 1 and not inspected.uses_history:
+            self.components.install(inspected.modules[1:], inspected.modules)
+            self._reusing.add(meta["id"])
+
+    def _note_source_files(self) -> None:
+        """Remember how the files of the code loaded since the last time are now, and the presets beside them."""
+        for source in self.libraries.loaded_files():
+            if source not in self._source_files:
+                for path in (source, presets.sidecar_path(source.parent, source.stem)):
+                    self._source_files[path] = _file_stamp(path)
+
+    def _source_changed(self) -> bool:
+        return any(_file_stamp(path) != stamp for path, stamp in self._source_files.items())
+
+    def _notice_changed_source(self) -> None:
+        """Use nothing from before some code or a presets.json was edited, which any code may read.
+
+        The app reloads the worker on an edit too, but a moment later, and only where it can watch the files.
+        Not to be called between the parts of a render and its reference geometry: an edit in between would
+        count as noticed, and the parts from before it would stay in the render cache.
+        """
+        if self._source_changed():
+            self.reload_project(keep_meshes=True)
+
+    def _run_model(self, meta: dict[str, Any], run: Callable[[], _T]) -> tuple[_T, str]:
+        """What `run`, a call of the model's own functions, returns, and what it printed."""
+        with build_output.recorded() as output, model_loader.running(meta, self.libraries):
+            loaded = len(sys.modules)
+            try:
+                with self.components.building(meta["id"] in self._reusing):
+                    return run(), output.text
+            except Exception as exc:
+                setattr(exc, errors.OUTPUT, output.text)
+                raise
+            finally:
+                if len(sys.modules) != loaded:  # an import inside a function
+                    self._note_source_files()
 
     def _build_component_path_index(self, library_id: str) -> dict[Path, dict[str, Any]]:
         """Map resolved .py file paths across configured libraries to discovered parametric metadata.
@@ -425,6 +637,7 @@ class WorkerState:
     def get_schema(self, model_id: str) -> dict[str, Any]:
         """The model's parameter schema, defaults and metadata, for building its slider panel."""
         with self.lock:
+            self._notice_changed_source()
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
@@ -505,21 +718,24 @@ class WorkerState:
         except ValueError as exc:
             raise errors.HttpError(400, str(exc)) from exc
 
+    def _apply_layout_with_output(self, model_id: str, key: str, assembled: Any, params_obj: Any) -> tuple[Any, str]:
+        with self.lock:
+            layout = self.find_layout(model_id, key)
+            if layout is None:
+                return assembled, ""
+            meta, _ = self.load_model_module(model_id)
+            try:
+                return self._run_model(meta, lambda: run_layout(layout, assembled, params_obj, meta["name"]))
+            except Exception as exc:
+                raise errors.LayoutError(layout.key, exc) from exc
+
     def apply_layout(self, model_id: str, key: str, assembled: Any, params_obj: Any) -> Any:
         """What the layout `key` makes of `assembled`, which the model built with `params_obj`.
 
         Leaves `assembled` as it is. Raises LayoutError when the layout fails.
         """
-        with self.lock:
-            layout = self.find_layout(model_id, key)
-            if layout is None:
-                return assembled
-            meta, _ = self.load_model_module(model_id)
-            try:
-                with model_loader.running(meta, self.libraries):
-                    return run_layout(layout, assembled, params_obj, meta["name"])
-            except Exception as exc:
-                raise errors.LayoutError(layout.key, exc) from exc
+        result, _ = self._apply_layout_with_output(model_id, key, assembled, params_obj)
+        return result
 
     def layout_stem(self, model_id: str, base_stem: str, key: str) -> str:
         """The export file name for the layout `key`, given what the model calls its exports."""
@@ -759,9 +975,12 @@ class WorkerState:
             if not cad_warmup.HAS_BUILD123D:
                 raise RuntimeError(f"build123d is not available in {sys.executable}: {cad_warmup.BUILD123D_ERROR}")
 
+            self._notice_changed_source()
             meta, module = self.load_model_module(model_id)
+            self.meshes.forget_shapes()
             try:
                 params_obj: Any = None
+                parts_output = ""
 
                 if meta.get("parametric") is False:
                     # A plain script already ran when it was imported; pick out what it showed.
@@ -776,8 +995,9 @@ class WorkerState:
                 else:
                     params_cls, func = model_loader.resolve_entrypoints(meta, module)
                     t0 = time.perf_counter()
-                    with model_loader.running(meta, self.libraries):
-                        result, params_obj = model_loader.call_entrypoint(func, params_cls, params_dict)
+                    (result, params_obj), parts_output = self._run_model(
+                        meta, lambda: model_loader.call_entrypoint(func, params_cls, params_dict)
+                    )
                     build_ms = (time.perf_counter() - t0) * 1000.0
                     export_stem = export.filename_stem(meta, module, params_cls, params_dict, params_obj)
 
@@ -788,6 +1008,7 @@ class WorkerState:
                     "params_obj": params_obj,
                     "meta": meta,
                     "export_filename": export_stem,
+                    "output": parts_output,
                 }
                 return meta, result, build_ms, export_stem
             finally:
@@ -798,8 +1019,8 @@ class WorkerState:
     def _assembled(self, model_id: str, params_dict: dict[str, Any]) -> tuple[Any, float, str]:
         """What the model builds with `params_dict`: (result, build_ms, export_stem).
 
-        That is the last build when its model and params match, so that exporting what is on screen, or
-        switching its layout, does not build it again.
+        That is the last build when its model and params match, so that switching its layout, or writing
+        several files of it, does not build it again.
         """
         if (
             self.last_build.get("model_id") == model_id
@@ -810,15 +1031,16 @@ class WorkerState:
         _, result, build_ms, export_stem = self.build_shape(model_id, params_dict)
         return result, build_ms, export_stem
 
-    def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
-        """Return reference/context geometry for `model_id` (captured `show_reference` or `reference(params)`), or None."""
+    def _build_preview_with_output(
+        self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None
+    ) -> tuple[Any, str]:
         with self.lock:
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
             if meta.get("parametric") is False:
                 self.load_model_module(model_id)
-                return self._script_ref_captures.get(model_id) or None
+                return self._script_ref_captures.get(model_id) or None, ""
 
             cad_warmup.wait()
             if not cad_warmup.HAS_BUILD123D:
@@ -827,13 +1049,21 @@ class WorkerState:
             meta, module = self.load_model_module(model_id)
             preview_fn = model_loader.resolve_preview_entrypoint(meta, module)
             if preview_fn is None:
-                return None
-            with model_loader.running(meta, self.libraries):
-                if params_obj is not None:
-                    return preview_fn(params_obj)
-                params_cls, _ = model_loader.resolve_entrypoints(meta, module)
-                preview_result, _ = model_loader.call_entrypoint(preview_fn, params_cls, params_dict)
-                return preview_result
+                return None, ""
+            if params_obj is not None:
+                return self._run_model(meta, lambda: preview_fn(params_obj))
+            params_cls, _ = model_loader.resolve_entrypoints(meta, module)
+            (result, _), output = self._run_model(
+                meta, lambda: model_loader.call_entrypoint(preview_fn, params_cls, params_dict)
+            )
+            return result, output
+
+    def build_preview(self, model_id: str, params_dict: dict[str, Any], *, params_obj: Any = None) -> Any:
+        """Return reference/context geometry for `model_id` (captured `show_reference` or `reference(params)`), or None."""
+        with self.lock:
+            self._notice_changed_source()
+            result, _ = self._build_preview_with_output(model_id, params_dict, params_obj=params_obj)
+            return result
 
     def render(
         self,
@@ -842,20 +1072,45 @@ class WorkerState:
         *,
         include_preview: bool = True,
         layout: str = "",
+        defer_reference: bool = False,
+        known_meshes: Collection[str] = (),
+        from_scratch: bool = False,
     ) -> dict[str, Any]:
         """Build and tessellate the model for the viewer, or answer {"superseded": true} when a newer
         render has been requested meanwhile (see the class docstring).
 
         Draws the assembled parts, with their reference geometry, or the export layout called `layout`, without.
+        With `defer_reference`, reference geometry that is likely to be slow is left out and the payload
+        says `reference_pending`: the caller shows the parts and asks again without it, which builds
+        only the reference. Parts whose mesh is in `known_meshes` come without it. With `from_scratch`,
+        reads the model's code again and uses nothing that was made before.
         """
         layout = "" if layout == ASSEMBLED else layout
         _validate_model_id(model_id)
         my_seq = self._next_render_seq()
+        requested = time.perf_counter()
         params_key = json.dumps(params_dict, sort_keys=True)
+        superseded = {"ok": False, "superseded": True, "model_id": model_id}
 
-        with self.lock:
-            if my_seq != self._latest_render_seq():
-                return {"ok": False, "superseded": True, "model_id": model_id}
+        def is_superseded() -> bool:
+            return self._is_superseded(model_id, my_seq)
+
+        with self.lock, self.components.refreshing(from_scratch):
+            if is_superseded():
+                return superseded
+            waited_ms = (time.perf_counter() - requested) * 1000.0
+            self._last_rendered = model_id
+            if from_scratch:
+                self.reload_project(edited=self._source_changed())
+            else:
+                self._notice_changed_source()
+
+            def answer(payload: dict[str, Any]) -> dict[str, Any]:
+                if not layout:
+                    self._note_shown(model_id, params_key, payload)
+                total_ms = (time.perf_counter() - requested) * 1000.0
+                times = {"waited_ms": round(waited_ms, 1), "worker_ms": round(total_ms, 1)}
+                return _for_page({**payload, **times}, known_meshes)
 
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
@@ -871,81 +1126,116 @@ class WorkerState:
 
             cached = self._render_cache.get(cache_key)
             if cached is not None:
-                return {**cached, "cached": True, "build_time_ms": 0.0, "tessellate_time_ms": 0.0}
+                nothing_done = {"cached": True, "build_time_ms": 0.0, "tessellate_time_ms": 0.0}
+                payload = {name: value for name, value in cached.items() if name not in ("stages", "reuse")}
+                return answer({**payload, **nothing_done})
 
+            self.components.reset_counts()
+            self.meshes.reset_counts()
+            layout_ms = reference_ms = 0.0
+            extra_output = ""
             try:
                 if layout:
                     self.find_layout(model_id, layout)  # before building, as an unknown one needs none
-                result, build_ms, export_stem = self._assembled(model_id, params_dict)
+                result, parts_ms, export_stem = self._assembled(model_id, params_dict)
                 params_obj = self.last_build.get("params_obj")
                 if layout:
-                    t_layout = time.perf_counter()
-                    result = self.apply_layout(model_id, layout, result, params_obj)
-                    build_ms += (time.perf_counter() - t_layout) * 1000.0
+                    started = time.perf_counter()
+                    result, layout_output = self._apply_layout_with_output(model_id, layout, result, params_obj)
+                    extra_output += layout_output
+                    layout_ms = (time.perf_counter() - started) * 1000.0
                 export_stem = self.layout_stem(model_id, export_stem, layout)
             except Exception:
-                if my_seq != self._latest_render_seq():
-                    return {"ok": False, "superseded": True, "model_id": model_id}
+                if is_superseded():
+                    return superseded
                 raise
-            if my_seq != self._latest_render_seq():
-                return {"ok": False, "superseded": True, "model_id": model_id}
+            if is_superseded():
+                return superseded
 
             preview_result: Any = None
             preview_warning = ""
             preview_traceback = ""
-            if want_preview:
-                if meta.get("parametric") is False:
-                    preview_result = self.build_preview(model_id, params_dict)
-                else:
-                    t_prev = time.perf_counter()
-                    try:
-                        preview_result = self.build_preview(model_id, params_dict, params_obj=params_obj)
-                    except Exception as exc:
-                        preview_result = None
-                        preview_warning = f"Preview failed: {exc}"
-                        preview_traceback = traceback.format_exc()
-                    build_ms += (time.perf_counter() - t_prev) * 1000.0
-                if my_seq != self._latest_render_seq():
-                    return {"ok": False, "superseded": True, "model_id": model_id}
+            reference_pending = False
+            if want_preview and meta.get("parametric") is False:
+                preview_result, preview_output = self._build_preview_with_output(model_id, params_dict)
+                extra_output += preview_output
+            elif want_preview:
+                expected_ms = self._reference_ms.get(model_id)
+                reference_pending = defer_reference and (expected_ms is None or expected_ms > SLOW_REFERENCE_MS)
+            if want_preview and preview_result is None and not reference_pending:
+                started = time.perf_counter()
+                try:
+                    preview_result, preview_output = self._build_preview_with_output(
+                        model_id, params_dict, params_obj=params_obj
+                    )
+                    extra_output += preview_output
+                except Exception as exc:
+                    extra_output += getattr(exc, errors.OUTPUT, "")
+                    preview_warning = f"Preview failed: {exc}"
+                    preview_traceback = traceback.format_exc()
+                reference_ms = (time.perf_counter() - started) * 1000.0
+                self._reference_ms[model_id] = reference_ms
+                if is_superseded():
+                    return superseded
 
+            started = time.perf_counter()
             try:
-                file_mtime_ns = Path(meta["path"]).stat().st_mtime_ns
-            except OSError:
-                file_mtime_ns = 0
-            params_hash = hashlib.sha1(params_key.encode("utf-8")).hexdigest()[:12]
-            cache_prefix = f"{model_id}:{file_mtime_ns}:{params_hash}"
-            if layout:
-                cache_prefix += f":layout={layout}"
-
-            t1 = time.perf_counter()
-            if preview_result is not None:
+                shapes, bbox, reference_part_ids = tessellate.tessellate_result(
+                    result,
+                    meta["name"],
+                    preview_result=preview_result,
+                    meshes=self.meshes,
+                    remember_shapes=not layout,
+                    cancelled=is_superseded,
+                )
+            except tessellate.Cancelled:
+                return superseded
+            except Exception as exc:
+                if preview_result is None:
+                    raise
+                if is_superseded():
+                    return superseded
+                preview_warning = f"Preview tessellation failed: {exc}"
+                preview_traceback = traceback.format_exc()
                 try:
                     shapes, bbox, reference_part_ids = tessellate.tessellate_result(
-                        result, meta["name"], cache_prefix=cache_prefix, preview_result=preview_result
+                        result,
+                        meta["name"],
+                        meshes=self.meshes,
+                        remember_shapes=not layout,
+                        cancelled=is_superseded,
                     )
-                except Exception as exc:
-                    preview_warning = f"Preview tessellation failed: {exc}"
-                    preview_traceback = traceback.format_exc()
-                    shapes, bbox, reference_part_ids = tessellate.tessellate_result(
-                        result, meta["name"], cache_prefix=cache_prefix
-                    )
-            else:
-                shapes, bbox, reference_part_ids = tessellate.tessellate_result(
-                    result, meta["name"], cache_prefix=cache_prefix
-                )
-            tess_ms = (time.perf_counter() - t1) * 1000.0
+                except tessellate.Cancelled:
+                    return superseded
+            if is_superseded():
+                return superseded
+            tess_ms = (time.perf_counter() - started) * 1000.0
             preview_result = None  # drawn, so its shapes need not outlive this
             payload: dict[str, Any] = {
                 "ok": True,
                 "cached": False,
                 "model_id": model_id,
-                "build_time_ms": round(build_ms, 1),
+                "build_time_ms": round(parts_ms + reference_ms + layout_ms, 1),
                 "tessellate_time_ms": round(tess_ms, 1),
+                "stages": {
+                    "parts_ms": round(parts_ms, 1),
+                    "reference_ms": round(reference_ms, 1),
+                    "layout_ms": round(layout_ms, 1),
+                },
+                "reuse": {
+                    "components_reused": self.components.reused,
+                    "components_built": self.components.built,
+                    "meshes_reused": self.meshes.reused,
+                    "meshes_built": self.meshes.built,
+                },
                 "bbox": bbox,
                 "shapes": shapes,
                 "export_filename": export_stem,
                 "parts": [name for name, _ in collect_items(result, meta["name"])],
             }
+            parts_output = self.last_build.get("output", "") if self.last_build.get("model_id") == model_id else ""
+            if output := self._import_output.get(model_id, "") + parts_output + extra_output:
+                payload["output"] = output
             has_preview = (
                 bool(meta.get("has_preview"))
                 or bool(self._script_ref_captures.get(model_id))
@@ -958,9 +1248,57 @@ class WorkerState:
             if preview_warning:
                 payload["preview_warning"] = preview_warning
                 payload["preview_traceback"] = preview_traceback
-            else:
+            if reference_pending:
+                payload["reference_pending"] = True
+            elif not preview_warning:
                 self._render_cache.put(cache_key, payload)
-            return payload
+            return answer(payload)
+
+    def _note_shown(self, model_id: str, params_key: str, payload: dict[str, Any]) -> None:
+        key = (model_id, params_key)
+        self._shown.pop(key, None)
+        measures = _measures(payload["shapes"], payload.get("reference_part_ids", ()))
+        if measures is not None:
+            self._shown[key] = self._edits, measures
+            while len(self._shown) > MAX_SHOWN:
+                self._shown.popitem(last=False)
+
+    def _is_shown_outdated(self, meta: dict[str, Any], params_dict: dict[str, Any], result: Any) -> bool:
+        """Whether the app was shown something else for these values than `result`, which was built from scratch.
+
+        When no edit explains that, the model's components are not reused from here on, as they may not be safe to.
+        """
+        model_id = meta["id"]
+        key = (model_id, json.dumps(params_dict, sort_keys=True))
+        if key not in self._shown:
+            return False
+        edits, shown = self._shown[key]
+        try:
+            shapes, _, _ = tessellate.tessellate_result(result, meta["name"], meshes=self.meshes)
+            built = _measures(shapes, ())
+        except Exception:  # the export says what is wrong with it, if anything is
+            return False
+        if built is None or tessellate.same_measures(shown, built):
+            return False
+        del self._shown[key]  # said once
+        if edits == self._edits and model_id in self._reusing:
+            sys.stderr.write(f"[worker] {model_id} was shown outdated; its components are not reused from here on\n")
+            self._distrusted.add(model_id)
+            self._reusing.discard(model_id)
+        return True
+
+    def _build_for_export(self, model_id: str, params_dict: dict[str, Any]) -> tuple[Any, str, bool]:
+        """What to write to a file: (result, export_stem, whether the app was shown something else).
+
+        Built from scratch, whatever was kept. What someone prints must be right even where a build was wrongly
+        taken to be the same as one before. A command, which reuses nothing, only builds again for other values.
+        """
+        if not self.components.enabled:
+            result, _, stem = self._assembled(model_id, params_dict)
+            return result, stem, False
+        with self.components.refreshing():
+            meta, result, _, stem = self.build_shape(model_id, params_dict)
+        return result, stem, self._is_shown_outdated(meta, params_dict, result)
 
     def export(
         self,
@@ -988,6 +1326,9 @@ class WorkerState:
         in `output_dir`, or without one are returned as the bytes of a zip. Files that are already in
         `output_dir` are only replaced with `replace_existing`; without it nothing is written and the 409
         names them as `existing`. `stem_override` replaces the name of the export in theirs.
+
+        The info says `view_outdated`, and comes with the bytes too, when the app was shown other geometry
+        for these values than what was exported.
         """
         fmt_lower = str(fmt or "").strip().lower().lstrip(".")
         if fmt_lower not in export.ALLOWED_EXPORT_FORMATS:
@@ -1003,12 +1344,16 @@ class WorkerState:
             return path
 
         with self.lock:
+            edited = self._source_changed()
+            if edited or self.components.enabled:
+                self.reload_project(keep_meshes=True, edited=edited)
             meta = self.get_model_meta(model_id)
             if meta.get("parse_error"):
                 raise errors.HttpError(422, meta["parse_error"])
             if layout:
                 self.find_layout(model_id, layout)  # before building, as an unknown one needs none
-            assembled, _, base_stem = self._assembled(model_id, params_dict)
+            assembled, base_stem, outdated = self._build_for_export(model_id, params_dict)
+            noted = {"view_outdated": True} if outdated else {}
             result = self.apply_layout(model_id, layout, assembled, self.last_build.get("params_obj"))
             stem = export.sanitize_filename_stem(
                 stem_override or self.layout_stem(model_id, base_stem, layout), "model"
@@ -1032,10 +1377,10 @@ class WorkerState:
                     for name, shape in selected:
                         path = write(shape, folder / filenames[name])
                         files.append({"part": name, "path": str(path), "size": path.stat().st_size})
-                    return {"ok": True, "output_dir": str(folder), "files": files}, None
+                    return {"ok": True, "output_dir": str(folder), "files": files, **noted}, None
                 with tempfile.TemporaryDirectory() as tmpdir:
                     paths = [write(shape, Path(tmpdir) / filenames[name]) for name, shape in selected]
-                    return None, export.zip_files(paths)
+                    return noted or None, export.zip_files(paths)
 
             if parts is not None:
                 selected = export.select_items(collect_items(result, meta["name"]), parts)
@@ -1045,6 +1390,6 @@ class WorkerState:
                 out = Path(output_path).expanduser().resolve()
                 out.parent.mkdir(parents=True, exist_ok=True)
                 write(result, out)
-                return {"ok": True, "path": str(out), "size": out.stat().st_size}, None
+                return {"ok": True, "path": str(out), "size": out.stat().st_size, **noted}, None
             with tempfile.TemporaryDirectory() as tmpdir:
-                return None, write(result, Path(tmpdir) / f"{stem}.{fmt_lower}").read_bytes()
+                return noted or None, write(result, Path(tmpdir) / f"{stem}.{fmt_lower}").read_bytes()

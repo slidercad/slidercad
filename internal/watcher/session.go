@@ -31,12 +31,13 @@ type watchSession struct {
 	watchedDirs map[string]bool
 	// known holds the tracked files that exist, so a write to one is an edit and a create of any
 	// other is an addition.
-	known    map[string]bool
-	onFile   func(FileChange)
-	pyChange debounced
-	presets  debounced
-	readmes  debounced
-	folders  debounced
+	known     map[string]bool
+	onFile    func(FileChange)
+	exportDir func() string // may be nil
+	sources   debounced
+	presets   debounced
+	readmes   debounced
+	folders   debounced
 }
 
 // debounced reports a burst of changes once, when they have stopped for a short while: with their path, or
@@ -100,7 +101,7 @@ func (s *watchSession) wait() {
 func (s *watchSession) loop() {
 	defer s.loopWG.Done()
 	defer func() {
-		s.pyChange.cancel()
+		s.sources.cancel()
 		s.presets.cancel()
 		s.readmes.cancel()
 		s.folders.cancel()
@@ -169,8 +170,8 @@ func (s *watchSession) addFolder(dir string) {
 			s.known[path] = true
 			s.reportFile(path, true)
 		}
-		reloads = reloads || reloadsModels(name)
-		s.scheduleFor(name, dir)
+		reloads = reloads || s.reloadsModels(path)
+		s.scheduleFor(path, dir)
 	})
 	if !reloads {
 		s.folders.schedule(dir)
@@ -185,7 +186,7 @@ func (s *watchSession) dropFolder(dir string) {
 		s.watcher.mu.Unlock()
 	}
 	s.forgetFolder(dir)
-	s.pyChange.schedule(dir)
+	s.sources.schedule(dir)
 	s.readmes.schedule(dir)
 }
 
@@ -214,19 +215,27 @@ func (s *watchSession) handleFile(path string, gone bool) {
 			s.known[path] = true
 		}
 	}
-	s.scheduleFor(name, path)
+	s.scheduleFor(path, path)
 }
 
-// scheduleFor schedules the report that a change to a file of this name calls for, with path as its path.
-func (s *watchSession) scheduleFor(name, path string) {
+// scheduleFor schedules the report that a change to file calls for, with reported as its path.
+func (s *watchSession) scheduleFor(file, reported string) {
+	name := filepath.Base(file)
 	switch {
-	case reloadsModels(name):
-		s.pyChange.schedule(path)
+	case s.reloadsModels(file):
+		s.sources.schedule(reported)
 	case isPresetFilename(name):
-		s.presets.schedule(path)
+		s.presets.schedule(reported)
 	case name == readme.FileName:
-		s.readmes.schedule(path)
+		s.readmes.schedule(reported)
 	}
+}
+
+func (s *watchSession) reloadsModels(file string) bool {
+	if !reloadsModels(filepath.Base(file)) {
+		return false
+	}
+	return strings.HasSuffix(file, ".py") || s.exportDir == nil || !isInside(file, filepath.Clean(s.exportDir()))
 }
 
 // watchTree watches dir and every folder below it, calling visit with each file found.

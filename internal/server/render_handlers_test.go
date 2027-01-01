@@ -303,6 +303,7 @@ class Handler(StubHandler):
             payload = ("MESH:" + str(body.get("quality")) + ":" + str(body.get("format"))).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
+            if body.get("format") == "3mf": self.send_header("X-SliderCAD-View-Outdated", "1")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -333,6 +334,12 @@ class Handler(StubHandler):
 	}
 	if rec.Body.String() != "MESH:fine:stl" {
 		t.Fatalf("unexpected exported bytes: %q", rec.Body.String())
+	}
+	for format, want := range map[string]string{"stl": "", "3mf": "1"} {
+		rec = serve(srv, http.MethodPost, modelPath("lib/bracket", "/export"), `{"format":"`+format+`","params":{}}`)
+		if got := rec.Header().Get(worker.ViewOutdatedHeader); got != want {
+			t.Errorf("%s export: %s = %q, want %q", format, worker.ViewOutdatedHeader, got, want)
+		}
 	}
 
 	// Validation rejections (400)
@@ -387,7 +394,7 @@ class Handler(StubHandler):
         if action == "export-name":
             return self.send_json({"ok": True, "export_filename": "clamp_" + body.get("layout", "assembled")})
         if body.get("layout") == "broken":
-            return self.send_json({"ok": False, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum"}, 500)
+            return self.send_json({"ok": False, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum", "output": "said"}, 500)
         if "Nut" in body.get("parts", []):
             return self.send_json({"ok": False, "error": "No part named 'Nut'"}, 400)
         if body.get("layout") == "again" and not body.get("replace_existing"):
@@ -395,7 +402,8 @@ class Handler(StubHandler):
         if action == "export" and "output_dir" in body:
             files = [{"part": p, "path": json.dumps(body), "size": 7} for p in body.get("parts", ["Jaw", "Lug"])]
             return self.send_json({"ok": True, "output_dir": body["output_dir"], "files": files})
-        self.send_json({"ok": True, "path": body.get("output_path", ""), "size": 7, "echo": body})
+        outdated = {"view_outdated": True} if body.get("format") == "3mf" else {}
+        self.send_json({"ok": True, "path": body.get("output_path", ""), "size": 7, "echo": body, **outdated})
 `
 	srv := New(cfgStore, worker.NewManager(workertest.HandlerFS(stubWorker)), dialogs)
 	t.Cleanup(func() { srv.Shutdown() })
@@ -416,6 +424,7 @@ func wantLayoutFailure(t *testing.T, srv *Server, action, body, code string) {
 	got := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", action), body, http.StatusUnprocessableEntity)
 	want := map[string]any{
 		"ok": false, "code": code, "stage": "layout", "error": "no such side", "traceback": "tb", "summary": "sum",
+		"output": "said",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%s of a broken layout = %v, want %v", action, got, want)
@@ -437,6 +446,51 @@ func TestRenderForwardsLayout(t *testing.T) {
 		}
 	}
 	wantLayoutFailure(t, srv, "/render", `{"params":{},"layout":"broken"}`, "model_build_error")
+}
+
+func TestRenderForwardsWhatThePageHas(t *testing.T) {
+	srv := newLayoutServer(t, nil, "")
+	render := func(body string) map[string]any {
+		t.Helper()
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/render"), body, http.StatusOK)["echo"].(map[string]any)
+	}
+	echo := render(`{"params":{},"defer_reference":true,"known_meshes":["a","b"]}`)
+	if echo["defer_reference"] != true || !reflect.DeepEqual(echo["known_meshes"], []any{"a", "b"}) {
+		t.Errorf("the worker got %v", echo)
+	}
+	if echo = render(`{"params":{},"from_scratch":true}`); echo["from_scratch"] != true {
+		t.Errorf("the worker got %v", echo)
+	}
+	if echo = render(`{"params":{}}`); len(echo) != 1 {
+		t.Errorf("a plain render sent the worker %v, want only its params", echo)
+	}
+}
+
+func TestExportSaysWhenTheViewWasOutdated(t *testing.T) {
+	out := t.TempDir()
+	srv := newLayoutServer(t, &stubDialogs{savePath: filepath.Join(out, "clamp.stl")}, out)
+	for format, want := range map[string]any{"stl": nil, "3mf": true} {
+		body := `{"format":"` + format + `","params":{}}`
+		got := serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/export"), body, http.StatusOK)
+		if got["view_outdated"] != want {
+			t.Errorf("%s export: view_outdated = %v, want %v", format, got["view_outdated"], want)
+		}
+	}
+}
+
+func TestCloseModel(t *testing.T) {
+	srv := newLayoutServer(t, nil, "")
+	closing := func(status int) map[string]any {
+		t.Helper()
+		return serveJSON(t, srv, http.MethodPost, modelPath("lib/clamp", "/close"), `{}`, status)
+	}
+	// With no worker running there is nothing to free, and none is started for it.
+	closing(http.StatusOK)
+	if running, _ := srv.worker.Status(); running {
+		t.Fatal("closing a model started the worker")
+	}
+	mustServe(t, srv, http.MethodPost, modelPath("lib/clamp", "/render"), `{"params":{}}`)
+	closing(http.StatusOK)
 }
 
 func TestExportLayoutToTheDesktop(t *testing.T) {

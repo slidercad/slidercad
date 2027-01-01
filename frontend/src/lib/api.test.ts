@@ -58,7 +58,7 @@ describe('api client', () => {
 		}
 	});
 
-	it('routes windowMinimize and windowClose via fetchJSON and propagates ApiRequestError code & traceback', async () => {
+	it('routes windowMinimize and windowClose via fetchJSON and propagates ApiRequestError code, traceback & output', async () => {
 		globalThis.fetch = vi.fn(
 			async () =>
 				new Response(
@@ -67,6 +67,7 @@ describe('api client', () => {
 						error: 'Build exploded',
 						code: 'BUILD_ERR',
 						traceback: 'Traceback (most recent call last)...',
+						output: 'debug line\n',
 					}),
 					{ status: 500 },
 				),
@@ -82,6 +83,7 @@ describe('api client', () => {
 		expect((caught as ApiRequestError).status).toBe(500);
 		expect((caught as ApiRequestError).code).toBe('BUILD_ERR');
 		expect((caught as ApiRequestError).traceback).toBe('Traceback (most recent call last)...');
+		expect((caught as ApiRequestError).output).toBe('debug line\n');
 	});
 
 	it('URL-encodes canonical modelIDs cleanly and supports desktop/scaffold endpoints', async () => {
@@ -155,6 +157,11 @@ describe('api client', () => {
 		globalThis.fetch = vi.fn(async () => new Response(new Blob(['PK']))) as unknown as typeof fetch;
 		const zipped = await exportModel('lib/box', {}, 'stl', false, { filename: 'box', separate_files: true });
 		expect(zipped).toMatchObject({ ok: true, path: 'box.zip' });
+
+		globalThis.fetch = vi.fn(
+			async () => new Response(new Blob(['solid']), { headers: { 'X-SliderCAD-View-Outdated': '1' } }),
+		) as unknown as typeof fetch;
+		expect(await exportModel('lib/box', {}, 'stl', false)).toMatchObject({ ok: true, view_outdated: true });
 	});
 
 	it('subscribeEvents reports a reconnection once, after a disconnect and retry', () => {
@@ -313,17 +320,22 @@ describe('agent skill & library context api', () => {
 		});
 
 		const mockOff = jsonMock({ ok: true });
-		await renderModel('lib/lug', { width: 10 }, undefined, false);
+		await renderModel('lib/lug', { width: 10 }, { preview: false });
 		expect(JSON.parse((mockOff.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({
 			params: { width: 10 },
 			include_preview: false,
 		});
 	});
 
-	it('names an export layout in renderModel, and says when it is what failed', async () => {
-		const mock = jsonMock({ ok: false, error: 'no such side', stage: 'layout' }, 422);
-		const failed = renderModel('lib/clamp', {}, undefined, false, 'mill_back');
-		await expect(failed).rejects.toMatchObject({ message: 'no such side', status: 422, stage: 'layout' });
+	it('names an export layout in renderModel, and says when it is what failed with its printed output', async () => {
+		const mock = jsonMock({ ok: false, error: 'no such side', stage: 'layout', output: 'trying side 2\n' }, 422);
+		const failed = renderModel('lib/clamp', {}, { preview: false, layout: 'mill_back' });
+		await expect(failed).rejects.toMatchObject({
+			message: 'no such side',
+			status: 422,
+			stage: 'layout',
+			output: 'trying side 2\n',
+		});
 		const [, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(JSON.parse(init.body as string)).toEqual({ params: {}, include_preview: false, layout: 'mill_back' });
 	});

@@ -63,6 +63,40 @@ describe('ModelWorkspace', () => {
 		expect(openSections()).toEqual(['Core Parameters', 'Lid', 'Hinge']);
 	});
 
+	it('shows what a search finds, opened, and then everything as it was', async () => {
+		await press();
+		section('Hinge').open = false;
+		await tick();
+		expect(document.querySelector('[aria-label="Search parameters"]')).toBeNull();
+		document.querySelector<HTMLButtonElement>('[aria-label="Search"]')!.click();
+		await tick();
+		const input = document.querySelector<HTMLInputElement>('[aria-label="Search parameters"]')!;
+		const search = async (query: string) => {
+			input.value = query;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+			flushSync();
+			await tick();
+		};
+
+		await search('hinge width');
+		expect([...document.querySelectorAll('summary')].map((summary) => summary.textContent!.trim())).toEqual([
+			'Lid',
+			'Hinge',
+		]);
+		expect([section('Lid').open, section('Hinge').open]).toEqual([true, true]);
+		expect(document.querySelectorAll('[id="param-Lid.width"]')).toHaveLength(0);
+
+		await search('nothing like it');
+		expect(document.body.textContent).toContain('No parameters match your search.');
+
+		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		flushSync();
+		await tick();
+		expect(input.value).toBe('');
+		expect(section('Core Parameters').open).toBe(false);
+		expect(section('Lid').open).toBe(false);
+	});
+
 	it('has nothing to close without a model', () => {
 		studio.activeModel = null;
 		flushSync();
