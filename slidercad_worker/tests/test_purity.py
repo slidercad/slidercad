@@ -325,6 +325,40 @@ def test_fingerprints_differ_with_the_value_and_its_type(library: Any) -> None:
     assert purity.fingerprint(size) != before
 
 
+def test_one_object_given_twice_is_not_two_equal_ones(library: Any) -> None:
+    module = library("SIZES = [1, 2]\ndef same(a, b): return a is b\ndef is_table(a): return a is SIZES")
+    one, equal = [3.0], [3.0]
+    twice, apart = (purity.depends_on(module.same, (one, other), {}) for other in (one, equal))
+    assert twice != apart
+    assert twice == purity.depends_on(module.same, (equal, equal), {})
+    table, copied = (purity.depends_on(module.is_table, (sizes,), {}) for sizes in (module.SIZES, [1, 2]))
+    assert table != copied
+
+
+def test_looking_at_a_value_runs_none_of_its_code(library: Any) -> None:
+    module = library(
+        "from dataclasses import dataclass\nfrom typing import NamedTuple\nASKED = []\n"
+        "@dataclass\nclass Asked:\n    width: float\n"
+        "Asked.width = property(lambda self: ASKED.append(1), lambda self, value: None)\n"
+        "@dataclass\nclass Watched:\n    width: float\n"
+        "    def __getattribute__(self, name):\n        ASKED.append(name)\n"
+        "        return object.__getattribute__(self, name)\n"
+        "class Pair(NamedTuple):\n    a: int = 1\n"
+        "class Followed(Pair):\n    def __iter__(self):\n        ASKED.append(1)\n        return iter(())\n"
+    )
+    for value in (module.Asked(1.0), module.Watched(1.0), module.Followed(1)):
+        module.ASKED.clear()
+        purity.fingerprint(value)
+        assert module.ASKED == []
+
+
+def test_code_that_was_looked_at_is_let_go(library: Any) -> None:
+    purity.depends_on(library("def make(a): return a").make, (1,), {})
+    assert purity._names_in.cache_info().currsize > 0
+    purity.forget_code()
+    assert purity._names_in.cache_info().currsize == 0
+
+
 def test_what_has_no_fingerprint() -> None:
     endless: list[Any] = []
     endless.append(endless)

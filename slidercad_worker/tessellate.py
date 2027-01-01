@@ -247,10 +247,11 @@ class _Placement:
         rows = [self.turn[start : start + 3] for start in (0, 3, 6)]
         if all(sum(abs(abs(n) - 1.0) < _AXIS_TOLERANCE for n in row) == 1 for row in rows):
             # Turned by right angles, or not at all: the box turns with it.
-            spans = [
-                sorted(sum(n * mesh.bounds[axis + end] for axis, n in enumerate(row)) for end in (0, 3)) for row in rows
-            ]
-            turned: Bounds = (spans[0][0], spans[1][0], spans[2][0], spans[0][1], spans[1][1], spans[2][1])
+            sides = [[(n * mesh.bounds[axis], n * mesh.bounds[axis + 3]) for axis, n in enumerate(row)] for row in rows]
+            # Each side by itself, as an angle may be off by so little that the row still counts as an axis.
+            x0, y0, z0 = (sum(map(min, side)) for side in sides)
+            x1, y1, z1 = (sum(map(max, side)) for side in sides)
+            turned: Bounds = (x0, y0, z0, x1, y1, z1)
         elif (known := mesh.turned_bounds.get(self.turn)) is not None:
             turned = known
         else:

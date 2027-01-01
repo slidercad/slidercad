@@ -39,8 +39,10 @@
 - `meshes.py` keeps meshes by what a shape is written out as, never by a
   parameter, a name or the shape object, and does not retain strong references
   to discarded reference or layout shapes.
-- Every cache has a limit in bytes and entries and is emptied when a library, a
-  file or a preset changes. Add one only with both, and with a test.
+- Every cache of geometry has a limit in bytes, with its keys, and in entries.
+  Every cache is emptied when a library or a file changes, and when a preset
+  does unless it is keyed by the geometry itself, as meshes are. Add one only
+  with both, and with a test.
 
 ## `slidercad_cli` Invariants
 

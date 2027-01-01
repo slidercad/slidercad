@@ -204,6 +204,8 @@ class WorkerState:
         self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
+        # The model of the latest render, also when that came from the render cache and left last_build alone.
+        self._last_rendered = ""
         # Builds so far, which paces memory.reclaim_after_build().
         self._build_count = 0
         self._render_cache = RenderCache()
@@ -276,7 +278,7 @@ class WorkerState:
         with self.lock:
             self.evict_model(model_id)
             self._render_cache.drop_model(model_id)
-            if not self.last_build or self.last_build.get("model_id") == model_id:
+            if self._last_rendered == model_id:
                 self._drop_geometry()
             memory.reclaim_full()
             return {"ok": True, "model_id": model_id}
@@ -1027,6 +1029,7 @@ class WorkerState:
             if is_superseded():
                 return superseded
             waited_ms = (time.perf_counter() - requested) * 1000.0
+            self._last_rendered = model_id
             self._notice_changed_presets()
 
             def answer(payload: dict[str, Any]) -> dict[str, Any]:

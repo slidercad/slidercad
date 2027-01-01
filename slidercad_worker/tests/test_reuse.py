@@ -329,6 +329,41 @@ def test_a_component_that_changes_what_it_is_given_or_reads_is_not_reused(librar
         assert payload["reuse"]["components_reused"] == 0
 
 
+def test_a_component_that_tells_its_arguments_apart_by_identity(library: Path) -> None:
+    _write(
+        library / "components/pair.py",
+        "from dataclasses import dataclass\nfrom build123d import Box\n__role__ = 'component'\n"
+        "@dataclass\nclass End:\n    size: float = 4.0\n"
+        "def create(left, right): return Box(10 if left is right else 20, left.size, right.size)\n",
+    )
+    _write(
+        library / "bar.py",
+        "from components.pair import End, create as make_pair\n"
+        "def create(shared: bool = True):\n    end = End()\n    return make_pair(end, end if shared else End())\n",
+    )
+    state = _state(library)
+    for shared in (True, False):
+        payload = _assert_as_fresh(state, library, {"shared": shared}, "lib/bar")
+        assert payload["bbox"]["dx"] == pytest.approx(10 if shared else 20)
+
+
+def test_a_long_argument_counts_towards_the_limit(library: Path) -> None:
+    _write(
+        library / "components/wave.py",
+        "from build123d import Box\n__role__ = 'component'\n"
+        "def create(heights): return Box(len(heights), 1, max(heights))\n",
+    )
+    _write(
+        library / "sound.py",
+        "from components.wave import create as make_wave\n"
+        "def create(count: int = 5000): return make_wave([1 + i / 7 for i in range(count)])\n",
+    )
+    state = _state(library)
+    state.render("lib/sound", {})
+    assert len(state.components) == 1
+    assert state.components.bytes > 5000 * 100
+
+
 def test_operation_history_preserved_and_errors_never_double_execute(library: Path) -> None:
     """Models referencing Select keep full history, and exceptions never re-run the model."""
     _write(
@@ -490,6 +525,30 @@ def test_closing_a_model_frees_what_it_holds(library: Path) -> None:
     assert [key[0] for key in state._render_cache._entries] == ["lib/other"]
     # It opens again as if for the first time.
     assert _assert_as_fresh(state, library, {})["reuse"]["components_built"] == 2
+
+
+def test_closing_a_model_that_came_from_the_render_cache_frees_it_too(library: Path) -> None:
+    _write(library / "other.py", "from build123d import Box\ndef create(w: float = 1.0): return Box(w, 1, 1)\n")
+    state = _state(library)
+    state.render(ID, {})
+    state.render("lib/other", {})
+    assert state.render(ID, {})["cached"]
+
+    state.close_model(ID)
+    assert (len(state.components), len(state.meshes), state.last_build) == (0, 0, {})
+
+
+def test_a_part_that_is_turned_ever_so_slightly_has_its_own_bounds(library: Path) -> None:
+    _write(
+        library / "sheet.py",
+        "from build123d import Box, Rot\n"
+        "def create(turn: float = 0.0): return {'Sheet': Rot(0, 0, turn) * Box(10000, 10000, 1)}\n",
+    )
+    state = _state(library)
+    for turn in (0.0, 5e-5, 90.0, 90.00005):
+        bounds = state.render("lib/sheet", {"turn": turn})["bbox"]
+        exact = tessellate._exact_bounds(state.last_build["result"]["Sheet"].wrapped)
+        assert bounds["dx"] == pytest.approx(exact[3] - exact[0], abs=1e-3)
 
 
 # --- What a model prints ---

@@ -77,6 +77,7 @@ class ComponentCache:
         return len(self._entries)
 
     def clear(self) -> None:
+        purity.forget_code()
         self._entries.clear()
         self.bytes = 0
 
@@ -169,7 +170,7 @@ class ComponentCache:
             return
         try:
             kept_shapes = _shapes(kept)
-            size = sum(_size(shape) for shape in kept_shapes)
+            size = sum(_size(shape) for shape in kept_shapes) + _key_size(key)
             if size > MAX_BYTES:
                 return
             if self._meshes is not None:
@@ -314,3 +315,10 @@ def _looks_like(copied: Any, original: Any) -> bool:
 
 def _size(shape: Any) -> int:
     return len(meshes.written_out(shape.wrapped)) * _MEMORY_FACTOR
+
+
+def _key_size(key: Any) -> int:
+    """Roughly how many bytes a key takes, which is a lot for a long list. The code in it is there anyway."""
+    if isinstance(key, tuple):
+        return sys.getsizeof(key) + sum(map(_key_size, key))
+    return sys.getsizeof(key) if isinstance(key, (bytes, float, int, str)) else 0

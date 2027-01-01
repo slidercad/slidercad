@@ -24,7 +24,7 @@ import math
 import operator
 import types
 import typing
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from slidercad import load_preset
@@ -105,32 +105,54 @@ def depends_on(function: Any, args: tuple[Any, ...], kwargs: Mapping[str, Any]) 
     return len(args), tuple(kwargs), tuple(walk.found)
 
 
-def fingerprint(value: Any, depth: int = 0) -> Any:
+# What fingerprint() came across: each value by its id, with its number, which is None until all of it was read.
+# Holding the value keeps its id from going to another.
+_Seen = dict[int, tuple[int | None, Any]]
+
+
+def fingerprint(value: Any, seen: _Seen | None = None, depth: int = 0) -> Any:
     """`value` as nested tuples that are equal only for equal values of the same types.
 
-    Raises Unknown for anything but plain data, dataclasses of it and build123d's own small value types.
+    What is in `seen` already is given by its number, as code may ask whether two values are one object.
+    Runs no code of the value's class. Raises Unknown for anything but plain data, dataclasses of it and
+    build123d's own small value types.
     """
     if depth > _MAX_DEPTH:
         raise Unknown("nested too deeply")
-
-    def each(items: Any) -> tuple[Any, ...]:
-        return tuple([fingerprint(item, depth + 1) for item in items])
-
     kind = type(value)
     if value is None or value is _MISSING or kind in (bool, int, str, bytes):
         return kind, value
     if kind is float:
         return kind, value.hex()  # tells -0.0 from 0.0, and a NaN is equal to itself
+    seen = {} if seen is None else seen
+    if id(value) in seen:
+        number, _ = seen[id(value)]
+        if number is None:
+            raise Unknown("a value that contains itself")
+        return "seen", number
+    number = len(seen)
+    seen[id(value)] = None, value
+    contents = _contents(value, seen, depth)
+    seen[id(value)] = number, value
+    return contents
+
+
+def _contents(value: Any, seen: _Seen, depth: int) -> tuple[Any, ...]:
+    def each(items: Any) -> tuple[Any, ...]:
+        return tuple([fingerprint(item, seen, depth + 1) for item in items])
+
+    kind = type(value)
     if kind in (tuple, list, set, frozenset):  # a set in its order, which a function may follow
         return kind, each(value)
     if kind is dict:
         return kind, each(value), each(value.values())
-    held = _attributes(value)
-    if isinstance(value, enum.Enum):
-        return kind, value.name, fingerprint(value.value, depth + 1), tuple(held), each(held.values())
-    if isinstance(value, tuple) and hasattr(kind, "_fields"):
-        return kind, each(value), tuple(held), each(held.values())
-    if dataclasses.is_dataclass(value) and not isinstance(value, (dict, list, set, tuple)):
+    held = _stored(value)
+    if issubclass(kind, enum.Enum):
+        others = {name: other for name, other in held.items() if name not in _MEMBER_BOOKKEEPING}
+        return kind, held["_name_"], *each([held["_value_"]]), tuple(others), each(others.values())
+    if issubclass(kind, tuple) and hasattr(kind, "_fields"):
+        return kind, each(tuple.__iter__(value)), tuple(held), each(held.values())
+    if dataclasses.is_dataclass(kind) and not issubclass(kind, _HOLDING_MORE):
         return kind, tuple(held), each(held.values())
     if kind.__module__ == "build123d.geometry":
         return kind, _geometry(value)
@@ -138,21 +160,28 @@ def fingerprint(value: Any, depth: int = 0) -> Any:
 
 
 _MISSING = object()
+# Classes whose instances hold something besides their attributes.
+_HOLDING_MORE = (dict, float, frozenset, int, list, set, str, tuple)
 
 
-def _attributes(instance: Any) -> dict[str, Any]:
-    """Everything an instance holds by name, which may be more than the fields its class declares."""
-    slots = [
-        name
-        for kind in type(instance).__mro__
-        for name, held in vars(kind).items()
-        if isinstance(held, types.MemberDescriptorType)
-    ]
-    fields = [field.name for field in dataclasses.fields(instance)] if dataclasses.is_dataclass(instance) else []
-    held = {name: getattr(instance, name, _MISSING) for name in (*fields, *slots)} | getattr(instance, "__dict__", {})
-    if isinstance(instance, enum.Enum):
-        return {name: value for name, value in held.items() if name not in _MEMBER_BOOKKEEPING}
-    return held
+def _stored(instance: Any) -> dict[str, Any]:
+    """Everything an instance holds by name, which may be more than the fields its class declares.
+
+    Read from where it is stored, as a property may do anything when it is asked, such as take the next
+    value of an iterator. What its class has for all instances is judged with the class.
+    """
+    held: dict[str, Any] = {}
+    for kind in reversed(type(instance).__mro__):
+        for name, slot in vars(kind).items():
+            if isinstance(slot, types.MemberDescriptorType):
+                try:
+                    held[name] = slot.__get__(instance)
+                except AttributeError:
+                    held[name] = _MISSING
+    try:
+        return held | object.__getattribute__(instance, "__dict__")
+    except AttributeError:
+        return held
 
 
 def _geometry(value: Any) -> tuple[Any, ...]:
@@ -172,28 +201,6 @@ def _geometry(value: Any) -> tuple[Any, ...]:
     if isinstance(value, (b3d.Vector, b3d.Color)):
         return numbers(value)
     raise Unknown(f"a {type(value).__name__}")
-
-
-def _classes_in(value: Any) -> Iterator[type]:
-    """The classes of what a fingerprinted value holds, whose methods a function may call."""
-    kind = type(value)
-    if kind in (tuple, list, set, frozenset):
-        for item in value:
-            yield from _classes_in(item)
-    elif kind is dict:
-        for pair in value.items():
-            yield from _classes_in(pair)
-    elif isinstance(value, enum.Enum):
-        yield kind
-        yield from _classes_in(value.value)
-        yield from _classes_in(_attributes(value))
-    elif isinstance(value, tuple):
-        yield kind
-        yield from _classes_in(tuple(value))
-        yield from _classes_in(_attributes(value))
-    elif dataclasses.is_dataclass(value):
-        yield kind
-        yield from _classes_in(_attributes(value))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -232,6 +239,11 @@ def _names_in(code: types.CodeType) -> _Names:
     return _Names(tuple(sorted(paths)), refused)
 
 
+def forget_code() -> None:
+    """Let go of code that was looked at, for when its library changes."""
+    _names_in.cache_clear()
+
+
 class _Walk:
     """One walk through a function's code and all that it leads to."""
 
@@ -239,6 +251,7 @@ class _Walk:
         # The functions, classes and values on the way, always in the same order.
         self.found: list[Any] = []
         self._visited: set[int] = set()
+        self._seen: _Seen = {}
 
     def _is_new(self, thing: Any) -> bool:
         if id(thing) in self._visited:
@@ -250,18 +263,22 @@ class _Walk:
 
     def value(self, value: Any) -> None:
         """Take in a value that the code can reach: something to call, or something to compare."""
-        if isinstance(value, types.FunctionType):
+        kind = type(value)
+        if kind is types.FunctionType:
             self.function(value)
-        elif isinstance(value, type):
+        elif issubclass(kind, type):
             self.kind(value)
-        elif isinstance(value, (types.BuiltinFunctionType, operator.attrgetter, operator.itemgetter)):
+        elif kind in (types.BuiltinFunctionType, operator.attrgetter, operator.itemgetter):
             if value not in _FUNCTIONS:
                 raise Unknown(repr(value))
             self.found.append(value)
         else:
-            self.found.append(fingerprint(value))
-            for kind in _classes_in(value):
-                self.kind(kind)
+            known = len(self._seen)
+            self.found.append(fingerprint(value, self._seen))
+            # A function may call the methods of whatever the value holds.
+            new = itertools.islice(self._seen.values(), known, None)
+            for held_kind in dict.fromkeys(type(held) for _, held in new):
+                self.kind(held_kind)
 
     def function(self, function: types.FunctionType) -> None:
         function = getattr(function, STAND_IN, function)
