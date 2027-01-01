@@ -76,6 +76,11 @@ describe('updateParts', () => {
 		expect(fake.viewer.updateBounds).not.toHaveBeenCalled();
 	});
 
+	it('leaves the same parts in another order to be drawn as a whole', () => {
+		expect(update(model('b', 'a', 'c'), [], [])).toBe(false);
+		expect(fake.calls).toEqual([]);
+	});
+
 	it('leaves a model that needs another grid to be drawn as a whole', () => {
 		fake.extent.x = 30;
 		expect(update(model('a', 'b', 'd'), ['/m/c'], ['/m/d'])).toBe(false);

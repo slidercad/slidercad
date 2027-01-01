@@ -56,6 +56,12 @@ describe('build timings', () => {
 		expect(both).toMatchObject({ meshesReused: 2, meshesBuilt: 2, partsKept: 1, partsDrawn: 3 });
 	});
 
+	it('counts a part once that both answers drew', () => {
+		const first = timingsOf(parts, 75, { ms: 5, kept: 0, drawn: 2 });
+		const both = addTimings(first, timingsOf(reference, 1620, { ms: 8, kept: 0, drawn: 3 }));
+		expect(reuseRows(both)).toContainEqual({ label: 'Parts left on screen', value: '0 of 3' });
+	});
+
 	it('accounts for worker time and transfer for a cached answer', () => {
 		const cached = timingsOf({ ok: true, cached: true, worker_ms: 2 }, 5, null);
 		expect(cached.other).toBe(2);

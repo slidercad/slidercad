@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { searchParams } from './paramSearch';
-import type { ParamField } from './types';
+import type { DynamicState } from './dynamic';
+import type { ParamField, ParamsRecord } from './types';
 
 const field = (path: string, label: string, more: Partial<ParamField> = {}): ParamField => ({
 	name: path.split('.').pop()!,
@@ -18,15 +19,17 @@ const fields = [
 			field('hook.reach', 'Reach'),
 			field('hook.tip_width', 'Tip'),
 			field('hook.secret', 'Secret width', { hidden: true }),
+			field('hook.bolts', 'Bolts', { when: { fixing: 'bolted' } }),
 		],
 	}),
+	field('count', 'Count', { dynamic: ['when'] }),
 	field('holes', 'Holes', {
 		type: 'list',
 		item: field('holes', 'Hole', { type: 'group', children: [field('holes.bore', 'Bore')] }),
 	}),
 ];
-const found = (query: string) => {
-	const paths = searchParams(fields, query);
+const found = (query: string, params: ParamsRecord = {}, dynamic: DynamicState = {}) => {
+	const paths = searchParams(fields, query, params, dynamic);
 	return paths && [...paths].sort();
 };
 
@@ -42,6 +45,13 @@ describe('searchParams', () => {
 
 	it('finds a list by what its items have', () => {
 		expect(found('bore')).toEqual(['holes']);
+	});
+
+	it('leaves out what the other values hide', () => {
+		expect(found('bolts', { hook: { fixing: 'glued' } })).toEqual([]);
+		expect(found('bolts', { hook: { fixing: 'bolted' } })).toEqual(['hook', 'hook.bolts']);
+		expect(found('count', {}, { count: { when: false } })).toEqual([]);
+		expect(found('count', {}, { count: { when: true } })).toEqual(['count']);
 	});
 
 	it('tells no search from one that finds nothing', () => {

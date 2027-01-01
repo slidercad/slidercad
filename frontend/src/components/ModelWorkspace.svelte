@@ -20,7 +20,7 @@
 	let split = $derived(splitFields(studio.fields));
 	let coreOpen = $state(true);
 	let query = $state('');
-	let matches = $derived(searchParams(studio.fields, query));
+	let matches = $derived(searchParams(studio.fields, query, studio.params, studio.dynamicState));
 	$effect(() => {
 		void studio.activeModelId;
 		query = '';

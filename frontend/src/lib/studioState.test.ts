@@ -2764,6 +2764,40 @@ describe('StudioState builds that show their parts first', () => {
 		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
 	});
 
+	it('takes it off too when the edit after it is cancelled before its parts are there', async () => {
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 40, 'immediate');
+
+		await state.cancelActiveBuild();
+		expect(drawnIds()).toEqual(['/lug/Lug b']);
+		expect(state.referencePartIds).toEqual([]);
+	});
+
+	it('leaves reference geometry that belongs to the parts on screen when a build is cancelled', async () => {
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+
+		await state.cancelActiveBuild();
+		expect(drawnIds()).toEqual(['/lug/Lug a', '/lug/Rail r1']);
+		expect(state.referencePartIds).toEqual(['/lug/Rail']);
+	});
+
+	it('stops a build on its way when the model closes, as the worker answers nothing until it is over', async () => {
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.updateParam('width', 30, 'immediate');
+
+		await state.closeActiveModel();
+		expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
+		expect(mockApi.closeModel).not.toHaveBeenCalled();
+		expect([state.activeModelId, state.rendering]).toEqual([null, false]);
+	});
+
 	it('does not let a late cancelRender completion overwrite a newer edit or close', async () => {
 		let finishCancel!: () => void;
 		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel = resolve)));

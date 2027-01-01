@@ -592,6 +592,8 @@ export class StudioState {
 	/** The reference parts on screen, as the active model has them. */
 	referenceParts = $state<ReferencePartInfo[]>([]);
 	referencePartIds = $derived(this.referenceParts.map(({ id }) => id));
+	/** Whether they are of values before those of the parts on screen, until their replacement is built. */
+	private referenceOutdated = false;
 	observedHasPreview = $state(false);
 	showReference = $state(true);
 	/** Opacities picked in the Reference menu, by model: a model-wide override and/or per-part overrides. Kept only until the app closes. */
@@ -1334,11 +1336,14 @@ export class StudioState {
 	async closeActiveModel(): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
+		const building = this.rendering;
 		this.leavePlace();
 		this.rememberUnsavedValues();
 		this.clearActiveModel();
 		try {
-			await api.closeModel(modelId);
+			// The worker answers nothing until a build is over, which one that hangs never is. Stopping it
+			// frees the model too.
+			await (building ? api.cancelRender() : api.closeModel(modelId));
 		} catch {
 			// The page has let go of the model, and a worker that does not answer holds none.
 		}
@@ -1842,11 +1847,12 @@ export class StudioState {
 	async cancelActiveBuild(): Promise<void> {
 		const { shown } = this.meshes;
 		const modelId = this.activeModelId;
-		if (this.buildingReference && shown && modelId) {
-			// The reference geometry on screen is that of the values before, which nothing replaces now.
+		if (this.referenceOutdated && shown && modelId) {
+			// Nothing replaces the reference geometry of the values before now.
 			const outdated = new Set(this.referencePartIds);
 			const parts = shown.parts?.filter((part) => !outdated.has(part.id));
 			this.showShapes(modelId, { ...shown, parts }, [], 'keep');
+			this.referenceOutdated = false;
 		}
 		this.abandonBuild();
 		const cancelSeq = this.latestRenderSeq;
@@ -2020,6 +2026,7 @@ export class StudioState {
 			this.referenceParts = [];
 			return null;
 		}
+		this.referenceOutdated = false;
 		if (!build.reference_pending || camera === 'reset') {
 			return this.showShapes(modelId, build.shapes, referenceIds, camera);
 		}
@@ -2028,6 +2035,7 @@ export class StudioState {
 			this.meshes.shown,
 			this.referencePartIds,
 		);
+		this.referenceOutdated = shownIds.length > 0;
 		return this.showShapes(modelId, shapes, shownIds, camera);
 	}
 

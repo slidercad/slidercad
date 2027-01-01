@@ -73,7 +73,10 @@ export function updateParts(viewer: Viewer, display: Display, shapes: RenderedSh
 	if (!canUpdateParts(viewer, shapes) || parts.length === 0) return false;
 	// The viewer makes the ID of a part it adds from its name.
 	if (parts.some((part) => !part.mesh || part.id !== `${shapes.id}/${part.name}`)) return false;
-	if (update.add.length + update.remove.length === 0) return true;
+	if (update.add.length + update.remove.length === 0) {
+		// The tree only takes another order along with other parts.
+		return parts.every((part, index) => part.id === viewer.shapes?.parts?.[index]?.id);
+	}
 
 	viewer.pickingController.reset();
 	for (const id of update.remove) viewer.removePart(id, { skipBounds: true });

@@ -67,10 +67,12 @@ export function addTimings(first: BuildTimings, second: BuildTimings): BuildTimi
 		Object.entries(first).map(([key, value]) => [key, value + second[key as keyof BuildTimings]]),
 	) as unknown as BuildTimings;
 	const repeated = first.meshesReused + first.meshesBuilt;
+	const partsKept = Math.max(0, second.partsKept - first.partsDrawn);
 	return {
 		...sum,
 		meshesReused: first.meshesReused + Math.max(0, second.meshesReused - repeated),
-		partsKept: Math.max(0, second.partsKept - first.partsDrawn),
+		partsKept,
+		partsDrawn: second.partsKept + second.partsDrawn - partsKept,
 	};
 }
 
