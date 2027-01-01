@@ -2024,7 +2024,9 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 	};
 
 	const invokePresetsChanged = (s: StudioState) =>
-		(s as unknown as { handlePresetsChanged(): Promise<void> }).handlePresetsChanged();
+		(s as unknown as { handlePresetsChanged(path: string): Promise<void> }).handlePresetsChanged(
+			'/user/lib/box.json',
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -2804,6 +2806,58 @@ describe('StudioState builds that show their parts first', () => {
 		expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
 		expect(mockApi.closeModel).not.toHaveBeenCalled();
 		expect([state.activeModelId, state.rendering]).toEqual([null, false]);
+	});
+
+	/** An answer with every mesh, as for values that are not on screen. */
+	const redrawn: RenderResponse = {
+		...whole('b', 'r2'),
+		shapes: { id: '/lug', parts: [part('Lug', 'b', mesh), part('Rail', 'r2', mesh)] },
+	};
+
+	it('rebuilds from scratch, all in one answer', async () => {
+		mockApi.renderModel.mockResolvedValueOnce(redrawn);
+		await state.rebuild();
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(3);
+		expect(options()).toMatchObject({ fromScratch: true, deferReference: false });
+
+		mockApi.renderModel.mockResolvedValueOnce(redrawn);
+		await state.triggerRender(false, true);
+		expect(options()).toMatchObject({ fromScratch: false, deferReference: true });
+	});
+
+	it('asks again when presets in a library change, which the code of a model may read', async () => {
+		const presetsChanged = async (path: string) => {
+			await (state as unknown as { handlePresetsChanged(path: string): Promise<void> }).handlePresetsChanged(
+				path,
+			);
+			return mockApi.renderModel.mock.calls.length;
+		};
+		mockApi.getPresets.mockResolvedValue({ ok: false, presets: [] });
+		mockApi.listModels.mockResolvedValue({ ok: true, models: [lug] });
+		mockApi.renderModel.mockResolvedValue(whole('a', 'r1'));
+		expect(await presetsChanged('/home/me/.config/slidercad/presets/lib/lug.json')).toBe(2);
+		expect(await presetsChanged('/library/lug.presets.json')).toBe(2);
+		expect(await presetsChanged('/lib/lug.presets.json')).toBe(3);
+	});
+
+	it('draws the model again when an export shows that the view was outdated', async () => {
+		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: false, path: '/out/lug.stl', size: 10 });
+		await state.exportActiveModel('stl');
+		expect([state.viewWasOutdated, mockApi.renderModel.mock.calls.length]).toEqual([false, 2]);
+
+		mockApi.exportModel.mockResolvedValueOnce({
+			ok: true,
+			cancelled: false,
+			path: '/out/lug.stl',
+			size: 10,
+			view_outdated: true,
+		});
+		mockApi.renderModel.mockResolvedValueOnce(redrawn);
+		await state.exportActiveModel('stl');
+		await vi.waitFor(() => expect(drawnIds()).toEqual(['/lug/Lug b', '/lug/Rail r2']));
+		expect(state.viewWasOutdated).toBe(true);
+		state.dismissOutdatedView();
+		expect(state.viewWasOutdated).toBe(false);
 	});
 
 	it('does not let a late cancelRender completion overwrite a newer edit or close', async () => {

@@ -286,7 +286,7 @@ func TestWorkerExportForwardsItsOptions(t *testing.T) {
 
 	lin := 0.0025
 	ang := 0.15
-	raw, err := mgr.ExportBytes(context.Background(), "code-cad/sub/part", map[string]any{"x": 1}, ExportOptions{
+	raw, _, err := mgr.ExportBytes(context.Background(), "code-cad/sub/part", map[string]any{"x": 1}, ExportOptions{
 		Format:            "stl",
 		Quality:           "custom",
 		LinearDeflection:  &lin,

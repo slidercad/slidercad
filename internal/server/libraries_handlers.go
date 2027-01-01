@@ -504,7 +504,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 	case res.Swapped:
 		// Reloads the worker (starting it again if it was stopped) and tells the
 		// frontend to refresh, whether or not the update succeeded.
-		s.handlePyFileChanged(root)
+		s.handleSourceFileChanged(root)
 	case workerStopped:
 		// Nothing changed on disk, so only the stopped worker needs bringing back.
 		s.startWorkerReporting()

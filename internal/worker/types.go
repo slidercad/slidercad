@@ -427,6 +427,8 @@ type ExportResponse struct {
 	Size      int64          `json:"size,omitempty"`
 	OutputDir string         `json:"output_dir,omitempty"`
 	Files     []ExportedFile `json:"files,omitempty"`
+	// ViewOutdated says that the page was shown other geometry for these values than what was exported.
+	ViewOutdated bool `json:"view_outdated,omitempty"`
 }
 
 // ExportedFile is the file one part was exported to.

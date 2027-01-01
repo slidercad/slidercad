@@ -35,7 +35,14 @@
   `_history`). A wrong shape is far worse than a slow one: whatever the code
   does not recognise as harmless must count as unsafe. A cache miss returns the
   original shape untouched, and a model never runs twice on error. Test a new
-  rule against a fresh build of the same values.
+  rule against a fresh build of the same values. Trust a function or class by
+  what it is, never by its name or `__module__`, which `functools.wraps` copies.
+- Nothing kept is ever all there is to go by. `WorkerState.export` builds from
+  scratch and compares that with what the app was shown (`view_outdated`),
+  `render(from_scratch=True)` is **Rebuild**, and each render checks the files
+  of all loaded code (`_notice_changed_source`) without waiting for the watcher.
+  `test_reuse_walk.py` edits models at random and compares both ways of
+  building.
 - `meshes.py` keeps meshes by what a shape is written out as, never by a
   parameter, a name or the shape object, and does not retain strong references
   to discarded reference or layout shapes.

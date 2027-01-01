@@ -308,7 +308,7 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case removed.workerStopped || (err == nil && !description.Empty):
 		// Reloads the worker (starting it again if it was stopped) and refreshes the page.
-		s.handlePyFileChanged(removed.dir)
+		s.handleSourceFileChanged(removed.dir)
 	case err == nil:
 		s.broadcastFoldersChanged(removed.dir)
 	}

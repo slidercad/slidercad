@@ -71,6 +71,7 @@ class ComponentCache:
         self.built = 0
         self._entries: OrderedDict[Any, _Entry] = OrderedDict()
         self._building = False
+        self._answers = True
         self._meshes = meshes_cache
 
     def __len__(self) -> int:
@@ -90,6 +91,16 @@ class ComponentCache:
             yield
         finally:
             self._building = before
+
+    @contextmanager
+    def refreshing(self, active: bool = True) -> Iterator[None]:
+        """Build every component anew while this is open, if `active`. What they return is kept as always."""
+        before = self._answers
+        self._answers = not active
+        try:
+            yield
+        finally:
+            self._answers = before
 
     def reset_counts(self) -> None:
         self.reused = self.built = 0
@@ -138,7 +149,7 @@ class ComponentCache:
         """The component's result. Runs it at most once, and lets nothing fail that it would not fail itself."""
         worthwhile = component.not_worthwhile < _PATIENCE
         key = _key(component, args, kwargs) if worthwhile else None
-        kept = self._copy_of(key) if key is not None else None
+        kept = self._copy_of(key) if key is not None and self._answers else None
         if kept is not None:
             self.reused += 1
             return kept

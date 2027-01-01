@@ -23,7 +23,7 @@ from slidercad._shapes import (
 )
 
 from . import cad_warmup, memory
-from .meshes import Bounds, Mesh, MeshCache
+from .meshes import Bounds, Mass, Mesh, MeshCache
 
 DEFAULT_REFERENCE_HEX = "#8c94a3"
 DEFAULT_REFERENCE_ALPHA = 0.25
@@ -260,6 +260,13 @@ class _Placement:
         x, y, z = self.move
         return (turned[0] + x, turned[1] + y, turned[2] + z, turned[3] + x, turned[4] + y, turned[5] + z)
 
+    def measure(self, mesh: Mesh) -> list[float]:
+        """Numbers that tell the part from nearly any other, and from itself in another place."""
+        *spread, x, y, z = mesh.mass
+        rows = [self.turn[start : start + 3] for start in (0, 3, 6)]
+        centre = [row[0] * x + row[1] * y + row[2] * z + by for row, by in zip(rows, self.move, strict=True)]
+        return [*spread, *centre, *self.bounds(mesh)]
+
 
 def _turned(shape: Any, quaternion: tuple[float, float, float, float]) -> Any:
     from OCP.gp import gp_Quaternion, gp_Trsf
@@ -298,6 +305,37 @@ def _exact_bounds(shape: Any) -> Bounds:
 
     BRepTools.Clean_s(shape)
     return compute_bbox_bounds(shape)
+
+
+def _mass(shape: Any) -> Mass:
+    """The mass of a kernel shape: of its solids or, without any, its faces. All zero when it has none."""
+    try:
+        from OCP.BRepGProp import BRepGProp
+        from OCP.GProp import GProp_GProps
+        from OCP.TopAbs import TopAbs_ShapeEnum
+        from OCP.TopExp import TopExp_Explorer
+
+        weigh = (
+            BRepGProp.VolumeProperties_s
+            if TopExp_Explorer(shape, TopAbs_ShapeEnum.TopAbs_SOLID).More()
+            else BRepGProp.SurfaceProperties_s
+        )
+        found = GProp_GProps()
+        weigh(shape, found)
+        centre, spread = found.CentreOfMass(), sorted(found.PrincipalProperties().Moments())
+        return (found.Mass(), spread[0], spread[1], spread[2], centre.X(), centre.Y(), centre.Z())
+    except Exception:  # no reason to draw nothing: its bounds still tell it from others
+        return (0.0,) * 7
+
+
+def same_measures(one: Any, other: Any) -> bool:
+    """Whether two lists of parts, each a name and a measure, are of the same geometry, rounding aside."""
+    return len(one) == len(other) and all(
+        name == other_name
+        and len(numbers) == len(other_numbers)
+        and all(math.isclose(a, b, rel_tol=1e-7, abs_tol=1e-4) for a, b in zip(numbers, other_numbers, strict=True))
+        for (name, numbers), (other_name, other_numbers) in zip(one, other, strict=True)
+    )
 
 
 def _tessellate_shape(
@@ -362,8 +400,8 @@ def _mesh_part(
     *,
     remember: bool = True,
     seen: dict[int, tuple[Any, str]] | None = None,
-) -> tuple[Mesh, list[list[float]], Bounds]:
-    """A part's mesh, from `meshes` when it is there, with where the part goes and its bounds there."""
+) -> tuple[Mesh, _Placement]:
+    """A part's mesh, from `meshes` when it is there, with where the part goes."""
     placement = _placement(getattr(shape, "wrapped", shape))
     key = _part_key(placement.shape, meshes, remember=remember, seen={} if seen is None else seen)
     mesh = meshes.get(key)
@@ -372,9 +410,9 @@ def _mesh_part(
             buffers, bounds = _tessellate_shape(placement.shape)
         finally:
             memory.clear_ocp_tessellate_cache()
-        mesh = Mesh(key, buffers, bounds)
+        mesh = Mesh(key, buffers, bounds, _mass(placement.shape))
         meshes.put(mesh)
-    return mesh, placement.viewer_loc, placement.bounds(mesh)
+    return mesh, placement
 
 
 def _around(boxes: Sequence[Bounds]) -> dict[str, float]:
@@ -408,7 +446,7 @@ def tessellate_result(
     """Tessellate a model's printable shape(s) and optional context preview into three-cad-viewer v5 JSON.
 
     Parts whose geometry is in `meshes` are not tessellated again. Each part says which mesh it has, by its
-    key, and where that goes. Only assembled printable shapes are remembered in `meshes` across calls when
+    key, where that goes, and its `measure`, which stays in the worker. Only assembled printable shapes are remembered in `meshes` across calls when
     `remember_shapes` is True; reference and layout shapes are forgotten as soon as tessellation returns.
     """
     meshes = MeshCache() if meshes is None else meshes
@@ -433,8 +471,8 @@ def tessellate_result(
             raise Cancelled()
         clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
         part_id = f"{root_id}/{clean_name}"
-        mesh, loc, box = _mesh_part(shp, meshes, remember=remember_shapes and not is_ref, seen=seen_ephemeral)
-        (reference_boxes if is_ref else printable_boxes).append(box)
+        mesh, place = _mesh_part(shp, meshes, remember=remember_shapes and not is_ref, seen=seen_ephemeral)
+        (reference_boxes if is_ref else printable_boxes).append(place.bounds(mesh))
         if is_ref:
             reference_part_ids.append(part_id)
         viewer_parts.append(
@@ -447,7 +485,8 @@ def tessellate_result(
                 "state": [1, 1],
                 "color": hex_color,
                 "alpha": alpha,
-                "loc": loc,
+                "loc": place.viewer_loc,
+                "measure": place.measure(mesh),
                 "mesh": mesh.key,
                 "shape": mesh.buffers,
             }

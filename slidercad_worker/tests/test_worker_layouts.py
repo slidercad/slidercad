@@ -222,21 +222,23 @@ def test_rendering_layouts_builds_the_model_once(state: WorkerState, drawn: list
     assert len(drawn) == 3
 
 
-def test_a_layout_that_fails_leaves_the_assembled_parts(state: WorkerState, drawn: list[dict[str, Any]]) -> None:
+def test_a_layout_that_fails_leaves_the_assembled_parts(
+    state: WorkerState, library: Path, drawn: list[dict[str, Any]]
+) -> None:
+    (library / "clamp.py").write_text(_CLAMP.replace("FAILS = False", "FAILS = True"), encoding="utf-8")
     state.render(ID, VALUES)
-    _module(state).FAILS = True
-    for call in (
-        lambda: state.render(ID, VALUES, layout="mill_back"),
-        lambda: state.export(ID, VALUES, "stl", layout="mill_back"),
-    ):
+
+    def assert_fails(call: Callable[[], Any]) -> None:
         with pytest.raises(errors.LayoutError, match="no such side") as caught:
             call()
         assert (caught.value.layout, type(caught.value.original)) == ("mill_back", ValueError)
 
+    assert_fails(lambda: state.render(ID, VALUES, layout="mill_back"))
     state._render_cache.clear()
     assert state.render(ID, VALUES)["ok"] and state.render(ID, VALUES, layout="print_flat")["ok"]
     assert _module(state).CALLS.count("create") == 1
     assert drawn[1]["shapes"] == ["jaw@0", "lug@0"]
+    assert_fails(lambda: state.export(ID, VALUES, "stl", layout="mill_back"))
 
 
 def test_unknown_layouts_are_refused_without_a_build(state: WorkerState, library: Path) -> None:
@@ -360,7 +362,7 @@ def test_the_api_takes_layouts(
     tmp_path: Path,
 ) -> None:
     monkeypatch.setattr("slidercad.layouts.arrange_items", lambda result, _: result)
-    with running_worker_server([{"id": "lib", "name": "Lib", "path": str(library)}]) as (state, token, port):
+    with running_worker_server([{"id": "lib", "name": "Lib", "path": str(library)}]) as (_, token, port):
 
         def post(action: str, **body: Any) -> tuple[int, dict[str, str], bytes]:
             headers = {"Authorization": f"Bearer {token}"}
@@ -413,13 +415,14 @@ def test_the_api_takes_layouts(
         ]:
             assert post(action, **wrong)[0] == 400, wrong
 
-        _module(state).FAILS = True
+        (library / "clamp.py").write_text(_CLAMP.replace("FAILS = False", "FAILS = True"), encoding="utf-8")
+        assert not answer("render")["cached"]
         for action in ("render", "export"):
             status, _, raw = post(action, format="stl", layout="mill_back")
             body = json.loads(raw)
             assert (status, body["stage"], body["error"]) == (500, "layout", "no such side")
             assert body["traceback"].endswith("ValueError: no such side\n") and "LayoutError" not in body["traceback"]
-        assert answer("render")["cached"]
+            assert answer("render")["cached"] is (action == "render")
 
 
 # --- With real shapes ---

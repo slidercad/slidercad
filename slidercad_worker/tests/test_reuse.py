@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from slidercad_worker import cad_warmup, errors, reuse, tessellate
+from conftest import http_request, running_worker_server
+from slidercad_worker import cad_warmup, errors, http_api, reuse, tessellate
 from slidercad_worker import state as state_mod
 from slidercad_worker.state import WorkerState
 
@@ -452,6 +453,139 @@ def test_exports_are_of_the_values_and_layout_asked_for(library: Path, tmp_path:
         assert [part["name"] for part in state.render(ID, params)["shapes"]["parts"]][:3] == ["Hook", "Rail", "Second"]
 
 
+def _width_of_rail(path: Path) -> float:
+    b3d = pytest.importorskip("build123d")
+    return round(b3d.import_step(str(path)).bounding_box().size.X, 3)
+
+
+_WIDE = "from components.rail import RailParams, create as make_rail\ndef create(w: float = 10.0): return %s\n"
+
+
+def test_an_export_is_right_even_when_a_shape_was_wrongly_reused(
+    library: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(library / "wide.py", _WIDE % "make_rail(RailParams(length=w))")
+    state, out = _state(library), tmp_path / "rail.step"
+    first = state.render("lib/wide", {"w": 50.0})["bbox"]
+    info, _ = state.export("lib/wide", {"w": 50.0}, "step", str(out))
+    assert "view_outdated" not in (info or {})
+    right = _state(library, reuse=False).render("lib/wide", {"w": 70.0})["bbox"]
+    assert right != first
+
+    with monkeypatch.context() as patched:
+        patched.setattr("slidercad_worker.purity.depends_on", lambda *_: "always the same")
+        state.render("lib/wide", {"w": 50.0}, from_scratch=True)
+        assert state.render("lib/wide", {"w": 70.0})["bbox"] == first  # wrong, as it is made to be
+        info, _ = state.export("lib/wide", {"w": 70.0}, "step", str(out))
+        assert info and info["view_outdated"] is True
+        assert "lib/wide was shown outdated" in capsys.readouterr().err
+        # It is said once, what follows is right, and the model is not trusted with reuse again.
+        info, _ = state.export("lib/wide", {"w": 70.0}, "step", str(out))
+        assert info and "view_outdated" not in info
+        for width in (70.0, 50.0, 70.0):
+            state._render_cache.clear()
+            assert state.render("lib/wide", {"w": width})["bbox"] == (right if width == 70.0 else first)
+    assert state.components.reused == 0
+
+
+def test_an_export_as_bytes_says_so_too(library: Path) -> None:
+    source = library / "wide.py"
+    _write(source, _WIDE % "make_rail(RailParams(length=w))")
+    state = _state(library)
+    state.render("lib/wide", {})
+    assert state.export("lib/wide", {}, "step")[0] is None
+    state.render("lib/wide", {})
+    _write(source, _WIDE % "make_rail(RailParams(length=2 * w))")
+    info, raw = state.export("lib/wide", {}, "step")
+    assert info == {"view_outdated": True} and raw
+    assert not state._distrusted  # the edit explains it
+
+    # So it does when the worker was told of it, and the page has yet to ask for the model again.
+    state.render("lib/wide", {})
+    _write(source, _WIDE % "make_rail(RailParams(length=3 * w))")
+    state.reload_project()
+    assert state.export("lib/wide", {}, "step")[0] == {"view_outdated": True}
+    assert not state._distrusted
+
+
+def test_the_api_rebuilds_and_says_when_the_view_was_outdated(library: Path) -> None:
+    source = library / "wide.py"
+    _write(source, _WIDE % "make_rail(RailParams(length=w))")
+    with running_worker_server([{"id": "lib", "name": "Lib", "path": str(library)}]) as (_, token, port):
+
+        def post(action: str, **body: Any) -> tuple[int, dict[str, str], bytes]:
+            path, headers = f"/models/lib%2Fwide/{action}", {"Authorization": f"Bearer {token}"}
+            return http_request(port, "POST", path, headers=headers, body={"params": {}, **body})
+
+        for body, cached in (({}, False), ({}, True), ({"from_scratch": True}, False), ({"from_scratch": False}, True)):
+            assert json.loads(post("render", **body)[2])["cached"] is cached
+        assert http_api.VIEW_OUTDATED_HEADER.lower() not in post("export", format="step")[1]
+        _write(source, _WIDE % "make_rail(RailParams(length=2 * w))")
+        status, headers, raw = post("export", format="step")
+        assert (status, headers[http_api.VIEW_OUTDATED_HEADER.lower()], raw[:3]) == (200, "1", b"ISO")
+
+
+def test_a_file_that_no_one_watches_is_read_again_when_told_to(library: Path, tmp_path: Path) -> None:
+    b3d = pytest.importorskip("build123d")
+    part, out = tmp_path / "elsewhere.step", tmp_path / "out.step"
+    _write(
+        library / "bought.py", f"from build123d import import_step\ndef create(): return import_step({str(part)!r})\n"
+    )
+    state = _state(library)
+    for width, build in (
+        (10.0, lambda: state.render("lib/bought", {})),
+        (20.0, lambda: state.render("lib/bought", {}, from_scratch=True)),
+        (30.0, lambda: state.export("lib/bought", {}, "step", str(out))),
+    ):
+        b3d.export_step(b3d.Box(width, 1, 1), str(part))
+        build()
+        assert state.render("lib/bought", {})["bbox"]["dx"] == width
+    assert _width_of_rail(out) == 30.0
+
+
+@pytest.mark.parametrize("file", ["hook.py", "components/rail.py", "helpers/late.py", "components/rail.presets.json"])
+def test_an_edited_file_is_noticed_without_being_told(library: Path, file: str) -> None:
+    """Also one that is imported as the model builds, or whose package cannot be looked into for what it imports."""
+    _write(library / "helpers/late.py", "EXTRA = 1.0\n")
+    _write(
+        library / "hook.py",
+        "import yaml_like\n" + _MODEL.replace("    return parts\n", "    from helpers import late\n    return parts\n"),
+    )
+    _write(library / "yaml_like/__init__.py", "")
+    state = _state(library)
+    state.render(ID, {})
+    assert state.render(ID, {})["cached"]
+    path = library / file
+    _write(path, (path.read_text(encoding="utf-8") if path.exists() else '{"presets": {}}') + "\n")
+    assert not state.render(ID, {})["cached"]
+    assert state.render(ID, {})["cached"]
+    _write(path, path.read_text(encoding="utf-8") + "\n")
+    state.get_schema(ID)
+    assert not state._render_cache
+
+
+def test_what_tells_a_part_from_another(library: Path) -> None:
+    """Holes moved apart evenly leave its volume, its centre and its box as they were."""
+    _write(
+        library / "drilled.py",
+        "from build123d import Box, Cylinder, Pos, Rot\n"
+        "def create(apart: float = 10.0, turn: float = 0.0, shift: float = 0.0, label: str = 'Plate'):\n"
+        "    plate = Box(60, 20, 5) - Pos(apart, 0, 0) * Cylinder(2, 5) - Pos(-apart, 0, 0) * Cylinder(2, 5)\n"
+        "    return {label: Pos(shift, 0, 0) * Rot(0, 0, turn) * plate}\n",
+    )
+    state = _state(library)
+
+    def measures(**params: Any) -> Any:
+        payload = state.render("lib/drilled", params)
+        assert all("measure" not in part for part in payload["shapes"]["parts"])
+        return state._shown["lib/drilled", json.dumps(params, sort_keys=True)][1]
+
+    plain = measures()
+    assert tessellate.same_measures(plain, measures(apart=10.0))
+    for other in ({"apart": 10.01}, {"turn": 90.0}, {"turn": 180.0, "shift": 0.01}, {"label": "Sheet"}):
+        assert not tessellate.same_measures(plain, measures(**other)), other
+
+
 def test_exporting_does_not_change_the_meshes_on_screen(library: Path, tmp_path: Path) -> None:
     state = _state(library)
     before = state.render(ID, {})
@@ -652,7 +786,7 @@ def test_mesh_cache_bounds_tiny_meshes_and_forgets_discarded_shapes(
     monkeypatch.setattr(meshes_mod, "MAX_MESH_ENTRIES", 4)
     cache = meshes_mod.MeshCache()
     for i in range(10):
-        cache.put(meshes_mod.Mesh(f"k{i}", {"v": {"buffer": "a"}}, (0.0, 0.0, 0.0, 1.0, 1.0, 1.0)))
+        cache.put(meshes_mod.Mesh(f"k{i}", {"v": {"buffer": "a"}}, (0.0, 0.0, 0.0, 1.0, 1.0, 1.0), (0.0,) * 7))
     assert len(cache) == 4 and cache.bytes == 4
 
     # Reference and layout shapes must not stay in MeshCache._shape_keys after tessellation.

@@ -19,6 +19,9 @@ MAX_MESH_BYTES = 64 * 1024 * 1024
 # xmin, ymin, zmin, xmax, ymax, zmax
 Bounds = tuple[float, float, float, float, float, float]
 
+# The volume, the three principal moments of inertia, which are the same however the shape is turned, and the centre.
+Mass = tuple[float, float, float, float, float, float, float]
+
 # How many turned positions a mesh keeps the bounds of.
 _MAX_TURNS = 16
 
@@ -30,6 +33,8 @@ class Mesh:
     key: str
     buffers: dict[str, Any]
     bounds: Bounds
+    # How much the shape is, how that is spread out, and its centre: see tessellate.
+    mass: Mass
     # The bounds of the shape after being turned, by the rotation.
     turned_bounds: dict[tuple[float, ...], Bounds] = field(default_factory=dict)
 

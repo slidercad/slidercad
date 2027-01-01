@@ -338,13 +338,15 @@ export interface RenderOptions {
 	deferReference?: boolean;
 	/** The keys of the meshes the page has, which the answer leaves out. */
 	knownMeshes?: string[];
+	/** Reads the model's files again and uses nothing that was made before. */
+	fromScratch?: boolean;
 }
 
 /** Builds a model for the 3D view, assembled and with its reference geometry unless `options` say otherwise. */
 export function renderModel(
 	modelId: string,
 	params: ParamsRecord,
-	{ preview = true, layout = '', deferReference = false, knownMeshes = [] }: RenderOptions = {},
+	{ preview = true, layout = '', deferReference = false, knownMeshes = [], fromScratch = false }: RenderOptions = {},
 	signal?: AbortSignal,
 ): Promise<RenderResponse> {
 	const render = {
@@ -353,6 +355,7 @@ export function renderModel(
 		...(layout ? { layout } : {}),
 		...(deferReference ? { defer_reference: true } : {}),
 		...(knownMeshes.length > 0 ? { known_meshes: knownMeshes } : {}),
+		...(fromScratch ? { from_scratch: true } : {}),
 	} satisfies RenderRequest;
 	return post(modelUrl(modelId, '/render'), render, signal);
 }
@@ -408,7 +411,14 @@ export async function exportModel(
 	const fallback = `${safeStem}.${extension}`;
 	const filename = parseContentDispositionFilename(res.headers.get('Content-Disposition'), fallback);
 	downloadBlob(blob, filename);
-	return { ok: true, cancelled: false, path: filename, size: blob.size };
+	const outdated = res.headers.has('X-SliderCAD-View-Outdated');
+	return {
+		ok: true,
+		cancelled: false,
+		path: filename,
+		size: blob.size,
+		...(outdated ? { view_outdated: true } : {}),
+	};
 }
 
 export function getPresets(modelId: string): Promise<PresetsResponse> {
@@ -512,7 +522,7 @@ export function syncLibraryGit(libraryId: string): Promise<GitActionResponse> {
 
 interface SSEHandlers {
 	onFileChanged: (path: string) => void;
-	onPresetsChanged: () => void;
+	onPresetsChanged: (path: string) => void;
 	onWorkerError: (error: string) => void;
 	onReadOnlyLibraryChanged: (event: ReadOnlyLibraryChange) => void;
 	onReadmeChanged: () => void;
@@ -555,7 +565,7 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 		const on = <T>(name: string, handle: (data: T) => void) =>
 			source?.addEventListener(name, (evt: MessageEvent<string>) => handle(JSON.parse(evt.data) as T));
 		on<PathEvent>('file-changed', ({ path }) => handlers.onFileChanged(path));
-		on('presets-changed', handlers.onPresetsChanged);
+		on<PathEvent>('presets-changed', ({ path }) => handlers.onPresetsChanged(path));
 		on('readme-changed', handlers.onReadmeChanged);
 		on('folders-changed', handlers.onFoldersChanged);
 		on('readonly-library-changed', handlers.onReadOnlyLibraryChanged);

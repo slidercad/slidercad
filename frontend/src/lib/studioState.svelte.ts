@@ -135,6 +135,10 @@ function normalizeSlash(p: string): string {
 	return p.replace(/\\/g, '/');
 }
 
+function isInFolder(path: string, folder: string): boolean {
+	return normalizeSlash(path).startsWith(`${normalizeSlash(folder).replace(/\/$/, '')}/`);
+}
+
 function shouldReloadActiveModel(changedPath: string, activeModel: ModelInfo | null, allModels: ModelInfo[]): boolean {
 	if (!changedPath) return true;
 	const target = normalizeSlash(changedPath);
@@ -174,6 +178,7 @@ interface BuildRequest {
 	/** The values and the layout, as makeRenderKey has them. */
 	key: string;
 	withPreview: boolean;
+	fromScratch: boolean;
 	signal: AbortSignal;
 	isStale: () => boolean;
 }
@@ -379,6 +384,9 @@ export class StudioState {
 
 	// Active model workspace
 	activeModelId = $state<string | null>(null);
+	/** The model whose export showed that the 3D view had older geometry, until the user has read so. */
+	private outdatedViewOf = $state<string | null>(null);
+	viewWasOutdated = $derived(this.outdatedViewOf !== null && this.outdatedViewOf === this.activeModelId);
 	activeModel = $state<ModelInfo | null>(null);
 	modelLoading = $state(false);
 	modelLoadError = $state('');
@@ -793,8 +801,8 @@ export class StudioState {
 			onFileChanged: (path) => {
 				void this.handleFileChanged(path);
 			},
-			onPresetsChanged: () => {
-				void this.handlePresetsChanged();
+			onPresetsChanged: (path) => {
+				void this.handlePresetsChanged(path);
 			},
 			onReadOnlyLibraryChanged: (event) => this.noteReadOnlyChange(event),
 			onReadmeChanged: () => this.handleReadmeChanged(),
@@ -1876,7 +1884,13 @@ export class StudioState {
 		}
 	}
 
-	async triggerRender(resetCamera: boolean, force = false): Promise<void> {
+	/** Builds the model anew, from its files and with nothing that was kept from before. */
+	rebuild(): Promise<void> {
+		return this.triggerRender(false, true, true);
+	}
+
+	/** `force` asks the worker again for values that are on screen, and `fromScratch` has it build those anew too. */
+	async triggerRender(resetCamera: boolean, force = false, fromScratch = false): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
 
@@ -1915,7 +1929,7 @@ export class StudioState {
 			|| !this.isCurrentModel(modelId)
 			|| this.makeRenderKey(modelId, this.params) !== key;
 
-		const request = { modelId, params, layout, key, withPreview, signal: abort.signal, isStale };
+		const request = { modelId, params, layout, key, withPreview, fromScratch, signal: abort.signal, isStale };
 		const build = async () => {
 			try {
 				await this.buildAndShow(request, resetCamera);
@@ -1936,7 +1950,8 @@ export class StudioState {
 
 	/** Shows the parts, and then the reference geometry when that is slow enough to come after them. */
 	private async buildAndShow(request: BuildRequest, resetCamera: boolean): Promise<void> {
-		const parts = await this.requestBuild(request, request.withPreview);
+		// A second request for the reference geometry would take what the first one kept.
+		const parts = await this.requestBuild(request, request.withPreview && !request.fromScratch);
 		if (!parts) return;
 		if (!parts.build.ok || !parts.build.reference_pending) {
 			this.showAnswer(request, parts, resetCamera);
@@ -1964,10 +1979,10 @@ export class StudioState {
 
 	/** Asks for a build, without the meshes on screen. Null when something newer has taken its place. */
 	private async requestBuild(request: BuildRequest, deferReference: boolean): Promise<BuildAnswer | null> {
-		const { modelId, params, layout, withPreview: preview, signal, isStale } = request;
+		const { modelId, params, layout, withPreview: preview, fromScratch, signal, isStale } = request;
 		const start = performance.now();
-		const knownMeshes = this.meshes.keys;
-		const build = await api.renderModel(modelId, params, { preview, layout, deferReference, knownMeshes }, signal);
+		const options = { preview, layout, deferReference, fromScratch, knownMeshes: this.meshes.keys };
+		const build = await api.renderModel(modelId, params, options, signal);
 		if (build.superseded || isStale()) return null;
 		const receivedAt = performance.now();
 		const shapes = build.shapes && this.meshes.complete(build.shapes);
@@ -2418,6 +2433,17 @@ export class StudioState {
 	}
 
 	/** Whether `modelId` is still open and no newer build has started since `renderSeq`. */
+	/** An export, which is always built from scratch, had other geometry than the 3D view for the same values. */
+	private redrawOutdatedView(modelId: string): void {
+		if (!this.isCurrentModel(modelId)) return;
+		this.outdatedViewOf = modelId;
+		void this.triggerRender(false, true);
+	}
+
+	dismissOutdatedView(): void {
+		this.outdatedViewOf = null;
+	}
+
 	private exportStillCurrent(modelId: string, renderSeq: number): boolean {
 		return this.isCurrentModel(modelId) && this.latestRenderSeq === renderSeq;
 	}
@@ -2428,6 +2454,7 @@ export class StudioState {
 			return { ok: false, error: 'No active model selected' };
 		}
 		const renderSeq = this.latestRenderSeq;
+		let outdated = false;
 		this.exporting = true;
 		try {
 			const resp = await api.exportModel(modelId, this.params, format, this.hasDesktop, {
@@ -2438,6 +2465,7 @@ export class StudioState {
 			if (!resp.ok) return this.showExportFailure(failureIn(resp, 'Export failed'), modelId, renderSeq);
 			if (resp.cancelled) return resp;
 			if (!this.isCurrentModel(modelId)) return resp;
+			outdated = resp.view_outdated ?? false;
 			if (resp.output_dir) {
 				this.setLastExport(resp.output_dir, true);
 				if (this.exportStillCurrent(modelId, renderSeq)) {
@@ -2458,6 +2486,7 @@ export class StudioState {
 			return this.showExportFailure(failureOf(err), modelId, renderSeq);
 		} finally {
 			this.exporting = false;
+			if (outdated) this.redrawOutdatedView(modelId);
 		}
 	}
 
@@ -2482,6 +2511,7 @@ export class StudioState {
 		const layout = options.layout ?? this.defaultExportLayout;
 		// Left out, the name is the one the model gives this layout. The one in hand is for what is on screen.
 		const typedName = this.exportFilenameEdited && layout === this.activeLayout ? this.exportFilename.trim() : '';
+		let outdated = false;
 		this.exporting = true;
 		try {
 			const resp = await api.exportModel(modelId, this.params, format, true, {
@@ -2496,6 +2526,7 @@ export class StudioState {
 			}
 			const { path, size } = resp;
 			if (this.isCurrentModel(modelId)) this.setLastExport(path);
+			outdated = resp.view_outdated ?? false;
 			const slicerError = await this.openInSlicer(path, "Exported, but couldn't open slicer", modelId, renderSeq);
 			return slicerError
 				? { ok: true, path, size, openedInSlicer: false, slicerError }
@@ -2504,6 +2535,7 @@ export class StudioState {
 			return this.showExportFailure(failureOf(err), modelId, renderSeq);
 		} finally {
 			this.exporting = false;
+			if (outdated) this.redrawOutdatedView(modelId);
 		}
 	}
 
@@ -2947,8 +2979,11 @@ export class StudioState {
 		}
 	}
 
-	private async handlePresetsChanged(): Promise<void> {
+	private async handlePresetsChanged(path: string): Promise<void> {
 		await this.reloadPresets();
+		// The code of a model may read the presets of a library too. The worker knows whether this one's may have.
+		const inLibrary = this.config.libraries.some((lib) => isInFolder(path, lib.path));
+		if ((!path || inLibrary) && this.lastRendered && !this.rendering) void this.triggerRender(false, true);
 		// The change may be to any model's presets, all of which the Explorer lists.
 		await this.refreshModels();
 	}

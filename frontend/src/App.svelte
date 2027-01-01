@@ -180,7 +180,7 @@
 		if (!inEditable && ((mod && !e.altKey && key === 'r') || e.key === 'F5')) {
 			e.preventDefault();
 			if (studio.activeModel && studio.activeModelRenderable && !studio.activeModelBroken) {
-				void studio.triggerRender(false, true);
+				void studio.rebuild();
 			}
 		}
 	}
@@ -235,6 +235,15 @@
 				<DiagnosticsButton class="h-6 min-h-0 btn-ghost px-2 btn-xs" />
 			{/snippet}
 			SliderCAD closed unexpectedly last time.
+		</Alert>
+	</AppBanner>
+{/if}
+
+{#if studio.viewWasOutdated}
+	<AppBanner>
+		<Alert variant="warning" compact onDismiss={() => studio.dismissOutdatedView()}>
+			The 3D view was out of date and is being redrawn. Your export is up to date, as exports are built from
+			scratch.
 		</Alert>
 	</AppBanner>
 {/if}

@@ -104,7 +104,7 @@
 					class="btn btn-square h-6 min-h-0 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
 					title="Rebuild (Ctrl+R)"
 					aria-label="Rebuild model"
-					onclick={() => void studio.triggerRender(false, true)}
+					onclick={() => void studio.rebuild()}
 				>
 					<LucideRotateCw class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>

@@ -59,6 +59,9 @@ def _model_action(path: str) -> tuple[str, str]:
     return unquote(m.group(1)), m.group(2)
 
 
+# On an export that is sent as a file, which has no other place for it: see WorkerState.export.
+VIEW_OUTDATED_HEADER = "X-SliderCAD-View-Outdated"
+
 _JSON_TYPE_NAMES = {dict: "a JSON object", str: "a string", list: "a list", bool: "true or false"}
 
 
@@ -340,6 +343,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                         layout=_layout(body),
                         defer_reference=bool(_optional(body, "defer_reference", bool)),
                         known_meshes={str(key) for key in _optional(body, "known_meshes", list) or []},
+                        from_scratch=bool(_optional(body, "from_scratch", bool)),
                     )
                 )
             elif action == "close":
@@ -376,7 +380,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             of the one file, or of a zip when each part gets its own.
             """
             separate_files = bool(_optional(body, "separate_files", bool))
-            meta_resp, raw_bytes = state.export(
+            info, raw_bytes = state.export(
                 model_id,
                 _params(body),
                 body.get("format", "step"),
@@ -391,11 +395,13 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                 replace_existing=bool(_optional(body, "replace_existing", bool)),
                 stem_override=_optional(body, "stem_override", str) or "",
             )
-            if meta_resp is not None:
-                self._send_json(meta_resp)
+            if raw_bytes is None:
+                assert info is not None
+                self._send_json(info)
                 return
-            assert raw_bytes is not None
             self.send_response(200)
+            if info and info.get("view_outdated"):
+                self.send_header(VIEW_OUTDATED_HEADER, "1")
             self.send_header("Content-Type", "application/zip" if separate_files else "application/octet-stream")
             self.send_header("Content-Length", str(len(raw_bytes)))
             self.end_headers()

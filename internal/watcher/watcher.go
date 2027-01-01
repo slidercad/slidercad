@@ -37,18 +37,19 @@ type Watcher struct {
 	mu             sync.Mutex
 	session        *watchSession
 	userPresetsDir string
-	onPyChange     func(path string)
+	onSourceChange func(path string)
 	onPresetChange func(path string)
 	onFileChange   func(FileChange)
 	onReadmeChange func(path string)
 	onFolderChange func(path string)
+	exportDir      func() string
 }
 
-// New returns a Watcher that calls onPyChange and onPresetChange with the path that changed, or "" for
+// New returns a Watcher that calls onSourceChange and onPresetChange with the path that changed, or "" for
 // several at once.
-func New(onPyChange, onPresetChange func(path string)) *Watcher {
+func New(onSourceChange, onPresetChange func(path string)) *Watcher {
 	return &Watcher{
-		onPyChange:     onPyChange,
+		onSourceChange: onSourceChange,
 		onPresetChange: onPresetChange,
 	}
 }
@@ -72,10 +73,18 @@ func (w *Watcher) OnReadmeChange(fn func(path string)) {
 
 // OnFolderChange registers fn to hear, after a short quiet period, of a folder that appeared
 // with no file in it that reloads models. A folder that is removed, or arrives with such files,
-// is reported to onPyChange instead. Call it before Watch.
+// is reported to onSourceChange instead. Call it before Watch.
 func (w *Watcher) OnFolderChange(fn func(path string)) {
 	w.mu.Lock()
 	w.onFolderChange = fn
+	w.mu.Unlock()
+}
+
+// IgnoreExports leaves out the files, other than Python's, in the folder that dir names at the time: SliderCAD
+// writes them there, and no model reads them. Call it before Watch.
+func (w *Watcher) IgnoreExports(dir func() string) {
+	w.mu.Lock()
+	w.exportDir = dir
 	w.mu.Unlock()
 }
 
@@ -98,9 +107,19 @@ func isPresetFilename(name string) bool {
 	return strings.HasSuffix(name, ".presets.json") && len(name) > len(".presets.json") && !strings.HasPrefix(name, ".")
 }
 
-// reloadsModels reports whether a change to a file means asking the worker for the models again.
+// reloadsModels reports whether a change to a file means asking the worker for the models again, and building
+// the open one anew. Nothing says which files a model reads as it builds, such as a STEP file, a font or a
+// table, so that is any file but presets, which have a report of their own, notes and leftovers.
 func reloadsModels(name string) bool {
-	return strings.HasSuffix(name, ".py") || name == "library.json"
+	// A file that SliderCAD could not read is set aside as "presets.json.corrupt.<time>".
+	if isPresetFilename(name) || isEditorTempFile(name) || strings.Contains(name, ".corrupt.") {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case "", ".log", ".md", ".pyc", ".tmp":
+		return false
+	}
+	return true
 }
 
 // isEditorTempFile spots the scratch files editors keep beside the file being saved
@@ -164,10 +183,11 @@ func (w *Watcher) Watch(roots []string) error {
 
 	w.mu.Lock()
 	sess.onFile = w.onFileChange
-	sess.pyChange = sess.callback(w.onPyChange)
+	sess.sources = sess.callback(w.onSourceChange)
 	sess.presets = sess.callback(w.onPresetChange)
 	sess.readmes = sess.callback(w.onReadmeChange)
 	sess.folders = sess.callback(w.onFolderChange)
+	sess.exportDir = w.exportDir
 	prev := w.session // set by a Watch that ran at the same time
 	w.stopSessionLocked(prev)
 	w.session = sess

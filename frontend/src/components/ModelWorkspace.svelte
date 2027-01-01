@@ -182,7 +182,7 @@
 								type="button"
 								class="btn btn-primary btn-xs"
 								disabled={isBusy}
-								onclick={() => void studio.triggerRender(false, true)}
+								onclick={() => void studio.rebuild()}
 							>
 								Rebuild
 							</button>

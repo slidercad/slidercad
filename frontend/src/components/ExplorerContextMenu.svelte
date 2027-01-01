@@ -164,7 +164,7 @@
 
 	function handleRebuild() {
 		onClose();
-		void studio.triggerRender(false, true);
+		void studio.rebuild();
 	}
 
 	function handleViewModelReadme(modelId: string) {

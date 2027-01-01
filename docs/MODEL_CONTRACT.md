@@ -1022,24 +1022,33 @@ and the component's `create` can be imported under any alias, through a package
 - **When it runs**: every time SliderCAD is not sure. That is so when the
   component, or code it calls, reads a file (a font given by `font_path` is
   one), the clock, a random number or an unrecognised object, imports inside a
-  function, uses a decorator, partial or bound method, mutates what it was given
-  or reads, prints, or takes geometry as an argument, and when it is called
-  inside a builder (`with BuildPart()`) or `Locations`.
+  function, uses a decorator, partial or bound method, reads the `metadata` of a
+  field, mutates what it was given or reads, prints, or takes geometry as an
+  argument, and when it is called inside a builder (`with BuildPart()`) or
+  `Locations`.
 - **Operation history**: a copy lacks build123d's record of how the original was
   made, which `Select.LAST` and `Select.NEW` use. On a cache miss, the original
   shape is returned untouched (only a copy is stored in the cache). Whenever a
   model or any library module it imports names `Select`, `ShapeHistory` or
   `_history`, component reuse is disabled for that model. SliderCAD never runs a
   model twice on error.
-- **Changed code or presets**: saving a model, component, helper or preset file
-  invalidates cached components, renders and exports so everything builds again.
+- **Changed files**: everything builds again after a model, component, helper or
+  preset file is saved, and after any other file in a library changes that a
+  model may read, such as a STEP file, a font or a table. Notes (`.md`) and the
+  export folder do not count. SliderCAD cannot watch a file outside your
+  libraries: after changing one, use **Rebuild** (`Ctrl+R` / `⌘R`).
+- **Exports never rely on it**: the app builds an export from scratch, with the
+  code read again. If that gives other geometry than the 3D view had for the
+  same values, SliderCAD says so, draws the model again, and no longer reuses
+  its components until some of its code is edited. **Rebuild** uses nothing that
+  was kept either.
 - **Every reused result is a copy.** Moving, labelling or cutting what a
   component returned never changes what the next edit gets.
 - **To gain the most**, put expensive reusable pieces in a
   `__role__ = "component"` module and pass its `create` only the values it uses.
 
-This is only for the app's 3D view and what is exported from it. `slidercad-cli`
-builds from scratch, except for `slidercad-cli benchmark`, which
+This is only for the app's 3D view. `slidercad-cli` builds from scratch, except
+for `slidercad-cli benchmark`, which
 [shows what was reused](CLI.md#benchmark-id-or-file).
 
 Reference geometry that takes longer than a quarter of a second is shown after

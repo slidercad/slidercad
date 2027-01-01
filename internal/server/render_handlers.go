@@ -127,6 +127,8 @@ type renderRequest struct {
 	DeferReference bool `json:"defer_reference,omitempty"`
 	// KnownMeshes are the keys of the meshes the page has already, which the answer leaves out.
 	KnownMeshes []string `json:"known_meshes,omitempty"`
+	// FromScratch reads the model's code again and uses nothing that was made before.
+	FromScratch bool `json:"from_scratch,omitempty"`
 }
 
 // dynamicRequest is the body of an evaluation of a model's dynamic limits.
@@ -160,6 +162,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		Layout:         req.Layout,
 		DeferReference: req.DeferReference,
 		KnownMeshes:    req.KnownMeshes,
+		FromScratch:    req.FromScratch,
 	})
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_build_error", "render")
 }
@@ -271,6 +274,9 @@ type exportResponse struct {
 
 	OutputDir *string               `json:"output_dir,omitempty"`
 	Files     []worker.ExportedFile `json:"files,omitempty"`
+	// ViewOutdated says that the page shows other geometry for these values than what was exported, and has to
+	// ask for it again.
+	ViewOutdated bool `json:"view_outdated,omitempty"`
 }
 
 // options validates what the export is asked to be. A blank quality takes defaultQuality.
@@ -380,7 +386,7 @@ func writeExportError(w http.ResponseWriter, err error) {
 
 // exportDownload sends an export to the browser as a file called stem: a zip when each part gets its own.
 func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, stem string) {
-	raw, err := s.worker.ExportBytes(r.Context(), modelID, params, opts)
+	raw, viewOutdated, err := s.worker.ExportBytes(r.Context(), modelID, params, opts)
 	if err != nil {
 		writeExportError(w, err)
 		return
@@ -390,6 +396,9 @@ func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request, modelID 
 		contentType, filename = "application/zip", stem+".zip"
 	}
 	w.Header().Set("Content-Type", contentType)
+	if viewOutdated {
+		w.Header().Set(worker.ViewOutdatedHeader, "1")
+	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	_, _ = w.Write(raw)
 }
@@ -471,7 +480,7 @@ func (s *Server) exportDirect(w http.ResponseWriter, r *http.Request, modelID st
 		writeExportError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size})
+	writeJSON(w, http.StatusOK, exportedFile(resp))
 }
 
 func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID string, params map[string]any, opts worker.ExportOptions, filename string) {
@@ -480,8 +489,13 @@ func (s *Server) exportToFile(w http.ResponseWriter, r *http.Request, modelID st
 	opts.OutputPath = outPath
 	resp, ok := s.exportToChosen(w, r, modelID, params, opts, outPath, err)
 	if ok {
-		writeJSON(w, http.StatusOK, exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size})
+		writeJSON(w, http.StatusOK, exportedFile(resp))
 	}
+}
+
+// exportedFile answers for an export that is a single file.
+func exportedFile(resp *worker.ExportResponse) exportResponse {
+	return exportResponse{OK: true, Path: &resp.Path, Size: &resp.Size, ViewOutdated: resp.ViewOutdated}
 }
 
 // exportToFolder gives each part a file of its own, in a folder the user picks.
@@ -490,7 +504,9 @@ func (s *Server) exportToFolder(w http.ResponseWriter, r *http.Request, modelID 
 	opts.OutputDir = outDir
 	resp, ok := s.exportToChosen(w, r, modelID, params, opts, outDir, err)
 	if ok {
-		writeJSON(w, http.StatusOK, exportResponse{OK: true, OutputDir: &resp.OutputDir, Files: resp.Files})
+		writeJSON(w, http.StatusOK, exportResponse{
+			OK: true, OutputDir: &resp.OutputDir, Files: resp.Files, ViewOutdated: resp.ViewOutdated,
+		})
 	}
 }
 

@@ -369,7 +369,7 @@ func (s *Server) handleRenameModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if resp.Changed {
-		s.handlePyFileChanged(resp.Path)
+		s.handleSourceFileChanged(resp.Path)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

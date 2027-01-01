@@ -5,6 +5,7 @@ Read the Libraries class first; the functions above it are the mechanics it uses
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import os
 import re
@@ -28,10 +29,20 @@ def slugify_library_id(raw: Any) -> str:
 
 def module_belongs_to_roots(mod: Any, roots: list[Path]) -> bool:
     """Detect whether a loaded module or namespace package originates under any of `roots`."""
-    return bool(roots) and any(path_is_within(location, roots) for location in _module_locations(mod))
+    within = tuple(roots)
+    return bool(within) and any(_leads_into(place, within) for place in _module_places(mod))
 
 
-def _module_locations(mod: Any) -> Iterator[Path]:
+@functools.lru_cache(maxsize=16384)
+def _leads_into(place: str, roots: tuple[Path, ...]) -> bool:
+    """Whether a path is in one of `roots`. Kept, as working it out for thousands of modules takes a while."""
+    try:
+        return path_is_within(Path(place).resolve(), list(roots))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _module_places(mod: Any) -> Iterator[str]:
     """The file a module was loaded from and, for a package, the folders it holds.
 
     A PEP 420 namespace package (a folder without __init__.py) has only the folders. Reading them
@@ -44,7 +55,7 @@ def _module_locations(mod: Any) -> Iterator[Path]:
         getattr(spec, "submodule_search_locations", None),
     ):
         try:
-            yield from [Path(str(place)).resolve() for place in places or () if place]
+            yield from [str(place) for place in places or () if place]
         except Exception:
             continue
 
@@ -200,6 +211,7 @@ class Libraries:
             next_libs.append(entry)
             next_by_id[lib_id] = entry
 
+        _leads_into.cache_clear()
         self.entries = next_libs
         self.by_id = next_by_id
         self.refresh_manifests()
@@ -340,6 +352,13 @@ class Libraries:
     def is_library_module(self, mod: Any) -> bool:
         """Whether `mod` came from one of the configured libraries, or is a namespace package for one."""
         return _is_library_module(mod, self.roots())
+
+    def loaded_files(self) -> Iterator[Path]:
+        """The files that the loaded models came from, and all that they import from a library."""
+        for name, mod in list(sys.modules.items()):
+            file = getattr(mod, "__file__", None)
+            if file and (name.startswith(MODEL_MODULE_PREFIX) or self.is_library_module(mod)):
+                yield Path(file)
 
     def unload_all(self) -> None:
         """Drop every model and library module from sys.modules and every root from sys.path."""

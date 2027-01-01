@@ -82,7 +82,7 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	changed, err := s.deleteItem(r.Context(), r.PathValue("id"), req)
 	if changed != "" {
 		// Reloads the worker (starting it again if it was stopped) and refreshes the page.
-		s.handlePyFileChanged(changed)
+		s.handleSourceFileChanged(changed)
 	}
 	if err != nil {
 		writeRequestError(w, err, "item_delete_failed")

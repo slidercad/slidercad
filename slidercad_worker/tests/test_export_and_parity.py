@@ -197,9 +197,9 @@ def test_real_build123d_tessellation_and_exports(tmp_path: Path) -> None:
         state.configure([])
 
 
-def _meshed(buffers: dict[str, object], box: meshes.Bounds) -> tuple[meshes.Mesh, list[list[float]], meshes.Bounds]:
+def _meshed(buffers: dict[str, object], box: meshes.Bounds) -> tuple[meshes.Mesh, tessellate._Placement]:
     """What tessellate._mesh_part answers for a part that has not been moved."""
-    return meshes.Mesh("mesh", buffers, box), [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]], box
+    return meshes.Mesh("mesh", buffers, box, (0.0,) * 7), tessellate._Placement(None)
 
 
 def test_tessellate_result_sanitizes_viewer_selector_chars(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -146,7 +146,7 @@ func TestPresetRoutesSeeNewSchemaAfterPyChange(t *testing.T) {
 
 	// The model gains a field on disk; the watcher reports it.
 	st.setDefaults(t, `{"width":10,"depth":4}`)
-	st.srv.handlePyFileChanged(filepath.Join(st.modelDir, "box.py"))
+	st.srv.handleSourceFileChanged(filepath.Join(st.modelDir, "box.py"))
 
 	rec := st.do(http.MethodGet, modelPath("lib/box", "/presets"), "")
 	if rec.Code != http.StatusOK {

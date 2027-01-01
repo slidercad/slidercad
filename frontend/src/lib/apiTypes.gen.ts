@@ -403,6 +403,11 @@ export interface ExportResponse {
 	size?: number;
 	output_dir?: string;
 	files?: ExportedFile[];
+	/**
+	 * view_outdated says that the page shows other geometry for these values than what was exported, and has to
+	 * ask for it again.
+	 */
+	view_outdated?: boolean;
 }
 
 /** ExportedFile is the file one part was exported to. */
@@ -1255,6 +1260,8 @@ export interface RenderRequest {
 	defer_reference?: boolean;
 	/** known_meshes are the keys of the meshes the page has already, which the answer leaves out. */
 	known_meshes?: string[];
+	/** from_scratch reads the model's code again and uses nothing that was made before. */
+	from_scratch?: boolean;
 }
 
 /** ResolvedLibrarySource is the commit an install from GitHub would download. */
