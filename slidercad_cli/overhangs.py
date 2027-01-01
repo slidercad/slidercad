@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
+from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
 from .geometry import BED_TOLERANCE, Bounds
@@ -84,19 +85,16 @@ class _Region(NamedTuple):
     normals: np.ndarray  # (N, 3)
     edges: np.ndarray  # (M, 2, 2)
     held: np.ndarray  # (M,): whether the part goes on below each edge
+    holes: np.ndarray  # (M,): how wide the hole is that each edge is around, in mm, or infinite for any other edge
 
 
 def hanging(surface: Surface, scene: Surface, max_angle: float, max_span: float) -> tuple[list[Overhang], list[Bridge]]:
-    """What hangs further than prints on a part, the worst first. `max_angle` is in degrees from upright.
+    """What hangs further than prints on a part. `max_angle` is in degrees from upright.
 
     `scene` is every part that is printed along with it, itself included.
     """
     found = [_judge(region, scene, max_span) for region in _regions(surface, max_angle)]
-    overhangs = [one for one in found if isinstance(one, Overhang)]
-    bridges = [one for one in found if isinstance(one, Bridge)]
-    overhangs.sort(key=lambda one: -math.inf if one.reach is None else -one.reach)
-    bridges.sort(key=lambda one: -one.span)
-    return overhangs, bridges
+    return [one for one in found if isinstance(one, Overhang)], [one for one in found if isinstance(one, Bridge)]
 
 
 def _regions(surface: Surface, max_angle: float) -> Iterator[_Region]:
@@ -115,12 +113,33 @@ def _regions(surface: Surface, max_angle: float) -> Iterator[_Region]:
         edges[label[edge.piece]].append(edge)
     for group, joined in members.items():
         if edges[group]:
+            around = np.array([(edge.start, edge.end) for edge in edges[group]])
+            held = np.array([edge.is_held for edge in edges[group]])
             yield _Region(
                 np.array([piece.corners for piece in joined]),
                 surface.normals[[piece.triangle for piece in joined]],
-                np.array([(edge.start[:2], edge.end[:2]) for edge in edges[group]]),
-                np.array([edge.is_held for edge in edges[group]]),
+                around[:, :, :2],
+                held,
+                _holes(around, held),
             )
+
+
+def _holes(edges: np.ndarray, held: np.ndarray) -> np.ndarray:
+    """How wide the hole is that each of a region's edges is around: infinite outside it, and where any is held."""
+    import numpy as np
+
+    at: dict[int, list[int]] = defaultdict(list)
+    for index, ends in enumerate(corner_numbers(edges).tolist()):
+        for corner in ends:
+            at[corner].append(index)
+    loops = np.array(groups(len(edges), (pair for meeting in at.values() for pair in pairwise(meeting))))
+    holes = np.full(len(edges), np.inf)
+    outside = loops[edges[:, :, 0].min(axis=1).argmin()]  # the loop that reaches furthest to one side
+    for loop in set(loops.tolist()) - {outside}:
+        around = loops == loop
+        if not held[around].any():
+            holes[around] = np.ptp(edges[around][:, :, :2] @ _directions().T, axis=(0, 1)).max()
+    return holes
 
 
 def _joins(surface: Surface, pieces: Sequence[_Piece]) -> tuple[list[tuple[int, int]], list[_Edge]]:
@@ -206,14 +225,20 @@ def _judge(region: _Region, scene: Surface, max_span: float) -> Overhang | Bridg
     """What is wrong with a region, or None when it prints. `scene` is all that is printed with it."""
     import numpy as np
 
-    points, of, area = _points(region)
+    a, b, c = np.moveaxis(region.corners, 1, 0)
+    areas = np.abs(_cross(b - a, c - a)) / 2  # from above, where a sliver of a mesh can have none
+    if areas.sum() < _MIN_AREA:
+        return None
+    points, of, area = _points(region, areas)
     enough = _MIN_AREA / area  # points for the smallest area that counts
     reach = _reach(region, points)
     span = np.zeros(len(points))
     loose = reach > _LEDGE
     if loose.sum() < enough:
         return None
-    span[loose] = _spans(region, points[loose])
+    # A bridge goes on beside a screw hole, and the line around the hole bridges from one side of it to the other. That
+    # line is as long as the hole is wide, so past the longest bridge the edges of the hole hang.
+    span[loose] = _spans(region, points[loose], ~region.held & (region.holes > max_span))
     far = loose & (span > max_span + _SPAN_TOLERANCE)
     if far.sum() < enough:
         return None
@@ -228,8 +253,10 @@ def _judge(region: _Region, scene: Surface, max_span: float) -> Overhang | Bridg
     bounds = bounds_of(region.corners.reshape(-1, 3))
     angles = np.degrees(np.arcsin(np.minimum(-region.normals[of, 2], 1)))
     bridged = far & np.isfinite(span) & (angles >= 90 - _FLAT)
-    if bridged.sum() >= enough:
-        return Bridge(float(span[bridged].max()), bounds)
+    # Past a gap the line is at an angle, and longer than what holds the bridge is apart.
+    apart = _spans(region, points[bridged], np.zeros_like(region.held))
+    if (apart > max_span + _SPAN_TOLERANCE).sum() >= enough:
+        return Bridge(float(apart.max()), bounds)
     angle = float(angles[far].max())
     if not np.isfinite(reach[far]).all():
         return Overhang(None, angle, bounds)
@@ -252,12 +279,15 @@ def _reach_or_rest(region: _Region, points: np.ndarray, resting: np.ndarray, spa
     return reach
 
 
-def _points(region: _Region) -> tuple[np.ndarray, np.ndarray, float]:
-    """Points spread evenly over a region, the triangle each is in, and how much area each stands for, from above."""
+def _points(region: _Region, areas: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
+    """Points spread evenly over a region, the triangle each is in, and how much area each stands for.
+
+    `areas` are those of the region's triangles, from above.
+    """
     import numpy as np
 
     a, b, c = np.moveaxis(region.corners, 1, 0)
-    total = np.cumsum(np.abs(_cross(b - a, c - a)) / 2)
+    total = np.cumsum(areas)
     count = min(_POINTS, math.ceil(total[-1] / _POINT_AREA))
     steps = np.arange(count) + 0.5
     of = np.searchsorted(total, steps / count * total[-1])
@@ -296,14 +326,24 @@ def _reach(region: _Region, points: np.ndarray) -> np.ndarray:
     return reach
 
 
-def _spans(region: _Region, points: np.ndarray) -> np.ndarray:
-    """The shortest straight line through each point that is held at both its ends. Infinite when there is none."""
+def _directions() -> np.ndarray:
+    """Unit vectors (N, 2) that are spread evenly over half a turn."""
+    import numpy as np
+
+    angles = np.arange(_DIRECTIONS) * math.pi / _DIRECTIONS
+    return np.column_stack([np.cos(angles), np.sin(angles)])
+
+
+def _spans(region: _Region, points: np.ndarray, stops: np.ndarray) -> np.ndarray:
+    """The shortest straight line through each point that is held at both its ends. Infinite when there is none.
+
+    `stops` is whether a line that comes to each edge ends there, held or not. It goes on past any other to the first
+    that holds it.
+    """
     import numpy as np
 
     shortest = np.full(len(points), np.inf)
-    for step in range(_DIRECTIONS):
-        angle = math.pi * step / _DIRECTIONS
-        along = np.array([math.cos(angle), math.sin(angle)])
+    for along in _directions():
         across = np.array([-along[1], along[0]])
         # How far each end of each edge is to the side of each point, and where the edge crosses the point's line.
         start, end = ((region.edges[:, end] @ across)[None] - (points[:, :2] @ across)[:, None] for end in (0, 1))
@@ -315,7 +355,7 @@ def _spans(region: _Region, points: np.ndarray) -> np.ndarray:
         for distance in (at, -at):
             ahead = crosses & (distance >= 0)
             held = np.where(ahead & region.held, distance, np.inf).min(axis=1)
-            free = np.where(ahead & ~region.held, distance, np.inf).min(axis=1)
+            free = np.where(ahead & stops, distance, np.inf).min(axis=1)
             length += np.where(held <= free, held, np.inf)
         shortest = np.minimum(shortest, length)
     return shortest

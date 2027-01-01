@@ -7,8 +7,10 @@ fine: a warning about what prints well costs more trust than a missed one.
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
+from operator import attrgetter
 from typing import Any
 
 from . import overhangs, surface, walls
@@ -40,6 +42,13 @@ class Finding:
     size: float | None
     bounds: Bounds
     angle: float | None = None  # an overhang's, in degrees from upright
+
+    @property
+    def badness(self) -> float:
+        """How bad it is beside others of its kind."""
+        if self.size is None:
+            return math.inf
+        return -self.size if self.code == THIN_WALL else self.size
 
     def __str__(self) -> str:
         return f"{self._what()} at {range_text(self.bounds)}"
@@ -113,9 +122,12 @@ def judge(built: Geometry, shapes: Iterable[Any], *, printable: bool) -> Verdict
                 thin = []
                 too_detailed.append(part.name)
             hanging, bridges = overhangs.hanging(mesh, scene, LIMITS.max_overhang, LIMITS.max_bridge)
-            findings += [Finding(THIN_WALL, part.name, wall.thickness, wall.bounds) for wall in thin]
-            findings += [Finding(OVERHANG, part.name, one.reach, one.bounds, one.angle) for one in hanging]
-            findings += [Finding(LONG_BRIDGE, part.name, bridge.span, bridge.bounds) for bridge in bridges]
+            for alike in (
+                [Finding(THIN_WALL, part.name, wall.thickness, wall.bounds) for wall in thin],
+                [Finding(OVERHANG, part.name, one.reach, one.bounds, one.angle) for one in hanging],
+                [Finding(LONG_BRIDGE, part.name, bridge.span, bridge.bounds) for bridge in bridges],
+            ):
+                findings += sorted(alike, key=attrgetter("badness"), reverse=True)
         return Verdict(tuple(findings), walls_not_judged=tuple(too_detailed))
     except Exception as exc:
         return Verdict(not_judged=f"{type(exc).__name__}: {exc}")
@@ -135,8 +147,9 @@ def problems(verdict: Verdict) -> list[tuple[str, str]]:
     for finding in verdict.findings:
         alike.setdefault((finding.part, finding.code), []).append(finding)
     found = []
-    for (part, code), [worst, *others] in alike.items():
+    for (part, code), group in alike.items():
+        worst = max(group, key=attrgetter("badness"))  # not always the first, as two parts can share a name
         article = "an" if code == OVERHANG else "a"
-        more = f", and {len(others)} more" if others else ""
+        more = f", and {len(group) - 1} more" if len(group) > 1 else ""
         found.append((code, f"{part!r} has {article} {worst}{more}: {ADVICE[code]}"))
     return found

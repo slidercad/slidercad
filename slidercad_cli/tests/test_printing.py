@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from slidercad_cli import check, geometry, printing, walls
+from slidercad_cli import check, geometry, overhangs, printing, surface, walls
 from slidercad_cli.__main__ import main as cli_main
 from slidercad_worker import cad_warmup
 
@@ -55,9 +55,9 @@ def _leaning(degrees: float) -> Any:
     return extrude(Plane.XZ * Polygon((0, 0), (10, 0), (10 + out, 20), (out, 20), align=None), 5, both=True)
 
 
-def _portal(gap: float) -> Any:
+def _portal(gap: float, deep: float = 10) -> Any:
     """Two legs 5 wide with a roof 5 thick over a `gap` between them, 15 high."""
-    return _upright(gap + 10, 10, 20) - _upright(gap, 10, 15)
+    return _upright(gap + 10, deep, 20) - _upright(gap, deep, 15)
 
 
 def _block_with_hole(diameter: float, *, upright: bool = False) -> Any:
@@ -167,6 +167,45 @@ def test_a_roof_across_at_an_angle_is_measured_straight_across() -> None:
     assert (code, size) == ("long-bridge", pytest.approx(25, abs=0.3))
 
 
+@pytest.mark.parametrize(("gap", "hole", "found"), [(10, 3, []), (9.5, 5, []), (12, 3, [("long-bridge", 12.0)])])
+def test_a_screw_hole_through_a_bridge_changes_nothing(gap: float, hole: float, found: list[Any]) -> None:
+    from build123d import Cylinder, Rot
+
+    shape = _portal(gap) - Cylinder(hole / 2, 80)
+    assert [(code, size) for code, size, _ in _judged(shape)] == found
+    assert [code for code, *_ in _judged(Rot(0, 0, 7) * shape)] == [code for code, _ in found]
+
+
+def test_a_long_opening_leaves_arms_that_nothing_holds_at_their_ends() -> None:
+    from build123d import Box
+
+    roof = _portal(10, 40)
+    # Right through the roof, as a slot from one side of it, and as a slot with the roof going on past both its ends.
+    for opening, arms in ((Box(1, 40, 80), 2), (Box(1, 70, 80).translate((0, -20, 0)), 1), (Box(1, 30, 80), 1)):
+        assert [(code, size) for code, size, _ in _judged(roof - opening)] == [("overhang", 4.5)] * arms
+
+
+@pytest.mark.parametrize(("bore", "through", "found"), [(10, 5.5, []), (15, 9, ["long-bridge"])])
+def test_a_counterbore_facing_the_bed_is_bridged_around_its_hole(bore: float, through: float, found: list[str]) -> None:
+    from build123d import Align, Cylinder
+
+    up = (Align.CENTER, Align.CENTER, Align.MIN)
+    shape = _upright(30, 30, 20) - Cylinder(bore / 2, 5.4, align=up) - Cylinder(through / 2, 80)
+    assert [code for code, *_ in _judged(shape)] == found
+
+
+def test_a_sliver_with_no_area_from_above_does_not_hang() -> None:
+    import numpy as np
+
+    upright = surface.Surface(
+        np.array([[[0.0, 0, 5], [10, 0, 5], [10, 0, 9]]]),
+        np.array([[0.0, -1, 0]]),
+        np.array([0]),
+        np.full((1, 3), -1.0),
+    )
+    assert overhangs.hanging(upright, upright, 45, 10) == ([], [])
+
+
 @pytest.mark.parametrize("diameter", [4, 8, 14])
 def test_a_small_horizontal_hole_prints_as_it_is(diameter: float) -> None:
     assert _judged(_block_with_hole(diameter)) == []
@@ -205,6 +244,22 @@ def test_a_thin_wall_that_another_solid_lies_against_is_not_thin() -> None:
     assert _judged(Compound([skin, (Pos(5.25, 0, 0) * core).solid()])) == []
     apart = _judged(Compound([skin, (Pos(7.25, 0, 0) * core).solid()]))
     assert apart == [("thin-wall", 0.5, (-0.25, -10.0, 0.0, 0.25, 10.0, 10.0))]
+
+
+def test_a_wall_s_own_other_side_does_not_make_it_thicker() -> None:
+    from build123d import Compound, Pos
+
+    film, other = _upright(0.03, 20, 10).solid(), (Pos(20, 0, 0) * _upright(5, 5, 10)).solid()
+    assert _judged(Compound([film, other])) == [("thin-wall", 0.03, (-0.015, -10.0, 0.0, 0.015, 10.0, 10.0))]
+
+
+def test_a_solid_lies_against_a_wall_whose_sides_are_not_parallel() -> None:
+    from build123d import Compound, Polygon, extrude
+
+    skin = extrude(Polygon((0, 0), (20, 0), (20, 0.8), (0, 0.3), align=None), 10).solid()
+    core = extrude(Polygon((0, 0.3), (20, 0.8), (20, 10), (0, 10), align=None), 10).solid()
+    assert [code for code, *_ in _judged(skin)] == ["thin-wall"]
+    assert _judged(Compound([skin, core])) == []
 
 
 # --- Which parts are judged ---
@@ -283,6 +338,17 @@ def test_each_kind_is_said_once_for_each_part_with_the_worst_first() -> None:
         "size": 0.8,
         "bounds": geometry.Bounds((-10, 9.6, 0), (10, 10.4, 10)).to_json(),
     }
+
+
+def test_the_worst_is_said_of_parts_that_share_a_name() -> None:
+    from build123d import Compound, Pos
+
+    thicker, thin = _upright(20, 0.8, 10), Pos(0, 20, 0) * _upright(20, 0.5, 10)
+    thicker.label = thin.label = "fin"
+    built = geometry.describe(Compound(children=[thicker, thin]), "Part")
+    [(_, message)] = printing.problems(printing.judge(built, [thicker, thin], printable=True))
+    assert message.startswith("'fin' has a wall 0.50 mm thick at X -10.00 to 10.00, Y 19.75 to 20.25")
+    assert ", and 1 more: " in message
 
 
 # --- In check and measure ---

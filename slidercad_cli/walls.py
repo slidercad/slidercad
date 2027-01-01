@@ -55,7 +55,7 @@ class _Patch(NamedTuple):
 
 
 def thin_walls(surface: Surface, scene: Surface, limit: float) -> list[ThinWall]:
-    """Every wall of a part that is thinner than `limit` mm, measured horizontally, the thinnest first.
+    """Every wall of a part that is thinner than `limit` mm, measured horizontally.
 
     `scene` is every part that is printed along with it, itself included. Raises TooDetailed.
     """
@@ -88,7 +88,7 @@ def thin_walls(surface: Surface, scene: Surface, limit: float) -> list[ThinWall]
         backed = 0.0 if is_alone else sum(patch.area for patch in wall if _is_backed(patch, scene))
         if backed < sum(patch.area for patch in wall) / 2:
             found.append(ThinWall(min(patch.thickness for patch in wall), bounds))
-    return sorted(found, key=lambda wall: wall.thickness)
+    return found
 
 
 def _is_backed(patch: _Patch, scene: Surface) -> bool:
@@ -97,11 +97,14 @@ def _is_backed(patch: _Patch, scene: Surface) -> bool:
 
     for side, outward in ((patch.near, patch.facing), (patch.far, -patch.facing)):
         middle = side.mean(axis=0)
-        against = np.abs((scene.corners[:, 0] - middle) @ outward) <= _AGAINST
-        against &= scene.normals @ outward <= -math.cos(math.radians(_TAPER))
-        corners = scene.corners[against]
+        facing = scene.normals @ outward <= -math.cos(math.radians(_TAPER))
+        corners, normals = scene.corners[facing], scene.normals[facing]
+        gaps = np.einsum("ij,ij->i", middle - corners[:, 0], normals)
+        # Two curved meshes that touch overlap a little. Further in than half the wall is the wall's own other side.
+        against = (gaps <= _AGAINST) & (gaps >= -min(_AGAINST, patch.thickness / 2))
+        corners, normals = corners[against], normals[against]
         turns = np.cross(np.roll(corners, -1, axis=1) - corners, middle - corners)
-        if np.any(np.all(np.einsum("ijk,ik->ij", turns, scene.normals[against]) >= 0, axis=1)):
+        if np.any(np.all(np.einsum("ijk,ik->ij", turns, normals) >= 0, axis=1)):
             return True
     return False
 

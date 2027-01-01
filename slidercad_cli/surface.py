@@ -97,7 +97,7 @@ def corner_numbers(corners: np.ndarray) -> np.ndarray:
         # Counted up where the next value is further off. Rounding would part two that are on either side of a step.
         places[order, axis] = np.concatenate([[0], np.cumsum(np.diff(values[order]) > _SAME)])
     _, numbers = np.unique(places @ (1, 1 << 21, 1 << 42), return_inverse=True)
-    return numbers.reshape(-1, 3)
+    return numbers.reshape(corners.shape[:-1])
 
 
 def groups(count: int, links: Iterable[tuple[int, int]]) -> list[int]:
