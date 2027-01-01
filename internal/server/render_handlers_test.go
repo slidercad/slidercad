@@ -209,8 +209,8 @@ class Handler(StubHandler):
         body = self.read_json()
         if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
         if self.path in ("/models/lib%2Fslow/render", "/models/lib%2Fcrash/render"):
-            with open(sys.argv[sys.argv.index("--output-file") + 1], "w", encoding="utf-8") as file:
-                file.write(body["build_id"] + "\nreach 40\n")
+            with open(sys.argv[sys.argv.index("--output-file") + 1], "wb") as file:
+                file.write(f"{body['build_id']}\nreach 40\n".encode())
             if "crash" in self.path: os._exit(3)
             time.sleep(30)
             return self.send_json({"ok": True})

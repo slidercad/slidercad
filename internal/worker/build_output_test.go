@@ -21,8 +21,8 @@ class Handler(StubHandler):
         if not self.authorized():
             return
         body = self.read_json()
-        with open(OUTPUT, "w", encoding="utf-8") as file:
-            file.write(body["build_id"] + "\nbefore it hangs\n")
+        with open(OUTPUT, "wb") as file:
+            file.write(f"{body['build_id']}\nbefore it hangs\n".encode())
         if "crash" in self.path:
             os._exit(3)
         time.sleep(60)
