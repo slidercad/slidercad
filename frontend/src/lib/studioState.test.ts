@@ -691,7 +691,7 @@ describe('StudioState', () => {
 		expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
 		expect(state.rendering).toBe(false);
 		expect(state.buildStartedAt).toBeNull();
-		expect(state.status).toEqual({ kind: 'cancelled', output: '' });
+		expect(state.status).toMatchObject({ kind: 'cancelled', output: '' });
 
 		// skipOnboarding saves onboarding_skipped: true
 		state.onboardingOpen = true;
@@ -2753,6 +2753,47 @@ describe('StudioState builds that show their parts first', () => {
 		expect(state.modelFailure).toMatchObject({ stage: 'build', message: 'no reach', output: 'reach is 0' });
 	});
 
+	describe('when the worker goes down in a build', () => {
+		const crashed = new ApiRequestError('EOF', 502, 'worker_error', '', '', undefined, 'reach is 0');
+		const detailed = { kind: 'error', error: 'EOF', output: 'reach is 0' };
+		let workerError: (error: string) => void;
+
+		beforeEach(async () => {
+			mockApi.getConfig.mockResolvedValueOnce({ config: state.config, needs_onboarding: true });
+			await state.init();
+			const [handlers] = mockApi.subscribeEvents.mock.lastCall as unknown as [
+				{ onWorkerError: typeof workerError },
+			];
+			workerError = handlers.onWorkerError;
+		});
+
+		it('keeps what the model printed when the news of the worker comes after the failed build', async () => {
+			mockApi.renderModel.mockRejectedValueOnce(crashed);
+			state.updateParam('width', 30, 'immediate');
+			await vi.waitFor(() => expect(state.status).toMatchObject(detailed));
+			workerError('python worker exited unexpectedly');
+			expect(state.status).toMatchObject(detailed);
+			expect(state.workerError).toBe('python worker exited unexpectedly');
+		});
+
+		it('has what the model printed when the news of the worker comes first', async () => {
+			let fail!: (err: unknown) => void;
+			mockApi.renderModel.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+			state.updateParam('width', 30, 'immediate');
+			workerError('python worker exited unexpectedly');
+			fail(crashed);
+			await vi.waitFor(() => expect(state.status).toMatchObject(detailed));
+		});
+
+		it('says so in place of an error in the model, which is not about the worker', async () => {
+			mockApi.renderModel.mockRejectedValueOnce(new ApiRequestError('no reach', 422, 'model_build_error'));
+			state.updateParam('width', 30, 'immediate');
+			await vi.waitFor(() => expect(state.status).toMatchObject({ kind: 'error', error: 'no reach' }));
+			workerError('python worker exited unexpectedly');
+			expect(state.status).toMatchObject({ action: 'Worker error' });
+		});
+	});
+
 	it('takes outdated reference geometry off when its build is cancelled', async () => {
 		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
@@ -2764,7 +2805,7 @@ describe('StudioState builds that show their parts first', () => {
 		expect(drawnIds()).toEqual(['/lug/Lug b']);
 		expect(state.referencePartIds).toEqual([]);
 		expect(state.buildingReference).toBe(false);
-		expect(state.status).toEqual({ kind: 'cancelled', output: '' });
+		expect(state.status).toMatchObject({ kind: 'cancelled', output: '' });
 	});
 
 	it('takes it off too when the edit after it is cancelled before its parts are there', async () => {
@@ -2964,9 +3005,51 @@ describe('StudioState builds that show their parts first', () => {
 			mockApi.renderModel.mockImplementationOnce(never);
 			state.updateParam('width', 30, 'immediate');
 			const stop = state.followOutput()!;
-			expect(state.liveOutput).toBeNull();
+			expect(state.liveOutput).toBe('');
 			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
 			expect(state.liveOutput).toBe(`from ${buildIdOf()}`);
+			stop();
+		});
+
+		it('shows it only for the values that are built, also while a slider is dragged', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			const printed = `from ${buildIdOf()}`;
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			expect(state.liveOutput).toBe(printed);
+
+			// What is there goes at once, and what was asked for before the drag does not come.
+			let answer!: (output: { ok: true; output: string }) => void;
+			mockApi.getBuildOutput.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			state.updateParam('width', 31, 'preview');
+			expect(state.liveOutput).toBe('');
+			answer({ ok: true, output: `${printed}, and more` });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(state.liveOutput).toBe('');
+			expect([state.rendering, mockApi.renderModel.mock.calls.length]).toEqual([true, 3]);
+
+			state.updateParam('width', 30, 'preview');
+			expect(state.liveOutput).toBe(`${printed}, and more`);
+			stop();
+		});
+
+		it('keeps what the parts printed while their reference geometry is built', async () => {
+			mockApi.renderModel.mockResolvedValueOnce({ ...parts('b'), output: 'lug of 30' });
+			mockApi.renderModel.mockImplementationOnce(never);
+			let answer!: (output: { ok: true; output: string }) => void;
+			mockApi.getBuildOutput.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			mockApi.getBuildOutput.mockRejectedValue(new Error('offline'));
+			state.updateParam('width', 30, 'immediate');
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			expect([state.buildingReference, state.liveOutput]).toEqual([true, 'lug of 30']);
+
+			// Asked for while the parts were still being built.
+			answer({ ok: true, output: 'lug' });
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS * 3);
+			expect(state.liveOutput).toBe('lug of 30');
 			stop();
 		});
 
@@ -2981,7 +3064,7 @@ describe('StudioState builds that show their parts first', () => {
 			state.updateParam('width', 40, 'immediate');
 			answer({ ok: true, output: 'of the older edit' });
 			await vi.advanceTimersByTimeAsync(0);
-			expect(state.liveOutput).toBeNull();
+			expect(state.liveOutput).toBe('');
 			stop();
 		});
 
@@ -2995,11 +3078,12 @@ describe('StudioState builds that show their parts first', () => {
 			mockApi.cancelRender.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
 
 			const cancelling = state.cancelActiveBuild();
-			expect(state.status).toEqual({ kind: 'cancelled', output: `from ${buildId}` });
+			const cancelled = { kind: 'cancelled', buildKey: state.currentKey };
+			expect(state.status).toEqual({ ...cancelled, output: `from ${buildId}` });
 			expect(mockApi.cancelRender).toHaveBeenCalledWith(buildId);
-			answer({ ok: true, cancelled: true, output: 'all of it' });
+			answer({ ok: true, cancelled: true, output: `from ${buildId}, all of it` });
 			await cancelling;
-			expect(state.status).toEqual({ kind: 'cancelled', output: 'all of it' });
+			expect(state.status).toEqual({ ...cancelled, output: `from ${buildId}, all of it` });
 			stop();
 		});
 
@@ -3011,9 +3095,46 @@ describe('StudioState builds that show their parts first', () => {
 			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
 			mockApi.cancelRender.mockRejectedValueOnce(new Error('gone'));
 			await state.cancelActiveBuild();
-			expect(state.status).toEqual({ kind: 'cancelled', output: `from ${buildId}` });
+			expect(state.status).toMatchObject({ kind: 'cancelled', output: `from ${buildId}` });
 			stop();
 		});
+
+		it('leaves the output of a build out when a later edit is cancelled before its own began', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			state.updateParam('width', 31);
+			mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: 'of 30' });
+			await state.cancelActiveBuild();
+			expect(state.status).toEqual({ kind: 'cancelled', buildKey: state.currentKey, output: '' });
+		});
+
+		it.each(['preview', 'immediate'] as const)(
+			'says of values that are still on screen what their build did, after another was cancelled (%s)',
+			async (mode) => {
+				state.toggleShowReference(); // so that what is on screen is complete
+				mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/lug' }, output: 'lug of 25' });
+				state.updateParam('width', 25, 'immediate');
+				await vi.waitFor(() => expect(state.rendering).toBe(false));
+				const built = state.status;
+				expect(built).toMatchObject({ kind: 'ok', output: 'lug of 25' });
+
+				mockApi.renderModel.mockImplementationOnce(never);
+				state.updateParam('width', 30, 'immediate');
+				let answer!: (cancelled: { ok: true; cancelled: true; output: string }) => void;
+				mockApi.cancelRender.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+				const cancelling = state.cancelActiveBuild();
+				expect(state.status.kind).toBe('cancelled');
+				const builds = mockApi.renderModel.mock.calls.length;
+
+				state.updateParam('width', 25, mode);
+				state.commitPreviewIfStale();
+				expect(state.status).toEqual(built);
+				answer({ ok: true, cancelled: true, output: 'lug of 30' });
+				await cancelling;
+				expect(state.status).toEqual(built);
+				expect(mockApi.renderModel).toHaveBeenCalledTimes(builds);
+			},
+		);
 
 		it('shows no output of one model under another', async () => {
 			mockApi.renderModel.mockImplementation(never);
@@ -3025,7 +3146,7 @@ describe('StudioState builds that show their parts first', () => {
 			mockApi.getModel.mockImplementationOnce(never);
 			void state.selectModel('lib/box');
 			await vi.advanceTimersByTimeAsync(0);
-			expect([state.status, state.liveOutput]).toEqual([{ kind: 'idle' }, null]);
+			expect([state.status, state.liveOutput]).toEqual([{ kind: 'idle' }, '']);
 		});
 	});
 
@@ -3149,6 +3270,21 @@ describe('StudioState export layouts', () => {
 		expect(state.modelFailure).toBeNull();
 		expect(state.hasMesh).toBe(true);
 		expect(state.openModelReport).not.toHaveProperty('error');
+	});
+
+	it('goes back to a layout that is still on screen after the build of another was cancelled', async () => {
+		state.selectLayout('print_flat');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		const [built, builds] = [state.status, mockApi.renderModel.mock.calls.length];
+
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.selectLayout('mill_back');
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: 'turned over' });
+		await state.cancelActiveBuild();
+		expect(state.status).toMatchObject({ kind: 'cancelled', output: 'turned over' });
+		state.selectLayout('print_flat');
+		expect(state.status).toEqual(built);
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(builds + 1);
 	});
 
 	it('drops a build of the layout that was on screen before', async () => {

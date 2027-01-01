@@ -159,8 +159,8 @@ export type StatusState =
 			previewTraceback?: string;
 	  }
 	| { kind: 'message'; message: string }
-	/** The user stopped the build. `output` is what the model had printed. */
-	| { kind: 'cancelled'; output: string }
+	/** The user stopped the build of the values `buildKey`. `output` is what the model had printed. */
+	| { kind: 'cancelled'; buildKey: string; output: string }
 	/**
 	 * `action` names a failed side action (export, open in editor, ...); a build or reload failure leaves it
 	 * unset. `buildKey` says which values a failed build was of; a failure to read the model again has none.
@@ -172,6 +172,8 @@ export type StatusState =
 			traceback?: string;
 			summary?: string;
 			stage?: string;
+			/** The server's word for what went wrong, when it came with one. */
+			code?: string;
 			/** What the model printed before it failed. */
 			output?: string;
 			action?: string;

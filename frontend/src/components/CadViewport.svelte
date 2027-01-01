@@ -192,7 +192,7 @@
 				summary={studio.modelFailure.summary}
 				message={studio.modelFailure.message}
 				traceback={studio.modelFailure.traceback}
-				output={studio.modelFailure.output}
+				output={statusDrawer.errorOutput}
 				bind:outputOpen={statusDrawer.outputOpen}
 				copier={errorCopier}
 				onDismiss={() => (statusDrawer.errorOpen = false)}

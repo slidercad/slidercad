@@ -170,9 +170,14 @@ export interface Failure {
 	traceback?: string;
 	summary?: string;
 	stage?: string;
+	/** The server's word for what went wrong, such as WORKER_ERROR. */
+	code?: string;
 	/** What the model printed before it failed. */
 	output?: string;
 }
+
+/** The code of a request that the worker did not live to answer. */
+const WORKER_ERROR = 'worker_error';
 
 /** What to build, and whether something newer has taken its place since. */
 interface BuildRequest {
@@ -203,7 +208,8 @@ function failureIn({ error, traceback, summary, stage, output }: ModelResult, fa
 export function failureOf(err: unknown): Failure {
 	const error = errorMessage(err);
 	if (!(err instanceof ApiRequestError)) return { error };
-	return { error, traceback: err.traceback, summary: err.summary, stage: err.stage, output: err.output };
+	const { traceback, summary, stage, code, output } = err;
+	return { error, traceback, summary, stage, code, output };
 }
 
 /** Throws what the server said when it refused, or `fallback` when it did not say why. */
@@ -514,8 +520,7 @@ export class StudioState {
 		const status = this.status;
 		if (this.rendering || (status.kind !== 'ok' && status.kind !== 'error')) return undefined;
 		// Values changed since, by a slider still being dragged, have not been built.
-		if (status.buildKey && status.buildKey !== this.makeRenderKey(this.activeModelId, this.params))
-			return undefined;
+		if (status.buildKey && status.buildKey !== this.currentKey) return undefined;
 		if (status.kind === 'ok') {
 			const { previewWarning, previewTraceback } = status;
 			return previewWarning
@@ -603,10 +608,14 @@ export class StudioState {
 	// Render & status
 	buildStartedAt = $state<number | null>(null);
 	rendering = $derived(this.buildStartedAt !== null);
-	/** What the build under way is called, for its output; '' without one. */
-	private buildId = $state('');
-	/** What that build has printed so far, or null until that is known: see followOutput. */
-	liveOutput = $state<string | null>(null);
+	/** The values and the layout now chosen, built or not, as makeRenderKey has them. */
+	currentKey = $derived.by(() => (this.activeModelId ? this.makeRenderKey(this.activeModelId, this.params) : ''));
+	/** The build under way: what it is called, for its output, and what it is of, as currentKey has it. */
+	private building = $state.raw<{ id: string; key: string } | null>(null);
+	/** What that build has printed, as far as is known: see followOutput. */
+	private printed = $state('');
+	/** The same, and '' while a change that is not built yet makes it the output of other values. */
+	liveOutput = $derived(this.building?.key === this.currentKey ? this.printed : '');
 	exporting = $state(false);
 	hasMesh = $state(false);
 	/** The reference parts on screen, as the active model has them. */
@@ -712,8 +721,8 @@ export class StudioState {
 	/** Settles when the build on its way does, however it ends. */
 	private currentBuild: Promise<void> = Promise.resolve();
 	private renderAbort: AbortController | null = null;
-	/** The values on screen, as makeRenderKey has them, and whether reference geometry was built with them. */
-	private lastRendered: { key: string; withPreview: boolean } | null = null;
+	/** What is on screen: its values, as currentKey has them, whether with reference geometry, and its status. */
+	private lastRendered: { key: string; withPreview: boolean; status: StatusState } | null = null;
 	private inFlightRenderWithPreview: boolean | null = null;
 	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -823,7 +832,9 @@ export class StudioState {
 			},
 			onWorkerError: (err) => {
 				this.workerError = err;
-				if (this.activeModelId) {
+				// The request that it ended may have failed already, which says more: what the model had printed.
+				const isShown = this.status.kind === 'error' && this.status.code === WORKER_ERROR;
+				if (this.activeModelId && !isShown) {
 					this.status = { kind: 'error', action: 'Worker error', error: err };
 				}
 			},
@@ -1850,9 +1861,7 @@ export class StudioState {
 		const modelId = this.activeModelId;
 		if (!modelId || this.rendering || this.debounceTimer) return;
 		// What it previewed also stopped any reference geometry that was still to come.
-		if (!this.isBuilt(this.makeRenderKey(modelId, this.params), this.wantsPreview)) {
-			void this.triggerRender(false);
-		}
+		if (!this.returnToBuilt(this.currentKey, this.wantsPreview)) void this.triggerRender(false);
 	}
 
 	private cancelScheduledRender(): void {
@@ -1874,27 +1883,30 @@ export class StudioState {
 		this.endBuild();
 	}
 
-	private beginBuild(): string {
-		this.buildId = newBuildId();
-		this.liveOutput = null;
+	/** Returns what the build is called. */
+	private beginBuild(key: string): string {
+		const id = newBuildId();
+		this.building = { id, key };
+		this.printed = '';
 		this.buildStartedAt = Date.now();
 		this.buildingReference = false;
-		return this.buildId;
+		return id;
 	}
 
 	private endBuild(): void {
-		this.buildId = '';
-		this.liveOutput = null;
+		this.building = null;
+		this.printed = '';
 		this.buildStartedAt = null;
 		this.buildingReference = false;
 	}
 
 	/** Keeps liveOutput up to date for the build under way, until the returned function is called. */
 	followOutput(): (() => void) | undefined {
-		const { buildId, buildStartedAt } = this;
-		if (buildStartedAt === null) return undefined;
-		return followBuildOutput(buildId, buildStartedAt, (output) => {
-			if (this.buildId === buildId) this.liveOutput = output;
+		const { building, buildStartedAt } = this;
+		if (!building || buildStartedAt === null) return undefined;
+		return followBuildOutput(building.id, buildStartedAt, (output) => {
+			// It only ever grows, so an answer with less is from before what is known.
+			if (this.building === building && output.length > this.printed.length) this.printed = output;
 		});
 	}
 
@@ -1909,16 +1921,17 @@ export class StudioState {
 	}
 
 	async cancelActiveBuild(): Promise<void> {
-		const { buildId, liveOutput } = this;
+		const { building, currentKey, liveOutput } = this;
+		if (!building) return;
 		this.dropOutdatedReference();
 		this.abandonBuild();
 		this.clearStatusMessageTimer();
-		this.status = { kind: 'cancelled', output: liveOutput ?? '' };
+		this.status = { kind: 'cancelled', buildKey: currentKey, output: liveOutput };
 		const cancelled = this.status;
 		try {
 			// Only that status gets the rest of the output, and not one of a newer build or another model.
-			const { output } = await api.cancelRender(buildId);
-			if (output) cancelled.output = output;
+			const { output } = await api.cancelRender(building.id);
+			if (building.key === currentKey && output.length > liveOutput.length) cancelled.output = output;
 		} catch {
 			// The worker had stopped already.
 		}
@@ -1948,7 +1961,7 @@ export class StudioState {
 		const layout = this.activeLayout;
 		const withPreview = this.wantsPreview;
 		if (force) this.layoutExportInfo = new Map();
-		if (!force && !resetCamera && this.isBuilt(key, withPreview)) {
+		if (!force && !resetCamera && this.returnToBuilt(key, withPreview)) {
 			this.abandonBuild();
 			return;
 		}
@@ -1961,12 +1974,9 @@ export class StudioState {
 		const abort = new AbortController();
 		this.renderAbort = abort;
 		this.inFlightRenderWithPreview = withPreview;
-		const buildId = this.beginBuild();
+		const buildId = this.beginBuild(key);
 		// Newer params (e.g., slider drag) or another layout make a result stale even before their own build starts.
-		const isStale = () =>
-			seq !== this.latestRenderSeq
-			|| !this.isCurrentModel(modelId)
-			|| this.makeRenderKey(modelId, this.params) !== key;
+		const isStale = () => seq !== this.latestRenderSeq || this.currentKey !== key;
 
 		const { signal } = abort;
 		const request = { modelId, params, layout, key, withPreview, fromScratch, buildId, signal, isStale };
@@ -1997,6 +2007,7 @@ export class StudioState {
 			return;
 		}
 		const timings = this.showAnswer({ ...request, withPreview: false }, parts, resetCamera);
+		this.printed = parts.build.output ?? '';
 		this.buildingReference = true;
 
 		const whole = await this.requestBuild(request, false);
@@ -2040,7 +2051,6 @@ export class StudioState {
 			this.showBuildFailure(failureIn(build, 'Model build failed'), key);
 			return undefined;
 		}
-		this.lastRendered = { key, withPreview };
 		const drawn = this.showBuild(modelId, build, this.cameraFor(build, resetCamera), key);
 		const timings = timingsOf(build, roundTripMs, drawn, decodeMs);
 		const total = earlier ? addTimings(earlier, timings) : timings;
@@ -2054,6 +2064,7 @@ export class StudioState {
 			previewWarning: build.preview_warning,
 			previewTraceback: build.preview_traceback,
 		};
+		this.lastRendered = { key, withPreview, status: this.status };
 		return total;
 	}
 
@@ -2062,10 +2073,18 @@ export class StudioState {
 		return this.showReference && !this.activeLayout;
 	}
 
-	/** Whether the last build is of these values, and has the reference geometry if that is wanted. */
-	private isBuilt(key: string, withPreview: boolean): boolean {
-		if (key !== this.lastRendered?.key) return false;
-		return !this.activeModelHasPreview || withPreview === this.lastRendered.withPreview;
+	/**
+	 * Whether these values are on screen already, with the reference geometry if that is wanted. If so, the status is
+	 * of them again, and no longer of a build that was cancelled since.
+	 */
+	private returnToBuilt(key: string, withPreview: boolean): boolean {
+		const built = this.lastRendered;
+		if (key !== built?.key || (this.activeModelHasPreview && withPreview !== built.withPreview)) return false;
+		if (this.status.kind === 'cancelled' || this.statusBeforeMessage?.kind === 'cancelled') {
+			this.clearStatusMessageTimer();
+			this.status = built.status;
+		}
+		return true;
 	}
 
 	private showBuild(

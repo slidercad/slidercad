@@ -48,16 +48,14 @@ class StatusDrawerState {
 	warning = $derived(studio.status.kind === 'ok' ? (studio.status.previewWarning ?? '') : '');
 	warningTraceback = $derived(studio.status.kind === 'ok' ? studio.status.previewTraceback : undefined);
 
-	/**
-	 * The build under way once its output was asked for, and until then the last one, so that the details of quick
-	 * edits do not flicker. Null when there is neither.
-	 */
+	/** What the model printed before it failed. Gone once the next build starts, which has its own. */
+	errorOutput = $derived(studio.rendering ? undefined : studio.modelFailure?.output);
+
+	/** The build under way, or else the last one. Null without one, and once the values of a cancelled one change. */
 	build = $derived.by<BuildSummary | null>(() => {
-		const { status, liveOutput } = studio;
-		if (studio.rendering && (liveOutput !== null || status.kind !== 'ok')) {
-			return { title: 'Building', output: liveOutput ?? '', hint: 'Nothing printed yet' };
-		}
-		if (status.kind === 'cancelled') {
+		const { status } = studio;
+		if (studio.rendering) return { title: 'Building', output: studio.liveOutput, hint: 'Nothing printed yet' };
+		if (status.kind === 'cancelled' && status.buildKey === studio.currentKey) {
 			return { title: 'Build cancelled', output: status.output, hint: 'Nothing printed' };
 		}
 		if (status.kind === 'ok') return { title: 'Last build', output: status.output, timings: status.timings };
