@@ -336,6 +336,7 @@ export class StudioState {
 	} | null>(null);
 	createPresetModalOpen = $state(false);
 	updatePresetModalOpen = $state(false);
+	comparePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
@@ -1343,6 +1344,7 @@ export class StudioState {
 	private closeModelModals(): void {
 		this.createPresetModalOpen = false;
 		this.updatePresetModalOpen = false;
+		this.comparePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
 		this.presetDetailsKey = null;
 		this.managePresetsModalOpen = false;

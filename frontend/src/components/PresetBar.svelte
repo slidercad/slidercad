@@ -4,6 +4,7 @@
 	import PresetPicker from './PresetPicker.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCopyPlus from '~icons/lucide/copy-plus';
+	import LucideDiff from '~icons/lucide/diff';
 	import LucideEllipsis from '~icons/lucide/ellipsis';
 	import LucideRedo2 from '~icons/lucide/redo-2';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
@@ -29,9 +30,9 @@
 </script>
 
 <div class="min-w-0 space-y-1">
-	<div class="flex items-center justify-between gap-2">
+	<div class="flex flex-wrap items-center justify-between gap-x-2">
 		<span class="hint font-medium select-none">Preset</span>
-		<div class="flex shrink-0 items-center gap-0.5">
+		<div class="flex flex-wrap items-center justify-end gap-0.5">
 			<button
 				type="button"
 				disabled={!selectedPreset}
@@ -90,6 +91,19 @@
 				onclick={() => studio.resetParams()}
 			>
 				<LucideRotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
+			</button>
+
+			<button
+				type="button"
+				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
+				aria-label="Compare with preset"
+				title="Compare"
+				disabled={!studio.activeModelReady}
+				onclick={() => {
+					studio.comparePresetModalOpen = true;
+				}}
+			>
+				<LucideDiff class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
 			<button

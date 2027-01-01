@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
+import { comparePresetDiff, formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
 import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
 
 const FIELDS: ParamField[] = [
@@ -198,6 +198,102 @@ describe('updatePresetDiff', () => {
 
 		expect(updatePresetDiff(preset, 'user', live, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS)).toEqual([
 			{ path: 'lip', before: 'Off', after: 'On' },
+		]);
+	});
+});
+
+describe('comparePresetDiff', () => {
+	const preset = (key: string, parts: Partial<Preset> = {}): Preset => ({
+		key,
+		label: key,
+		description: '',
+		source: 'library',
+		params: {},
+		resolved_params: DEFAULTS,
+		...parts,
+	});
+	const compare = (
+		against: Preset | null,
+		live: ParamsRecord,
+		picks: Record<string, string> = { fastener: 'm3' },
+		fields = FIELDS,
+	) => comparePresetDiff(against, live, picks, DEFAULTS, fields, COMPONENTS);
+
+	it('has no differences for a sparse preset whose values are as it resolves', () => {
+		const wide = preset('wide', { params: { width: 40 }, resolved_params: { ...DEFAULTS, width: 40 } });
+		expect(compare(wide, { ...DEFAULTS, width: 40 })).toEqual([]);
+		expect(compare(wide, { ...DEFAULTS, width: 40, enabled: false })).toEqual([
+			{ path: 'enabled', before: 'true', after: 'false' },
+		]);
+	});
+
+	it('compares with Base what the selected preset changes too', () => {
+		const live = { ...DEFAULTS, width: 40, lid: { thickness: 3, label: 'Box' } };
+		const rows = [
+			{ path: 'width', before: '20', after: '40' },
+			{ path: 'lid.thickness', before: '2', after: '3' },
+		];
+		expect(compare(preset('base'), live)).toEqual(rows);
+		expect(compare(null, live)).toEqual(rows);
+	});
+
+	it('lists the values another linked preset brings, and not those it leaves alone', () => {
+		const live = { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 5 } };
+		expect(compare(preset('base'), live, { fastener: 'm4' })).toEqual([
+			{ path: 'fastener (preset)', before: 'M3 Insert', after: 'M4 Insert' },
+			{ path: 'fastener.hole_d', before: '3.2', after: '4.3' },
+		]);
+	});
+
+	it('takes the values of a preset that only names a linked one from that one', () => {
+		const strong = preset('strong', {
+			component_presets: { fastener: 'm4' },
+			resolved_params: { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 6 } },
+		});
+		expect(compare(strong, { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 6 } }, { fastener: 'm4' })).toEqual([]);
+		expect(compare(strong, { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 9 } }, { fastener: 'm4' })).toEqual([
+			{ path: 'fastener.depth', before: '6', after: '9' },
+		]);
+	});
+
+	it('says that a group is on or off, with the values of one switched on', () => {
+		expect(compare(preset('base'), { ...DEFAULTS, lip: { height: 3 } })).toEqual([
+			{ path: 'lip', before: 'Off', after: 'On' },
+			{ path: 'lip.height', before: 'None', after: '3' },
+		]);
+		const lipped = preset('lipped', { resolved_params: { ...DEFAULTS, lip: { height: 3 } } });
+		expect(compare(lipped, DEFAULTS)).toEqual([{ path: 'lip', before: 'On', after: 'Off' }]);
+	});
+
+	it('names the linked preset of an optional spec, which is off or Auto without one', () => {
+		const optional = (parts: Partial<ParamField>): ParamField[] =>
+			FIELDS.map((field) => (field.path === 'fastener' ? { ...field, nullable: true, ...parts } : field));
+		const without = preset('without', { resolved_params: { ...DEFAULTS, fastener: null } });
+		const first = (fields: ParamField[]) => compare(without, DEFAULTS, { fastener: 'm3' }, fields)[0];
+		const row = { path: 'fastener (preset)', after: 'M3 Insert' };
+		expect(first(optional({}))).toEqual({ ...row, before: 'Off' });
+		expect(first(optional({ component_role: 'spec', dynamic: ['preset'] }))).toEqual({ ...row, before: 'Auto' });
+	});
+
+	it('leaves out the copies that bind= makes of a changed value', () => {
+		const bound = FIELDS.map((field) =>
+			field.path === 'lid' ? { ...field, bind: { thickness: 'width' } } : field,
+		);
+		const live = { ...DEFAULTS, width: 30, lid: { thickness: 30, label: 'Box' } };
+		expect(compare(preset('base'), live, { fastener: 'm3' }, bound)).toEqual([
+			{ path: 'width', before: '20', after: '30' },
+		]);
+	});
+
+	it('goes through a list too long to show whole item by item', () => {
+		const slots = (width: number) => [
+			{ width: 10, label: 'left side' },
+			{ width, label: 'right side' },
+		];
+		const slotted = preset('slotted', { resolved_params: { ...DEFAULTS, slots: slots(20), steps: [1, 2] } });
+		expect(compare(slotted, { ...DEFAULTS, slots: slots(25), steps: [1, 3] })).toEqual([
+			{ path: 'slots #2.width', before: '20', after: '25' },
+			{ path: 'steps', before: '[1,2]', after: '[1,3]' },
 		]);
 	});
 });
