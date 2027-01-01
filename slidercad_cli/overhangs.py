@@ -255,7 +255,10 @@ def _judge(region: _Region, scene: Surface, max_span: float) -> Overhang | Bridg
     bridged = far & np.isfinite(span) & (angles >= 90 - _FLAT)
     # Past a gap the line is at an angle, and longer than what holds the bridge is apart.
     apart = _spans(region, points[bridged], np.zeros_like(region.held))
-    if (apart > max_span + _SPAN_TOLERANCE).sum() >= enough:
+    # A shelf in a corner has lines from wall to wall near the corner, but most of it hangs. The ends of a bridge that is
+    # at an angle to every direction have none, but most of it does.
+    hangs = (far & ~np.isfinite(span)).sum()
+    if (apart > max_span + _SPAN_TOLERANCE).sum() >= max(enough, hangs):
         return Bridge(float(apart.max()), bounds)
     angle = float(angles[far].max())
     if not np.isfinite(reach[far]).all():

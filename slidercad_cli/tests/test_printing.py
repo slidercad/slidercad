@@ -133,6 +133,18 @@ def test_a_shelf_held_on_one_side_is_an_overhang_as_far_as_it_reaches() -> None:
     assert _judged(Box(10, 20, 30, align=side) + Pos(0, 0, 25) * Box(11.5, 20, 5, align=side)) == []
 
 
+@pytest.mark.parametrize(("length", "depth"), [(10, 10), (20, 20), (100, 20)])
+def test_a_shelf_in_a_corner_is_an_overhang(length: float, depth: float) -> None:
+    from build123d import Align, Box, Pos
+
+    low = (Align.MIN, Align.MIN, Align.MIN)
+    walls_around = Box(length + 5, 5, 30, align=low) + Box(5, depth + 5, 30, align=low)
+    shelf = walls_around + Pos(0, 0, 25) * Box(length + 5, depth + 5, 5, align=low)
+    [(code, size, bounds)] = _judged(shelf)
+    assert (code, bounds) == ("overhang", (5.0, 5.0, 25.0, length + 5.0, depth + 5.0, 25.0))
+    assert size == pytest.approx(depth, abs=_NEAR)
+
+
 def test_what_starts_in_mid_air_has_no_reach() -> None:
     from build123d import Pos
 
