@@ -8,6 +8,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from . import errors
+
 MAX_CHARS = 16_000
 CUT_NOTE = f"[only the first {MAX_CHARS:,} characters are kept]\n"
 
@@ -31,12 +33,18 @@ class RenderOutput:
 
     @contextmanager
     def of(self, build_id: str) -> Iterator[None]:
-        """Take in what is added while the block runs, as the output of the build that the app calls `build_id`."""
+        """Take in what is added while the block runs, as the output of the build that the app calls `build_id`.
+
+        An exception that leaves the block, wherever it came from, has all of it.
+        """
         self._pieces.clear()
         self._active = True
         self._write(f"{build_id}\n", anew=True)
         try:
             yield
+        except Exception as exc:
+            errors.set_output(exc, self.text)
+            raise
         finally:
             self._active = False
 

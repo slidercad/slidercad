@@ -722,7 +722,7 @@ def test_printed_output_comes_with_the_render_or_the_error(library: Path) -> Non
     assert state.render("lib/talks", {"w": 3.0})["output"] == "imported\nwidth 3.0\n"
     with pytest.raises(ValueError, match="wide") as failed:
         state.render("lib/talks", {"w": 6.0})
-    assert getattr(failed.value, errors.OUTPUT) == "imported\nwidth 6.0\n"
+    assert errors.output_of(failed.value) == "imported\nwidth 6.0\n"
     assert "output" not in state.render(ID, {})
 
 

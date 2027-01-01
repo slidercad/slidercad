@@ -561,7 +561,7 @@ class WorkerState:
                 try:
                     module, captured = model_loader.load(model_id, meta, self.libraries)
                 except Exception as exc:
-                    setattr(exc, errors.OUTPUT, output.text)
+                    errors.set_output(exc, output.text)
                     raise
             self._import_output[model_id] = output.text
             if captured is not None:
@@ -614,7 +614,7 @@ class WorkerState:
                 with self.components.building(meta["id"] in self._reusing):
                     return run(), output.text
             except Exception as exc:
-                setattr(exc, errors.OUTPUT, output.text)
+                errors.set_output(exc, output.text)
                 raise
             finally:
                 if len(sys.modules) != loaded:  # an import inside a function
@@ -1147,11 +1147,9 @@ class WorkerState:
                     result = self.apply_layout(model_id, layout, result, params_obj)
                     layout_ms = (time.perf_counter() - started) * 1000.0
                 export_stem = self.layout_stem(model_id, export_stem, layout)
-            except Exception as exc:
+            except Exception:
                 if is_superseded():
                     return superseded
-                failure = exc.original if isinstance(exc, errors.LayoutError) else exc
-                setattr(failure, errors.OUTPUT, self._output.text)
                 raise
             if is_superseded():
                 return superseded

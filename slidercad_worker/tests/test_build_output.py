@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 import threading
 from pathlib import Path
@@ -10,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from slidercad_worker import errors
+from conftest import http_request, running_worker_server
+from slidercad_worker import errors, tessellate
 from slidercad_worker.build_output import CUT_NOTE, MAX_CHARS, RenderOutput, recorded
 from slidercad_worker.state import WorkerState
 
@@ -29,7 +31,7 @@ def _fail(state: WorkerState, model_id: str, build_id: str, **params: Any) -> st
     """What a model printed in a render that fails, which needs no CAD packages."""
     with pytest.raises(RuntimeError, match="no shape") as failed:
         state.render(model_id, params, build_id=build_id)
-    return getattr(failed.value, errors.OUTPUT)
+    return errors.output_of(failed.value)
 
 
 def test_text_is_in_the_file_as_soon_as_it_is_printed(tmp_path: Path) -> None:
@@ -126,6 +128,49 @@ def test_a_failure_has_all_that_the_build_printed(tmp_path: Path) -> None:
         printed = _fail(state, model, build_id, w=width)
         assert printed == f"imported\nwidth {width}\nlogged\n"
         assert file.read_text(encoding="utf-8") == f"{build_id}\n{printed}"
+
+
+@pytest.mark.usefixtures("cad_available")
+@pytest.mark.parametrize(
+    ("returned", "layout", "error", "printed"),
+    [
+        ("[]", "", "Model returned no geometry.", "imported\nparts\nreference\n"),
+        ("object()", "", "no mesh", "imported\nparts\nreference\n"),
+        ("object()", "flat", "does not fit", "imported\nparts\nflat\n"),
+        ("object()", "missing", "missing", "imported\n"),
+    ],
+    ids=["no geometry", "no mesh, also without the reference", "a layout", "before the build"],
+)
+def test_a_failure_after_the_build_has_what_it_printed_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returned: str, layout: str, error: str, printed: str
+) -> None:
+    source = f"""from slidercad import export_layout
+print('imported')
+def create():
+    print('parts')
+    return {returned}
+def reference():
+    print('reference')
+    return object()
+@export_layout("Flat")
+def flat(model):
+    print('flat')
+    raise RuntimeError('does not fit')
+"""
+
+    def no_mesh(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("no mesh")
+
+    model = _model(tmp_path / "lib", "shelf", source)
+    if returned != "[]":
+        monkeypatch.setattr(tessellate, "tessellate_result", no_mesh)
+    with running_worker_server([{"id": "lib", "name": "Lib", "path": str(tmp_path / "lib")}]) as (_, token, port):
+        path = f"/models/{model.replace('/', '%2F')}/render"
+        headers = {"Authorization": f"Bearer {token}"}
+        _, _, raw = http_request(port, "POST", path, headers=headers, body={"params": {}, "layout": layout})
+    answer = json.loads(raw)
+    assert error in answer["error"]
+    assert (answer["output"], answer.get("stage")) == (printed, "layout" if layout == "flat" else None)
 
 
 @pytest.mark.usefixtures("cad_available")
