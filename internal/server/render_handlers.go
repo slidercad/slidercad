@@ -140,7 +140,8 @@ type cancelRenderResponse struct {
 	Output    string `json:"output"`
 }
 
-// handleCancelRender stops whatever the worker is doing.
+// handleCancelRender stops whatever the worker is doing. It fails when no worker starts in place of the
+// stopped one, and has what the build printed then too.
 func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
 	var req cancelRenderRequest
 	if !decodeJSON(w, r, &req, true) || !checkBuildID(w, req.BuildID) {
@@ -151,7 +152,8 @@ func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, cancelRenderResponse{OK: true})
 			return
 		}
-		writeError(w, http.StatusBadGateway, "worker_cancel_failed", err.Error())
+		detail := worker.ErrorDetail{Output: s.worker.BuildOutput(req.BuildID)}
+		writeWorkerError(w, http.StatusBadGateway, "worker_cancel_failed", err.Error(), detail)
 		return
 	}
 	writeJSON(w, http.StatusOK, cancelRenderResponse{

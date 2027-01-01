@@ -53,13 +53,19 @@ func (m *Manager) BuildOutput(buildID string) string {
 		return ""
 	}
 	m.stateMu.RLock()
-	proc, output := m.running, m.endedOutput
+	proc := m.running
 	m.stateMu.RUnlock()
-	if output.buildID != buildID && proc != nil {
-		output = readBuildOutput(proc.outputPath)
+	// The running worker comes first: it may be on the second half of a build whose first half ended with
+	// the worker before it.
+	if proc != nil {
+		if output := readBuildOutput(proc.outputPath); output.buildID == buildID {
+			return output.text
+		}
 	}
-	if output.buildID != buildID {
-		return ""
+	m.stateMu.RLock()
+	defer m.stateMu.RUnlock()
+	if m.endedOutput.buildID == buildID {
+		return m.endedOutput.text
 	}
-	return output.text
+	return ""
 }

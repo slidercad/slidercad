@@ -198,6 +198,11 @@ func TestCancelRenderAndRenderRawStreaming(t *testing.T) {
 	}
 
 	stubWorker := `
+OUTPUT = sys.argv[sys.argv.index("--output-file") + 1]
+if os.path.exists("no-restart"):
+    open(OUTPUT, "wb").close()
+    sys.exit(1)
+
 class Handler(StubHandler):
     def do_GET(self):
         if not self.authorized(): return
@@ -208,8 +213,9 @@ class Handler(StubHandler):
         if not self.authorized(): return
         body = self.read_json()
         if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
-        if self.path in ("/models/lib%2Fslow/render", "/models/lib%2Fcrash/render"):
-            with open(sys.argv[sys.argv.index("--output-file") + 1], "wb") as file:
+        if self.path in ("/models/lib%2Fslow/render", "/models/lib%2Fcrash/render", "/models/lib%2Flast/render"):
+            if "last" in self.path: open("no-restart", "wb").close()
+            with open(OUTPUT, "wb") as file:
                 file.write(f"{body['build_id']}\nreach 40\n".encode())
             if "crash" in self.path: os._exit(3)
             time.sleep(30)
@@ -258,10 +264,11 @@ class Handler(StubHandler):
 
 	// Start slow render in background and cancel it via POST /api/render/cancel
 	slowDone := make(chan int, 1)
-	go func() {
-		r := serve(srv, http.MethodPost, modelPath("lib/slow", "/render"), `{"params":{},"build_id":"edit-1"}`)
+	renderSlowly := func(modelID, buildID string) {
+		r := serve(srv, http.MethodPost, modelPath(modelID, "/render"), `{"params":{},"build_id":"`+buildID+`"}`)
 		slowDone <- r.Code
-	}()
+	}
+	go renderSlowly("lib/slow", "edit-1")
 
 	// What it prints is there while it hangs, under its own ID only.
 	outputOf := func(buildID string) string {
@@ -269,11 +276,14 @@ class Handler(StubHandler):
 		decode(t, mustServe(t, srv, http.MethodGet, "/api/render/"+buildID+"/output", nil), &resp)
 		return resp.Output
 	}
-	for deadline := time.Now().Add(5 * time.Second); outputOf("edit-1") == ""; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("no output of the slow render")
+	waitForOutput := func(buildID string) {
+		for deadline := time.Now().Add(5 * time.Second); outputOf(buildID) == ""; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("no output of %s", buildID)
+			}
 		}
 	}
+	waitForOutput("edit-1")
 	if got, other := outputOf("edit-1"), outputOf("edit-2"); got != "reach 40\n" || other != "" {
 		t.Fatalf("output %q, and %q of another build", got, other)
 	}
@@ -310,6 +320,18 @@ class Handler(StubHandler):
 		if rec = serve(srv, tc.method, tc.path, tc.body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s %s with a bad build ID = %d", tc.method, tc.path, rec.Code)
 		}
+	}
+
+	// A cancel that leaves no worker running is an error, and still has what the build printed.
+	mustServe(t, srv, http.MethodPost, modelPath("lib/fast", "/render"), `{"params":{}}`)
+	go renderSlowly("lib/last", "edit-4")
+	waitForOutput("edit-4")
+	rec = serve(srv, http.MethodPost, "/api/render/cancel", `{"build_id":"edit-4"}`)
+	<-slowDone
+	var failed errorResponse
+	decode(t, rec, &failed)
+	if rec.Code != http.StatusBadGateway || failed.Code != "worker_cancel_failed" || failed.Output != "reach 40\n" {
+		t.Fatalf("cancel without a restart: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -298,8 +298,8 @@ func formatLogSnippet(line string) string {
 }
 
 // onProcessExited records that proc is gone, and what its last build printed before the next worker writes
-// over that. It is a crash when proc was the running worker: stopLocked and a failed start both let go of
-// theirs first.
+// over that. One that built nothing, as when it failed to start, leaves what is known of the one before it. It
+// is a crash when proc was the running worker: stopLocked and a failed start both let go of theirs first.
 func (m *Manager) onProcessExited(proc *process, waitErr error) {
 	var onCrash func(string)
 	msg := "python worker exited unexpectedly"
@@ -310,7 +310,9 @@ func (m *Manager) onProcessExited(proc *process, waitErr error) {
 	output := readBuildOutput(proc.outputPath)
 
 	m.stateMu.Lock()
-	m.endedOutput = output
+	if output.buildID != "" {
+		m.endedOutput = output
+	}
 	if m.running == proc {
 		m.running = nil
 		m.lastErr = msg
