@@ -88,7 +88,9 @@ def judge(built: Geometry, shapes: Iterable[Any], *, printable: bool) -> Verdict
     as there is no telling which way up it prints. Never raises: a model is not at fault for what cannot be judged.
     """
     if not printable:
-        return Verdict(not_judged="only a model laid out for the print bed is, not a component or assembled parts")
+        return Verdict(
+            not_judged="only a model laid out for the print bed is, not a component, a script or assembled parts"
+        )
     if not built.is_on_bed:
         return Verdict(not_judged="it is not on the print bed")
     try:

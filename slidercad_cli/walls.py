@@ -130,11 +130,15 @@ def _touching(boxes: np.ndarray) -> Iterator[tuple[int, int]]:
     """Pairs of boxes that touch."""
     import numpy as np
 
-    for index, (low, high) in enumerate(boxes):
-        others = boxes[index + 1 :]
-        near = np.all((others[:, 0] <= high + _JOINED) & (others[:, 1] >= low - _JOINED), axis=1)
+    order = np.argsort(boxes[:, 0, 0])
+    low, high = boxes[order, 0] - _JOINED, boxes[order, 1]
+    # In order of where they start along X, only those up to the first that starts past a box's end can touch it.
+    ends = np.searchsorted(low[:, 0], high[:, 0], side="right")
+    for index, end in enumerate(ends.tolist()):
+        after = slice(index + 1, end)
+        near = np.all((low[after, 1:] <= high[index, 1:]) & (high[after, 1:] >= low[index, 1:]), axis=1)
         for other in np.flatnonzero(near).tolist():
-            yield index, index + 1 + other
+            yield int(order[index]), int(order[index + 1 + other])
 
 
 def _patch(one: np.ndarray, normal: np.ndarray, other: np.ndarray, limit: float) -> _Patch | None:

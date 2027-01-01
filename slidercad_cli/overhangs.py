@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
 from .geometry import BED_TOLERANCE, Bounds
@@ -68,6 +68,15 @@ class _Piece(NamedTuple):
 _CUT, _INSIDE = -1, -2
 
 
+class _Edge(NamedTuple):
+    """Where a region ends."""
+
+    piece: int
+    start: np.ndarray
+    end: np.ndarray
+    is_held: bool  # whether the part goes on below it
+
+
 class _Region(NamedTuple):
     """Hanging pieces that join, and the edges around them as seen from above."""
 
@@ -77,9 +86,7 @@ class _Region(NamedTuple):
     held: np.ndarray  # (M,): whether the part goes on below each edge
 
 
-def hanging(
-    surface: Surface, scene: Surface, max_angle: float, max_span: float
-) -> tuple[list[Overhang], list[Bridge]]:
+def hanging(surface: Surface, scene: Surface, max_angle: float, max_span: float) -> tuple[list[Overhang], list[Bridge]]:
     """What hangs further than prints on a part, the worst first. `max_angle` is in degrees from upright.
 
     `scene` is every part that is printed along with it, itself included.
@@ -99,57 +106,62 @@ def _regions(surface: Surface, max_angle: float) -> Iterator[_Region]:
     pieces = list(_pieces(surface, -math.sin(math.radians(max_angle + _ANGLE_TOLERANCE))))
     if not pieces:
         return
-    numbers = corner_numbers(surface.corners)
-    hanging = np.unique([piece.triangle for piece in pieces])
-    beside = np.isin(numbers, numbers[hanging]).sum(axis=1) >= 2
-    triangles: dict[frozenset[int], list[int]] = defaultdict(list)  # at each edge, by the corners at its ends
-    for triangle in np.flatnonzero(beside).tolist():
-        for edge in _edges(numbers[triangle].tolist()):
-            triangles[edge].append(triangle)
-
-    links: list[tuple[int, int]] = []
-    around: list[tuple[int, np.ndarray, np.ndarray, bool]] = []  # the piece at each outer edge, its ends, if it is held
-    at_edges: dict[frozenset[int], list[tuple[int, int]]] = defaultdict(list)  # the pieces there, and which side
-    for index, piece in enumerate(pieces):
-        edges = _edges(numbers[piece.triangle].tolist())
-        for side, of in enumerate(piece.sides):
-            if of >= 0:
-                at_edges[edges[of]].append((index, side))
-            elif of == _CUT:
-                start, end = piece.corners[[side, (side + 1) % 3]]
-                around.append((index, start, end, _goes_down(piece.beyond, start, end)))
-            elif piece.beyond is not None:  # the second of two, which come one after the other
-                links.append((index - 1, index))
-    for edge, sharing in at_edges.items():
-        links += [(sharing[0][0], index) for index, _ in sharing[1:]]
-        inside = {pieces[index].triangle for index, _ in sharing}
-        if len(inside) > 1:
-            continue
-        others = [surface.corners[triangle] for triangle in triangles[edge] if triangle not in inside]
-        for index, side in sharing:
-            start, end = pieces[index].corners[[side, (side + 1) % 3]]
-            # An edge with nothing on its other side is a flaw in the mesh, and no reason to warn.
-            held = not others or any(
-                corners[:, 2].max() <= BED_TOLERANCE or _goes_down(corners.mean(axis=0), start, end)
-                for corners in others
-            )
-            around.append((index, start, end, held))
-
+    links, outline = _joins(surface, pieces)
     label = groups(len(pieces), links)
-    members, outlines = defaultdict(list), defaultdict(list)
+    members, edges = defaultdict(list), defaultdict(list)
     for index, piece in enumerate(pieces):
         members[label[index]].append(piece)
-    for index, *outline in around:
-        outlines[label[index]].append(outline)
+    for edge in outline:
+        edges[label[edge.piece]].append(edge)
     for group, joined in members.items():
-        if outlines[group]:
-            starts, ends, held = zip(*outlines[group], strict=True)
+        if edges[group]:
             yield _Region(
                 np.array([piece.corners for piece in joined]),
                 surface.normals[[piece.triangle for piece in joined]],
-                np.stack([starts, ends], axis=1)[:, :, :2],
-                np.array(held),
+                np.array([(edge.start[:2], edge.end[:2]) for edge in edges[group]]),
+                np.array([edge.is_held for edge in edges[group]]),
             )
+
+
+def _joins(surface: Surface, pieces: Sequence[_Piece]) -> tuple[list[tuple[int, int]], list[_Edge]]:
+    """Which pieces are next to each other, by index, and the edges where no other piece is."""
+    import numpy as np
+
+    numbers = corner_numbers(surface.corners)
+    hanging = np.unique([piece.triangle for piece in pieces])
+    beside = np.isin(numbers, numbers[hanging]).sum(axis=1) >= 2
+    triangles: dict[frozenset[int], list[int]] = defaultdict(list)  # at each side, by the corners at its ends
+    for triangle in np.flatnonzero(beside).tolist():
+        for side in _sides(numbers[triangle].tolist()):
+            triangles[side].append(triangle)
+
+    links, outline = [], []
+    sharing: dict[frozenset[int], list[tuple[int, np.ndarray, np.ndarray]]] = defaultdict(list)
+    for index, piece in enumerate(pieces):
+        sides = _sides(numbers[piece.triangle].tolist())
+        for place, side in enumerate(piece.sides):
+            start, end = piece.corners[[place, (place + 1) % 3]]
+            if side >= 0:
+                sharing[sides[side]].append((index, start, end))
+            elif side == _CUT:
+                outline.append(_Edge(index, start, end, _goes_down(piece.beyond, start, end)))
+            elif piece.beyond is not None:  # the second of two, which come one after the other
+                links.append((index - 1, index))
+    for side, edges in sharing.items():
+        links += [(edges[0][0], index) for index, *_ in edges[1:]]
+        inside = {pieces[index].triangle for index, *_ in edges}
+        if len(inside) == 1:
+            others = [surface.corners[triangle] for triangle in triangles[side] if triangle not in inside]
+            outline += [_Edge(index, start, end, _is_held(others, start, end)) for index, start, end in edges]
+    return links, outline
+
+
+def _is_held(others: Sequence[np.ndarray], start: np.ndarray, end: np.ndarray) -> bool:
+    """Whether any of the triangles on the other side of an edge goes on down from it, or is on the bed."""
+    # An edge with nothing on its other side is a flaw in the mesh, and no reason to warn.
+    return not others or any(
+        corners[:, 2].max() <= BED_TOLERANCE or _goes_down(corners.mean(axis=0), start, end) for corners in others
+    )
 
 
 def _pieces(surface: Surface, steepest: float) -> Iterator[_Piece]:
@@ -177,7 +189,7 @@ def _pieces(surface: Surface, steepest: float) -> Iterator[_Piece]:
             yield _Piece(np.array([on_b, c, on_c]), triangle, (_INSIDE, third, _CUT), beyond=a)
 
 
-def _edges(ends: list[int]) -> list[frozenset[int]]:
+def _sides(ends: list[int]) -> list[frozenset[int]]:
     """A triangle's sides in order, each as the two corners it is between."""
     return [frozenset((ends[side], ends[(side + 1) % 3])) for side in range(3)]
 
@@ -220,11 +232,13 @@ def _judge(region: _Region, scene: Surface, max_span: float) -> Overhang | Bridg
     angle = float(angles[far].max())
     if not np.isfinite(reach[far]).all():
         return Overhang(None, angle, bounds)
-    # The points are inside the region, and its corners are where it ends.
-    corners = region.corners.reshape(-1, 3)
-    beside = np.linalg.norm(corners[:, None, :2] - points[far][None, :, :2], axis=2).min(axis=1) <= 2 * math.sqrt(area)
-    furthest = corners[beside] if not rests.any() else corners[:0]
-    return Overhang(float(_reach(region, furthest).max(initial=reach[far].max())), angle, bounds)
+    furthest = reach[far].max()
+    if not rests.any():
+        # The points are inside the region, which ends a little further out.
+        ends = region.edges.reshape(-1, 2)
+        beside = np.linalg.norm(ends[:, None] - points[far][None, :, :2], axis=2).min(axis=1) <= 2 * math.sqrt(area)
+        furthest = _reach(region, ends[beside]).max(initial=furthest)
+    return Overhang(float(furthest), angle, bounds)
 
 
 def _points(region: _Region) -> tuple[np.ndarray, np.ndarray, float]:

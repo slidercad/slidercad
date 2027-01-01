@@ -1130,7 +1130,9 @@ def run_check(
     def fails(check: Mapping[str, Any]) -> bool:
         # The user's own presets never fail their library's check, unless one was asked for by name. What prints
         # badly never does, as its author may well mean it.
-        strictly = strict and (preset is not None or check.get("scope") != "user") and check["code"] not in printing.ADVICE
+        strictly = (
+            strict and (preset is not None or check.get("scope") != "user") and check["code"] not in printing.ADVICE
+        )
         return check["severity"] == "error" or (strictly and check["severity"] == "warning")
 
     for report_of_file in file_reports:
