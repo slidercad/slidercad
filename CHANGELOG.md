@@ -11,7 +11,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 ### Added
 
 - **See where the time of a build went.** Click the build time in the status bar for how long the parts, the reference geometry, the meshes, worker overhead, transfer, decoding and the 3D view took, and how much was reused from the build before. What the model printed is there too, folded away, and with the error when a build fails.
-- **Search the parameters.** Type in the field above them to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
+- **Search the parameters** with the magnifier above them, or `Ctrl+F` / `⌘F`, to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
 - **Close a model** with the ✕ beside its name in the status bar, which also frees the memory it used. Values you have not saved are there when you open it again.
 - **`slidercad-cli benchmark`** times how long a model takes to open and to build again after edits (`--vary reach=30,35,40`), stage by stage, with what was reused and how much memory it takes.
 
@@ -19,6 +19,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 - **Edits are much faster in models made of several parts.** SliderCAD builds, meshes, sends and draws only the parts and imported components an edit changes, and keeps the rest. On a T-slot joining plate, an edit of the plate took 2.3 seconds and now takes 0.12, and on a T-slot hook, an edit of its reach went from 2.5 seconds to 0.4. Models need no changes for this. SliderCAD builds from scratch whatever it cannot be sure about, such as a component that reads a file, or a model that uses `Select`.
 - **Exports are always built from scratch**, so a file never depends on what was kept to make edits faster. If the 3D view turns out to have shown something else for the same values, SliderCAD says so and draws it again.
+- **Search is behind a magnifier** in the Explorer too, instead of a field that is always there, along with the filter for types and tags. `Ctrl+F` / `⌘F` searches the Explorer or the parameters, whichever you used last.
 - **Parts show before slow reference geometry**, which follows when it is ready. Until then, the reference geometry of the values before stays on screen.
 
 ### Fixed

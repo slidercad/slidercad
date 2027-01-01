@@ -23,6 +23,7 @@ import {
 } from './referenceDisplay';
 import { loadModelExportPrefs, qualityOptions, renameModelExportPrefs } from './exportPrefs';
 import { MeshStore } from './meshStore';
+import { PaneSearch } from './paneSearch.svelte';
 import { modelFailure } from './modelFailure';
 import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
@@ -281,6 +282,7 @@ export class StudioState {
 	/** Set when config.json could not be read at startup, until the user dismisses it. */
 	configProblem = $state<{ error: string; backupPath: string } | null>(null);
 	previousCrash = $state<PreviousCrash | null>(null);
+	paramSearch = new PaneSearch();
 	diagnosticsOpen = $state(false);
 	theme = $state(DEFAULT_THEME);
 	needsOnboarding = $state(false);
@@ -492,6 +494,7 @@ export class StudioState {
 
 	/** The active model is loaded, and can be edited and saved. */
 	activeModelReady = $derived(this.activeModelLoaded && !this.activeModelBroken);
+	canSearchParams = $derived(this.activeModelReady && !this.activeModelIsScript && this.fields.length > 0);
 
 	/**
 	 * The failure of what is on screen. A load or build still running has none yet: what is in hand belongs to

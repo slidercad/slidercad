@@ -67,6 +67,9 @@ describe('ModelWorkspace', () => {
 		await press();
 		section('Hinge').open = false;
 		await tick();
+		expect(document.querySelector('[aria-label="Search parameters"]')).toBeNull();
+		document.querySelector<HTMLButtonElement>('[aria-label="Search"]')!.click();
+		await tick();
 		const input = document.querySelector<HTMLInputElement>('[aria-label="Search parameters"]')!;
 		const search = async (query: string) => {
 			input.value = query;

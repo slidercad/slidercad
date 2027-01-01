@@ -198,8 +198,8 @@ describe('dropAt', () => {
 	});
 
 	it('refuses a place the window has no room for', () => {
-		expect(drop('readme', 300, 450, TABBED_ARRANGEMENT, 1138)).toBeNull();
-		expect(drop('readme', 300, 450, TABBED_ARRANGEMENT, 1139)).not.toBeNull();
+		expect(drop('readme', 300, 450, TABBED_ARRANGEMENT, 1170)).toBeNull();
+		expect(drop('readme', 300, 450, TABBED_ARRANGEMENT, 1171)).not.toBeNull();
 	});
 });
 

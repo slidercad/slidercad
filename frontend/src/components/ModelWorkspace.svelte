@@ -15,22 +15,17 @@
 	import Pane from './Pane.svelte';
 	import ParamField from './ParamField.svelte';
 	import ParamGroup from './ParamGroup.svelte';
+	import PaneSearchButton from './PaneSearchButton.svelte';
+	import PaneSearchField from './PaneSearchField.svelte';
 	import PresetBar from './PresetBar.svelte';
 
 	let split = $derived(splitFields(studio.fields));
 	let coreOpen = $state(true);
-	let query = $state('');
-	let matches = $derived(searchParams(studio.fields, query, studio.params, studio.dynamicState));
+	let matches = $derived(searchParams(studio.fields, studio.paramSearch.query, studio.params, studio.dynamicState));
 	$effect(() => {
 		void studio.activeModelId;
-		query = '';
+		studio.paramSearch.close();
 	});
-
-	function clearSearch(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || !query) return;
-		event.preventDefault();
-		query = '';
-	}
 
 	let isBusy = $derived(studio.rendering || studio.exporting || studio.modelLoading);
 	// Load and parse failures leave no parameters; build and action failures keep them editable.
@@ -124,6 +119,9 @@
 
 <Pane pane="params" id="model-workspace">
 	{#snippet actions()}
+		{#if studio.canSearchParams}
+			<PaneSearchButton search={studio.paramSearch} />
+		{/if}
 		<CollapseAllButton
 			anyOpen={paramSections.anyOpen}
 			canExpand={paramSections.canExpand}
@@ -134,15 +132,14 @@
 	{#snippet toolbar()}
 		{#if studio.activeModel && !modelBroken && !studio.activeModelIsScript}
 			<PresetBar />
-			{#if studio.fields.length > 0}
-				<input
-					type="search"
-					aria-label="Search parameters"
-					placeholder="Search parameters..."
-					bind:value={query}
-					onkeydown={clearSearch}
-					class="input-bordered input w-full input-xs"
-				/>
+			{#if studio.canSearchParams && studio.paramSearch.isOpen}
+				<div class="flex">
+					<PaneSearchField
+						search={studio.paramSearch}
+						label="Search parameters"
+						placeholder="Search parameters..."
+					/>
+				</div>
 			{/if}
 		{/if}
 	{/snippet}

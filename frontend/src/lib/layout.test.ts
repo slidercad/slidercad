@@ -253,9 +253,9 @@ describe('sizes on screen', () => {
 	it('shrink in step when the window narrows, never below their minimum', () => {
 		const [explorer, params] = widths(sized, 1100);
 		expect(explorer + params).toBeLessThanOrEqual(1100 - 420 - 2);
-		expect(explorer).toBeGreaterThan(176);
+		expect(explorer).toBeGreaterThan(208);
 		expect(params).toBeGreaterThan(220);
-		expect(widths(sized, 600)).toEqual([176, 220]);
+		expect(widths(sized, 600)).toEqual([208, 220]);
 		const together = move(sized, ['explorer', { place: 'tab', pane: 'params' }]);
 		expect(widths(together, 600)).toEqual([256]);
 	});
@@ -266,8 +266,8 @@ describe('sizes on screen', () => {
 	});
 
 	it('fold the column beside the 3D view into tabs while it does not fit', () => {
-		expect(shape(arrangementOnScreen(README_BESIDE, 1139))).toEqual([['explorer'], ['params', 'readme']]);
-		expect(shape(arrangementOnScreen(README_BESIDE, 1138))).toEqual([['explorer'], ['params+readme']]);
+		expect(shape(arrangementOnScreen(README_BESIDE, 1171))).toEqual([['explorer'], ['params', 'readme']]);
+		expect(shape(arrangementOnScreen(README_BESIDE, 1170))).toEqual([['explorer'], ['params+readme']]);
 		const single = move(layout('Left Sidebar'), ['readme', { place: 'column', side: 'left' }]);
 		expect(shape(arrangementOnScreen(single, 900))).toEqual([['explorer/params+readme'], []]);
 	});

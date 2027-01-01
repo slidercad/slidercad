@@ -48,8 +48,8 @@ interface PaneInfo {
 }
 
 export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
-	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 176, width: 280, headerButtons: 4 },
-	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320, headerButtons: 1 },
+	explorer: { title: 'Explorer', noun: 'Explorer', minWidth: 208, width: 280, headerButtons: 5 },
+	params: { title: 'Parameters', noun: 'parameters', minWidth: 220, width: 320, headerButtons: 2 },
 	readme: { title: 'README', noun: 'README', minWidth: 320, width: 360, headerButtons: 1 },
 	agent: { title: 'AI Agent', noun: 'AI agent', minWidth: 340, width: 420, headerButtons: 1 },
 	terminal: { title: 'Terminal', noun: 'terminal', minWidth: 340, width: 420, headerButtons: 1 },

@@ -10,6 +10,7 @@ import {
 	type ExplorerRole,
 	type TreeNode,
 } from './modelTree';
+import { PaneSearch } from './paneSearch.svelte';
 import { readStored, writeStored } from './storage';
 import { computeExplorerTags, tagSlug, type ExplorerTagSummary, type TagSortMode } from './tags';
 import type { DropTarget, MovableItem } from './explorerDrag';
@@ -52,7 +53,7 @@ interface ExplorerSource {
 export class ExplorerState {
 	constructor(private readonly source: ExplorerSource) {}
 
-	searchQuery = $state('');
+	search = new PaneSearch();
 	filterDrawerOpen = $state(false);
 	selectedRoles = $state<ExplorerRole[]>([]);
 	selectedTagSlugs = $state<string[]>([]);
@@ -83,9 +84,9 @@ export class ExplorerState {
 	hasActiveRoleFilter = $derived(this.selectedRoles.length > 0);
 	hasActiveTagFilter = $derived(this.selectedTagSlugs.length > 0 || this.filterUntagged);
 	hasActiveFilterDrawer = $derived(this.hasActiveRoleFilter || this.hasActiveTagFilter);
-	isFiltering = $derived(this.searchQuery.trim() !== '' || this.hasActiveFilterDrawer);
+	isFiltering = $derived(this.search.query.trim() !== '' || this.hasActiveFilterDrawer);
 	private scopedModels = $derived.by<ModelInfo[]>(() =>
-		filterModelsByQueryAndRole(this.source.models, this.searchQuery, this.selectedRoles),
+		filterModelsByQueryAndRole(this.source.models, this.search.query, this.selectedRoles),
 	);
 	tags = $derived.by<ExplorerTagSummary>(() =>
 		computeExplorerTags(this.scopedModels, this.selectedTagSlugs, {
@@ -101,7 +102,7 @@ export class ExplorerState {
 			models,
 			libraryErrors,
 			{
-				query: this.searchQuery,
+				query: this.search.query,
 				roles: this.selectedRoles,
 				tags: this.selectedTagSlugs,
 				untagged: this.filterUntagged,
@@ -165,7 +166,7 @@ export class ExplorerState {
 	}
 
 	clearFilters(): void {
-		this.searchQuery = '';
+		this.search.close();
 		this.clearFilterDrawer();
 	}
 

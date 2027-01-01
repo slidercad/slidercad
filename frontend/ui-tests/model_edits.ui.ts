@@ -78,7 +78,12 @@ test('an edit replaces only what changed, and leaves the view as it was', async 
 	await expect(details).toContainText('Parts left on screen 0 of 3');
 	await expect(lugFaces).toHaveClass(/tcv_button_shape_no/);
 
-	await app.parameters.getByRole('searchbox', { name: 'Search parameters' }).fill('cap');
+	// The search shortcut is for the pane that was used last.
+	const search = app.parameters.getByRole('searchbox', { name: 'Search parameters' });
+	await expect(search).toBeHidden();
+	await page.keyboard.press('Control+f');
+	await expect(search).toBeFocused();
+	await search.fill('cap');
 	await expect(reach).toBeHidden();
 	await app.parameters.getByRole('checkbox', { name: 'Cap' }).check();
 	await expect(names).toHaveText([/Shelf Arm/, /Lug/, /Cap/, /Arm/, /Reference/]);

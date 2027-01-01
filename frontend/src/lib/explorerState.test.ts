@@ -69,7 +69,7 @@ describe('ExplorerState', () => {
 		explorer.clearFilterDrawer();
 		expect(explorer.hasActiveRoleFilter).toBe(false);
 
-		explorer.searchQuery = 'grid';
+		explorer.search.query = 'grid';
 		expect(explorer.tags.tags.map((t) => t.label)).toEqual(['Gridfinity', 'Storage']);
 
 		explorer.clearFilters();
@@ -134,7 +134,7 @@ describe('ExplorerState', () => {
 	it('reveals a folder: without the filters, with it and those it is in opened', () => {
 		const explorer = explore(makeModel('lib/bin'));
 		explorer.collapseAll();
-		explorer.searchQuery = 'bin';
+		explorer.search.query = 'bin';
 
 		explorer.revealFolder('lib', 'parts/clips');
 
@@ -170,7 +170,7 @@ describe('ExplorerState', () => {
 		expect(explorer.hasExpandedTreeNodes).toBe(true);
 		expect(explorer.canExpandFolders).toBe(false);
 
-		explorer.searchQuery = '13-Pack';
+		explorer.search.query = '13-Pack';
 		const searchedNode = collectPresetModelNodes(explorer.tree)[0];
 		expect(searchedNode.presetsExpandedByDefault).toBe(true);
 		expect(explorer.isNodeCollapsed(searchedNode.key, !searchedNode.presetsExpandedByDefault)).toBe(false);

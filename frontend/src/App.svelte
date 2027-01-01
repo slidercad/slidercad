@@ -90,6 +90,14 @@
 		if (e.type === 'mouseup') navigate(e.button === 3 ? 'back' : 'forward');
 	}
 
+	// The pane that Ctrl+F searches, which is the one of the two that was used last.
+	let searchablePane: 'explorer' | 'params' = 'explorer';
+	function notePaneUse({ target }: Event) {
+		if (!(target instanceof Element)) return;
+		const pane = target.closest<HTMLElement>('[data-workspace-pane]')?.dataset.workspacePane;
+		if (pane === 'explorer' || pane === 'params') searchablePane = pane;
+	}
+
 	function handleWindowKeydown(e: KeyboardEvent) {
 		const direction = navigationKey(e);
 		if (direction) {
@@ -107,13 +115,13 @@
 
 		if (mod && !e.altKey && key === 'f') {
 			e.preventDefault();
-			if (!studio.hasLibraries) return;
-			studio.showTab('explorer');
-			void tick().then(() => {
-				const searchEl = document.getElementById('model-search-input') as HTMLInputElement | null;
-				searchEl?.focus();
-				searchEl?.select();
-			});
+			if (searchablePane === 'params' && studio.canSearchParams) {
+				studio.showTab('params');
+				void studio.paramSearch.open();
+			} else if (studio.hasLibraries) {
+				studio.showTab('explorer');
+				void studio.explorer.search.open();
+			}
 			return;
 		}
 
@@ -224,6 +232,8 @@
 	onmousedown={handleMouseButton}
 	onmouseup={handleMouseButton}
 	onfocus={handleWindowFocus}
+	onpointerdown={notePaneUse}
+	onfocusin={notePaneUse}
 />
 
 <Header />
