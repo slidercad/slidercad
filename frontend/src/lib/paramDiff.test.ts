@@ -296,4 +296,68 @@ describe('comparePresetDiff', () => {
 			{ path: 'steps', before: '[1,2]', after: '[1,3]' },
 		]);
 	});
+
+	describe('for a list of groups, whose items may leave out their defaults', () => {
+		const slots: ParamField = {
+			name: 'slots',
+			path: 'slots',
+			label: 'Slots',
+			description: '',
+			type: 'list',
+			default: [],
+			item: {
+				name: 'item',
+				path: '',
+				label: 'Slot',
+				description: '',
+				type: 'group',
+				default: { width: 10, depth: 4, label: null },
+			},
+		};
+		const fields = [...FIELDS, slots];
+		const slotted = (items: unknown[]) =>
+			preset('slotted', { params: { slots: items }, resolved_params: { ...DEFAULTS, slots: items } });
+		const live = (items: unknown[]) => ({ ...DEFAULTS, slots: items });
+		const long = [{ width: 20 }, { depth: 6 }, { width: 30 }];
+
+		it('compares with the default that the control shows', () => {
+			const rows = [{ path: 'slots #2.width', before: '10', after: '12' }];
+			const edited = live([{ width: 20 }, { width: 12, depth: 6 }, { width: 30 }]);
+			expect(compare(slotted(long), edited, undefined, fields)).toEqual(rows);
+			const update = [edited, { fastener: 'm3' }, DEFAULTS, fields, COMPONENTS] as const;
+			expect(updatePresetDiff(slotted(long), 'user', ...update)).toEqual(rows);
+			expect(compare(slotted([{}]), live([{ width: 10, depth: 4, label: null }]), undefined, fields)).toEqual([]);
+		});
+
+		it('lists every value of an item that was added or taken out', () => {
+			const more = [...long, { width: 7 }];
+			expect(compare(slotted(long), live(more), undefined, fields)).toEqual([
+				{ path: 'slots #4.width', before: 'Absent', after: '7' },
+				{ path: 'slots #4.depth', before: 'Absent', after: '4' },
+				{ path: 'slots #4.label', before: 'Absent', after: 'None' },
+			]);
+			expect(compare(slotted(more), live(long), undefined, fields)).toEqual([
+				{ path: 'slots #4.width', before: '7', after: 'Absent' },
+				{ path: 'slots #4.depth', before: '4', after: 'Absent' },
+				{ path: 'slots #4.label', before: 'None', after: 'Absent' },
+			]);
+		});
+	});
+
+	it('tells an item that is None from one that is not there', () => {
+		const names = ['a long enough name', 'and another long one', 'a third'];
+		const named = (items: unknown[] | null) => ({ ...DEFAULTS, names: items });
+		const against = (items: unknown[] | null) => preset('named', { resolved_params: named(items) });
+		const row = { path: 'names #4', before: 'Absent', after: 'None' };
+		expect(compare(against(names), named([...names, null]))).toEqual([row]);
+		expect(compare(against([...names, null]), named(names))).toEqual([{ ...row, before: 'None', after: 'Absent' }]);
+		// A list that there was none of at all is not summed up as so many items either.
+		expect(compare(against(null), named(names))).toEqual(
+			names.map((name, index) => ({
+				path: `names #${index + 1}`,
+				before: 'Absent',
+				after: JSON.stringify(name),
+			})),
+		);
+	});
 });

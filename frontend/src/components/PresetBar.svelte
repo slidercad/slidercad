@@ -10,6 +10,7 @@
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 	import LucideSave from '~icons/lucide/save';
 	import LucideUndo2 from '~icons/lucide/undo-2';
+	import IconButton from './IconButton.svelte';
 	import NoticeDot from './NoticeDot.svelte';
 
 	const selectedPreset = $derived(studio.selectedPreset);
@@ -93,18 +94,14 @@
 				<LucideRotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
-			<button
-				type="button"
-				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
-				aria-label="Compare with preset"
+			<IconButton
+				icon={LucideDiff}
+				label="Compare with preset"
 				title="Compare"
+				class="opacity-75 hover:opacity-100"
 				disabled={!studio.activeModelReady}
-				onclick={() => {
-					studio.comparePresetModalOpen = true;
-				}}
-			>
-				<LucideDiff class="h-3.5 w-3.5" aria-hidden="true" />
-			</button>
+				onclick={() => (studio.comparePresetModalOpen = true)}
+			/>
 
 			<button
 				type="button"

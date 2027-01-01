@@ -8,6 +8,7 @@ import {
 	getParamByPath,
 	isPlainObject,
 	mergeWithDefaults,
+	normalizeParamsWithFields,
 	paramsEqual,
 	presetValues,
 	setParamByPath,
@@ -27,12 +28,16 @@ export interface ParamDiffRow {
 
 const MAX_INLINE_JSON_LEN = 40;
 
+/** Stands for an item that a list does not have, as None can be an item too. */
+const ABSENT = Symbol('absent');
+
 function fitsInline(value: unknown): boolean {
 	return JSON.stringify(value).length <= MAX_INLINE_JSON_LEN;
 }
 
 /** Format a parameter value for a compact before/after diff cell. */
 export function formatParamValue(value: unknown, peer?: unknown): string {
+	if (value === ABSENT) return 'Absent';
 	const toggledGroup =
 		((value === null || value === undefined) && isPlainObject(peer))
 		|| (isPlainObject(value) && (peer === null || peer === undefined));
@@ -95,59 +100,56 @@ interface ParamRowOptions {
 	listSwitchedOn?: boolean;
 }
 
-/** Collect leaf diff rows for every key in `before` or `after`. */
-function collectParamRows(
+/** Rows for every value in which `before` and `after`, two sets of values of `fields`, differ. */
+function paramRows(
 	before: ParamsRecord,
 	after: ParamsRecord,
-	prefix: string,
-	rows: ParamDiffRow[],
+	fields: ParamField[],
 	options: ParamRowOptions = {},
-): void {
-	const keys = options.onlyKeysFrom
-		? Object.keys(options.onlyKeysFrom)
-		: [...new Set([...Object.keys(before), ...Object.keys(after)])];
-
-	for (const key of keys) {
-		const path = prefix ? `${prefix}.${key}` : key;
-		const beforeVal = before[key];
-		const afterVal = after[key];
-		const subKeys =
-			options.onlyKeysFrom && isPlainObject(options.onlyKeysFrom[key]) ? options.onlyKeysFrom[key] : undefined;
-
-		if (options.skipPaths?.has(path)) continue;
-
-		if (isPlainObject(beforeVal) && isPlainObject(afterVal)) {
-			collectParamRows(beforeVal, afterVal, path, rows, { ...options, onlyKeysFrom: subKeys });
-			continue;
-		}
-		if (paramsEqual(beforeVal, afterVal)) continue;
-		if (Array.isArray(beforeVal) && Array.isArray(afterVal) && !(fitsInline(beforeVal) && fitsInline(afterVal))) {
-			collectItemRows(beforeVal, afterVal, path, rows);
-			continue;
-		}
-		rows.push({
-			path,
-			before: formatParamValue(beforeVal, afterVal),
-			after: formatParamValue(afterVal, beforeVal),
-		});
-		if (options.listSwitchedOn && isPlainObject(afterVal)) {
-			collectParamRows({}, afterVal, path, rows, { ...options, onlyKeysFrom: undefined });
-		}
-	}
+	prefix = '',
+): ParamDiffRow[] {
+	const rows: ParamDiffRow[] = [];
+	// An item of a list may leave out what its defaults give, which its controls show all the same.
+	const [from, to] = [before, after].map((params) => normalizeParamsWithFields(params, fields));
+	collectRows(from, to, prefix, rows, options);
+	return rows;
 }
 
-/** The same for two lists that are too long to show whole, item by item, numbered as the parameters are. */
-function collectItemRows(before: unknown[], after: unknown[], listPath: string, rows: ParamDiffRow[]): void {
-	for (let index = 0; index < Math.max(before.length, after.length); index++) {
-		const [beforeItem, afterItem] = [before[index], after[index]];
-		if (paramsEqual(beforeItem, afterItem)) continue;
-		const path = `${listPath} #${index + 1}`;
-		if (isPlainObject(beforeItem) || isPlainObject(afterItem)) {
-			const [from, to] = [beforeItem, afterItem].map((item) => (isPlainObject(item) ? item : {}));
-			collectParamRows(from, to, path, rows);
-		} else {
-			rows.push({ path, before: formatParamValue(beforeItem), after: formatParamValue(afterItem) });
+/** Collects the rows of a value and of all in it. Either side may be ABSENT, and then so is all in it. */
+function collectRows(
+	before: unknown,
+	after: unknown,
+	path: string,
+	rows: ParamDiffRow[],
+	options: ParamRowOptions,
+): void {
+	if (options.skipPaths?.has(path)) return;
+	const present = [before, after].filter((value) => value !== ABSENT);
+	if (present.every(isPlainObject)) {
+		const { onlyKeysFrom } = options;
+		for (const key of Object.keys(onlyKeysFrom ?? { ...present[0], ...present[1] })) {
+			const [from, to] = [before, after].map((side) => (isPlainObject(side) ? side[key] : ABSENT));
+			const subKeys = onlyKeysFrom?.[key];
+			const inside = { ...options, onlyKeysFrom: isPlainObject(subKeys) ? subKeys : undefined };
+			collectRows(from, to, path ? `${path}.${key}` : key, rows, inside);
 		}
+		return;
+	}
+	if (paramsEqual(before, after)) return;
+	// A list too long to show whole goes item by item, numbered as the parameters are.
+	const lists = present.filter((value) => value !== null && value !== undefined);
+	if (lists.every(Array.isArray) && !lists.every(fitsInline)) {
+		for (let index = 0; index < Math.max(...lists.map((list) => list.length)); index++) {
+			const [from, to] = [before, after].map((side) =>
+				Array.isArray(side) && index < side.length ? (side[index] as unknown) : ABSENT,
+			);
+			collectRows(from, to, `${path} #${index + 1}`, rows, options);
+		}
+		return;
+	}
+	rows.push({ path, before: formatParamValue(before, after), after: formatParamValue(after, before) });
+	if (options.listSwitchedOn && isPlainObject(after)) {
+		collectRows({}, after, path, rows, { ...options, onlyKeysFrom: undefined });
 	}
 }
 
@@ -186,8 +188,7 @@ export function comparePresetDiff(
 			key === null ? (isAutoSpec(field) ? 'Auto' : 'Off') : componentPresetLabel(field, key, components);
 		rows.push({ path: `${field.path} (preset)`, before: label(before), after: label(after) });
 	}
-	const values: ParamDiffRow[] = [];
-	collectParamRows(presetParams, liveParams, '', values, {
+	const values = paramRows(presetParams, liveParams, fields, {
 		skipPaths: new Set(boundPaths(fields)),
 		listSwitchedOn: true,
 	});
@@ -234,7 +235,7 @@ export function revertPresetDiff(
 	}
 
 	if (layer.params && isPlainObject(layer.params)) {
-		collectParamRows(beforeParams, afterParams, '', rows, { onlyKeysFrom: layer.params });
+		rows.push(...paramRows(beforeParams, afterParams, fields, { onlyKeysFrom: layer.params }));
 	}
 
 	return rows;
@@ -297,7 +298,7 @@ export function updatePresetDiff(
 	for (const field of componentFields) {
 		const beforeKey = linkedPresetKey(field, beforeParams, beforePicks);
 		const afterKey = linkedPresetKey(field, liveParams, liveComponentPresets);
-		// Disabled or toggled groups are shown as On/Off by collectParamRows rather than as preset picks.
+		// Disabled or toggled groups are shown as On/Off by paramRows rather than as preset picks.
 		if (beforeKey === null || afterKey === null || beforeKey === afterKey) continue;
 		changedComponentGroups.add(field.path);
 		rows.push({
@@ -309,10 +310,9 @@ export function updatePresetDiff(
 		const newPresetGroup = componentPresetValues(field, afterKey, components);
 		const liveGroup = getParamByPath(liveParams, field.path);
 		if (isPlainObject(liveGroup)) {
-			collectParamRows(newPresetGroup, liveGroup, field.path, rows);
+			rows.push(...paramRows(newPresetGroup, liveGroup, field.children ?? [], {}, field.path));
 		}
 	}
 
-	collectParamRows(beforeParams, liveParams, '', rows, { skipPaths: changedComponentGroups });
-	return rows;
+	return [...rows, ...paramRows(beforeParams, liveParams, fields, { skipPaths: changedComponentGroups })];
 }
