@@ -196,8 +196,21 @@ def test_meshes_reused_never_goes_negative_after_eviction(monkeypatch: pytest.Mo
         def cache_bytes(self) -> int:
             return 0
 
-    row, _ = benchmark.time_build(FakeState(), "lib/arm", benchmark.Edit("open", {}), [], reuse=True)  # type: ignore[arg-type]
+    row, _ = benchmark.time_build(FakeState(), "lib/arm", benchmark.Edit("open", {}), benchmark.Screen(), reuse=True)  # type: ignore[arg-type]
     assert row["meshes_reused"] == 0
+
+
+def test_the_app_has_only_the_meshes_on_screen() -> None:
+    def answer(*parts: str, reference: str = "", pending: bool = False) -> dict[str, Any]:
+        shapes = {"parts": [{"id": f"/m/{key}", "mesh": key} for key in (*parts, *filter(None, [reference]))]}
+        return {"shapes": shapes, "reference_part_ids": [f"/m/{reference}"], "reference_pending": pending}
+
+    screen = benchmark.Screen().after(answer("a", "b", reference="r1"))
+    assert screen == (("a", "b"), ("r1",))
+    # A part that the edit replaced is gone at once, and the reference geometry once its replacement is there.
+    screen = screen.after(answer("a", "c", pending=True))
+    assert screen == (("a", "c"), ("r1",))
+    assert screen.after(answer("a", "c", reference="b")) == (("a", "c"), ("b",))
 
 
 def test_an_edit_that_fails_does_not_end_the_session(arm: str, capsys: pytest.CaptureFixture[str]) -> None:

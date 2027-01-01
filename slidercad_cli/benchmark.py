@@ -70,14 +70,24 @@ def cache_mb(state: WorkerState) -> float:
     return round(state.cache_bytes() / 1024 / 1024, 1)
 
 
-def _mesh_keys(answer: Mapping[str, Any]) -> list[str]:
-    return [part["mesh"] for part in answer["shapes"].get("parts", ()) if part.get("mesh")]
+class Screen(NamedTuple):
+    """The keys of the meshes that the app shows, which are those it has."""
+
+    parts: tuple[str, ...] = ()
+    reference: tuple[str, ...] = ()
+
+    def after(self, answer: Mapping[str, Any]) -> Screen:
+        """What it shows after an answer. Reference geometry stays until its replacement is there."""
+        reference_ids = set(answer.get("reference_part_ids", ()))
+        keys = [(part["mesh"], part.get("id") in reference_ids) for part in answer["shapes"].get("parts", ())]
+        parts, reference = (tuple(key for key, is_reference in keys if is_reference is each) for each in (False, True))
+        return Screen(parts, self.reference if answer.get("reference_pending") else reference)
 
 
 def time_build(
-    state: WorkerState, model_id: str, edit: Edit, on_screen: Sequence[str], *, reuse: bool = True
-) -> tuple[dict[str, Any], list[str]]:
-    """Build one edit as the app asks for it, and return what it took with the meshes then on screen.
+    state: WorkerState, model_id: str, edit: Edit, screen: Screen, *, reuse: bool = True
+) -> tuple[dict[str, Any], Screen]:
+    """Build one edit as the app asks for it, and return what it took with what is then on screen.
 
     The app asks for the parts first and for slow reference geometry after them, and says which meshes it
     has. Without `reuse`, everything is asked for at once and made from scratch.
@@ -90,11 +100,14 @@ def time_build(
     pending, first, parts_shown = True, True, 0
     while pending:
         answer = state.render(
-            model_id, edit.params, defer_reference=reuse and first, known_meshes=on_screen if reuse else ()
+            model_id,
+            edit.params,
+            defer_reference=reuse and first,
+            known_meshes=(*screen.parts, *screen.reference) if reuse else (),
         )
         elapsed = (time.perf_counter() - started) * 1000.0
         if warning := answer.get("preview_warning"):
-            return {"edit": edit.label, "error": str(warning)}, []
+            return {"edit": edit.label, "error": str(warning)}, Screen()
         pending = bool(answer.get("reference_pending"))
         stages, reused = answer.get("stages") or {}, answer.get("reuse") or {}
         row["parts_ms"] += stages.get("parts_ms", 0.0)
@@ -111,27 +124,25 @@ def time_build(
         # Measuring what is sent is not part of what a build takes.
         before = time.perf_counter()
         row["sent_bytes"] += len(http_api.encoded(answer))
-        # The reference geometry of the build before stays on screen until its replacement is there.
-        shown = _mesh_keys(answer)
-        on_screen = [*shown, *on_screen] if pending else shown
-        parts_shown = len(shown)
+        screen = screen.after(answer)
+        parts_shown = len(screen.parts)
         started += time.perf_counter() - before
         first = False
     for name in ("parts_shown_ms", "total_ms", *STAGES):
         row[name] = round(row[name], 1)
     row["memory_mb"] = resident_mb()
     row["cache_mb"] = cache_mb(state)
-    return row, list(on_screen)
+    return row, screen
 
 
 def time_builds(state: WorkerState, model_id: str, edits: Sequence[Edit], *, reuse: bool) -> Iterator[dict[str, Any]]:
     """What each edit took, in order. One that fails has only its `error`, and the next goes on from there."""
-    on_screen: list[str] = []
+    screen = Screen()
     for edit in edits:
         try:
-            row, on_screen = time_build(state, model_id, edit, on_screen, reuse=reuse)
+            row, screen = time_build(state, model_id, edit, screen, reuse=reuse)
         except Exception as exc:
-            row, on_screen = {"edit": edit.label, "error": f"{type(exc).__name__}: {exc}"}, []
+            row, screen = {"edit": edit.label, "error": f"{type(exc).__name__}: {exc}"}, Screen()
         yield row
 
 
