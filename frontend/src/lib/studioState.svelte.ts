@@ -119,6 +119,8 @@ import type {
 
 const THEME_STORAGE_KEY = 'slidercad-theme';
 const RENDER_DEBOUNCE_MS = 180;
+/** How long a build may go on after its model closes. Stopping one takes restarting Python, which is about as long. */
+const CLOSE_PATIENCE_MS = 4000;
 const MAX_SETUP_LOG_LINES = 300;
 
 /** Why a read-only library takes no library presets, where a save offers Library. */
@@ -1344,17 +1346,25 @@ export class StudioState {
 	async closeActiveModel(): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
-		const building = this.rendering;
+		const builtFor = this.buildStartedAt === null ? null : Date.now() - this.buildStartedAt;
 		this.leavePlace();
 		this.rememberUnsavedValues();
 		this.clearActiveModel();
-		try {
-			// The worker answers nothing until a build is over, which one that hangs never is. Stopping it
-			// frees the model too.
-			await (building ? api.cancelRender() : api.closeModel(modelId));
-		} catch {
-			// The page has let go of the model, and a worker that does not answer holds none.
+		// The page has let go of the model, and a worker that does not answer holds none.
+		const closed = api.closeModel(modelId).then(
+			() => true,
+			() => true,
+		);
+		if (builtFor === null) {
+			await closed;
+			return;
 		}
+		// The worker answers nothing until a build is over, which one that hangs never is. Stopping it frees the
+		// model too. When another one has opened meanwhile, its own Cancel does that.
+		const patience = Math.max(0, CLOSE_PATIENCE_MS - builtFor);
+		const outOfPatience = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), patience));
+		if ((await Promise.race([closed, outOfPatience])) || this.activeModelId) return;
+		await api.cancelRender().catch(() => undefined);
 	}
 
 	clearActiveModel(): void {

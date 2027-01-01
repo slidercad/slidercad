@@ -2797,15 +2797,54 @@ describe('StudioState builds that show their parts first', () => {
 		expect(state.referencePartIds).toEqual(['/lug/Rail']);
 	});
 
-	it('stops a build on its way when the model closes, as the worker answers nothing until it is over', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
-		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
-		state.updateParam('width', 30, 'immediate');
+	describe('closing a model while it builds', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+			mockApi.cancelRender.mockResolvedValue({ ok: true, cancelled: true });
+			mockApi.closeModel.mockReturnValue(new Promise(() => {}));
+			mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+			state.updateParam('width', 30, 'immediate');
+		});
+		afterEach(() => {
+			vi.useRealTimers();
+			mockApi.closeModel.mockReset();
+			mockApi.closeModel.mockResolvedValue({ ok: true });
+		});
 
-		await state.closeActiveModel();
-		expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
-		expect(mockApi.closeModel).not.toHaveBeenCalled();
-		expect([state.activeModelId, state.rendering]).toEqual([null, false]);
+		it('leaves a build that is soon over alone', async () => {
+			mockApi.closeModel.mockResolvedValue({ ok: true });
+			await state.closeActiveModel();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(mockApi.closeModel).toHaveBeenCalledWith(lug.id);
+			expect(mockApi.cancelRender).not.toHaveBeenCalled();
+			expect([state.activeModelId, state.rendering]).toEqual([null, false]);
+		});
+
+		it('stops one that goes on, as the worker answers nothing until it is over', async () => {
+			const closing = state.closeActiveModel();
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(mockApi.cancelRender).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1500);
+			await closing;
+			expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
+		});
+
+		it('stops one at once that has gone on for long', async () => {
+			await vi.advanceTimersByTimeAsync(10_000);
+			const closing = state.closeActiveModel();
+			await vi.advanceTimersByTimeAsync(0);
+			await closing;
+			expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
+		});
+
+		it('leaves it to the next model when that is open by then', async () => {
+			const closing = state.closeActiveModel();
+			mockApi.getModel.mockReturnValueOnce(new Promise(() => {}));
+			void state.selectModel(lug.id);
+			await vi.advanceTimersByTimeAsync(10_000);
+			await closing;
+			expect(mockApi.cancelRender).not.toHaveBeenCalled();
+		});
 	});
 
 	/** An answer with every mesh, as for values that are not on screen. */
