@@ -292,4 +292,24 @@ describe('PresetPicker', () => {
 		expect(getListbox()).toBeNull();
 		expect(document.activeElement).toBe(trigger);
 	});
+
+	it('shows the selected preset verification icon on the trigger when verified or annotated', () => {
+		const presets: Preset[] = [
+			makePreset('plain', 'Plain'),
+			{ ...makePreset('ok', 'Verified'), verification: { status: 'verified', note: 'Printed in PLA' } },
+			{ ...makePreset('noted', 'Noted'), verification: { status: 'unverified', note: 'Needs test fit' } },
+		];
+		mounted = mountPicker({ presets, selectedKey: 'plain' });
+		const trigger = getTrigger(mounted.target);
+		expect(trigger.textContent).not.toContain('(Verified)');
+		expect(trigger.textContent).not.toContain('(Unverified)');
+
+		mounted.props.selectedKey = 'ok';
+		flushSync();
+		expect(trigger.textContent).toContain('(Verified)');
+
+		mounted.props.selectedKey = 'noted';
+		flushSync();
+		expect(trigger.textContent).toContain('(Unverified)');
+	});
 });

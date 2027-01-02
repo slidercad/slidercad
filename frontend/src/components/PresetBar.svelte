@@ -1,61 +1,36 @@
 <script lang="ts">
+	import { dropdownMenu } from '../lib/dropdownMenu';
+	import { iconButtonClass } from '../lib/iconButton';
 	import { studio } from '../lib/studioState.svelte';
-	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
+	import { formatVerificationTooltip, getPresetVerification } from '../lib/verification';
+	import MenuItem from './MenuItem.svelte';
+	import NoticeDot from './NoticeDot.svelte';
 	import PresetPicker from './PresetPicker.svelte';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCopyPlus from '~icons/lucide/copy-plus';
+	import LucideDiff from '~icons/lucide/diff';
 	import LucideEllipsis from '~icons/lucide/ellipsis';
 	import LucideRedo2 from '~icons/lucide/redo-2';
 	import LucideRotateCcw from '~icons/lucide/rotate-ccw';
 	import LucideSave from '~icons/lucide/save';
+	import LucideSlidersHorizontal from '~icons/lucide/sliders-horizontal';
 	import LucideUndo2 from '~icons/lucide/undo-2';
-	import NoticeDot from './NoticeDot.svelte';
 
 	const selectedPreset = $derived(studio.selectedPreset);
 	const current = $derived(getPresetVerification(selectedPreset));
-	const currentMeta = $derived(getVerificationMeta(current.status));
 	const modified = $derived(studio.paramsModified);
 	const hasNoteOnly = $derived(current.status === 'unverified' && current.note !== '');
 
 	const statusTooltip = $derived.by(() => {
 		if (!selectedPreset) return 'Verification status';
-		return [
-			formatVerificationTooltip(current.status, current.note, modified),
-			'Click to update verification status',
-		]
-			.filter(Boolean)
-			.join('\n');
+		return formatVerificationTooltip(current.status, current.note, modified);
 	});
 </script>
 
 <div class="min-w-0 space-y-1">
-	<div class="flex items-center justify-between gap-2">
+	<div class="flex flex-wrap items-center justify-between gap-x-2">
 		<span class="hint font-medium select-none">Preset</span>
-		<div class="flex shrink-0 items-center gap-0.5">
-			<button
-				type="button"
-				disabled={!selectedPreset}
-				aria-label={selectedPreset
-					? `Verification status: ${currentMeta.label}${modified ? ' (parameters modified)' : ''}`
-					: 'Verification status'}
-				title={statusTooltip}
-				class="btn relative btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost btn-xs {current.status
-					=== 'unverified' && !hasNoteOnly
-					? 'opacity-70 hover:opacity-100'
-					: modified
-						? 'opacity-55 hover:opacity-90'
-						: 'opacity-95 hover:opacity-100'}"
-				onclick={() => {
-					studio.presetDetailsModalOpen = true;
-				}}
-			>
-				<VerificationIcon status={current.status} class="h-3.5 w-3.5" />
-				{#if hasNoteOnly}
-					<!-- Sits on the icon, so it is inset and ringed to stay legible. -->
-					<NoticeDot tone="info" class="top-0.5 right-0.5 ring-1 ring-base-100" />
-				{/if}
-			</button>
-
+		<div class="flex flex-wrap items-center justify-end gap-0.5">
 			<button
 				type="button"
 				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
@@ -116,17 +91,55 @@
 				<LucideCopyPlus class="h-3.5 w-3.5" aria-hidden="true" />
 			</button>
 
-			<button
-				type="button"
-				class="btn btn-square h-6 min-h-6 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
-				aria-label="Manage presets"
-				title="Manage presets"
-				onclick={() => {
-					studio.managePresetsModalOpen = true;
-				}}
-			>
-				<LucideEllipsis class="h-3.5 w-3.5" aria-hidden="true" />
-			</button>
+			<div class="dropdown dropdown-end" {@attach dropdownMenu}>
+				<div
+					tabindex="0"
+					role="button"
+					class="{iconButtonClass()} opacity-75 hover:opacity-100"
+					aria-label="More preset actions"
+					title="More preset actions"
+				>
+					<LucideEllipsis aria-hidden="true" />
+				</div>
+				<ul class="menu-list dropdown-content w-48">
+					<li>
+						<MenuItem
+							icon={LucideDiff}
+							label="Compare with preset…"
+							disabled={!studio.activeModelReady}
+							onclick={() => (studio.comparePresetModalOpen = true)}
+						/>
+					</li>
+					<li>
+						<MenuItem
+							label="Verification status…"
+							title={statusTooltip}
+							disabled={!selectedPreset}
+							onclick={() => {
+								studio.presetDetailsModalOpen = true;
+							}}
+						>
+							{#snippet leading()}
+								<VerificationIcon status={current.status} class="menu-list__icon" />
+							{/snippet}
+							{#snippet trailing()}
+								{#if hasNoteOnly}
+									<NoticeDot placement="inline" tone="info" />
+								{/if}
+							{/snippet}
+						</MenuItem>
+					</li>
+					<li>
+						<MenuItem
+							icon={LucideSlidersHorizontal}
+							label="Manage presets…"
+							onclick={() => {
+								studio.managePresetsModalOpen = true;
+							}}
+						/>
+					</li>
+				</ul>
+			</div>
 		</div>
 	</div>
 

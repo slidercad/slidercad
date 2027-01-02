@@ -505,6 +505,7 @@ func (s *Server) registerRoutes() {
 
 	// Render Cancellation, Scaffolding & Desktop Actions
 	s.mux.HandleFunc("POST /api/render/cancel", s.handleCancelRender)
+	s.mux.HandleFunc("GET /api/render/{id}/output", s.handleBuildOutput)
 	s.mux.HandleFunc("POST /api/models/scaffold", s.handleScaffoldModel)
 	s.mux.HandleFunc("POST /api/desktop/open-editor", s.handleDesktopOpenEditor)
 	s.mux.HandleFunc("POST /api/desktop/reveal-file", s.handleDesktopRevealFile)

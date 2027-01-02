@@ -43,6 +43,9 @@
 		if (!statusDrawer.warning) statusDrawer.warningOpen = false;
 	});
 
+	// What a build prints is only asked for while it can be seen. Cancelling brings it along.
+	$effect(() => (statusDrawer.buildOpen ? studio.followOutput() : undefined));
+
 	async function mountController() {
 		if (!containerEl) return;
 		viewportLoading = true;
@@ -189,7 +192,8 @@
 				summary={studio.modelFailure.summary}
 				message={studio.modelFailure.message}
 				traceback={studio.modelFailure.traceback}
-				output={studio.modelFailure.output}
+				output={statusDrawer.errorOutput}
+				bind:outputOpen={statusDrawer.outputOpen}
 				copier={errorCopier}
 				onDismiss={() => (statusDrawer.errorOpen = false)}
 			/>
@@ -206,15 +210,21 @@
 			/>
 		{/if}
 
-		{#if studio.status.kind === 'ok' && statusDrawer.buildOpen}
+		{#if statusDrawer.build && statusDrawer.buildOpen}
+			{@const { title, output, timings, hint } = statusDrawer.build}
 			<StatusDrawer
 				variant="info"
-				title="Last build"
-				output={studio.status.output}
+				{title}
+				{output}
+				bind:outputOpen={statusDrawer.outputOpen}
 				copier={outputCopier}
 				onDismiss={() => (statusDrawer.buildOpen = false)}
 			>
-				<BuildDetails timings={studio.status.timings} />
+				{#if timings}
+					<BuildDetails {timings} />
+				{:else if !output}
+					<p class="hint">{hint}</p>
+				{/if}
 			</StatusDrawer>
 		{/if}
 

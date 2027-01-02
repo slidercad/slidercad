@@ -8,19 +8,22 @@
 
 	let { timings }: Props = $props();
 
-	let stages = $derived([...timingRows(timings), { label: 'Total', value: formatMs(totalMs(timings)) }]);
-	let reuse = $derived(reuseRows(timings));
+	let allRows = $derived([
+		...timingRows(timings),
+		{ label: 'Total', value: formatMs(totalMs(timings)) },
+		...reuseRows(timings),
+	]);
+	let split = $derived(Math.ceil(allRows.length / 2));
+	let columns = $derived([allRows.slice(0, split), allRows.slice(split)].filter((col) => col.length > 0));
 </script>
 
-<div class="flex flex-wrap gap-x-8 gap-y-2">
-	{#each [stages, reuse] as rows, index (index)}
-		{#if rows.length > 0}
-			<dl class="grid grid-cols-[auto_auto] content-start gap-x-4 gap-y-0.5">
-				{#each rows as { label, value } (label)}
-					<dt class="opacity-75">{label}</dt>
-					<dd class="text-right font-mono tabular-nums">{value}</dd>
-				{/each}
-			</dl>
-		{/if}
+<div class="flex flex-wrap gap-x-12 gap-y-2">
+	{#each columns as rows, index (index)}
+		<dl class="grid grid-cols-[auto_auto] content-start gap-x-6 gap-y-1">
+			{#each rows as { label, value } (label)}
+				<dt class={label === 'Total' ? 'font-semibold opacity-90' : 'opacity-65'}>{label}</dt>
+				<dd class="text-right font-mono tabular-nums {label === 'Total' ? 'font-semibold' : ''}">{value}</dd>
+			{/each}
+		</dl>
 	{/each}
 </div>

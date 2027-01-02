@@ -95,6 +95,12 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     )
     check_parser.add_argument("--strict", action="store_true", help="Treat warnings as failures (exit 1)")
     check_parser.add_argument(
+        "--print",
+        dest="print_checks",
+        action="store_true",
+        help="Also warn about walls too thin to print, unsupported overhangs and long bridges; never a failure",
+    )
+    check_parser.add_argument(
         "--sliders",
         action="store_true",
         help="Also move every slider, switch and choice to its ends, one at a time, and build (slower)",

@@ -370,7 +370,9 @@ export function normalizeParamsWithFields(params: ParamsRecord, fields: ParamFie
 		) {
 			const itemDefaults = f.item.default;
 			const itemChildren = f.item.children ?? [];
+			const itemNullable = f.item.nullable;
 			out[f.name] = val.map((el) => {
+				if (el === null && itemNullable) return null;
 				const merged = isPlainObject(el) ? mergeWithDefaults(itemDefaults, el) : deepClone(itemDefaults);
 				return normalizeParamsWithFields(merged, itemChildren);
 			});

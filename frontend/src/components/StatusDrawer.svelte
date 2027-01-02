@@ -6,7 +6,7 @@
 	import Alert from './Alert.svelte';
 	import FoldedText from './FoldedText.svelte';
 
-	/** The details of the open model's last build, or of its failure or warning, over the bottom of the 3D view, with a button to copy them. */
+	/** The details of a build of the open model, or of its failure or warning, over the bottom of the 3D view, with a button to copy them. */
 	interface Props {
 		variant: 'error' | 'warning' | 'info';
 		title: string;
@@ -16,13 +16,26 @@
 		traceback?: string;
 		/** What the model printed. */
 		output?: string;
+		/** Whether that is unfolded. Held by the caller, to outlast the build. */
+		outputOpen?: boolean;
 		/** Held by the caller, so that closing this does not forget what was just copied. */
 		copier: Copier;
 		onDismiss: () => void;
 		children?: Snippet;
 	}
 
-	let { variant, title, summary, message = '', traceback, output, copier, onDismiss, children }: Props = $props();
+	let {
+		variant,
+		title,
+		summary,
+		message = '',
+		traceback,
+		output,
+		outputOpen = $bindable(false),
+		copier,
+		onDismiss,
+		children,
+	}: Props = $props();
 
 	let text = $derived([message, traceback, output].filter(Boolean).join('\n\n'));
 	let subject = $derived(variant === 'info' ? 'output' : variant);
@@ -67,7 +80,7 @@
 			<FoldedText label="Show Python traceback" text={traceback} />
 		{/if}
 		{#if output}
-			<FoldedText label="Show build output" text={output} />
+			<FoldedText label="Show build output" text={output} bind:open={outputOpen} />
 		{/if}
 	</Alert>
 </div>

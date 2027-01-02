@@ -301,8 +301,9 @@ do.
     - **What is in them:** SliderCAD's versions and startup, the interpreter and
       library paths, errors and tracebacks (those of the window too), what
       setting up Python printed, and what the Python worker prints, which
-      includes what your models print or raise. Also the AI agents found, which
-      agent or shell was started, with its path and version, and how it failed.
+      includes what your models raise and the start of what they print. Also the
+      AI agents found, which agent or shell was started, with its path and
+      version, and how it failed.
     - **What is not:** SliderCAD does not write your model source, parameter
       values, requests, or the output of your AI agent or terminal there, though
       a traceback or a message from your model can quote them.

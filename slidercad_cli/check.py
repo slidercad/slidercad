@@ -23,11 +23,12 @@ from slidercad_worker import (
     dynamic,
     export,
     model_loader,
+    tessellate,
 )
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, geometry, items, presets, preview, readme, render, sliders, workspace
+from . import current, evaluate, geometry, items, presets, preview, printing, readme, render, sliders, workspace
 
 _AddCheck = Callable[..., None]
 
@@ -38,6 +39,7 @@ class _Options(NamedTuple):
     preset: str | None = None
     settings: Sequence[str] = ()
     no_build: bool = False
+    print_checks: bool = False
     sliders: bool = False
     timeout: float = 30.0
     only_paths: Sequence[str] = ()
@@ -149,6 +151,7 @@ def _check_geometry(
     add: _AddCheck,
     *,
     printable: bool,
+    print_checks: bool,
     code: str = "build",
     error_code: str = "geometry-error",
     label: str = "",
@@ -156,7 +159,7 @@ def _check_geometry(
 ) -> bool:
     """Report what was built, and what looks wrong with it. Returns False when it is not usable geometry.
 
-    `printable` is for what `belongs_on_bed`.
+    `printable` is for what `belongs_on_bed`, and `print_checks` is whether to look for what will not print well.
     """
     try:
         built = geometry.describe(result, str(meta["name"]))
@@ -174,6 +177,13 @@ def _check_geometry(
     )
     for problem, message in geometry.problems(built, printable=printable):
         add(problem, "warning", f"{label}{message}", **where)
+    if print_checks and printable:
+        shapes = (shape for _, shape, *_ in tessellate.collect_named_parts(result, str(meta["name"])))
+        verdict = printing.judge(built, shapes, printable=printable)
+        for problem, message in printing.problems(verdict):
+            add(problem, "warning", f"{label}{message}", **where)
+        for remark in verdict.remarks():
+            add("print", "ok", f"{label}{remark}", **where)
     return True
 
 
@@ -225,6 +235,8 @@ def _check_plain_script(
     lib_root: Path,
     add: _AddCheck,
     draw: Callable[..., None],
+    *,
+    print_checks: bool,
 ) -> None:
     """Validate captured `show()` or top-level geometry for a Tier 1 script."""
     try:
@@ -240,6 +252,7 @@ def _check_plain_script(
         build_ms,
         add,
         printable=geometry.belongs_on_bed(meta),
+        print_checks=print_checks,
         code="script",
         label="script (no sliders): ",
     ):
@@ -298,6 +311,8 @@ def _check_builds(
     lib_root: Path,
     add: _AddCheck,
     on_built: Callable[[_Built], None],
+    *,
+    print_checks: bool,
 ) -> list[_Values]:
     """Build every case, its export layouts, and its reference geometry when there is any.
 
@@ -316,11 +331,13 @@ def _check_builds(
             found = workspace.failure(state, exc, lib_root)
             _add_failure(add, "build-error", found, label=label, key=case.key)
             continue
-        if _check_geometry(result, meta, build_ms, add, printable=printable, label=label, key=case.key):
+        if _check_geometry(
+            result, meta, build_ms, add, printable=printable, print_checks=print_checks, label=label, key=case.key
+        ):
             built.append(case)
             reference = _check_preview(state, model_id, meta, case, lib_root, add) if has_preview else None
             began = time.perf_counter()
-            laid_out = _check_layouts(state, meta, layouts, case, result, lib_root, add)
+            laid_out = _check_layouts(state, meta, layouts, case, result, lib_root, add, print_checks=print_checks)
             seconds = build_ms / 1000 + time.perf_counter() - began
             on_built(_Built(case, result, stem, seconds, reference, laid_out))
     return built
@@ -334,6 +351,8 @@ def _check_layouts(
     assembled: Any,
     lib_root: Path,
     add: _AddCheck,
+    *,
+    print_checks: bool,
 ) -> dict[str, Any]:
     """Run each export layout on what was just built. Returns what those that work made of it, by key."""
     params_obj = state.last_build.get("params_obj")
@@ -353,6 +372,7 @@ def _check_layouts(
             (time.perf_counter() - began) * 1000,
             add,
             printable=geometry.belongs_on_bed(meta, layouts, layout),
+            print_checks=print_checks,
             code="layout",
             error_code="layout-error",
             label=label,
@@ -626,7 +646,7 @@ def _check_single_entry(
         return finish(**out_meta)
 
     if is_plain_script:
-        _check_plain_script(state, model_id, meta, entry["lib_root"], add, draw)
+        _check_plain_script(state, model_id, meta, entry["lib_root"], add, draw, print_checks=options.print_checks)
         return finish(**out_meta)
 
     lib_root: Path = entry["lib_root"]
@@ -689,6 +709,7 @@ def _check_single_entry(
             lib_root,
             add,
             no_build=no_build,
+            print_checks=options.print_checks,
             sweep=sweep,
             draw=draw,
         )
@@ -707,7 +728,15 @@ def _check_single_entry(
 
     def check_user_presets(on_built: Callable[[_Built], None]) -> list[_Values]:
         return _check_user_presets(
-            state, meta, module, schema_resp, user_presets, lib_root, no_build=no_build, on_built=on_built
+            state,
+            meta,
+            module,
+            schema_resp,
+            user_presets,
+            lib_root,
+            no_build=no_build,
+            print_checks=options.print_checks,
+            on_built=on_built,
         )
 
     if role == "spec":
@@ -756,7 +785,9 @@ def _check_single_entry(
     # A preset that is only the user's leaves nothing of the library's to build.
     built = values
     if values and not no_build:
-        built = _check_builds(state, model_id, meta, values, has_preview, lib_root, add, keep_and_draw)
+        built = _check_builds(
+            state, model_id, meta, values, has_preview, lib_root, add, keep_and_draw, print_checks=options.print_checks
+        )
     if values:
         _check_answers(state, meta, module, fields, components, values, built, lib_root, add, settings)
     user_values = [] if settings else check_user_presets(keep if cases else keep_and_draw)
@@ -780,6 +811,7 @@ def _check_open_state(
     add: _AddCheck,
     *,
     no_build: bool,
+    print_checks: bool,
     sweep: sliders.Sweep | None,
     draw: Callable[..., None],
 ) -> None:
@@ -820,7 +852,10 @@ def _check_open_state(
 
     built = values
     if not no_build:
-        built = _check_builds(state, model_id, meta, values, bool(meta.get("has_preview")), lib_root, add, on_built)
+        has_preview = bool(meta.get("has_preview"))
+        built = _check_builds(
+            state, model_id, meta, values, has_preview, lib_root, add, on_built, print_checks=print_checks
+        )
     _check_answers(state, meta, module, fields, components, values, built, lib_root, add, effective)
     if sweep and built:
         sweep.run(_starts(built, effective), fields, components, add)
@@ -915,6 +950,7 @@ def _check_user_presets(
     lib_root: Path,
     *,
     no_build: bool,
+    print_checks: bool,
     on_built: Callable[[_Built], None],
 ) -> list[_Values]:
     """Check what the user has saved for the model as the app opens it: with their component presets too.
@@ -960,7 +996,9 @@ def _check_user_presets(
     built = cases
     if not no_build:
         has_preview = bool(meta.get("has_preview"))
-        built = _check_builds(state, str(meta["id"]), meta, cases, has_preview, lib_root, user.add, on_built)
+        built = _check_builds(
+            state, str(meta["id"]), meta, cases, has_preview, lib_root, user.add, on_built, print_checks=print_checks
+        )
     _check_answers(state, meta, module, fields, components, cases, built, lib_root, user.add)
     return built
 
@@ -1007,6 +1045,7 @@ def run_check(
     settings: Sequence[str] = (),
     no_build: bool = False,
     strict: bool = False,
+    print_checks: bool = False,
     with_sliders: bool = False,
     timeout: float = 30.0,
     only_paths: Sequence[str] = (),
@@ -1020,6 +1059,8 @@ def run_check(
     """
     if with_sliders and no_build:
         raise workspace.SetupError("--sliders builds the model, so it cannot go with --no-build")
+    if print_checks and no_build:
+        raise workspace.SetupError("--print judges what is built, so it cannot go with --no-build")
     if only_paths and not with_sliders:
         raise workspace.SetupError("--only picks what --sliders tries, so it needs --sliders")
     if not (math.isfinite(timeout) and timeout > 0):
@@ -1037,6 +1078,7 @@ def run_check(
         preset=preset,
         settings=settings,
         no_build=no_build,
+        print_checks=print_checks,
         sliders=with_sliders,
         timeout=timeout,
         only_paths=[path.strip() for path in only_paths],
@@ -1060,8 +1102,11 @@ def run_check(
         print(f"warning: {unknown}", file=sys.stderr)
 
     def fails(check: Mapping[str, Any]) -> bool:
-        # The user's own presets never fail their library's check, unless one was asked for by name.
-        strictly = strict and (preset is not None or check.get("scope") != "user")
+        # The user's own presets never fail their library's check, unless one was asked for by name. What prints
+        # badly never does, as its author may well mean it.
+        strictly = (
+            strict and (preset is not None or check.get("scope") != "user") and check["code"] not in printing.ADVICE
+        )
         return check["severity"] == "error" or (strictly and check["severity"] == "warning")
 
     for report_of_file in file_reports:
@@ -1151,6 +1196,7 @@ def run(args: Any) -> int:
         settings=args.settings,
         no_build=bool(args.no_build),
         strict=bool(args.strict),
+        print_checks=args.print_checks,
         with_sliders=bool(args.sliders),
         timeout=args.timeout,
         only_paths=args.only_paths,

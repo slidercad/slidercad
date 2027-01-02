@@ -1,4 +1,4 @@
-"""Entry point: python -m slidercad_worker --port 0 [--sdk-dir DIR] [--libraries-json JSON]."""
+"""Entry point: python -m slidercad_worker --port 0 [--sdk-dir DIR] [--libraries-json JSON] [--output-file FILE]."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument("--libraries-json", default="", help="JSON array of configured libraries")
     parser.add_argument("--port", type=int, default=0, help="Port to bind (0 for ephemeral)")
     parser.add_argument("--sdk-dir", default="", help="Path containing the bundled slidercad Python package")
+    parser.add_argument("--output-file", default="", help="Where to keep what the render under way prints")
     args = parser.parse_args()
 
     # Models and the worker itself import slidercad; prefer the copy Go extracted beside the
@@ -46,7 +47,7 @@ def main() -> None:
     # Started without a token, the worker makes one nobody knows: it refuses every request rather
     # than accepting all.
     auth_token = os.environ.get("SLIDERCAD_WORKER_TOKEN", "").strip() or secrets.token_hex(32)
-    state = WorkerState(libraries)
+    state = WorkerState(libraries, output_file=args.output_file)
     server = http_api.LoopbackThreadingHTTPServer(
         ("127.0.0.1", args.port), http_api.make_handler(state, auth_token=auth_token)
     )

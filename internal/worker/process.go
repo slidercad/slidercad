@@ -38,6 +38,8 @@ type process struct {
 	done    chan struct{}
 	baseURL string
 	token   string
+	// outputPath is the file with what the render under way has printed.
+	outputPath string
 }
 
 func generateWorkerToken() (string, error) {
@@ -51,7 +53,7 @@ func generateWorkerToken() (string, error) {
 // ensureExtracted writes the worker package (and the slidercad SDK, if configured) to a
 // private temp directory and returns it. The worker is started with that directory as its
 // working directory: `python -m` puts the working directory first on sys.path, so it must
-// hold nothing but these two trees.
+// hold nothing to import but these two trees. The worker's outputFile goes there too.
 func (m *Manager) ensureExtracted() (string, error) {
 	if m.extractDir != "" {
 		if _, err := os.Stat(filepath.Join(m.extractDir, workerPackage, "__main__.py")); err == nil {
@@ -144,7 +146,8 @@ func (m *Manager) launchLocked(ctx context.Context, pythonPath string, libraries
 		return err
 	}
 
-	cmd := exec.Command(pythonPath, m.workerArgs(libraries)...)
+	outputPath := filepath.Join(workDir, outputFile)
+	cmd := exec.Command(pythonPath, m.workerArgs(libraries, outputPath)...)
 	cmd.Dir = workDir
 	proctree.Configure(cmd)
 	cmd.Env = append(os.Environ(), "SLIDERCAD_WORKER_TOKEN="+token)
@@ -159,7 +162,9 @@ func (m *Manager) launchLocked(ctx context.Context, pythonPath string, libraries
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("failed to start python (%s): %w", pythonPath, err)
 	}
-	proc := &process{cmd: cmd, tree: proctree.Attach(cmd.Process), done: make(chan struct{}), token: token}
+	proc := &process{
+		cmd: cmd, tree: proctree.Attach(cmd.Process), done: make(chan struct{}), token: token, outputPath: outputPath,
+	}
 
 	ready := make(chan readiness, 1)
 	var readers sync.WaitGroup
@@ -201,8 +206,8 @@ func (m *Manager) launchLocked(ctx context.Context, pythonPath string, libraries
 	return err
 }
 
-func (m *Manager) workerArgs(libraries []LibrarySpec) []string {
-	args := []string{"-u", "-m", workerPackage, "--port", "0"}
+func (m *Manager) workerArgs(libraries []LibrarySpec, outputPath string) []string {
+	args := []string{"-u", "-m", workerPackage, "--port", "0", "--output-file", outputPath}
 	if m.sdkDir != "" {
 		args = append(args, "--sdk-dir", m.sdkDir)
 	}
@@ -292,8 +297,9 @@ func formatLogSnippet(line string) string {
 	return fmt.Sprintf("%s... (%d bytes)", line[:maxLogBytes], len(line))
 }
 
-// onProcessExited records that proc is gone. It is a crash when proc was the running worker:
-// stopLocked and a failed start both let go of theirs first.
+// onProcessExited records that proc is gone, and what its last build printed before the next worker writes
+// over that. One that built nothing, as when it failed to start, leaves what is known of the one before it. It
+// is a crash when proc was the running worker: stopLocked and a failed start both let go of theirs first.
 func (m *Manager) onProcessExited(proc *process, waitErr error) {
 	var onCrash func(string)
 	msg := "python worker exited unexpectedly"
@@ -301,7 +307,12 @@ func (m *Manager) onProcessExited(proc *process, waitErr error) {
 		msg = fmt.Sprintf("python worker exited unexpectedly: %v", waitErr)
 	}
 
+	output := readBuildOutput(proc.outputPath)
+
 	m.stateMu.Lock()
+	if output.buildID != "" {
+		m.endedOutput = output
+	}
 	if m.running == proc {
 		m.running = nil
 		m.lastErr = msg
