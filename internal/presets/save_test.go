@@ -580,3 +580,62 @@ func TestMoveToLibraryPreservesVerificationForLinkedPreset(t *testing.T) {
 		t.Fatalf("expected verification preserved after MoveToLibrary, got %#v", moved.Verification)
 	}
 }
+
+func TestClearingVerificationPrunesEmptyUserOverlay(t *testing.T) {
+	testutil.IsolateHome(t)
+	dir := makeCanonicalModelDir(t, "lid")
+	const modelID = "lib/lid"
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), `{
+		"presets": {
+			"wide": {"label": "Wide", "params": {"diameter": 180.0}}
+		}
+	}`)
+
+	if HasUserPresets(modelID) {
+		t.Fatal("expected HasUserPresets to start false")
+	}
+
+	// Verify the library preset in user scope without a user_layer (e.g. variable override).
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{
+		Status: StatusVerified,
+		Note:   "PETG override",
+	}); err != nil {
+		t.Fatalf("SetVerification(verified): %v", err)
+	}
+	if !HasUserPresets(modelID) {
+		t.Fatal("expected HasUserPresets true while user verification entry exists")
+	}
+
+	// Clearing verification back to unverified with an empty note removes the empty entry and file.
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{
+		Status: StatusUnverified,
+		Note:   "",
+	}); err != nil {
+		t.Fatalf("SetVerification(unverified): %v", err)
+	}
+	if HasUserPresets(modelID) {
+		t.Fatal("expected HasUserPresets false after clearing verification-only user overlay")
+	}
+	if _, err := os.Stat(mustUserPath(t, modelID)); !os.IsNotExist(err) {
+		t.Fatalf("expected empty user presets file to be removed, stat err = %v", err)
+	}
+
+	// Clearing verification on a library preset that DOES have a user layer keeps the layer.
+	defaults := map[string]any{"diameter": 150.0, "height": 10.0}
+	if err := Update(modelID, dir, "wide", "user", Values{
+		CurrentParams: map[string]any{"diameter": 180.0, "height": 14.0},
+		Baseline:      map[string]any{"diameter": 180.0, "height": 10.0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{Status: StatusVerified}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{Status: StatusUnverified}); err != nil {
+		t.Fatal(err)
+	}
+	list := List(modelID, dir, defaults, false)
+	if !HasUserPresets(modelID) || list[1].UserLayer == nil || list[1].UserLayer.Params["height"] != 14.0 || list[1].Verification != nil {
+		t.Fatalf("expected user layer kept when clearing verification, got %#v", list[1])
+	}
+}

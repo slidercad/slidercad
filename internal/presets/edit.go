@@ -58,17 +58,24 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	}
 
 	entry, ok := file.Presets.Get(key)
-	if !ok {
+	inLibrary := false
+	normalized := NormalizeVerification(v)
+	if !ok || (scope == "user" && normalized == nil) {
 		lib, err := readLibraryFile(modelID, modelDir)
 		if err != nil {
 			return err
 		}
-		if scope != "user" || !lib.Presets.Has(key) {
+		inLibrary = lib.Presets.Has(key)
+		if !ok && (scope != "user" || !inLibrary) {
 			return errNotInScope
 		}
 	}
-	entry.Verification = NormalizeVerification(v)
-	file.Presets.Set(key, entry)
+	entry.Verification = normalized
+	if scope == "user" && inLibrary && entry.isEmpty() {
+		file.Presets.Delete(key)
+	} else {
+		file.Presets.Set(key, entry)
+	}
 	return file.save()
 }
 

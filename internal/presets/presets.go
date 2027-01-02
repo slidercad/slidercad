@@ -42,7 +42,7 @@ type BaseSection struct {
 }
 
 func (b *BaseSection) isEmpty() bool {
-	return b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil && !b.hasLayer()
+	return b == nil || PresetEntry(*b).isEmpty()
 }
 
 // hasLayer reports whether a user-scope base section holds changes to the base preset's values.
@@ -82,6 +82,11 @@ type PresetEntry struct {
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
 	Links            map[string]string `json:"links,omitempty"`
+}
+
+func (e PresetEntry) isEmpty() bool {
+	return e.Label == "" && e.Description == "" && len(e.Tags) == 0 && e.Verification == nil &&
+		len(e.ComponentPresets) == 0 && len(e.Params) == 0 && len(e.Links) == 0
 }
 
 // PresetFile is the structure stored on disk in presets.json / <stem>.presets.json / user preset
