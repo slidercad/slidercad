@@ -163,6 +163,10 @@ module path repeats the name: `components.pull_tab.pull_tab`.
       consumer-scoped `"as"` aliases and surfaces an actionable error naming the
       missing dependency when an imported library is not registered in
       SliderCAD.
+- **Optional `variables.json` at the library root** names numbers that the
+  library's presets link fields to (§6.1). Another library that imports this
+  one's components gets the numbers through their links, and cannot link to
+  these variables itself.
 - **A library's own imports stay inside it.** Code loaded through a namespace
   resolves its plain imports in its own library first: a provider component that
   does `from specs.magnet_disc import ...` gets the provider's
@@ -810,7 +814,10 @@ automatically installs it into its managed Python environment:
   the `variables.json` of the library that holds the class (§6.1), for `"base"`
   too; a link that cannot be used is a `ValueError` naming the preset, the field
   and the variable. Presets and variables saved in the app's user scope are not
-  visible to it.
+  visible to it. `group(Component, ...)` with `preset=` or `params=` takes its
+  values the same way. `group(Component)` without either does not read
+  `presets.json`, so in plain Python it keeps the numbers in the component's
+  code, even where SliderCAD shows those of variables.
 
     Keyword arguments change fields on top of the preset:
 
@@ -1222,33 +1229,47 @@ which one holds anything else, such as a word where `tags` takes a list.
   anything the library does not provide, and files moving with it stay as
   written), then removes the originals.
 - **Variable links (`links`)**: Optional map from dotted field path (e.g.
-  `"magnets.clearance"`) to variable name (e.g. `"magnet_clearance"`), stored
-  alongside `"params"` and `"component_presets"` in a preset entry or a `"base"`
-  block. The name is looked up for the model's own library (§6.1). A linked
-  field must not also store a number under `"params"` in the same layer, so the
-  two cannot disagree. Only visible, non-hidden, non-`bind=`-driven, non-spec,
-  scalar numeric (`int` or `float`) fields may link to a variable; `int` fields
-  require a whole-number variable value and never silently truncate. During
-  preset resolution, each layer's `links` apply after its `component_presets`
-  and `params`, and `bind=` runs last so bound fields follow linked source
-  fields automatically. Whatever replaces a value replaces its link: a number in
-  a layer above, a component preset picked for the group around it, or the group
-  being switched off. A link to a variable that does not exist, or to a
-  fractional one for an `int` field, leaves the value below in place and is
-  reported. Saving to a library preset never writes links to user-only variables
-  into the library file: the library entry receives the resolved numeric value
-  in `"params"`, while the user-scope file retains those links as a user layer.
+  `"magnets.clearance"`) to variable name (e.g. `"magnet_clearance"`), in a
+  preset entry or the `"base"` block. What the name stands for is in §6.1.
+    - Only a visible number field (`int` or `float`) can have a link, not one
+      that is hidden, driven by `bind=`, in a list or in a spec. An `int` field
+      needs a whole number, and a fraction is never rounded.
+    - Each layer's `links` apply after its `component_presets` and `params`, and
+      `bind=` runs last, so bound fields follow a linked source. A layer never
+      has both a link and a number in `params` for one field.
+    - Whatever replaces a value replaces its link: a number in a layer above, a
+      component preset picked for the group around it, or the group being
+      switched off.
+    - A link that cannot be used leaves the value below it in place and is
+      reported.
 - **Base links**: the `links` of a library's `"base"` block are part of the
-  model's defaults. They sit under Base and under every preset of the model,
-  apply only to the class that the module's `create` takes, and never switch an
-  optional group on. The numbers in the code stay, so the model still runs as
-  plain Python.
+  model's defaults, under Base and under every preset of the model. They apply
+  to the class that the module's `create` takes, and the user's own `"base"`
+  entry still changes only Base.
+
+    ```json
+    {
+    	"base": {
+    		"label": "Standard",
+    		"links": { "magnets.clearance": "magnet_clearance" }
+    	}
+    }
+    ```
+
+    - **The numbers stay in the code**, so the model still runs as plain Python.
+      When SliderCAD links Base to a variable or changes the variable, it writes
+      the new number in the code too. `slidercad-cli check` warns when the two
+      differ.
+    - **Optional groups**: a Base link never switches a group on. In one that is
+      off, it waits until the group is switched on. A link in a named preset
+      does switch its group on, as a number in `params` would.
+
 - **Links inside components**: a model that embeds a component also has the
-  links of the component preset its `group()` is on, Base's included, at any
-  depth. They go on meaning the component library's variables. A field that the
-  model sets itself is not linked: one named in `group(params=...)`, whatever
-  its value, or one whose default is neither the component's own nor what the
-  component library's variable gives.
+  links of the component preset its `group()` is on, and of the component's
+  Base, at any depth. They keep meaning the variables of the component's
+  library. A field that the model sets itself is not linked: one named in
+  `group(params=...)`, whatever its value, or one whose default is neither the
+  number in the component's code nor that of its library's variable.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`,
   `"verified"`.
 - **Fail-closed parsing**: Malformed preset files raise an explicit error and
@@ -1256,41 +1277,11 @@ which one holds anything else, such as a word where `tags` takes a list.
 
 ### 6.1 Variables (`variables.json`)
 
-Variables name a numeric value once and link scalar number fields to it across
-models without editing Python. Like `config.json` and `presets.json`, variable
-files are plain JSON with no version envelope; unknown keys are ignored on read,
-and known keys are parsed fail-closed.
+A variable is a number with a name, which presets link fields to
+([`links`](#6-presetsjson--per-model-scoping)). A library can have its own,
+which everyone who has the library gets, and users can have theirs. They are
+optional: a model needs none, and its code never mentions them.
 
-- **Variable names**: ASCII identifiers matching `^[A-Za-z_][A-Za-z0-9_]*$`, up
-  to 64 characters.
-- **Variable entry**:
-    - `value` (required): finite JSON number (booleans, strings, `null`, `NaN`,
-      and `Infinity` are rejected).
-    - `unit` (optional): string, trimmed; omitted when empty.
-    - `description` (optional): string, trimmed; omitted when empty.
-- **User variables (`<config>/variables.json`, beside `config.json`)**:
-    ```json
-    {
-    	"global": {
-    		"magnet_clearance": {
-    			"value": 0.1,
-    			"unit": "mm",
-    			"description": "Extra gap around magnet pockets"
-    		}
-    	},
-    	"libraries": {
-    		"slidercad-models": {
-    			"magnet_clearance": {
-    				"value": 0.15
-    			}
-    		}
-    	}
-    }
-    ```
-    Global entries under `"global"` apply across all libraries, and those under
-    `"libraries"` to the one library with that ID. Writes are atomic (`tmp` +
-    `rename`), and a corrupt file is backed up to
-    `variables.json.corrupt.<timestamp>` without overwriting the original.
 - **Library variables (`<library_root>/variables.json`)**:
     ```json
     {
@@ -1303,19 +1294,59 @@ and known keys are parsed fail-closed.
     	}
     }
     ```
-    A library without the file has no variables of its own. Scripts read only
-    these (`load_preset`, and `group()` with `preset=` or `params=`).
-- **Precedence**: a link in the presets of a model means the first of the user's
-  entry for the model's library, the user's global one, and the library's own
-  variable. It never reaches the variables of another library, one it requires
-  included.
-- **Refactoring**: Renaming a variable updates its `"links"` across all writable
-  preset files. Deleting a variable first writes its current numeric value into
-  `"params"` and removes the link in all writable preset files, so saved presets
-  keep building with the same dimensions.
-- **CLI behavior**: `slidercad-cli check` evaluates libraries as shipped and
-  ignores user variables. `slidercad-cli show`, `export`, and `--current`
-  resolve user variables and report linked fields.
+- **User variables (`<config>/variables.json`, beside `config.json`)**: those
+  under `"global"` are for all libraries, and those under `"libraries"` for the
+  one with that ID in SliderCAD.
+    ```json
+    {
+    	"global": {
+    		"magnet_clearance": { "value": 0.15, "unit": "mm" }
+    	},
+    	"libraries": {
+    		"my-models": {
+    			"magnet_clearance": { "value": 0.2, "unit": "mm" }
+    		}
+    	}
+    }
+    ```
+- **Names and values**: a name is an ASCII identifier of up to 64 characters
+  (`^[A-Za-z_][A-Za-z0-9_]*$`). `value` is a finite number, and `unit` and
+  `description` are optional text.
+- **Files**: no file means no variables. Unknown keys are ignored, and a mistake
+  in a known one is an error. Writes are atomic (`tmp` + `rename`). SliderCAD
+  does not write a file it cannot read: it copies it to
+  `variables.json.corrupt.<timestamp>` and leaves it to be fixed.
+- **Which value a link gets**: the first of
+    1. the user's variable for the library that the preset belongs to,
+    2. the user's global variable,
+    3. the library's own variable.
+
+    A link only ever means a variable of its own library, never one of a library
+    it requires. To share a number across libraries, link it in a component and
+    embed that. Where such a link shows in a model of another library, its name
+    has the component's library in front (`slidercad-models/magnet_clearance`);
+    files only hold plain names.
+
+- **Scripts** use the library's own variables and nothing of the user's:
+  [`load_preset`](#41-slidercad-package-helpers), and `group()` with `preset=`
+  or `params=`. `slidercad-cli check` does the same.
+- **Saving to the library**: a link to a variable that only the user has is
+  saved there as a number, and stays a link in the user's own file. Where the
+  library has the variable, its own number counts, never the user's.
+- **Verification**: a `verified` preset was tested with the library's numbers.
+  Where a user variable gives another one, the preset counts as changed by the
+  user, and shows the user's own verification or none. Changing a library
+  variable removes the status of each of the library's presets that it reaches,
+  through Base and components too, and keeps the `note`. Changing a user
+  variable does the same to the user's own verifications.
+- **Renaming** a variable updates the links to it. Renaming a library's takes
+  the user's variable for that library along.
+- **Deleting** a library's variable puts its number in place of the links in the
+  library's presets, and in the code for those of Base. A link in the user's
+  presets stays when another variable of that name still gives it a value, and
+  otherwise becomes the last number.
+- **Read-only libraries**: their variables cannot be changed, but a user
+  variable of the same name still counts over them.
 
 ---
 
