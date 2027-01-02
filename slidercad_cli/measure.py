@@ -435,22 +435,21 @@ def run(args: argparse.Namespace) -> int:
             workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
 
-        case_key, params, preset = case
         layout = current.resolve_layout(state, meta, open_model, args.layout)
         try:
-            _, result, _, _ = state.build_shape(model_id, params)
+            _, result, _, _ = state.build_shape(model_id, case.params)
             reference, reference_error = None, {}
             if layout:
                 result = state.apply_layout(model_id, layout.key, result, state.last_build.get("params_obj"))
             else:
-                reference, reference_error = _reference(state, model_id, params, lib_root)
+                reference, reference_error = _reference(state, model_id, case.params, lib_root)
             layouts = state.get_layouts(model_id)
             measured = measure(result, reference, meta, holes=args.holes, layouts=layouts, layout=layout)
         except Exception as exc:
             if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
             found = workspace.failure(state, exc, lib_root, str(exc) if isinstance(exc, geometry.GeometryError) else "")
-            workspace.print_failure(found, workspace.case_label(case_key, evaluate.with_note(settings), layout))
+            workspace.print_failure(found, workspace.case_label(case.key, evaluate.with_note(settings), layout))
             return 1
 
     payload = {
@@ -458,8 +457,8 @@ def run(args: argparse.Namespace) -> int:
         "id": model_id,
         "name": str(meta["name"]),
         "path": str(meta["path"]),
-        "preset": case_key,
-        "origin": presets.origin(preset),
+        "preset": case.key,
+        "origin": presets.origin(case.preset),
         "with": settings,
         **({"layout": layout.key} if layout else {}),
         **measured,

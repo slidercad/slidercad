@@ -104,25 +104,25 @@ def run(args: argparse.Namespace) -> int:
         if args.parts:
             what["parts"] = args.parts
         used_stems: set[str] = set()
-        for case_key, params_dict, preset in cases:
-            if preset.get("user_layer"):
-                print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
-            linked_vars = set((preset.get("links") or {}).values())
-            linked_vars.update(((preset.get("user_layer") or {}).get("links") or {}).values())
+        for case in cases:
+            if case.preset.get("user_layer"):
+                print(f"note: {case.key} is exported with the user's changes to it", file=sys.stderr)
+            linked_vars = set((case.preset.get("links") or {}).values())
+            linked_vars.update(((case.preset.get("user_layer") or {}).get("links") or {}).values())
             if open_model is not None and open_model.links:
                 linked_vars.update(open_model.links.values())
             if linked_vars:
                 names = ", ".join(sorted(linked_vars))
-                print(f"note: {case_key} is exported with linked user variables ({names})", file=sys.stderr)
+                print(f"note: {case.key} is exported with linked user variables ({names})", file=sys.stderr)
             try:
-                _, _, _, raw_stem = state.build_shape(model_id, params_dict)
+                _, _, _, raw_stem = state.build_shape(model_id, case.params)
                 stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)
                 if settings and state.layout_stem(model_id, stem, layout_key) == _name_without_settings(
-                    state, meta, case_key, layout_key
+                    state, meta, case.key, layout_key
                 ):
                     # The model does not name its files by these values, and must not replace its usual one.
                     stem += evaluate.file_name_suffix(settings)
-                stem = state.layout_stem(model_id, _unique_stem(stem, case_key, used_stems), layout_key)
+                stem = state.layout_stem(model_id, _unique_stem(stem, case.key, used_stems), layout_key)
                 for fmt in formats:
                     where: dict[str, Any] = {"output_path": str(out_dir / f"{stem}.{fmt}")}
                     if args.separate:
@@ -132,14 +132,14 @@ def run(args: argparse.Namespace) -> int:
                             "replace_existing": True,
                             "stem_override": stem,
                         }
-                    info, _ = state.export(model_id, params_dict, fmt, quality=args.quality, **where, **what)
+                    info, _ = state.export(model_id, case.params, fmt, quality=args.quality, **where, **what)
                     assert info is not None  # it was told where to write
                     for written in info["files"] if args.separate else [info]:
                         print(written["path"], file=stdout)
             except Exception as exc:
                 if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                     raise workspace.SetupError(str(exc)) from exc
-                label = workspace.case_label(case_key, evaluate.with_note(settings), layout)
+                label = workspace.case_label(case.key, evaluate.with_note(settings), layout)
                 message = exc.message if isinstance(exc, worker_errors.HttpError) else ""
                 workspace.print_failure(workspace.failure(state, exc, lib_root, message), label)
                 return 1
