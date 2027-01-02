@@ -532,6 +532,12 @@ export interface GitLibraryStatus {
 	behind: number;
 	/** remote is the origin's address, without credentials. */
 	remote?: string;
+	/**
+	 * branch_url and PullRequestsURL are pages on GitHub, for an origin there. Only a branch that tracks
+	 * one on the origin has a page.
+	 */
+	branch_url?: string;
+	pull_requests_url?: string;
 	/** last_fetched_at is when the remote was last asked, in RFC 3339. */
 	last_fetched_at?: string;
 	changes: GitFileChange[];

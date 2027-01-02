@@ -187,6 +187,47 @@ func TestStatusAndDiffOfEachChange(t *testing.T) {
 	}
 }
 
+func TestLinksToGitHub(t *testing.T) {
+	root := newRepo(t, map[string]string{"a.py": "one\n"})
+	s := New()
+	wantLinks := func(what, branch, pullRequests string) {
+		t.Helper()
+		if st := statusOf(t, s, root); st.BranchURL != branch || st.PullRequestsURL != pullRequests {
+			t.Errorf("%s: branch %q, pull requests %q", what, st.BranchURL, st.PullRequestsURL)
+		}
+	}
+	const page = "https://github.com/me/models"
+	wantLinks("no remote", "", "")
+	testutil.Git(t, root, "remote", "add", "origin", "git@github.com:Me/Models.git")
+	wantLinks("no upstream", "", page+"/pulls")
+
+	track := func(remote, branch string) {
+		t.Helper()
+		testutil.Git(t, root, "config", "branch.main.remote", remote)
+		testutil.Git(t, root, "config", "branch.main.merge", "refs/heads/"+branch)
+	}
+	// The page is the upstream's, whatever the branch is called here.
+	track("origin", "feat/lid")
+	wantLinks("ssh", page+"/tree/feat/lid", page+"/pulls")
+	track("origin", "fix#12")
+	wantLinks("a name no link can hold", "", page+"/pulls")
+	testutil.Git(t, root, "remote", "add", "fork", "https://github.com/you/models")
+	track("fork", "main")
+	wantLinks("a branch on another remote", "", page+"/pulls")
+
+	track("origin", "main")
+	testutil.Git(t, root, "remote", "set-url", "origin", "https://gitlab.com/me/models.git")
+	wantLinks("another host", "", "")
+	testutil.Git(t, root, "remote", "set-url", "origin", "ssh://git@github.com/me/models.git")
+	wantLinks("an ssh address", page+"/tree/main", page+"/pulls")
+	testutil.Git(t, root, "checkout", "--detach")
+	wantLinks("detached", "", page+"/pulls")
+	testutil.Git(t, root, "checkout", "--orphan", "fresh")
+	testutil.Git(t, root, "config", "branch.fresh.remote", "origin")
+	testutil.Git(t, root, "config", "branch.fresh.merge", "refs/heads/fresh")
+	wantLinks("unborn", "", page+"/pulls")
+}
+
 func TestConflictedFile(t *testing.T) {
 	root := newRepo(t, map[string]string{"a.py": "one\n"})
 	testutil.Git(t, root, "checkout", "-b", "other")

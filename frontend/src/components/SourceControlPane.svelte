@@ -98,6 +98,11 @@
 						() => (sourceControl.actionError = null),
 					)}
 				{/if}
+				{#if sourceControl.linkError}
+					<Alert variant="error" compact onDismiss={() => (sourceControl.linkError = '')}>
+						{sourceControl.linkError}
+					</Alert>
+				{/if}
 				{#if readError}
 					{@render gitError('Git could not read this repository.', readError)}
 				{/if}

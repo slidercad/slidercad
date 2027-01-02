@@ -51,6 +51,8 @@ export class SourceControlState {
 	/** What git said when it refused the last action. */
 	actionError = $state.raw<ActionError | null>(null);
 	private notice = $state.raw<{ libraryId: string; text: string } | null>(null);
+	/** Why a page on GitHub could not be opened. */
+	linkError = $state('');
 	/** Confirms the last action in the pane's library. */
 	actionNotice = $derived(this.notice?.libraryId === this.libraryId ? this.notice.text : '');
 
@@ -257,6 +259,16 @@ export class SourceControlState {
 			this.busyAction = null;
 			// Other libraries may be in the same repository.
 			void this.refreshOverview();
+		}
+	}
+
+	/** Opens one of the status's links in the user's browser. */
+	async openPage(url: string): Promise<void> {
+		this.linkError = '';
+		try {
+			await api.openExternalUrl(url);
+		} catch (err) {
+			this.linkError = errorMessage(err);
 		}
 	}
 

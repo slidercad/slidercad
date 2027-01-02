@@ -52,6 +52,25 @@ func TestParseGitHubSource(t *testing.T) {
 	}
 }
 
+func TestRepositoryPages(t *testing.T) {
+	if got, err := StrictGitHubURL(PullRequestsURL("me", "models")); err != nil || got != "https://github.com/me/models/pulls" {
+		t.Errorf("pull requests = %q, %v", got, err)
+	}
+	for branch, want := range map[string]string{
+		"main":           "https://github.com/me/models/tree/main",
+		"feat/lid@2_v.1": "https://github.com/me/models/tree/feat/lid@2_v.1",
+		"fix#12":         "",
+		"50%":            "",
+		"a b":            "",
+		"größe":          "",
+		"../../evil":     "",
+	} {
+		if got, err := StrictGitHubURL(BranchURL("me", "models", branch)); got != want || (err != nil) != (want == "") {
+			t.Errorf("branch %q = %q, %v", branch, got, err)
+		}
+	}
+}
+
 func TestValidCommitSHA(t *testing.T) {
 	if !ValidCommitSHA(strings.Repeat("a1", 20)) {
 		t.Error("rejected a valid SHA")

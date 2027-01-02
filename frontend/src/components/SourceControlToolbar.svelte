@@ -11,8 +11,16 @@
 		sourceControl.gitLibraries.map(({ library_id: id, library_name: name }) => ({ id, name })),
 	);
 	let name = $derived(status ? status.library_name || status.library_id : 'Choose a library');
+	let branchUrl = $derived(status?.branch_url);
 	let branchTitle = $derived(
-		[status?.branch, status?.upstream && `tracks ${status.upstream}`, status?.remote].filter(Boolean).join('\n'),
+		[
+			status?.branch,
+			status?.upstream && `tracks ${status.upstream}`,
+			status?.remote,
+			branchUrl && 'Click to open it on GitHub',
+		]
+			.filter(Boolean)
+			.join('\n'),
 	);
 </script>
 
@@ -27,7 +35,18 @@
 	{#if status?.branch}
 		<span class="source-control__line" title={branchTitle}>
 			<LucideGitBranch class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-			<span class="source-control__branch">{status.branch}</span>
+			{#if branchUrl}
+				<button
+					type="button"
+					class="source-control__branch link link-hover"
+					aria-label="Open {status.branch} on GitHub"
+					onclick={() => void sourceControl.openPage(branchUrl)}
+				>
+					{status.branch}
+				</button>
+			{:else}
+				<span class="source-control__branch">{status.branch}</span>
+			{/if}
 		</span>
 		{#if status.detached}
 			<Badge tone="warning" title="No branch is checked out">Detached</Badge>

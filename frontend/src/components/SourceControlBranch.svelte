@@ -5,6 +5,7 @@
 	import LucideArrowDown from '~icons/lucide/arrow-down';
 	import LucideArrowUp from '~icons/lucide/arrow-up';
 	import LucideCloudDownload from '~icons/lucide/cloud-download';
+	import LucideGitPullRequest from '~icons/lucide/git-pull-request';
 	import LucideRefreshCw from '~icons/lucide/refresh-cw';
 	import ToolbarButton from './ToolbarButton.svelte';
 
@@ -26,6 +27,7 @@
 
 	let busy = $derived(sourceControl.busyAction !== null);
 	let message = $derived(sourceControl.busyAction ? PROGRESS[sourceControl.busyAction] : sourceControl.actionNotice);
+	let pullRequestsUrl = $derived(status.pull_requests_url);
 	let fetchedAt = $derived(status.last_fetched_at ? new Date(status.last_fetched_at).toLocaleString() : undefined);
 </script>
 
@@ -66,6 +68,15 @@
 			title="Pull, then push"
 			disabled={busy}
 			onclick={() => void sourceControl.sync()}
+		/>
+	{/if}
+	{#if pullRequestsUrl}
+		<ToolbarButton
+			icon={LucideGitPullRequest}
+			label="Pull Requests"
+			title="See the repository's pull requests on GitHub"
+			external
+			onclick={() => void sourceControl.openPage(pullRequestsUrl)}
 		/>
 	{/if}
 </div>

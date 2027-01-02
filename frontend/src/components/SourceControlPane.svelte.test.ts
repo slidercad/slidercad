@@ -63,6 +63,7 @@ describe('SourceControlPane', () => {
 		document.body.innerHTML = '';
 		sourceControl.closeDiff();
 		sourceControl.actionError = null;
+		sourceControl.linkError = '';
 		sourceControl.commitMessage = '';
 		sourceControl.selectedLibraryId = '';
 	});
@@ -123,6 +124,24 @@ describe('SourceControlPane', () => {
 		expect(button('Sync')).toBeUndefined();
 		expect(pane().querySelector('form, input[type="checkbox"]')).toBeNull();
 		expect(text()).toContain('This library is read-only');
+	});
+
+	it('links to the branch and the pull requests of a repository on GitHub, also when read-only', async () => {
+		const page = 'https://github.com/me/models';
+		await open({ read_only: true, branch_url: `${page}/tree/main`, pull_requests_url: `${page}/pulls` });
+		button('Open main on GitHub')!.click();
+		expect(mockApi.openExternalUrl).toHaveBeenLastCalledWith(`${page}/tree/main`);
+		mockApi.openExternalUrl.mockRejectedValueOnce(new ApiRequestError('No browser was found.', 500));
+		button('Pull Requests')!.click();
+		expect(mockApi.openExternalUrl).toHaveBeenLastCalledWith(`${page}/pulls`);
+		await settle();
+		expect(pane().querySelector('[role="alert"]')!.textContent).toContain('No browser was found.');
+	});
+
+	it('has the branch as text and no links without their addresses', async () => {
+		await open();
+		expect(pane().querySelector('.source-control__branch')!.tagName).toBe('SPAN');
+		expect(button('Pull Requests')).toBeUndefined();
 	});
 
 	it('shows what git refused', async () => {

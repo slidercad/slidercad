@@ -169,6 +169,10 @@ workstation:
       user chose and leaves whatever else is staged as it was. Fetch, Pull and
       Push act on the whole branch, as git does, so a pull can change files
       elsewhere in that repository.
+    - For an `origin` on GitHub, the branch's name and **Pull Requests** link to
+      its pages there. SliderCAD makes the addresses from the repository's own
+      settings, without asking GitHub, and opens one only when the user clicks
+      it.
     - A read-only library allows status, diffs, **Fetch** and a fast-forward
       **Pull**. The server refuses **Commit**, **Push** and **Sync** for it.
       `-tags server` builds refuse every source control request.
@@ -187,13 +191,13 @@ workstation:
   checks are on by default on the desktop, can be turned off in **Settings →
   General → Updates** (`check_for_updates` in `config.json`), and are off by
   default in `-tags server` mode, where only an explicit **Check for Updates**
-  reaches GitHub. Links (releases, guides, library pages, links in a README)
-  open in the user's browser through `/api/desktop/open-url`, which is
-  desktop-only and accepts nothing but an `https` link with a host and no
-  credentials. Opening a link is always the user's click; the app never fetches
-  it. **Fetch**, **Pull**, **Push** and **Sync** in Source Control contact the
-  git remote configured for the library's repository, only when the user presses
-  them and never in the background.
+  reaches GitHub. Links (releases, guides, library pages, a repository's branch
+  and pull requests, links in a README) open in the user's browser through
+  `/api/desktop/open-url`, which is desktop-only and accepts nothing but an
+  `https` link with a host and no credentials. Opening a link is always the
+  user's click; the app never fetches it. **Fetch**, **Pull**, **Push** and
+  **Sync** in Source Control contact the git remote configured for the library's
+  repository, only when the user presses them and never in the background.
 - **Library Updates:** SliderCAD records where it downloaded a library from
   (`origin` in `config.json`: repository, commit, and a hash of the files as
   installed). Only the server writes it; saving the library list can neither

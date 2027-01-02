@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/libraries"
+	"github.com/slidercad/slidercad/internal/remote"
 )
 
 const recentCommits = "20"
@@ -76,6 +77,10 @@ type Status struct {
 	Behind int `json:"behind"`
 	// Remote is the origin's address, without credentials.
 	Remote string `json:"remote,omitempty"`
+	// BranchURL and PullRequestsURL are pages on GitHub, for an origin there. Only a branch that tracks
+	// one on the origin has a page.
+	BranchURL       string `json:"branch_url,omitempty"`
+	PullRequestsURL string `json:"pull_requests_url,omitempty"`
 	// LastFetchedAt is when the remote was last asked, in RFC 3339.
 	LastFetchedAt string       `json:"last_fetched_at,omitempty"`
 	Changes       []FileChange `json:"changes"`
@@ -114,6 +119,7 @@ func (s *Service) Status(ctx context.Context, library string, includeLog bool) (
 		return without(CodeGitError, err), err
 	}
 	st.Remote, _ = libraries.GitInfo(library)
+	st.addLinks()
 	st.LastFetchedAt = repo.lastFetched()
 	if includeLog && !st.Unborn {
 		if st.Commits, err = repo.log(ctx, st); err != nil {
@@ -121,6 +127,18 @@ func (s *Service) Status(ctx context.Context, library string, includeLog bool) (
 		}
 	}
 	return st, nil
+}
+
+// addLinks fills in the repository's pages on GitHub. A link that is not safe to open stays empty.
+func (st *Status) addLinks() {
+	owner, repo, ok := remote.ParseGitHubSource(st.Remote)
+	if !ok {
+		return
+	}
+	st.PullRequestsURL, _ = remote.StrictGitHubURL(remote.PullRequestsURL(owner, repo))
+	if branch, ok := strings.CutPrefix(st.Upstream, "origin/"); ok && !st.Detached && !st.Unborn {
+		st.BranchURL, _ = remote.StrictGitHubURL(remote.BranchURL(owner, repo, branch))
+	}
 }
 
 // status reads the branch and the library's changes.
