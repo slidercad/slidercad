@@ -12,17 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from slidercad.presets import (
-    clean_and_validate_save_links,
-    linkable_field_types,
-    missing_spec_fields,
-    normalize_component_presets,
-    resolve_component_preset,
-    resolve_preset,
-    save_baseline,
-    strip_bound,
-    validate_preset_links,
-)
+from slidercad.presets import LinkError, Resolver, Variables, base_links, missing_spec_fields
+from slidercad.presets import prepare_save as prepare_preset_save
 
 from . import errors
 
@@ -33,99 +24,86 @@ def sidecar_path(model_dir: Path, stem: str) -> Path:
 
 
 def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
-    """Every preset's values, for a model and for each component it links.
+    """Every preset's values and links, for a model and for each component it uses.
 
     A component preset's values leave out the pins of the group that holds it, which differ
-    from one group to the next; the UI lays them over the values it is given.
+    from one group to the next; the UI lays them over the values it is given. Links are as the
+    model sees them: `<library id>/<name>` for a variable of another library than its own.
     """
     defaults, fields, components = _model(body)
-    variables = _mapping(body.get("variables"), "variables")
-    presets: dict[str, Any] = {}
-    preset_errors: dict[str, str] = {}
-    for p in _presets(body.get("presets")):
-        key = p["key"]
-        resolved = resolve_preset(defaults, fields, p, components, variables=variables)
-        presets[key] = resolved
-        if link_errs := validate_preset_links(fields, p, components, variables, resolved_values=resolved):
-            preset_errors[key] = "; ".join(link_errs)
+    presets = _presets(body.get("presets"))
+    resolver = Resolver(components, _variables(body))
+    model = resolver.model(defaults, fields, base_links(presets))
+    resolved = {preset["key"]: resolver.resolve(model, preset) for preset in presets}
     by_component = {
         component_id: {
-            p["key"]: resolve_component_preset(component_id, p["key"], components, variables=variables)
-            for p in _presets(bundle.get("presets"))
+            preset["key"]: resolver.resolve_component(component_id, preset["key"])
+            for preset in _presets(bundle.get("presets"))
         }
         for component_id, bundle in components.items()
     }
     return {
         "ok": True,
-        "presets": presets,
-        "components": by_component,
-        "preset_errors": preset_errors,
+        "presets": {key: given.values for key, given in resolved.items()},
+        "components": {
+            component_id: {key: given.values for key, given in presets.items()}
+            for component_id, presets in by_component.items()
+        },
+        "preset_errors": {key: "; ".join(given.problems) for key, given in resolved.items() if given.problems},
+        "preset_links": {key: given.links for key, given in resolved.items()},
+        "component_links": {
+            component_id: {key: given.links for key, given in presets.items()}
+            for component_id, presets in by_component.items()
+        },
+        "variable_overrides": {key: given.overridden for key, given in resolved.items()},
     }
-
-
-def _apply_linked_values(
-    params: dict[str, Any],
-    fields: list[Any],
-    components: Mapping[str, Any],
-    links: Mapping[str, str],
-    variables: Mapping[str, Any],
-) -> dict[str, Any]:
-    """Ensure ``params`` holds the exact resolved numeric values for every linked field."""
-    if not links:
-        return params
-    linkable = linkable_field_types(fields, components)
-    out = dict(params)
-    for path, var_name in links.items():
-        if var_name not in variables or path not in linkable:
-            continue
-        val = variables[var_name]
-        resolved_val: int | float = int(val) if linkable[path] == "int" else float(val)
-        *parents, leaf = path.split(".")
-        curr: dict[str, Any] = out
-        ok = True
-        for seg in parents:
-            nxt = curr.get(seg)
-            if not isinstance(nxt, dict):
-                ok = False
-                break
-            nxt_copy = dict(nxt)
-            curr[seg] = nxt_copy
-            curr = nxt_copy
-        if ok:
-            curr[leaf] = resolved_val
-    return out
 
 
 def prepare_save(body: Mapping[str, Any]) -> dict[str, Any]:
     """What saving the UI's current values as a preset stores, before Go diffs and writes it.
 
-    Returns the ``component_presets`` worth keeping, the ``baseline`` they imply (what the
-    preset's sparse ``params`` are measured against), the cleaned ``links``, and the values
-    without the ``bind=`` fields, which a preset never stores. With ``below``, the library preset
-    a user's changes sit on, both are measured against that preset instead of the model's defaults.
+    See `slidercad.presets.prepare_save` for the answer. With `below`, the library preset a user's
+    changes sit on, they are measured against that preset instead of the model's defaults.
     """
     defaults, fields, components = _model(body)
     params = _mapping(body.get("params"), "params")
-    variables = _mapping(body.get("variables"), "variables")
-    raw_links = _mapping(body.get("links"), "links")
+    links = _mapping(body.get("links"), "links")
+    scope = body.get("scope") or "user"
+    if scope not in ("user", "library"):
+        raise errors.HttpError(400, "scope must be 'user' or 'library'")
     if bool(body.get("is_spec")):
         missing = missing_spec_fields(fields, params, use_labels=True)
         if missing:
             raise errors.HttpError(422, f"Fill in required field(s) before saving: {', '.join(missing)}")
-    cleaned_links, link_errors = clean_and_validate_save_links(fields, raw_links, params, components, variables)
-    if link_errors:
-        raise errors.HttpError(422, "; ".join(link_errors))
-    params = _apply_linked_values(params, fields, components, cleaned_links, variables)
-    chosen = {str(k): str(v) for k, v in _mapping(body.get("component_presets"), "component_presets").items()}
-    below = _mapping(body.get("below"), "below") or None
-    kept = normalize_component_presets(chosen, params, defaults, fields, components, below)
-    return {
-        "ok": True,
-        "component_presets": kept,
-        "baseline": save_baseline(defaults, fields, kept, components, below, variables=variables),
-        "params": strip_bound(params, fields),
-        "links": cleaned_links,
-    }
+        if links:
+            raise errors.HttpError(422, "A spec's fields cannot be linked to variables")
+    try:
+        prepared = prepare_preset_save(
+            defaults,
+            fields,
+            components,
+            params,
+            {str(k): str(v) for k, v in _mapping(body.get("component_presets"), "component_presets").items()},
+            links,
+            base=_mapping(body.get("base_links"), "base_links"),
+            below=_mapping(body.get("below"), "below") or None,
+            variables=_variables(body),
+            to_library=scope == "library",
+        )
+    except LinkError as exc:
+        raise errors.HttpError(422, str(exc)) from exc
+    return {"ok": True, **prepared._asdict()}
+
+
+def _variables(body: Mapping[str, Any]) -> Variables:
+    effective, library = (
+        {
+            library_id: _mapping(numbers, f"{name}.{library_id}")
+            for library_id, numbers in _mapping(body.get(name), name).items()
+        }
+        for name in ("variables", "library_variables")
+    )
+    return Variables(str(body.get("library_id") or ""), effective, library)
 
 
 def _model(body: Mapping[str, Any]) -> tuple[dict[str, Any], list[Any], dict[str, Any]]:

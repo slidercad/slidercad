@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, TextIO
 from slidercad._manifest import read_manifest
 from slidercad.layouts import LayoutSpec
 from slidercad.libraries import _slidercad_config_path
-from slidercad.presets import resolve_component_preset, resolve_preset, validate_preset_links
+from slidercad.presets import Resolver, Variables, resolve_component_preset
 
 from slidercad_worker import discovery, library_isolation, schema
 from slidercad_worker import errors as worker_errors
@@ -265,10 +265,10 @@ def build_workspace(
     return state, resolved_targets
 
 
-def user_variable_values(state: WorkerState) -> dict[str, float | int]:
-    """``{name: value}`` for global user variables beside this workspace's config.json."""
-    cfg_path: Path | None = getattr(state, "_cli_config_path", None)
-    return variables.global_values(cfg_path)
+def user_variables(state: WorkerState, meta: Mapping[str, Any]) -> Variables:
+    """What links stand for in a model: the global user variables beside this workspace's config.json."""
+    numbers = variables.global_values(getattr(state, "_cli_config_path", None))
+    return Variables(meta["library_id"], effective={lib["id"]: numbers for lib in state.libraries})
 
 
 def user_presets_file(state: WorkerState, meta: Mapping[str, Any]) -> Path | None:
@@ -402,6 +402,7 @@ def collect_component_bundles(
             listing = model_presets(state, comp_meta, with_user=with_user).listing
         except ValueError as exc:
             raise ValueError(f"{comp_id}: {exc}") from exc
+        bundle["library_id"] = str(comp_meta.get("library_id") or "")
         bundle["defaults"] = comp_schema.get("defaults") or {}
         bundle["fields"] = comp_schema.get("fields") or []
         bundle["role"] = str(comp_meta.get("role") or "")
@@ -532,6 +533,7 @@ class Case(NamedTuple):
     key: str
     params: dict[str, Any]
     preset: dict[str, Any]
+    links: dict[str, str]  # the variable of each linked field, by path
 
 
 def require_geometry(meta: Mapping[str, Any]) -> None:
@@ -555,7 +557,7 @@ def resolve_model_cases(
     if meta.get("parametric") is False:
         if preset_key is not None and preset_key != presets.BASE:
             raise ValueError("Plain scripts do not have presets.")
-        return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
+        return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"}, {})]
 
     schema_payload = state.get_schema(str(meta["id"]))
     listing = model_presets(state, meta, with_user=with_user).listing
@@ -569,15 +571,14 @@ def resolve_model_cases(
     defaults = schema_payload.get("defaults") or {}
     fields = schema_payload.get("fields") or []
     components = collect_component_bundles(state, fields, with_user=with_user)
-    vars_map: dict[str, float | int] | None = user_variable_values(state) if with_user else None
+    resolver = Resolver(components, user_variables(state, meta) if with_user else None)
+    model = resolver.model(defaults, fields)
     cases: list[Case] = []
     for preset in listing:
-        resolved = resolve_preset(defaults, fields, preset, components, variables=vars_map)
-        if with_user and (
-            link_errors := validate_preset_links(fields, preset, components, vars_map, resolved_values=resolved)
-        ):
-            raise ValueError("; ".join(link_errors))
-        cases.append(Case(preset["key"], resolved, preset))
+        resolved = resolver.resolve(model, preset)
+        if with_user and resolved.problems:
+            raise ValueError("; ".join(resolved.problems))
+        cases.append(Case(preset["key"], resolved.values, preset, resolved.links))
     return cases
 
 

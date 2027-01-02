@@ -4,8 +4,9 @@
 
 SliderCAD hands ``slidercad.presets`` its worker's schema and the presets it stores. A script
 has neither, so this module builds the same data from the params classes and the presets.json
-beside each module, then turns the resolved values back into instances. Presets saved in the
-app's user scope are not visible here.
+beside each module, then turns the resolved values back into instances. Nothing that the user
+saved in the app is visible here: not their presets, and not their variables. A link to a variable
+gives the value in the ``variables.json`` of the library that holds the class it was made for.
 """
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ from dataclasses import MISSING, Field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, TypeVar, get_args, get_origin
 
-from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
+from ._typing import has_default, number_kind, public_fields, safe_get_type_hints, unwrap_optional
+from ._variables import library_values
+from .libraries import _find_current_library_root
 from .params import (
     _check_field_names,
     _read_preset_entries,
@@ -24,9 +27,12 @@ from .params import (
     build_instance,
     group_start,
     is_spec,
+    read_base_links,
+    set_params,
+    source_file,
     spec_preset_params,
 )
-from .presets import component_picks, resolve_preset
+from .presets import Resolved, Resolver, Variables, component_picks
 
 T = TypeVar("T")
 
@@ -36,7 +42,9 @@ def load_preset(cls: type[T], key: str, /, **overrides: Any) -> T:
 
     ``key`` is a preset key in the presets.json beside ``cls``'s module, or ``"base"`` for the
     class defaults (a spec has no Base). Presets that name component presets for nested groups
-    are layered the same way as in the app.
+    are layered the same way as in the app. A field linked to a variable, by the preset or by the
+    ``links`` of Base under it, has the value in the library's ``variables.json``. One that cannot
+    be used raises a ValueError.
 
     ``overrides`` are fields to change on top of the preset. A nested group or spec takes an
     instance, a dict of just the fields to change, or ``None`` to switch an optional one off;
@@ -47,11 +55,36 @@ def load_preset(cls: type[T], key: str, /, **overrides: Any) -> T:
     if is_spec(cls):
         instance = build_instance(cls, spec_preset_params(cls, key))
     else:
-        components: dict[str, dict[str, Any]] = {}
-        schema = _fields(cls, "", set(), components)
-        preset = None if key == "base" else _preset_entry(cls, key)
-        instance = build_instance(cls, resolve_preset(_values(cls()), schema, preset, components))
+        resolved = _resolve(cls, key)
+        if resolved.problems:
+            raise ValueError(f"{cls.__name__} preset {key!r}: {'; '.join(resolved.problems)}")
+        instance = build_instance(cls, resolved.values)
     return _override(cls, instance, overrides, f"load_preset({cls.__name__}, ...)") if overrides else instance
+
+
+class _LibraryVariables(dict[str, dict[str, Any]]):
+    """The variables of each library by its root, read when a link first needs them."""
+
+    def __missing__(self, root: str) -> dict[str, Any]:
+        found = self[root] = library_values(Path(root)) if root else {}
+        return found
+
+
+def _resolve(cls: type, key: str) -> Resolved:
+    """What the preset ``key`` of ``cls`` gives, which for ``"base"`` is its defaults."""
+    components: dict[str, dict[str, Any]] = {}
+    schema = _fields(cls, "", set(), components)
+    links = read_base_links(cls)
+    preset = {"key": "base", "links": links} if key == "base" else _preset_entry(cls, key)
+    numbers = _LibraryVariables()
+    resolver = Resolver(components, Variables(_library_root(cls), effective=numbers, library=numbers))
+    return resolver.resolve(resolver.model(_values(cls()), schema, links), preset)
+
+
+def _library_root(cls: type) -> str:
+    """The library that holds ``cls``, which is what a library goes by here, or "" for none."""
+    src = source_file(cls)
+    return str(_find_current_library_root(src) or "") if src else ""
 
 
 def _override(cls: type[T], instance: T | None, overrides: Mapping[str, Any], where: str, prefix: str = "") -> T:
@@ -105,16 +138,22 @@ def preset_picks(cls: type, key: str) -> dict[str, str]:
     return component_picks(schema, components, None if key == "base" else _preset_entry(cls, key))
 
 
+def preset_links(cls: type, key: str) -> set[str]:
+    """The path of each field inside ``cls`` that has its number from a variable under its preset ``key``."""
+    resolved = _resolve(cls, key)
+    return {*resolved.links, *resolved.hidden_links}
+
+
 def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """``cls``'s fields as schema field dicts, registering each linked component's bundle."""
     hints = safe_get_type_hints(cls)
     out: list[dict[str, Any]] = []
     for f in fields(cls):
         path = prefix + f.name
-        entry: dict[str, Any] = {"name": f.name, "path": path, "type": "value"}
+        child, _ = unwrap_optional(hints.get(f.name, f.type))
+        entry: dict[str, Any] = {"name": f.name, "path": path, "type": number_kind(child, f.default) or "value"}
         if f.name in hidden:
             entry["hidden"] = True
-        child, _ = unwrap_optional(hints.get(f.name, f.type))
         if isinstance(child, type) and is_dataclass(child):
             linked = _is_component(child, cls)
             if linked and is_spec(child):
@@ -139,6 +178,7 @@ def _fields(cls: type, prefix: str, hidden: set[str], components: dict[str, dict
                 entry["pinned_params"] = pins
             if linked:
                 entry["component_id"] = _add_bundle(child, components)
+                entry["set_params"] = set_params(child, f.metadata.get("group_params") or {})
         out.append(entry)
     return out
 
@@ -152,13 +192,16 @@ def _add_bundle(cls: type, components: dict[str, dict[str, Any]]) -> str:
     """Register ``cls``'s component bundle once, and return its id."""
     component_id = f"{cls.__module__}.{cls.__qualname__}"
     if component_id not in components:
-        bundle: dict[str, Any] = {"defaults": {}, "fields": [], "presets": []}
+        bundle: dict[str, Any] = {"library_id": _library_root(cls), "defaults": {}, "fields": [], "presets": []}
         components[component_id] = bundle  # before recursing, so a cycle stops here
         bundle["fields"] = _fields(cls, "", set(), components)
         bundle["defaults"] = _spec_defaults(cls) if is_spec(cls) else _values(cls())
         if is_spec(cls):
             bundle["role"] = "spec"
-        bundle["presets"] = [{**e, "key": k} for k, e in _read_preset_entries(cls).items() if isinstance(e, dict)]
+        bundle["presets"] = [
+            {"key": "base", "links": read_base_links(cls)},
+            *({**e, "key": k} for k, e in _read_preset_entries(cls).items() if isinstance(e, dict)),
+        ]
     return component_id
 
 

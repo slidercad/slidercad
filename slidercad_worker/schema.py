@@ -12,7 +12,7 @@ from typing import Any, Literal, get_args, get_origin
 from slidercad._typing import is_union_type, number_kind, safe_get_type_hints, safe_signature, unwrap_optional
 from slidercad.callout import normalize_callout
 from slidercad.dynamic import check_function, is_dynamic
-from slidercad.params import group_start, is_spec, validate_spec_class
+from slidercad.params import group_start, is_spec, set_params, validate_spec_class
 
 from . import discovery
 
@@ -372,10 +372,12 @@ def introspect_dataclass(
                 group_info["component_role"] = comp_link[2]
                 group_info["group_defaults"] = group_defaults
             raw_group_params = meta.get("group_params")
-            if not nested_is_spec and isinstance(raw_group_params, dict) and effective_hidden:
+            if not nested_is_spec and isinstance(raw_group_params, dict):
                 pinned = {k: v for k, v in raw_group_params.items() if k in effective_hidden}
                 if pinned:
                     group_info["pinned_params"] = serialize_default(pinned)
+                if comp_link is not None and (paths := set_params(nested_cls, raw_group_params)):
+                    group_info["set_params"] = paths
             if comp_preset and comp_preset != "base":
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):

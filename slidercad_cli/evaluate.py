@@ -13,7 +13,7 @@ import math
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from slidercad.presets import bind_values, effective_links, resolve_component_preset
+from slidercad.presets import Variables, bind_values, resolve_component_preset
 
 from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
@@ -84,9 +84,9 @@ def case_with(
     fields = state.get_schema(str(meta["id"])).get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields)
     picks = preset_picks.all_picks(fields, bundles, case.preset)
-    vars_map = workspace.user_variable_values(state)
-    apply_on_screen(case.params, fields, bundles, picks, on_screen, variables=vars_map)
-    apply_settings(case.params, fields, bundles, picks, settings, variables=vars_map)
+    variables = workspace.user_variables(state, meta)
+    apply_on_screen(case.params, fields, bundles, picks, on_screen, variables=variables)
+    apply_settings(case.params, fields, bundles, picks, settings, variables=variables)
     return CaseWithPicks(case, picks)
 
 
@@ -97,7 +97,7 @@ def apply_settings(
     picks: dict[str, str],
     settings: Sequence[str],
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> None:
     """Change `values` and `picks` by each `PATH=VALUE` in order, as edits in the app do, and apply `bind=`.
 
@@ -115,7 +115,7 @@ def apply_on_screen(
     picks: dict[str, str],
     changed: Sequence[str],
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> None:
     """`apply_settings` for what the user has changed in the app, which raises ValueError: nobody typed it here."""
     try:
@@ -134,7 +134,7 @@ def field_answers(
     picks: Mapping[str, str],
     *,
     links: Mapping[str, str] | None = None,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> list[dict[str, Any]]:
     """An entry for each field and group of `values`: whether it shows, and its limits as the model gives them.
 
@@ -154,7 +154,7 @@ def describe_fields(
     picks: Mapping[str, str],
     *,
     links: Mapping[str, str] | None = None,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> list[dict[str, Any]]:
     """`field_answers` from what `WorkerState.evaluate_dynamic` has already said of `values`."""
     picks = preset_picks.follow_bindings(picks, fields)
@@ -201,13 +201,10 @@ def evaluate(
     known = [str(entry["key"]) for entry in workspace.model_presets(state, meta).listing]
     if preset is not None and preset not in known:
         raise workspace.SetupError(f"Unknown preset {preset!r} (available: {', '.join(known)})")
-    (preset_key, values, preset_entry), picks = case_with(state, meta, preset, settings, on_screen)
+    case, picks = case_with(state, meta, preset, settings, on_screen)
     bundles = workspace.collect_component_bundles(state, fields)
-    vars_map = workspace.user_variable_values(state)
-    if open_links is not None:
-        active_links = dict(open_links)
-    else:
-        active_links = effective_links(fields, preset_entry, bundles, resolved=values)
+    variables = workspace.user_variables(state, meta)
+    active_links = dict(case.links if open_links is None else open_links)
     for setting in settings:
         overridden = setting.partition("=")[0].strip()
         active_links.pop(overridden, None)
@@ -215,9 +212,11 @@ def evaluate(
         for linked_path in [k for k in active_links if k.startswith(prefix)]:
             active_links.pop(linked_path, None)
     return {
-        "preset": preset_key,
+        "preset": case.key,
         "with": [*on_screen, *settings],
-        "fields": field_answers(state, meta, fields, values, bundles, picks, links=active_links, variables=vars_map),
+        "fields": field_answers(
+            state, meta, fields, case.params, bundles, picks, links=active_links, variables=variables
+        ),
     }
 
 
@@ -228,7 +227,7 @@ def _apply_setting(
     picks: dict[str, str],
     setting: str,
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> None:
     """Change one value, as an edit in the app does. An optional group on the way there is turned on."""
     path, equals, text = setting.partition("=")
@@ -270,7 +269,7 @@ def _group_value(
     bundles: Bundles,
     *,
     is_on: bool,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> Values | None:
     """`null` for off (or Auto), a preset key for a component or spec, `{}` to turn on any other group."""
     path = field["path"]
@@ -302,7 +301,7 @@ def switched_on(
     key: str,
     bundles: Bundles,
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> Values:
     """What an off component or spec group holds once it is on with the preset `key`.
 
@@ -319,7 +318,7 @@ def component_values(
     key: str,
     bundles: Bundles,
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> Values:
     return resolve_component_preset(
         field["component_id"],
@@ -369,7 +368,7 @@ def _field_answers(
     parent_shown: bool = True,
     *,
     links: Mapping[str, str] | None = None,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> Iterator[dict[str, Any]]:
     """An entry for each field and group in order. What an off group holds is left out, as is a spec's."""
     for field in fields:
@@ -408,7 +407,7 @@ def _spec_answer(
     bundles: Bundles,
     picks: Mapping[str, str],
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> dict[str, Any]:
     """The preset in use ("" when off), whether Auto chose it, and the presets that do not fit."""
     is_auto = value is None and "preset" in (field.get("dynamic") or ())
@@ -429,7 +428,7 @@ def _preset_in_use(
     bundles: Bundles,
     picks: Mapping[str, str],
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> str:
     """The preset whose values the group holds, preferring the one picked when two are the same."""
     if value is None:

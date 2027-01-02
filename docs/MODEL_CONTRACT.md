@@ -806,7 +806,10 @@ automatically installs it into its managed Python environment:
   SliderCAD shows when you pick preset `key` in the app, built in a script.
   `key` names a preset in the `presets.json` beside `cls`'s module (its
   `component_presets` are layered as in §6), or `"base"` for the class defaults,
-  which a spec does not have. Presets saved in the app's user scope are not
+  which a spec does not have. A field linked to a variable takes its value from
+  the `variables.json` of the library that holds the class (§6.1), for `"base"`
+  too; a link that cannot be used is a `ValueError` naming the preset, the field
+  and the variable. Presets and variables saved in the app's user scope are not
   visible to it.
 
     Keyword arguments change fields on top of the preset:
@@ -1169,12 +1172,13 @@ which one holds anything else, such as a word where `tags` takes a list.
   `verification` is the user's own. The user-scope `"base"` block may likewise
   carry `params` and `component_presets`, the user's changes to the code's
   values; a library's `"base"` block never does, because Base's values live in
-  the code (`update-defaults` changes them). Removing the user's entry reverts
-  to the library preset (Revert to Library Preset), and deleting or renaming the
-  library preset deletes or moves the user's changes with it. Creating a preset
-  never takes a name or key that either scope already uses. A user preset of the
-  user's own can move into the library's file under the same key (Move to
-  Library Preset), keeping its metadata, values, and any pin naming it.
+  the code (`update-defaults` changes them). It may have `links` (see below).
+  Removing the user's entry reverts to the library preset (Revert to Library
+  Preset), and deleting or renaming the library preset deletes or moves the
+  user's changes with it. Creating a preset never takes a name or key that
+  either scope already uses. A user preset of the user's own can move into the
+  library's file under the same key (Move to Library Preset), keeping its
+  metadata, values, and any pin naming it.
 - **Spec presets**: a spec's catalog lives entirely in its presets, and every
   standalone preset (library or user-only) is complete: it sets every field,
   because there is no Base to fill in the rest (stored in full, never as a
@@ -1219,17 +1223,32 @@ which one holds anything else, such as a word where `tags` takes a list.
   written), then removes the originals.
 - **Variable links (`links`)**: Optional map from dotted field path (e.g.
   `"magnets.clearance"`) to variable name (e.g. `"magnet_clearance"`), stored
-  alongside `"params"` and `"component_presets"` in a preset entry or user-scope
-  `"base"` block. A linked field must not also store a number under `"params"`
-  in the same layer, so the two cannot disagree. Only visible, non-hidden,
-  non-`bind=`-driven, non-spec, scalar numeric (`int` or `float`) fields may
-  link to a variable; `int` fields require a whole-number variable value and
-  never silently truncate. During preset resolution, each layer's `links` apply
-  after its `component_presets` and `params`, and `bind=` runs last so bound
-  fields follow linked source fields automatically. Saving to a library preset
-  never writes links to user-only variables into the library file: the library
-  entry receives the resolved numeric value in `"params"`, while the user-scope
-  file retains those links as a user layer.
+  alongside `"params"` and `"component_presets"` in a preset entry or a `"base"`
+  block. The name is looked up for the model's own library (§6.1). A linked
+  field must not also store a number under `"params"` in the same layer, so the
+  two cannot disagree. Only visible, non-hidden, non-`bind=`-driven, non-spec,
+  scalar numeric (`int` or `float`) fields may link to a variable; `int` fields
+  require a whole-number variable value and never silently truncate. During
+  preset resolution, each layer's `links` apply after its `component_presets`
+  and `params`, and `bind=` runs last so bound fields follow linked source
+  fields automatically. Whatever replaces a value replaces its link: a number in
+  a layer above, a component preset picked for the group around it, or the group
+  being switched off. A link to a variable that does not exist, or to a
+  fractional one for an `int` field, leaves the value below in place and is
+  reported. Saving to a library preset never writes links to user-only variables
+  into the library file: the library entry receives the resolved numeric value
+  in `"params"`, while the user-scope file retains those links as a user layer.
+- **Base links**: the `links` of a library's `"base"` block are part of the
+  model's defaults. They sit under Base and under every preset of the model,
+  apply only to the class that the module's `create` takes, and never switch an
+  optional group on. The numbers in the code stay, so the model still runs as
+  plain Python.
+- **Links inside components**: a model that embeds a component also has the
+  links of the component preset its `group()` is on, Base's included, at any
+  depth. They go on meaning the component library's variables. A field that the
+  model sets itself is not linked: one named in `group(params=...)`, whatever
+  its value, or one whose default is neither the component's own nor what the
+  component library's variable gives.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`,
   `"verified"`.
 - **Fail-closed parsing**: Malformed preset files raise an explicit error and
@@ -1268,10 +1287,9 @@ and known keys are parsed fail-closed.
     	}
     }
     ```
-    Global entries under `"global"` apply across all libraries. Per-library user
-    overrides under `"libraries"` are preserved on every write; library
-    variables and per-library overrides will be loaded in a follow-up stage.
-    Writes are atomic (`tmp` + `rename`), and a corrupt file is backed up to
+    Global entries under `"global"` apply across all libraries, and those under
+    `"libraries"` to the one library with that ID. Writes are atomic (`tmp` +
+    `rename`), and a corrupt file is backed up to
     `variables.json.corrupt.<timestamp>` without overwriting the original.
 - **Library variables (`<library_root>/variables.json`)**:
     ```json
@@ -1285,8 +1303,12 @@ and known keys are parsed fail-closed.
     	}
     }
     ```
-    The on-disk format is settled here; library-scoped variable loading and
-    per-library user overrides will be implemented in a follow-up stage.
+    A library without the file has no variables of its own. Scripts read only
+    these (`load_preset`, and `group()` with `preset=` or `params=`).
+- **Precedence**: a link in the presets of a model means the first of the user's
+  entry for the model's library, the user's global one, and the library's own
+  variable. It never reaches the variables of another library, one it requires
+  included.
 - **Refactoring**: Renaming a variable updates its `"links"` across all writable
   preset files. Deleting a variable first writes its current numeric value into
   `"params"` and removes the link in all writable preset files, so saved presets

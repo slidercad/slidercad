@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from slidercad.layouts import LayoutSpec, find_layout
-from slidercad.presets import resolve_preset
+from slidercad.presets import Variables, resolve_preset
 
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
@@ -137,10 +137,10 @@ def resolve_state(
         schema = state.get_schema(str(meta["id"]))
     fields = schema.get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields)
-    vars_map = workspace.user_variable_values(state)
+    variables = workspace.user_variables(state, meta)
     return OpenState(
         open_model.preset,
-        changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles, variables=vars_map),
+        changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles, variables=variables),
     )
 
 
@@ -205,7 +205,7 @@ def changed_values(
     fields: Sequence[evaluate.Field],
     bundles: evaluate.Bundles,
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> list[str]:
     """What the user has changed from the preset and not saved, each as `--with` takes it."""
     before = resolve_preset(defaults, fields, preset, bundles, variables=variables)
@@ -234,7 +234,7 @@ def _changes(
     all_fields: Sequence[evaluate.Field],
     bound: Mapping[str, str] | None = None,
     *,
-    variables: Mapping[str, float | int] | None = None,
+    variables: Variables | None = None,
 ) -> Iterator[str]:
     for field in level:
         name, path = field["name"], field["path"]
