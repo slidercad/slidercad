@@ -32,12 +32,26 @@
 	const library = $derived(libraries.find((l) => l.id === (selected || focus?.libraryId)) ?? libraries[0]);
 	const groups = $derived(variableGroups(variables.variables, library?.id ?? '', search));
 	const focused = $derived(focus ? variables.catalog.resolve(focus.libraryId, focus.name) : undefined);
+	function resetView() {
+		selected = '';
+		search = '';
+		editing = null;
+	}
 	$effect(() => {
 		onBusyChange?.(busy);
 	});
 	$effect(() => {
 		void active;
 		selected = '';
+	});
+	$effect(() => {
+		if (mode !== 'modal') return;
+		void variables.modalOpen;
+		resetView();
+	});
+	$effect(() => {
+		if (!focus) return;
+		resetView();
 	});
 
 	function start(action: VariableAction, entry?: VariableEntry) {

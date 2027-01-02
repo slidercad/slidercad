@@ -37,6 +37,7 @@ beforeEach(() => {
 	studio.variables.variables = [];
 	studio.variables.loadError = '';
 	studio.variables.corruptBackupPath = '';
+	studio.variables.modalOpen = false;
 	studio.variables.focus = null;
 	studio.variables.libraries = [];
 	mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
@@ -443,5 +444,61 @@ describe('library variables', () => {
 			}),
 			{ dry_run: true },
 		);
+	});
+
+	it('resets library selection, search filter, and inline editor on modal reopen and focus change', async () => {
+		const other = { id: 'parts', name: 'Parts', read_only: false };
+		const partsGap = { ...gap, library_id: 'parts', description: 'From parts' };
+		studio.variables.libraries = [other, lib];
+		studio.variables.variables = [gap, partsGap, global];
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(makeModel('lib/box'), 20));
+		mockApi.getVariables.mockResolvedValue({
+			ok: true,
+			libraries: [other, lib],
+			variables: [gap, partsGap, global],
+		});
+		await studio.selectModel('lib/box');
+
+		const { target } = mountManager();
+		studio.variables.openModal();
+		await vi.waitFor(() => expect(studio.variables.loading).toBe(false));
+		flushSync();
+		expect(target.querySelector('[aria-label="Library: Shop"]')).not.toBeNull();
+
+		// Switch library, type a filter, and open an inline editor.
+		click(target, 'Parts');
+		expect(target.querySelector('[aria-label="Library: Parts"]')).not.toBeNull();
+		const filter = target.querySelector<HTMLInputElement>('input[aria-label="Filter variables"]')!;
+		filter.value = 'no-match';
+		filter.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		expect(target.textContent).toContain('No variables match this filter.');
+		click(target, 'New Variable');
+		expect(target.querySelector('input[aria-label="Variable name"]')).not.toBeNull();
+
+		// Closing and reopening the modal clears the editor, library override, and filter.
+		studio.variables.closeModal();
+		flushSync();
+		studio.variables.openModal();
+		flushSync();
+		expect(target.querySelector('input[aria-label="Variable name"]')).toBeNull();
+		expect(target.querySelector('[aria-label="Library: Shop"]')).not.toBeNull();
+		expect(target.querySelector<HTMLInputElement>('input[aria-label="Filter variables"]')?.value).toBe('');
+
+		// While still open, dirtying search and opening an editor does not block focusing a foreign variable.
+		const filter2 = target.querySelector<HTMLInputElement>('input[aria-label="Filter variables"]')!;
+		filter2.value = 'size';
+		filter2.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		click(target, 'Edit size');
+		expect(target.querySelector('input[aria-label="Edit value for size"]')).not.toBeNull();
+
+		studio.variables.openModal({ libraryId: 'parts', name: 'gap' });
+		flushSync();
+		expect(target.querySelector('input[aria-label="Edit value for size"]')).toBeNull();
+		expect(target.querySelector('[aria-label="Library: Parts"]')).not.toBeNull();
+		expect(target.querySelector<HTMLInputElement>('input[aria-label="Filter variables"]')?.value).toBe('');
+		expect(target.textContent).toContain('From parts');
+		expect(button(target, 'Used by gap').getAttribute('aria-expanded')).toBe('true');
 	});
 });
