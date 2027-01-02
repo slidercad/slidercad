@@ -1,4 +1,4 @@
-"""`slidercad-cli measure`: exact sizes, clearances, overlaps and hole diameters of what a model builds."""
+"""`slidercad-cli measure`: exact sizes, clearances, overlaps, hole diameters and what prints badly."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from slidercad.layouts import LayoutSpec
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, geometry, items, presets, workspace
+from . import current, evaluate, geometry, items, presets, printing, workspace
 
 # Shapes this close count as touching, in mm. Built geometry is no more exact than this.
 CONTACT_TOLERANCE = 1e-4
@@ -64,7 +64,9 @@ def measure(
         tuple(replace(part, name=body.name) for part, body in zip(built.parts, bodies, strict=True))
     )
     parts = [_part(part, body.shape) for part, body in zip(built.parts, bodies, strict=True)]
-    warnings = geometry.problems(built, printable=geometry.belongs_on_bed(meta, layouts, layout))
+    printable = geometry.belongs_on_bed(meta, layouts, layout)
+    verdict = printing.judge(built, (body.shape for body in bodies), printable=printable)
+    warnings = [*geometry.problems(built, printable=printable), *printing.problems(verdict)]
 
     references = _bodies(tessellate.collect_named_parts(reference, "Reference", is_reference=True))
     pairs = [_pair("part-part", a, b) for a, b in combinations(bodies, 2)]
@@ -81,6 +83,7 @@ def measure(
         },
         "parts": parts,
         "pairs": pairs,
+        "printing": verdict.to_json(),
     }
     if holes:
         out["holes"], unread = _cylinders(bodies)
@@ -331,6 +334,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     section("CLEARANCES", [_pair_line(pair) for pair in payload["pairs"]])
     if "holes" in payload:
         section("CYLINDRICAL FACES", [_cylinder_line(hole) for hole in payload["holes"]] or ["none"])
+    section("PRINTING", _printing_lines(payload["printing"]))
 
     warnings = [warning["message"] for warning in payload["warnings"]]
     if error := payload.get("reference_error"):
@@ -378,6 +382,15 @@ def _cylinder_line(cylinder: Mapping[str, Any]) -> str:
         f"depth {cylinder['depth']:.3f} mm, {cylinder['arc_degrees']:.1f}°, "
         f"axis {_point_text(cylinder['axis'])}, center {_point_text(cylinder['center'])}"
     )
+
+
+def _printing_lines(measured: Mapping[str, Any]) -> list[str]:
+    findings = tuple(
+        printing.Finding(f["code"], f["part"], f["size"], _bounds(f["bounds"]), f.get("angle"))
+        for f in measured["findings"]
+    )
+    verdict = printing.Verdict(findings, measured.get("reason", ""), tuple(measured.get("walls_not_judged", ())))
+    return [*(f"{finding.part}: {finding}" for finding in findings), *verdict.remarks()]
 
 
 def _point_text(point: Sequence[float]) -> str:

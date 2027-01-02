@@ -37,6 +37,7 @@ runs in this one interpreter; it hands the actual work to the modules below.
 | `library_isolation`  | `Libraries`: the configured libraries and keeping each library's imports apart (`sys.path`, module snapshots, cross-library namespaces). |
 | `discovery`          | Finding models by parsing source, never importing it; the per-file parse cache.                                                          |
 | `model_loader`       | Importing a model file and calling its entrypoint; capturing `show()` from plain scripts.                                                |
+| `build_output`       | What a model prints while it is imported and built, kept in a file that Go reads while the build holds the worker.                       |
 | `import_diagnostics` | Rewriting `ImportError`s into messages that say what to fix.                                                                             |
 | `schema`             | Turning a Params dataclass (or a function signature) into the UI's parameter schema.                                                     |
 | `coercion`           | Turning the UI's JSON values back into the types a model declares.                                                                       |
@@ -70,6 +71,7 @@ agree.
 | A slider has the wrong range, type or label                         | `schema`                                                                   |
 | A value from the UI reaches the model as the wrong type             | `coercion`                                                                 |
 | A plain script shows nothing, or the wrong shape                    | `model_loader.extract_script_geometry`                                     |
+| What a model printed is missing from the build details, or cut off  | `build_output`, then `internal/worker/build_output.go`                     |
 | A render is slow to update, or appears stale                        | `state.WorkerState.render` (supersession, `RenderCache`)                   |
 | Mesh looks wrong, or colours and names are off                      | `tessellate`                                                               |
 | Export fails, or the file name is wrong                             | `export` (`filename_stem` for names)                                       |

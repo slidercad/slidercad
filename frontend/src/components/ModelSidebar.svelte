@@ -33,7 +33,7 @@
 	import LucideComponent from '~icons/lucide/component';
 	import LucideFileCode2 from '~icons/lucide/file-code-2';
 	import LucideFilePlus from '~icons/lucide/file-plus';
-	import LucideFolderPlus from '~icons/lucide/folder-plus';
+	import LucideLayers from '~icons/lucide/layers';
 	import LucideListFilter from '~icons/lucide/list-filter';
 	import LucideTable2 from '~icons/lucide/table-2';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
@@ -191,7 +191,7 @@
 			{#if studio.hasLibraryUpdates || studio.hasMissingRequires}
 				<NoticeDot />
 			{/if}
-			<LucideFolderPlus aria-hidden="true" />
+			<LucideLayers aria-hidden="true" />
 		</IconButton>
 
 		{#if studio.hasLibraries}

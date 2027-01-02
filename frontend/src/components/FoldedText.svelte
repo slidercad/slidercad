@@ -6,14 +6,15 @@
 		/** What opens them. */
 		label: string;
 		text: string;
+		open?: boolean;
 		/** How tall it may be before it scrolls. */
 		class?: string;
 	}
 
-	let { label, text, class: className = 'max-h-48' }: Props = $props();
+	let { label, text, open = $bindable(false), class: className = 'max-h-48' }: Props = $props();
 </script>
 
-<details class="w-full pt-1">
+<details bind:open class="w-full pt-1">
 	<summary class="disclosure__summary text-3xs opacity-75">
 		<LucideChevronRight class="disclosure__chevron" aria-hidden="true" />
 		<span>{label}</span>

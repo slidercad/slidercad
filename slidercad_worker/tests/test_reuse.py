@@ -262,14 +262,14 @@ def test_presets_saved_halfway_through_a_build_do_not_leave_old_parts_behind(
     )
     save(30.0)
     state = _state(library)
-    build_reference = state._build_preview_with_output
+    build_reference = state._build_preview
 
     def save_first(*args: Any, **kwargs: Any) -> Any:
         save(40.0)
         return build_reference(*args, **kwargs)
 
     with monkeypatch.context() as patched:
-        patched.setattr(state, "_build_preview_with_output", save_first)
+        patched.setattr(state, "_build_preview", save_first)
         assert state.render("lib/sized", {})["bbox"]["dx"] == 30.0
     assert state.render("lib/sized", {})["bbox"]["dx"] == 40.0
 
@@ -722,7 +722,7 @@ def test_printed_output_comes_with_the_render_or_the_error(library: Path) -> Non
     assert state.render("lib/talks", {"w": 3.0})["output"] == "imported\nwidth 3.0\n"
     with pytest.raises(ValueError, match="wide") as failed:
         state.render("lib/talks", {"w": 6.0})
-    assert getattr(failed.value, errors.OUTPUT) == "width 6.0\n"
+    assert errors.output_of(failed.value) == "imported\nwidth 6.0\n"
     assert "output" not in state.render(ID, {})
 
 

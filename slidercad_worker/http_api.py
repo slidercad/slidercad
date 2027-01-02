@@ -113,6 +113,12 @@ def _refactor_request(body: dict[str, Any]) -> file_refactor.Request:
     )
 
 
+def _printed(exc: Exception) -> dict[str, str]:
+    """What the model printed before it failed, for the answer, if it did."""
+    output = errors.output_of(exc)
+    return {"output": output} if output else {}
+
+
 def encoded(payload: dict[str, Any]) -> bytes:
     """An answer as it is sent."""
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -219,16 +225,15 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             try:
                 route(path)
             except errors.HttpError as exc:
-                self._send_json({"ok": False, "error": exc.message, **exc.extra}, status=exc.status)
+                body = {"ok": False, "error": exc.message, **exc.extra, **_printed(exc)}
+                self._send_json(body, status=exc.status)
             except Exception as exc:
-                body: dict[str, Any] = {"ok": False}
+                body = {"ok": False, **_printed(exc)}
                 if isinstance(exc, errors.LayoutError):
                     body["stage"] = "layout"
                     exc = exc.original
                 body["error"] = str(exc)
                 body["traceback"] = "".join(traceback.format_exception(exc))
-                if output := getattr(exc, errors.OUTPUT, ""):
-                    body["output"] = output
                 summary = errors.describe_build_error(exc)
                 if summary:
                     body["summary"] = summary
@@ -344,6 +349,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                         defer_reference=bool(_optional(body, "defer_reference", bool)),
                         known_meshes={str(key) for key in _optional(body, "known_meshes", list) or []},
                         from_scratch=bool(_optional(body, "from_scratch", bool)),
+                        build_id=_optional(body, "build_id", str) or "",
                     )
                 )
             elif action == "close":

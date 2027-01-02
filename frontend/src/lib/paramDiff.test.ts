@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
+import { comparePresetDiff, formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
 import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset, VariableEntry } from './types';
 
 const FIELDS: ParamField[] = [
@@ -258,5 +258,196 @@ describe('updatePresetDiff', () => {
 		expect(
 			updatePresetDiff(preset, 'user', DEFAULTS, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, {}, vars),
 		).toEqual([{ path: 'width', before: '=old_w (20)', after: '20' }]);
+	});
+});
+
+describe('comparePresetDiff', () => {
+	const preset = (key: string, parts: Partial<Preset> = {}): Preset => ({
+		key,
+		label: key,
+		description: '',
+		source: 'library',
+		params: {},
+		resolved_params: DEFAULTS,
+		...parts,
+	});
+	const compare = (
+		against: Preset | null,
+		live: ParamsRecord,
+		picks: Record<string, string> = { fastener: 'm3' },
+		fields = FIELDS,
+	) => comparePresetDiff(against, live, picks, DEFAULTS, fields, COMPONENTS);
+
+	it('has no differences for a sparse preset whose values are as it resolves', () => {
+		const wide = preset('wide', { params: { width: 40 }, resolved_params: { ...DEFAULTS, width: 40 } });
+		expect(compare(wide, { ...DEFAULTS, width: 40 })).toEqual([]);
+		expect(compare(wide, { ...DEFAULTS, width: 40, enabled: false })).toEqual([
+			{ path: 'enabled', before: 'true', after: 'false' },
+		]);
+	});
+
+	it('lists a field whose variable link differs, with the same value or not', () => {
+		const linked = preset('linked', { links: { width: 'box_w' } });
+		const vars = new Map<string, VariableEntry>([['box_w', { name: 'box_w', value: 20, used_by: [] }]]);
+		const rows = (links: Record<string, string>, live = DEFAULTS) =>
+			comparePresetDiff(linked, live, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, links, vars);
+		expect(rows({ width: 'box_w' })).toEqual([]);
+		expect(rows({})).toEqual([{ path: 'width', before: '=box_w (20)', after: '20' }]);
+		expect(rows({}, { ...DEFAULTS, width: 25 })).toEqual([{ path: 'width', before: '=box_w (20)', after: '25' }]);
+	});
+
+	it('compares with Base what the selected preset changes too', () => {
+		const live = { ...DEFAULTS, width: 40, lid: { thickness: 3, label: 'Box' } };
+		const rows = [
+			{ path: 'width', before: '20', after: '40' },
+			{ path: 'lid.thickness', before: '2', after: '3' },
+		];
+		expect(compare(preset('base'), live)).toEqual(rows);
+		expect(compare(null, live)).toEqual(rows);
+	});
+
+	it('lists the values another linked preset brings, and not those it leaves alone', () => {
+		const live = { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 5 } };
+		expect(compare(preset('base'), live, { fastener: 'm4' })).toEqual([
+			{ path: 'fastener (preset)', before: 'M3 Insert', after: 'M4 Insert' },
+			{ path: 'fastener.hole_d', before: '3.2', after: '4.3' },
+		]);
+	});
+
+	it('takes the values of a preset that only names a linked one from that one', () => {
+		const strong = preset('strong', {
+			component_presets: { fastener: 'm4' },
+			resolved_params: { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 6 } },
+		});
+		expect(compare(strong, { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 6 } }, { fastener: 'm4' })).toEqual([]);
+		expect(compare(strong, { ...DEFAULTS, fastener: { hole_d: 4.3, depth: 9 } }, { fastener: 'm4' })).toEqual([
+			{ path: 'fastener.depth', before: '6', after: '9' },
+		]);
+	});
+
+	it('says that a group is on or off, with the values of one switched on', () => {
+		expect(compare(preset('base'), { ...DEFAULTS, lip: { height: 3 } })).toEqual([
+			{ path: 'lip', before: 'Off', after: 'On' },
+			{ path: 'lip.height', before: 'None', after: '3' },
+		]);
+		const lipped = preset('lipped', { resolved_params: { ...DEFAULTS, lip: { height: 3 } } });
+		expect(compare(lipped, DEFAULTS)).toEqual([{ path: 'lip', before: 'On', after: 'Off' }]);
+	});
+
+	it('names the linked preset of an optional spec, which is off or Auto without one', () => {
+		const optional = (parts: Partial<ParamField>): ParamField[] =>
+			FIELDS.map((field) => (field.path === 'fastener' ? { ...field, nullable: true, ...parts } : field));
+		const without = preset('without', { resolved_params: { ...DEFAULTS, fastener: null } });
+		const first = (fields: ParamField[]) => compare(without, DEFAULTS, { fastener: 'm3' }, fields)[0];
+		const row = { path: 'fastener (preset)', after: 'M3 Insert' };
+		expect(first(optional({}))).toEqual({ ...row, before: 'Off' });
+		expect(first(optional({ component_role: 'spec', dynamic: ['preset'] }))).toEqual({ ...row, before: 'Auto' });
+	});
+
+	it('leaves out the copies that bind= makes of a changed value', () => {
+		const bound = FIELDS.map((field) =>
+			field.path === 'lid' ? { ...field, bind: { thickness: 'width' } } : field,
+		);
+		const live = { ...DEFAULTS, width: 30, lid: { thickness: 30, label: 'Box' } };
+		expect(compare(preset('base'), live, { fastener: 'm3' }, bound)).toEqual([
+			{ path: 'width', before: '20', after: '30' },
+		]);
+	});
+
+	it('goes through a list too long to show whole item by item', () => {
+		const slots = (width: number) => [
+			{ width: 10, label: 'left side' },
+			{ width, label: 'right side' },
+		];
+		const slotted = preset('slotted', { resolved_params: { ...DEFAULTS, slots: slots(20), steps: [1, 2] } });
+		expect(compare(slotted, { ...DEFAULTS, slots: slots(25), steps: [1, 3] })).toEqual([
+			{ path: 'slots #2.width', before: '20', after: '25' },
+			{ path: 'steps', before: '[1,2]', after: '[1,3]' },
+		]);
+	});
+
+	describe('for a list of groups, whose items may leave out their defaults', () => {
+		const slots: ParamField = {
+			name: 'slots',
+			path: 'slots',
+			label: 'Slots',
+			description: '',
+			type: 'list',
+			default: [],
+			item: {
+				name: 'item',
+				path: '',
+				label: 'Slot',
+				description: '',
+				type: 'group',
+				default: { width: 10, depth: 4, label: null },
+			},
+		};
+		const fields = [...FIELDS, slots];
+		const slotted = (items: unknown[]) =>
+			preset('slotted', { params: { slots: items }, resolved_params: { ...DEFAULTS, slots: items } });
+		const live = (items: unknown[]) => ({ ...DEFAULTS, slots: items });
+		const long = [{ width: 20 }, { depth: 6 }, { width: 30 }];
+
+		it('compares with the default that the control shows', () => {
+			const rows = [{ path: 'slots #2.width', before: '10', after: '12' }];
+			const edited = live([{ width: 20 }, { width: 12, depth: 6 }, { width: 30 }]);
+			expect(compare(slotted(long), edited, undefined, fields)).toEqual(rows);
+			const update = [edited, { fastener: 'm3' }, DEFAULTS, fields, COMPONENTS] as const;
+			expect(updatePresetDiff(slotted(long), 'user', ...update)).toEqual(rows);
+			expect(compare(slotted([{}]), live([{ width: 10, depth: 4, label: null }]), undefined, fields)).toEqual([]);
+		});
+
+		it('tells an item that is None from one with the default values, in every diff', () => {
+			const optional = [
+				...FIELDS,
+				{ ...slots, item: { ...slots.item!, nullable: true, default: { width: 10 } } },
+			];
+			const library = slotted([null]);
+			const edited = live([{ width: 10 }]);
+			const rows = [{ path: 'slots', before: '[null]', after: '[{"width":10}]' }];
+			expect(compare(library, edited, undefined, optional)).toEqual(rows);
+			expect(compare(library, live([null]), undefined, optional)).toEqual([]);
+			for (const scope of ['user', 'library'] as const) {
+				expect(
+					updatePresetDiff(library, scope, edited, { fastener: 'm3' }, DEFAULTS, optional, COMPONENTS),
+				).toEqual(rows);
+			}
+			const layered = { ...library, user_layer: { params: edited }, resolved_params: edited };
+			expect(revertPresetDiff(layered, DEFAULTS, optional, COMPONENTS)).toEqual([
+				{ path: 'slots', before: '[{"width":10}]', after: '[null]' },
+			]);
+		});
+
+		it('lists every value of an item that was added or taken out', () => {
+			const more = [...long, { width: 7 }];
+			expect(compare(slotted(long), live(more), undefined, fields)).toEqual([
+				{ path: 'slots #4.width', before: 'Absent', after: '7' },
+				{ path: 'slots #4.depth', before: 'Absent', after: '4' },
+				{ path: 'slots #4.label', before: 'Absent', after: 'None' },
+			]);
+			expect(compare(slotted(more), live(long), undefined, fields)).toEqual([
+				{ path: 'slots #4.width', before: '7', after: 'Absent' },
+				{ path: 'slots #4.depth', before: '4', after: 'Absent' },
+				{ path: 'slots #4.label', before: 'None', after: 'Absent' },
+			]);
+		});
+	});
+
+	it('tells an item that is None from one that is not there', () => {
+		const names = ['a long enough name', 'and another long one', 'a third'];
+		const named = (items: unknown[] | null) => ({ ...DEFAULTS, names: items });
+		const against = (items: unknown[] | null) => preset('named', { resolved_params: named(items) });
+		const row = { path: 'names #4', before: 'Absent', after: 'None' };
+		expect(compare(against(names), named([...names, null]))).toEqual([row]);
+		expect(compare(against([...names, null]), named(names))).toEqual([{ ...row, before: 'None', after: 'Absent' }]);
+		// A list that there was none of at all is not summed up as so many items either.
+		expect(compare(against(null), named(names))).toEqual(
+			names.map((name, index) => ({
+				path: `names #${index + 1}`,
+				before: 'Absent',
+				after: JSON.stringify(name),
+			})),
+		);
 	});
 });

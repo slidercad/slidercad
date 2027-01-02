@@ -100,8 +100,26 @@ export interface ApplyRefactorRequest {
 	fingerprint: string;
 }
 
+/** BuildOutputResponse is what a build has printed so far. */
+export interface BuildOutputResponse {
+	ok: boolean;
+	output: string;
+}
+
 /** CalloutSeverity is the semantic importance of a parameter or group callout. */
 export type CalloutSeverity = 'info' | 'warning' | 'critical';
+
+/** CancelRenderRequest is the body of a cancelled build: which one it is, for what it printed. */
+export interface CancelRenderRequest {
+	build_id?: string;
+}
+
+/** CancelRenderResponse says whether there was anything to stop, and what the build had printed until then. */
+export interface CancelRenderResponse {
+	ok: boolean;
+	cancelled: boolean;
+	output: string;
+}
 
 /** CancelledResponse answers work the user stopped, in place of what it would have reported. */
 export interface CancelledResponse {
@@ -1281,6 +1299,8 @@ export interface RenderRequest {
 	known_meshes?: string[];
 	/** from_scratch reads the model's code again and uses nothing that was made before. */
 	from_scratch?: boolean;
+	/** build_id is what the page asks for the output of this build by. Both requests of a build have the same. */
+	build_id?: string;
 }
 
 /** ResolvedLibrarySource is the commit an install from GitHub would download. */

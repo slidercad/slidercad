@@ -238,7 +238,9 @@ While you work:
    a distance from the PNG. It gives the exact gap or overlap between parts, and
    between each part and the reference geometry, and how much of each part lies
    on the bed. `--holes` lists the diameter, depth and position of every hole
-   and pin, and `--current` measures what is on the user's screen.
+   and pin, `PRINTING` every thin wall, overhang and long bridge (with
+   `--layout <key>` in a model with export layouts), and `--current` measures
+   what is on the user's screen.
 4. **Try values** with `--with <path>=<value>` (repeatable) on `check`,
    `preview`, `measure`, `show` or `export`. Nothing is saved, so write no
    throwaway scripts for this. `show` with it also lists the limits, hidden
@@ -252,11 +254,11 @@ While you work:
 
 Once it is what you meant to build:
 
-5. **`slidercad-cli check <model>`**, with no `--preset`, until there is no
-   `FAIL`. It builds the defaults and every preset, runs every export layout on
-   each, and checks `presets.json`, export names, reference geometry and limit
-   functions. Look at each layout too, with `preview <model> --layout <key>`.
-   Read each `warn`:
+5. **`slidercad-cli check <model> --print`**, with no `--preset`, until there is
+   no `FAIL`. It builds the defaults and every preset, runs every export layout
+   on each, and checks `presets.json`, export names, reference geometry and
+   limit functions. `--print` also judges whether the parts print well. Look at
+   each layout too, with `preview <model> --layout <key>`. Read each `warn`:
     - _separate solids that do not join_: pieces do not touch. Overlap them. A
       model that means to print several pieces returns them in a `dict` by name,
       or as labelled `Compound(children=[...])` when they must stay together.
@@ -267,6 +269,17 @@ Once it is what you meant to build:
       this and the next.
     - _touches the bed with no flat area_: turn the part, or cut a flat on it,
       so that it has something to stand on.
+    - _has a wall … mm thick_: under 0.9 a wall prints badly or not at all. Make
+      it thicker, and give its parameter a `min`.
+    - _has an overhang_: a face hangs over air, held at one side or not at all.
+      Turn the part, or put a 45° chamfer or a gusset under the face.
+    - _has a bridge … mm long_: a flat face, or the roof of a sideways hole,
+      spans more than 10. Bring its supports closer, or make the hole a
+      teardrop.
+    - These three are advice, for the way up the part is laid out. Look at each
+      place in a preview; leave a fin or slope that is meant, and say so, and
+      tell the user when a part needs supports. No warning is no proof that it
+      prints: still look at `below`.
     - _below / above its set min / max_, _min above its max_, _compatible= rules
       out_: the preset holds a value past a set limit or on an unsuitable spec
       preset. Fix the preset or the limit.
@@ -291,6 +304,12 @@ To check a whole library, add `--quiet`: it shows only what needs attention.
 
 For slow print-in-place models, run `measure` on one or two representative
 presets, not on every one.
+
+**Debugging slow or hanging builds:** temporary `print(...)` calls inside
+`create` or `reference` show up live in SliderCAD's build details (click
+**Building…** or the build time in the status bar) and stay there if a build
+fails or is cancelled, up to 16,000 characters per stage. Remove temporary
+`print` calls when done: a component that prints is never reused between edits.
 
 If the shell cannot find `slidercad-cli` (agent shells often start with a
 shorter `PATH` than the user's terminal), run it by its full path:

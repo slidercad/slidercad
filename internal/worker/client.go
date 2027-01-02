@@ -325,6 +325,8 @@ type RenderOptions struct {
 	KnownMeshes []string
 	// FromScratch has the worker read the model's code again and use nothing that it made before.
 	FromScratch bool
+	// BuildID is what BuildOutput finds the output of this render by, a single line.
+	BuildID string
 }
 
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
@@ -345,6 +347,9 @@ func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[stri
 	}
 	if opts.FromScratch {
 		payload["from_scratch"] = true
+	}
+	if opts.BuildID != "" {
+		payload["build_id"] = opts.BuildID
 	}
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "render"), payload)
 }
