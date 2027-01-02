@@ -181,7 +181,7 @@ class ComponentCache:
             return
         try:
             kept_shapes = _shapes(kept)
-            size = sum(_size(shape) for shape in kept_shapes) + _key_size(key)
+            size = sum(shape_size(shape) for shape in kept_shapes) + _key_size(key)
             if size > MAX_BYTES:
                 return
             if self._meshes is not None:
@@ -324,8 +324,9 @@ def _looks_like(copied: Any, original: Any) -> bool:
     return True
 
 
-def _size(shape: Any) -> int:
-    return len(meshes.written_out(shape.wrapped)) * _MEMORY_FACTOR
+def shape_size(shape: Any) -> int:
+    """Roughly how many bytes a build123d or kernel shape takes in memory."""
+    return len(meshes.written_out(getattr(shape, "wrapped", shape))) * _MEMORY_FACTOR
 
 
 def _key_size(key: Any) -> int:

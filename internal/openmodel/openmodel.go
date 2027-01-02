@@ -44,6 +44,59 @@ type State struct {
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	// Error is what the app says failed, absent when nothing has or a build is still running.
 	Error *ScreenError `json:"error,omitempty"`
+	// Selection holds the faces or edges selected in the 3D viewport, empty when nothing is selected.
+	Selection []SelectedElement `json:"selection,omitempty"`
+}
+
+// SelectedKind is the topology kind of a viewport selection.
+//
+//ts:export SelectedKind
+type SelectedKind string
+
+const (
+	// SelectedFace is a B-Rep face selected in the viewport.
+	SelectedFace SelectedKind = "face"
+	// SelectedEdge is a B-Rep edge selected in the viewport.
+	SelectedEdge SelectedKind = "edge"
+)
+
+// SelectedBounds is the world-space axis-aligned bounding box of a selected element, in mm.
+//
+//ts:export SelectedBounds
+type SelectedBounds struct {
+	Min  []float64 `json:"min"`
+	Max  []float64 `json:"max"`
+	Size []float64 `json:"size"`
+}
+
+// SelectedElement describes one face or edge selected in the 3D viewport, from exact B-Rep inspection.
+//
+//ts:export SelectedElement
+type SelectedElement struct {
+	Part      string          `json:"part"`
+	PartID    string          `json:"part_id"`
+	Reference bool            `json:"reference,omitempty"`
+	Kind      SelectedKind    `json:"kind"`
+	Index     int             `json:"index"`
+	Geometry  string          `json:"geometry"`
+	Bounds    *SelectedBounds `json:"bounds,omitempty"`
+	Center    []float64       `json:"center,omitempty"`
+	Normal    []float64       `json:"normal,omitempty"`
+	Axis      []float64       `json:"axis,omitempty"`
+	Direction []float64       `json:"direction,omitempty"`
+	Start     []float64       `json:"start,omitempty"`
+	End       []float64       `json:"end,omitempty"`
+	Area      *float64        `json:"area,omitempty"`
+	Length    *float64        `json:"length,omitempty"`
+	Radius    *float64        `json:"radius,omitempty"`
+	Diameter  *float64        `json:"diameter,omitempty"`
+	// MinDiameter and MaxDiameter are those of a cone at its two ends, which has no single one.
+	MinDiameter *float64 `json:"min_diameter,omitempty"`
+	MaxDiameter *float64 `json:"max_diameter,omitempty"`
+	MajorRadius *float64 `json:"major_radius,omitempty"`
+	MinorRadius *float64 `json:"minor_radius,omitempty"`
+	ArcDegrees  *float64 `json:"arc_degrees,omitempty"`
+	Curvature   string   `json:"curvature,omitempty"`
 }
 
 // ScreenErrorStage is what failed.

@@ -10,6 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Click a face or edge in the 3D view and ask an AI agent about it.** Clicking any face or edge highlights it and shows a compact selection pill with its geometry, **Ask**, and a clear button (`Escape` clears it too, as does rebuilding or switching models). `slidercad-cli show --current` includes the selected face or edge's exact dimensions, center, normal or axis, and bounds, and **Ask** in the AI Agent pane now works on the open model as well as creating new ones.
 - **See where the time of a build went.** Click the build time in the status bar for how long the parts, the reference geometry, the meshes, worker overhead, transfer, decoding and the 3D view took, and how much was reused from the build before. What the model printed is there too, folded away, and with the error when a build fails.
 - **See what a model prints while it still builds.** Click **Building…** in the status bar. What a build that hangs has printed can be read before you cancel it, and stays there afterwards.
 - **Compare your values with a preset** before you save them. **Compare with preset…**, in the preset menu (`…`), lists what differs from the selected preset or from Base, old and new.

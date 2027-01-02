@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/openmodel"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
@@ -190,6 +191,19 @@ type dynamicRequest struct {
 	SpecPresets map[string]any `json:"spec_presets"`
 }
 
+// inspectRequest is the body of POST /api/models/{id}/inspect: the selected face or edge on a rendered model.
+//
+//ts:export InspectRequest
+type inspectRequest struct {
+	Params map[string]any `json:"params"`
+	// Layout is the key of the export layout on screen; left out, the assembled parts are inspected.
+	Layout string `json:"layout,omitempty"`
+	// PartID is the viewer path of the part that holds the selected face or edge.
+	PartID string                 `json:"part_id"`
+	Kind   openmodel.SelectedKind `json:"kind"`
+	Index  int                    `json:"index"`
+}
+
 func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -256,6 +270,32 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_error", "dynamic evaluation")
 }
 
+// handleInspectModel relays exact B-Rep face/edge inspection to the Python worker.
+func (s *Server) handleInspectModel(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req inspectRequest
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if req.Params == nil {
+		req.Params = map[string]any{}
+	}
+	if !s.requireWorker(w) {
+		return
+	}
+
+	statusCode, raw, err := s.worker.InspectRaw(r.Context(), modelID, req.Params, worker.InspectOptions{
+		Layout: req.Layout,
+		PartID: req.PartID,
+		Kind:   string(req.Kind),
+		Index:  req.Index,
+	})
+	relayWorkerAnswer(w, r, statusCode, raw, err, "model_error", "inspect")
+}
+
 // relayWorkerAnswer passes a worker's 200 answer through unread and turns any other into the
 // server's error shape. A failure of the model itself (422, or 500 from an exception in its code)
 // becomes a 422 with modelErrorCode; what names the request in a message the worker left empty.
@@ -276,6 +316,7 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 
 	var errPayload struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
 		worker.ErrorDetail
 	}
 	_ = json.Unmarshal(raw, &errPayload)
@@ -288,6 +329,8 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, errPayload.ErrorDetail)
 	case http.StatusBadRequest:
 		writeWorkerError(w, http.StatusBadRequest, "bad_request", msg, errPayload.ErrorDetail)
+	case http.StatusConflict:
+		writeWorkerError(w, http.StatusConflict, errPayload.Code, msg, errPayload.ErrorDetail)
 	case http.StatusUnprocessableEntity, http.StatusInternalServerError:
 		writeWorkerError(w, http.StatusUnprocessableEntity, modelErrorCode, msg, errPayload.ErrorDetail)
 	default:

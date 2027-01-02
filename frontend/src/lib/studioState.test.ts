@@ -3969,3 +3969,207 @@ describe('StudioState rename, move and delete', () => {
 		expect(state.activeModelId).toBe(box.id);
 	});
 });
+
+describe('viewport selection and open-model Ask', () => {
+	let state: StudioState;
+	let fakeViewport: CadViewportController;
+	const box = makeModel('lib/box');
+	const cup = makeModel('lib/cup');
+	const roBox = makeModel('ro/box', { library_id: 'ro', library_name: 'ReadOnly' });
+	const faceEl = {
+		part: 'Box',
+		part_id: '/Box/Box',
+		kind: 'face' as const,
+		index: 4,
+		geometry: 'plane',
+		area: 480,
+		center: [0, 12, 20],
+		normal: [0, 0, 1],
+	};
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		state = new StudioState();
+		state.config = {
+			libraries: [
+				{ id: 'lib', name: 'Lib', path: '/lib' },
+				{ id: 'ro', name: 'ReadOnly', path: '/ro', read_only: true },
+			],
+			python_path: '/usr/bin/python3',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
+		fakeViewport = makeViewport();
+		state.attachViewport(fakeViewport);
+		mockApi.getModel.mockImplementation(async (id: string) => ({
+			...makeDetail(id === cup.id ? cup : id === roBox.id ? roBox : box, 50),
+			layouts: [{ key: 'print_flat', label: '3D print', description: '', arrange: true }],
+		}));
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/Box', parts: [] } });
+		await state.selectModel(box.id);
+	});
+
+	afterEach(() => {
+		state.destroy();
+	});
+
+	it('inspects a picked face, publishes it in openModelReport, and clears it on clearSelection', async () => {
+		expect(state.openModelReport).not.toHaveProperty('selection');
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: true, element: faceEl });
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(mockApi.inspectModel).toHaveBeenCalledWith(
+			box.id,
+			{ width: 50 },
+			{ part_id: '/Box/Box', kind: 'face', index: 4 },
+			expect.any(AbortSignal),
+		);
+		expect(state.selectedElement).toEqual(faceEl);
+		expect(state.openModelReport.selection).toEqual([faceEl]);
+
+		state.clearSelection();
+		expect(state.selectedElement).toBeNull();
+		expect(state.openModelReport).not.toHaveProperty('selection');
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalled();
+	});
+
+	it('clears selection on rebuild, layout change, and model switch', async () => {
+		mockApi.inspectModel.mockResolvedValue({ ok: true, element: faceEl });
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toEqual(faceEl);
+		await state.rebuild();
+		expect(state.selectedElement).toBeNull();
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		state.selectLayout('print_flat');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.selectedElement).toBeNull();
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		await state.selectModel(cup.id);
+		expect(state.selectedElement).toBeNull();
+	});
+
+	it('opens Ask for the open model, falling back to a writable library when read-only', async () => {
+		state.askAboutOpenModel();
+		expect(state.agentPrompt).toEqual({ kind: 'open-model', modelId: box.id, libraryId: 'lib' });
+
+		await state.selectModel(roBox.id);
+		state.askAboutOpenModel();
+		expect(state.agentPrompt).toEqual({ kind: 'open-model', modelId: roBox.id, libraryId: 'lib' });
+	});
+
+	it('clears the viewer highlight when inspect fails or returns no element', async () => {
+		vi.mocked(fakeViewport.clearViewportSelection).mockClear();
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: false, error: 'part not found' });
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toBeNull();
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalledTimes(1);
+
+		mockApi.inspectModel.mockRejectedValueOnce(new Error('network error'));
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toBeNull();
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalledTimes(2);
+	});
+
+	it('ignores picks on the mesh left on screen by a cancelled build', async () => {
+		mockApi.inspectModel.mockClear();
+		mockApi.cancelRender.mockResolvedValue({ ok: true });
+		mockApi.renderModel.mockImplementationOnce(() => new Promise(() => {}));
+		void state.selectModel(cup.id);
+		await vi.waitFor(() => expect(state.rendering).toBe(true));
+		await state.cancelActiveBuild();
+		expect(state.rendering).toBe(false);
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(mockApi.inspectModel).not.toHaveBeenCalled();
+		expect(state.selectedElement).toBeNull();
+	});
+
+	it('reports no selection while another pick is being measured', async () => {
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: true, element: faceEl });
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		const other = { ...faceEl, index: 5 };
+		let finish!: (v: { ok: true; element: typeof faceEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+		const pending = state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 5 });
+		expect(state.openModelReport).not.toHaveProperty('selection');
+		finish({ ok: true, element: other });
+		await pending;
+		expect(state.openModelReport.selection).toEqual([other]);
+	});
+
+	it('draws the model again when a pick finds its files edited', async () => {
+		mockApi.renderModel.mockClear();
+		mockApi.inspectModel.mockRejectedValueOnce(new ApiRequestError('changed', 409, 'view_outdated'));
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toBeNull();
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(1);
+	});
+
+	it('skips stale picks during a render or slider debounce and drops in-flight inspect when a new mesh lands', async () => {
+		// Stale slider edit pending debounce: lastRendered does not match current params.
+		state.params = { width: 80 };
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(mockApi.inspectModel).not.toHaveBeenCalled();
+		expect(state.selectedElement).toBeNull();
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalled();
+
+		// Reset back to rendered params and start an in-flight inspect that is superseded by a new render completing.
+		state.params = { width: 50 };
+		let finishInspect!: (v: { ok: true; element: typeof faceEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishInspect = resolve;
+				}),
+		);
+		const pending = state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		await state.rebuild();
+		finishInspect({ ok: true, element: faceEl });
+		await pending;
+		expect(state.selectedElement).toBeNull();
+	});
+
+	it('omits selection from openModelReport while params are ahead of the rendered mesh, and drops stale/hidden in-flight inspects', async () => {
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: true, element: faceEl });
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.openModelReport.selection).toEqual([faceEl]);
+
+		// A preview slider drag updates params before a rebuild starts: openModelReport must not pair old selection with new params.
+		state.params = { width: 65 };
+		expect(state.openModelReport).not.toHaveProperty('selection');
+
+		// Restore rendered params and verify a parameter change during an in-flight inspect drops the result.
+		state.params = { width: 50 };
+		let finishParamInspect!: (v: { ok: true; element: typeof faceEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishParamInspect = resolve;
+				}),
+		);
+		const paramPending = state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		state.params = { width: 70 };
+		finishParamInspect({ ok: true, element: faceEl });
+		await paramPending;
+		expect(state.selectedElement).toBeNull();
+
+		// Hiding reference geometry while a reference inspect is in flight drops the reference element.
+		state.params = { width: 50 };
+		const refEl = { ...faceEl, part: 'Rail', part_id: '/Box/Rail', reference: true };
+		let finishRefInspect!: (v: { ok: true; element: typeof refEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishRefInspect = resolve;
+				}),
+		);
+		const refPending = state.selectViewportElement({ partId: '/Box/Rail', part: 'Rail', kind: 'face', index: 0 });
+		state.toggleShowReference();
+		finishRefInspect({ ok: true, element: refEl });
+		await refPending;
+		expect(state.selectedElement).toBeNull();
+	});
+});

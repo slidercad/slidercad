@@ -25,9 +25,11 @@ import {
 import { partSignatures, planPartUpdate } from './partUpdates';
 import { followPointer } from './pointerDrag';
 import { readStored, writeStored } from './storage';
+import { isTextEntry } from './textEntry';
 import { LIGHT_THEMES } from './themes';
 import type { CameraChange, DrawResult, RenderedPart, RenderedShapes } from './types';
 import { updateParts } from './viewerParts';
+import { parsePickedComponentPath, type PickedTarget } from './viewportSelection';
 
 const VIEWER_PREFS_STORAGE_KEY = 'slidercad-viewer-prefs';
 
@@ -272,7 +274,26 @@ export interface CadViewportCallbacks {
 	onContextLost?: () => void;
 	onContextRestored?: () => void;
 	onUserChange?: (change: ChangeNotification) => void;
+	onSelectionChange?: (picked: PickedTarget | null) => void;
 }
+
+interface PickableComponentLike {
+	readonly backendId: string;
+	readonly topo: string;
+	readonly fromSolid: boolean;
+	readonly info?: { readonly id: number; readonly path: string; readonly topo: string };
+}
+
+interface PickingControllerLike {
+	pickUnderCursor?: () => { id: number; info: { id: number; path: string; topo: string } } | null;
+}
+
+interface HighlightLike {
+	setSelected(id: number, flag: boolean): void;
+}
+
+const CLICK_DRAG_THRESHOLD_PX = 4;
+const CAMERA_MOVE_EPSILON = 1e-6;
 
 export class CadViewportController {
 	private container: HTMLElement;
@@ -298,6 +319,9 @@ export class CadViewportController {
 	private contextIsNew = false;
 	private canvasEl: Element | null = null;
 	private callbacks?: CadViewportCallbacks;
+	private directSelectedId: number | null = null;
+	private pointerDownInfo: { x: number; y: number; camPos: Vector3Tuple | null } | null = null;
+	private keyDownAttached = false;
 
 	constructor(container: HTMLElement, initialDaisyTheme = 'dark', callbacks?: CadViewportCallbacks) {
 		this.container = container;
@@ -319,6 +343,173 @@ export class CadViewportController {
 		this.callbacks?.onContextRestored?.();
 	};
 
+	private isStudioActive(): boolean {
+		return Boolean(this.viewer?.studioActive);
+	}
+
+	private getHighlight(): HighlightLike | null {
+		if (!this.viewer || !this.hasRendered) return null;
+		try {
+			return this.viewer.rendered?.nestedGroup?.highlight ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	private getCameraPosition(): Vector3Tuple | null {
+		if (!this.viewer || !this.hasRendered) return null;
+		try {
+			return toVec3(this.viewer.getCameraLocationSettings().position);
+		} catch {
+			return null;
+		}
+	}
+
+	private resolvePickedUnderCursor(): { componentId: number; path: string; topo: string; fromSolid: boolean } | null {
+		if (!this.viewer || !this.hasRendered) return null;
+		const hovered = this.viewer.lastObject as unknown as PickableComponentLike | null;
+		if (hovered?.info) {
+			return {
+				componentId: hovered.info.id,
+				path: hovered.info.path || hovered.backendId,
+				topo: hovered.topo,
+				fromSolid: hovered.fromSolid,
+			};
+		}
+		const pc = this.viewer.pickingController as unknown as PickingControllerLike | undefined;
+		const hit = pc?.pickUnderCursor?.();
+		if (hit?.info) {
+			return {
+				componentId: hit.id,
+				path: hit.info.path,
+				topo: hit.info.topo,
+				fromSolid: false,
+			};
+		}
+		return null;
+	}
+
+	private resetDirectSelectionHighlight(): void {
+		if (this.directSelectedId !== null) {
+			this.getHighlight()?.setSelected(this.directSelectedId, false);
+			this.directSelectedId = null;
+		}
+		this.pointerDownInfo = null;
+	}
+
+	private clearToolSelectionHighlight(): boolean {
+		const selectObj = this.viewer?.cadTools?.selectObject;
+		if (!selectObj || selectObj.selectedShapes.length === 0) return false;
+		for (const shape of selectObj.selectedShapes) shape.clearHighlights();
+		selectObj.selectedShapes = [];
+		return true;
+	}
+
+	private onCanvasPointerDown = (evt: Event): void => {
+		const e = evt as PointerEvent;
+		this.pointerDownInfo = null;
+		if (!this.viewer || !this.hasRendered || this.isStudioActive()) return;
+		if (this.viewer.state?.get('activeTool')) return;
+		if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+		this.pointerDownInfo = { x: e.clientX, y: e.clientY, camPos: this.getCameraPosition() };
+	};
+
+	private onCanvasPointerUp = (evt: Event): void => {
+		const e = evt as PointerEvent;
+		const down = this.pointerDownInfo;
+		this.pointerDownInfo = null;
+		if (!down || !this.viewer || !this.hasRendered || this.isStudioActive()) return;
+		if (this.viewer.state?.get('activeTool')) return;
+		if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+		if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > CLICK_DRAG_THRESHOLD_PX) return;
+
+		const upCam = this.getCameraPosition();
+		if (down.camPos && upCam) {
+			const moved = Math.hypot(upCam[0] - down.camPos[0], upCam[1] - down.camPos[1], upCam[2] - down.camPos[2]);
+			if (moved >= CAMERA_MOVE_EPSILON) return;
+		}
+
+		const picked = this.resolvePickedUnderCursor();
+		if (!picked) {
+			if (this.directSelectedId !== null) this.clearViewportSelection();
+			return;
+		}
+
+		const target = parsePickedComponentPath(picked.path, picked.topo, picked.fromSolid);
+		if (!target) return;
+
+		if (this.directSelectedId === picked.componentId) {
+			this.clearViewportSelection();
+			return;
+		}
+
+		const highlight = this.getHighlight();
+		if (this.directSelectedId !== null) {
+			highlight?.setSelected(this.directSelectedId, false);
+		}
+		highlight?.setSelected(picked.componentId, true);
+		this.directSelectedId = picked.componentId;
+		this.viewer.update(true, false);
+		this.callbacks?.onSelectionChange?.(target);
+	};
+
+	private onCanvasDblClick = (): void => {
+		if (this.directSelectedId !== null) {
+			this.clearViewportSelection();
+		}
+	};
+
+	private onWindowKeyDown = (e: KeyboardEvent): void => {
+		// An open menu has already used the key.
+		if (e.key !== 'Escape' || e.defaultPrevented) return;
+		const hasToolSelection = (this.viewer?.cadTools?.selectObject?.selectedShapes.length ?? 0) > 0;
+		if (this.directSelectedId === null && !hasToolSelection) return;
+		if (document.querySelector('dialog[open]')) return;
+		// A field may give up the focus with this very key, so what it was pressed in counts too.
+		const typing = [e.target, document.activeElement].some(
+			(el) => el instanceof Element && (isTextEntry(el) || el.closest('select') !== null),
+		);
+		if (typing) return;
+		this.clearViewportSelection();
+	};
+
+	private syncSelectToolSelection(): void {
+		const selectObj = this.viewer?.cadTools?.selectObject;
+		if (!selectObj) return;
+		const shapes = selectObj.selectedShapes;
+		let latestIdx = -1;
+		let latestTarget: PickedTarget | null = null;
+		for (let i = shapes.length - 1; i >= 0; i--) {
+			const shape = shapes[i] as unknown as PickableComponentLike;
+			const target = parsePickedComponentPath(shape.info?.path ?? shape.backendId, shape.topo, shape.fromSolid);
+			if (target) {
+				latestIdx = i;
+				latestTarget = target;
+				break;
+			}
+		}
+		if (latestTarget && shapes.length > 1) {
+			const kept = shapes[latestIdx];
+			for (let i = 0; i < shapes.length; i++) {
+				if (i !== latestIdx) shapes[i].clearHighlights();
+			}
+			selectObj.selectedShapes = [kept];
+			this.viewer?.update(true, false);
+		}
+		this.callbacks?.onSelectionChange?.(latestTarget);
+	}
+
+	/** Clears any active direct or Select-tool highlight and notifies `onSelectionChange(null)`. */
+	clearViewportSelection(): void {
+		const hadDirect = this.directSelectedId !== null;
+		this.resetDirectSelectionHighlight();
+		const hadTool = this.clearToolSelectionHighlight();
+		if (hadDirect || hadTool) {
+			this.viewer?.update(true, false);
+			this.callbacks?.onSelectionChange?.(null);
+		}
+	}
+
 	private attachCanvasListeners(): void {
 		if (!this.viewer || typeof this.viewer.getCanvas !== 'function') return;
 		const canvas = this.viewer.getCanvas();
@@ -327,12 +518,18 @@ export class CadViewportController {
 		this.canvasEl = canvas;
 		canvas.addEventListener('webglcontextlost', this.onContextLost);
 		canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+		canvas.addEventListener('pointerdown', this.onCanvasPointerDown);
+		canvas.addEventListener('pointerup', this.onCanvasPointerUp);
+		canvas.addEventListener('dblclick', this.onCanvasDblClick);
 	}
 
 	private detachCanvasListeners(): void {
 		if (!this.canvasEl) return;
 		this.canvasEl.removeEventListener('webglcontextlost', this.onContextLost);
 		this.canvasEl.removeEventListener('webglcontextrestored', this.onContextRestored);
+		this.canvasEl.removeEventListener('pointerdown', this.onCanvasPointerDown);
+		this.canvasEl.removeEventListener('pointerup', this.onCanvasPointerUp);
+		this.canvasEl.removeEventListener('dblclick', this.onCanvasDblClick);
 		this.canvasEl = null;
 	}
 
@@ -370,6 +567,16 @@ export class CadViewportController {
 		}
 		if (changed) {
 			this.scheduleSavePrefs();
+		}
+		if ('activeTool' in change) {
+			if (this.directSelectedId !== null) {
+				this.resetDirectSelectionHighlight();
+				this.viewer?.update(true, false);
+			}
+			this.callbacks?.onSelectionChange?.(null);
+		}
+		if ('selected' in change && this.viewer?.cadTools?.selectObject?.contextEnabled) {
+			this.syncSelectToolSelection();
 		}
 		this.callbacks?.onUserChange?.(change);
 	}
@@ -598,6 +805,10 @@ export class CadViewportController {
 		this.attachCanvasListeners();
 		this.attachTreeResizeHandle();
 		this.attachInfoHeaderListener();
+		if (!this.keyDownAttached) {
+			window.addEventListener('keydown', this.onWindowKeyDown);
+			this.keyDownAttached = true;
+		}
 		this.applyPanelStates();
 		document.body.removeAttribute('data-theme');
 	}
@@ -785,6 +996,8 @@ export class CadViewportController {
 	): DrawResult {
 		const start = performance.now();
 		this.ensureInitialized();
+		this.resetDirectSelectionHighlight();
+		this.clearToolSelectionHighlight();
 		const count = shapes.parts?.length ?? 0;
 		const next = partSignatures(shapes, referencePartIds);
 		const sameModel = this.hasRendered && this.lastModelId === modelId && !this.contextLost;
@@ -1042,6 +1255,7 @@ export class CadViewportController {
 	}
 
 	clear(): void {
+		this.resetDirectSelectionHighlight();
 		if (this.viewer && this.hasRendered) {
 			try {
 				this.viewer.clear();
@@ -1055,6 +1269,11 @@ export class CadViewportController {
 	}
 
 	dispose(): void {
+		this.resetDirectSelectionHighlight();
+		if (this.keyDownAttached) {
+			window.removeEventListener('keydown', this.onWindowKeyDown);
+			this.keyDownAttached = false;
+		}
 		if (this.prefsSaveTimer) {
 			clearTimeout(this.prefsSaveTimer);
 			this.prefsSaveTimer = null;

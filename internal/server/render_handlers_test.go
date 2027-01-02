@@ -189,6 +189,109 @@ class Handler(StubHandler):
 	}
 }
 
+func TestInspectRelaysWorkerAnswers(t *testing.T) {
+	pyExe := findTestPython(t)
+	setIsolatedTestEnv(t)
+	cfgStore, err := config.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stubWorker := `
+class Handler(StubHandler):
+    def do_GET(self):
+        if not self.authorized(): return
+        if self.path == "/health": return self.send_json({"ok": True})
+        if self.path == "/models": return self.send_json({"ok": True, "models": []})
+        self.send_json({"ok": False}, 404)
+    def do_POST(self):
+        if not self.authorized(): return
+        body = self.read_json()
+        if self.path == "/configure": return self.send_json({"ok": True, "models": [], "library_errors": {}})
+        if self.path == "/models/lib%2Fecho/inspect":
+            return self.send_json({
+                "ok": True,
+                "element": {"part": "Box", "part_id": body.get("part_id"), "kind": body.get("kind"), "index": body.get("index"), "geometry": "plane"},
+                "echo": body,
+            })
+        if self.path == "/models/lib%2Fbad/inspect":
+            return self.send_json({"ok": False, "error": "kind must be 'face' or 'edge'"}, 400)
+        if self.path == "/models/lib%2Fedited/inspect":
+            return self.send_json({"ok": False, "error": "changed", "code": "view_outdated"}, 409)
+        if self.path == "/models/lib%2Fbroken/inspect":
+            return self.send_json({"ok": False, "error": "parse error"}, 422)
+        self.send_json({"ok": False, "error": "Unknown part"}, 404)
+`
+	mgr := worker.NewManager(workertest.HandlerFS(stubWorker))
+	srv := New(cfgStore, mgr, nil)
+	t.Cleanup(func() { srv.Shutdown() })
+
+	libDir := t.TempDir()
+	if _, err := cfgStore.Update(func(c *config.Config) {
+		c.Libraries = []config.Library{{ID: "lib", Name: "Lib", Path: libDir}}
+		c.PythonPath = pyExe
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	post := func(id, body string) *httptest.ResponseRecorder {
+		return serve(srv, http.MethodPost, modelPath(id, "/inspect"), body)
+	}
+
+	rec := post("lib/echo", `{"params":{"w":10},"layout":"flat","part_id":"/Box/Box","kind":"face","index":3}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("200 relay status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var ok struct {
+		Element struct {
+			Part   string `json:"part"`
+			PartID string `json:"part_id"`
+			Kind   string `json:"kind"`
+			Index  int    `json:"index"`
+		} `json:"element"`
+		Echo struct {
+			Params map[string]any `json:"params"`
+			Layout string         `json:"layout"`
+			PartID string         `json:"part_id"`
+			Kind   string         `json:"kind"`
+			Index  int            `json:"index"`
+		} `json:"echo"`
+	}
+	decode(t, rec, &ok)
+	if ok.Element.Part != "Box" || ok.Element.PartID != "/Box/Box" || ok.Element.Kind != "face" || ok.Element.Index != 3 {
+		t.Fatalf("unexpected element: %+v", ok.Element)
+	}
+	if ok.Echo.Layout != "flat" {
+		t.Fatalf("unexpected forwarded options: %+v", ok.Echo)
+	}
+
+	// Malformed JSON returns 400.
+	rec = post("lib/echo", "{bad")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("malformed JSON status = %d, want 400", rec.Code)
+	}
+
+	for _, tc := range []struct {
+		id     string
+		status int
+		code   string
+	}{
+		{"lib/bad", http.StatusBadRequest, "bad_request"},
+		{"lib/missing", http.StatusNotFound, "model_not_found"},
+		{"lib/edited", http.StatusConflict, "view_outdated"},
+		{"lib/broken", http.StatusUnprocessableEntity, "model_error"},
+	} {
+		rec = post(tc.id, `{"params":{},"part_id":"/Box/Box","kind":"face","index":0}`)
+		var env struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &env)
+		if rec.Code != tc.status || env.Code != tc.code {
+			t.Errorf("%s: got %d %q, want %d %q (%s)", tc.id, rec.Code, env.Code, tc.status, tc.code, rec.Body.String())
+		}
+	}
+}
+
 func TestCancelRenderAndRenderRawStreaming(t *testing.T) {
 	pyExe := findTestPython(t)
 	setIsolatedTestEnv(t)

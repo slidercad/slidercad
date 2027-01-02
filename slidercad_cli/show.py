@@ -182,6 +182,8 @@ def run_show(
             result["current"]["layout"] = open_model.layout
         if open_model.error:
             result["current"]["error"] = current.screen_error(open_model.error, state)
+        if open_model.selection:
+            result["current"]["selection"] = [dict(el) for el in open_model.selection]
     if item["kind"] == "script" or item["error"]:
         return result
 
@@ -406,6 +408,8 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
     if error := payload["current"].get("error"):
         lib_root = Path(payload["path"]).parents[len(Path(payload["file"]).parts) - 1]
         lines.extend(current.error_lines(error, lib_root))
+    if selection := payload["current"].get("selection"):
+        lines.extend(current.selection_lines(selection))
     return lines
 
 

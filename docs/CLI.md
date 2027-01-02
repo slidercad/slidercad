@@ -628,13 +628,30 @@ Changed values: height=30, tab=heavy
     of either while the app is still building, or once the values have changed
     and are not yet built.
 
+- When a face or edge is selected in the 3D viewport, a `Selected in viewport:`
+  section follows with its part (and `(reference)` for reference geometry),
+  topology kind and index, surface or curve type, exact dimensions (area/length,
+  diameter/radius, curvature, arc angle), center, orientation (normal, axis, or
+  direction), endpoints for open edges, and bounding box:
+
+    ```text
+    Selected in viewport:
+      face #4 on "Bracket" — planar face, area 480 mm²
+        center (0, 12, 20) mm, normal (0, 0, 1)
+        bounds X -12 to 12 (24 mm), Y 0 to 24 (24 mm), Z 20 to 20 (0 mm)
+    ```
+
+    Omitted when nothing is selected; cleared when the model rebuilds, switches
+    layouts, or changes.
+
 - Every value on screen comes next, before the parameters and their defaults.
 - With `--json` they are in `current`: `preset`, `changed`, `layout` for a model
-  with export layouts (empty for the assembled parts) and, after a failure,
-  `error`. That has `stage` (`load`, `build`, `layout` or `reference`) and
-  `message`, with `summary` and `traceback` when the app has them, and `trace`,
-  as `check --json` has it, when the traceback names a place in one of your
-  libraries.
+  with export layouts (empty for the assembled parts), `selection` (a list of
+  selected faces or edges, which holds at most one for now and is left out when
+  nothing is selected), and, after a failure, `error`. That has `stage` (`load`,
+  `build`, `layout` or `reference`) and `message`, with `summary` and
+  `traceback` when the app has them, and `trace`, as `check --json` has it, when
+  the traceback names a place in one of your libraries.
 
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why; an error on screen alone is not one), or

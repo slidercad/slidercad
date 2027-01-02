@@ -366,6 +366,29 @@ func (m *Manager) DynamicRaw(ctx context.Context, modelID string, params map[str
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "dynamic"), payload)
 }
 
+// InspectOptions identifies a face or edge of a rendered model to inspect.
+type InspectOptions struct {
+	Layout string
+	PartID string
+	Kind   string
+	Index  int
+}
+
+// InspectRaw asks the worker for exact B-Rep details of a selected face or edge and returns the
+// raw HTTP status code and JSON body.
+func (m *Manager) InspectRaw(ctx context.Context, modelID string, params map[string]any, opts InspectOptions) (int, []byte, error) {
+	payload := map[string]any{
+		"params":  orEmpty(params),
+		"part_id": opts.PartID,
+		"kind":    opts.Kind,
+		"index":   opts.Index,
+	}
+	if opts.Layout != "" {
+		payload["layout"] = opts.Layout
+	}
+	return m.request(ctx, http.MethodPost, modelRoute(modelID, "inspect"), payload)
+}
+
 // ExportName asks the worker what to call an export of modelID's layout with params. stem is empty when the
 // worker has no name to give, as for a model that does not load.
 func (m *Manager) ExportName(ctx context.Context, modelID string, params map[string]any, layout string) (stem, libraryID string, err error) {

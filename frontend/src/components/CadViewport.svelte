@@ -62,6 +62,9 @@
 						void studio.triggerRender(false, true);
 					}
 				},
+				onSelectionChange: (picked) => {
+					void studio.selectViewportElement(picked);
+				},
 			});
 			studio.attachViewport(activeController);
 		} finally {

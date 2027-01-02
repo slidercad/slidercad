@@ -378,4 +378,39 @@ describe('AgentPane', () => {
 		await tick();
 		expect(sent).toMatchObject([{ type: 'start', agent: 'claude' }]);
 	});
+
+	it('opens Ask for the open model, or for a new model when none is open', () => {
+		studio.activeModel = null;
+		studio.agentPrompt = null;
+		receive({});
+
+		button('Ask')!.click();
+		flushSync();
+		expect(studio.agentPrompt).toEqual({ kind: 'new-model', libraryId: 'mine' });
+
+		studio.activeModel = {
+			id: 'mine/bracket',
+			local_id: 'bracket',
+			library_id: 'mine',
+			library_name: 'Mine',
+			folders: [],
+			folder_labels: [],
+			name: 'Bracket',
+			path: '/mine/bracket/bracket.py',
+			rel_path: 'bracket/bracket.py',
+			parametric: true,
+			description: '',
+			params_class: 'BracketParams',
+			entrypoint: 'create',
+			dir: '/mine/bracket',
+		};
+		flushSync();
+
+		button('Ask')!.click();
+		flushSync();
+		expect(studio.agentPrompt).toEqual({ kind: 'open-model', modelId: 'mine/bracket', libraryId: 'mine' });
+
+		studio.activeModel = null;
+		studio.agentPrompt = null;
+	});
 });

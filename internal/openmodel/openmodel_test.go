@@ -90,6 +90,93 @@ func TestLatestFollowsARunningAppUntilItQuits(t *testing.T) {
 	}
 }
 
+func TestSelectionRoundTripAndOmitEmpty(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "open-models")
+	p := publish(t, dir)
+
+	// Empty selection is omitted from the JSON file.
+	if err := p.Set(State{Model: "lib/box", Preset: "base"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p.statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"selection"`) {
+		t.Fatalf("empty selection should be omitted: %s", data)
+	}
+
+	area := 480.0
+	length := 24.0
+	radius := 2.1
+	diameter := 4.2
+	arc := 360.0
+	want := State{
+		Model:  "lib/bracket",
+		Preset: "base",
+		Selection: []SelectedElement{
+			{
+				Part:     "Bracket",
+				PartID:   "/Bracket/Bracket",
+				Kind:     SelectedFace,
+				Index:    4,
+				Geometry: "plane",
+				Bounds: &SelectedBounds{
+					Min:  []float64{-12, 0, 20},
+					Max:  []float64{12, 24, 20},
+					Size: []float64{24, 24, 0},
+				},
+				Center: []float64{0, 12, 20},
+				Normal: []float64{0, 0, 1},
+				Area:   &area,
+			},
+			{
+				Part:       "Extrusion",
+				PartID:     "/Bracket/Extrusion",
+				Reference:  true,
+				Kind:       SelectedEdge,
+				Index:      2,
+				Geometry:   "circle",
+				Center:     []float64{0, 0, 5},
+				Axis:       []float64{0, 0, 1},
+				Length:     &length,
+				Radius:     &radius,
+				Diameter:   &diameter,
+				ArcDegrees: &arc,
+			},
+		},
+	}
+	if err := p.Set(want); err != nil {
+		t.Fatal(err)
+	}
+	if got := readState(t, Latest(dir)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("state with selection = %+v, want %+v", got, want)
+	}
+	data, err = os.ReadFile(p.statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		`"selection":[`,
+		`"part":"Bracket"`,
+		`"part_id":"/Bracket/Bracket"`,
+		`"kind":"face"`,
+		`"index":4`,
+		`"geometry":"plane"`,
+		`"bounds":{"min":[-12,0,20],"max":[12,24,20],"size":[24,24,0]}`,
+		`"center":[0,12,20]`,
+		`"normal":[0,0,1]`,
+		`"area":480`,
+		`"reference":true`,
+		`"kind":"edge"`,
+		`"diameter":4.2`,
+	} {
+		if !strings.Contains(string(data), field) {
+			t.Fatalf("state file missing %s: %s", field, data)
+		}
+	}
+}
+
 func TestLatestIgnoresWhatACrashLeft(t *testing.T) {
 	dir := t.TempDir()
 	// Both files are there, but nobody holds the lock.

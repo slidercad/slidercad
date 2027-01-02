@@ -25,6 +25,7 @@ export const mockApi = {
 	renderModel: vi.fn(),
 	closeModel: vi.fn(async () => ({ ok: true })),
 	evaluateDynamic: vi.fn(),
+	inspectModel: vi.fn(),
 	cancelRender: vi.fn(),
 	getBuildOutput: vi.fn(),
 	exportModel: vi.fn(),
@@ -208,6 +209,7 @@ export function makeViewport(parts: Partial<CadViewportController> = {}): CadVie
 		setReferenceOpacities: vi.fn(),
 		setReferenceEdges: vi.fn(),
 		setReferenceEdgeOpacity: vi.fn(),
+		clearViewportSelection: vi.fn(),
 		...parts,
 	} as unknown as CadViewportController;
 }

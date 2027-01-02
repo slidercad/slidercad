@@ -88,6 +88,16 @@ describe('ReferenceMenu', () => {
 		expect(popup()).toBeNull();
 	});
 
+	it('closes with Escape, which the 3D view then leaves alone', async () => {
+		await open([BAR]);
+		click(button('Reference display options'));
+		const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+		document.body.dispatchEvent(escape);
+		flushSync();
+		expect(popup()).toBeNull();
+		expect(escape.defaultPrevented).toBe(true);
+	});
+
 	it('sets the opacity of one part or all of them, and resets both', async () => {
 		await open([BAR, MAGNET]);
 		click(button('Reference display options'));
