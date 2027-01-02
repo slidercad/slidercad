@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	ApiRequestError,
-	createVariable,
-	deleteVariable,
+	changeVariable,
 	dismissSkillUpdate,
 	getSkillsStatus,
 	getVariables,
@@ -10,7 +9,6 @@ import {
 	installSkillCustom,
 	installSkills,
 	removeSkillCustom,
-	renameVariable,
 	skillDownloadUrl,
 	cancelRender,
 	cancelSetupTask,
@@ -23,7 +21,6 @@ import {
 	scaffoldModel,
 	subscribeEvents,
 	updateModelDefaults,
-	updateVariable,
 	windowClose,
 	windowMinimize,
 	windowToggleMaximize,
@@ -353,31 +350,32 @@ describe('agent skill & library context api', () => {
 	it('calls the variables CRUD endpoints with expected methods and bodies', async () => {
 		const mock = jsonMock({ ok: true, variables: [] });
 		await getVariables();
-		await createVariable({ name: 'magnet_gap', value: 0.15, unit: 'mm', description: 'Press fit' });
-		await updateVariable('magnet_gap', { value: 0.2, unit: 'mm' });
-		await renameVariable('magnet_gap', { new_name: 'magnet_clearance' });
-		await deleteVariable('magnet_clearance');
-
-		expect(
-			mock.mock.calls.map((c) => [
-				(c as unknown as [string, RequestInit])[0],
-				(c as unknown as [string, RequestInit])[1].method,
-			]),
-		).toEqual([
+		const target = { name: 'magnet_gap', scope: 'user_library', library_id: 'lib' };
+		await changeVariable({ ...target, action: 'create', value: 0.15, unit: 'mm', description: 'Press fit' });
+		await changeVariable({ ...target, action: 'update', value: 0.2, unit: 'mm' });
+		await changeVariable({ ...target, action: 'rename', new_name: 'magnet_clearance' });
+		await changeVariable({ ...target, action: 'delete', scope: 'library' }, { expected_plan: 'p' });
+		await changeVariable({ ...target, action: 'promote' }, { dry_run: true });
+		const calls = mock.mock.calls as unknown as [string, RequestInit][];
+		expect(calls.map(([url, init]) => [url, init.method])).toEqual([
 			['/api/variables', 'GET'],
 			['/api/variables', 'POST'],
 			['/api/variables/magnet_gap', 'PUT'],
 			['/api/variables/magnet_gap', 'PATCH'],
-			['/api/variables/magnet_clearance', 'DELETE'],
+			['/api/variables/magnet_gap?scope=library&library_id=lib&expected_plan=p', 'DELETE'],
+			['/api/variables/magnet_gap/promote', 'POST'],
 		]);
-		expect(JSON.parse((mock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string)).toEqual({
-			name: 'magnet_gap',
-			value: 0.15,
-			unit: 'mm',
-			description: 'Press fit',
-		});
-		expect(JSON.parse((mock.mock.calls[3] as unknown as [string, RequestInit])[1].body as string)).toEqual({
-			new_name: 'magnet_clearance',
-		});
+		expect(calls[4][1].body).toBeUndefined();
+		const payload = (i: number) => JSON.parse(calls[i][1].body as string);
+		expect(payload(1)).toEqual({ ...target, value: 0.15, unit: 'mm', description: 'Press fit' });
+		expect(payload(3)).toEqual({ scope: 'user_library', library_id: 'lib', new_name: 'magnet_clearance' });
+		expect(payload(5)).toEqual({ scope: 'user_library', library_id: 'lib', dry_run: true });
+	});
+	it('returns replacement plans but still throws ordinary conflicts', async () => {
+		const edit = { action: 'delete' as const, name: 'gap', scope: 'library', library_id: 'shop' };
+		jsonMock({ plan: 'new', problems: [] }, 409);
+		await expect(changeVariable(edit, { expected_plan: 'old' })).resolves.toMatchObject({ plan: 'new' });
+		jsonMock({ error: 'Duplicate' }, 409);
+		await expect(changeVariable(edit)).rejects.toThrow('Duplicate');
 	});
 });

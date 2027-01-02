@@ -34,7 +34,7 @@ describe('ComparePresetModal', () => {
 	};
 	/** As when another program writes the file of the presets, which leaves unsaved values alone. */
 	const presetsBecome = async (presets: Preset[]) => {
-		mockApi.getPresets.mockResolvedValueOnce({ ok: true, presets });
+		mockApi.getPresets.mockResolvedValueOnce({ ok: true, presets, components: {} });
 		mockApi.listModels.mockResolvedValueOnce({ ok: true, libraries: [], models: [] });
 		const state = studio as unknown as { handlePresetsChanged(path: string): Promise<void> };
 		await state.handlePresetsChanged('/user/lib/box.json');

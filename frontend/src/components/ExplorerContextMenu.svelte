@@ -12,7 +12,7 @@
 	import { movableItem, type MovableItem } from '../lib/explorerDrag';
 	import { isModelRenderable, type TreeFolderNode } from '../lib/modelTree';
 	import { revealActionLabel } from '../lib/paths';
-	import { BASE_PRESET_KEY } from '../lib/presetSelection';
+	import { presetChanges, BASE_PRESET_KEY } from '../lib/presetSelection';
 	import { studio, type PresetAction } from '../lib/studioState.svelte';
 	import LucideBadgeCheck from '~icons/lucide/badge-check';
 	import LucideArrowDownToLine from '~icons/lucide/arrow-down-to-line';
@@ -316,11 +316,18 @@
 			<MenuItem
 				icon={LucideBadgeCheck}
 				label="Set Verification"
-				disabled={locked && !preset.user_layer}
-				title={preset.user_layer ? undefined : lockedTitle}
+				disabled={locked && !presetChanges(preset).changed}
+				title={presetChanges(preset).changed ? undefined : lockedTitle}
 				onclick={() => handlePresetAction(model, preset, 'verify')}
 			/>
 
+			{#each presetChanges(preset).variables as link (link)}
+				<MenuItem
+					icon={LucideSlidersHorizontal}
+					label="Manage variable {link}"
+					onclick={() => studio.openVariables(link, model.library_id)}
+				/>
+			{/each}
 			{#if preset.user_layer}
 				<MenuItem
 					icon={LucideHistory}

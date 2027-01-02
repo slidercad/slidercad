@@ -1,6 +1,7 @@
+import { VariableCatalog } from './variables';
 import { describe, expect, it } from 'vitest';
-import { comparePresetDiff, formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
-import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset, VariableEntry } from './types';
+import { libraryLinkDiff, comparePresetDiff, formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
+import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
 
 const FIELDS: ParamField[] = [
 	{ name: 'width', path: 'width', label: 'Width', description: '', type: 'float', default: 20 },
@@ -65,6 +66,7 @@ const COMPONENTS: Record<string, ComponentPresetBundle> = {
 		id: 'lib/fastener',
 		name: 'Fastener',
 		fields: FIELDS[3].children ?? [],
+		library_id: 'lib',
 		defaults: { hole_d: 3.2, depth: 5 },
 		presets: [
 			{
@@ -108,6 +110,7 @@ describe('revertPresetDiff', () => {
 			description: '',
 			source: 'library',
 			params: { width: 40, lid: { thickness: 3 } },
+			below: { params: { ...DEFAULTS, width: 40, lid: { thickness: 3, label: 'Box' } } },
 			user_layer: { params: { width: 45, lid: { label: 'Custom' }, lip: { height: 4 } } },
 			resolved_params: {
 				width: 45,
@@ -142,9 +145,6 @@ describe('revertPresetDiff', () => {
 	});
 
 	it('shows variable link changes when reverting a user_layer link', () => {
-		const vars = new Map<string, VariableEntry>([
-			['wall_w', { name: 'wall_w', value: 20, unit: 'mm', used_by: [] }],
-		]);
 		const preset: Preset = {
 			key: 'wide',
 			label: 'Wide',
@@ -152,10 +152,11 @@ describe('revertPresetDiff', () => {
 			source: 'library',
 			params: { width: 20 },
 			user_layer: { links: { width: 'wall_w' } },
+			resolved_links: { width: 'wall_w' },
 			resolved_params: { ...DEFAULTS, width: 20 },
 		};
 
-		expect(revertPresetDiff(preset, DEFAULTS, FIELDS, COMPONENTS, vars)).toEqual([
+		expect(revertPresetDiff(preset, DEFAULTS, FIELDS, COMPONENTS)).toEqual([
 			{ path: 'width', before: '=wall_w (20)', after: '20' },
 		]);
 	});
@@ -168,6 +169,7 @@ describe('updatePresetDiff', () => {
 		description: '',
 		source: 'library',
 		params: { width: 40 },
+		below: { params: { ...DEFAULTS, width: 40 } },
 		user_layer: { params: { width: 45 } },
 		resolved_params: { ...DEFAULTS, width: 45 },
 	};
@@ -221,34 +223,22 @@ describe('updatePresetDiff', () => {
 	});
 
 	it('shows variable link additions, removals, and re-links without duplicating rows', () => {
-		const vars = new Map<string, VariableEntry>([
-			['old_w', { name: 'old_w', value: 20, used_by: [] }],
-			['new_w', { name: 'new_w', value: 30, used_by: [] }],
-			['lid_t', { name: 'lid_t', value: 2, used_by: [] }],
-		]);
 		const preset: Preset = {
 			key: 'custom',
 			label: 'Custom',
 			description: '',
 			source: 'user',
 			params: {},
-			links: { width: 'old_w' },
+			resolved_links: { width: 'old_w' },
 			resolved_params: DEFAULTS,
 		};
 		const live = { ...DEFAULTS, width: 30, lid: { thickness: 2, label: 'Box' } };
 
 		expect(
-			updatePresetDiff(
-				preset,
-				'user',
-				live,
-				{ fastener: 'm3' },
-				DEFAULTS,
-				FIELDS,
-				COMPONENTS,
-				{ width: 'new_w', 'lid.thickness': 'lid_t' },
-				vars,
-			),
+			updatePresetDiff(preset, 'user', live, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, {
+				width: 'new_w',
+				'lid.thickness': 'lid_t',
+			}),
 		).toEqual([
 			{ path: 'width', before: '=old_w (20)', after: '=new_w (30)' },
 			{ path: 'lid.thickness', before: '2', after: '=lid_t (2)' },
@@ -256,7 +246,7 @@ describe('updatePresetDiff', () => {
 
 		// Unlinking width while keeping its numeric value shows =old_w (20) -> 20
 		expect(
-			updatePresetDiff(preset, 'user', DEFAULTS, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, {}, vars),
+			updatePresetDiff(preset, 'user', DEFAULTS, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, {}),
 		).toEqual([{ path: 'width', before: '=old_w (20)', after: '20' }]);
 	});
 });
@@ -287,10 +277,9 @@ describe('comparePresetDiff', () => {
 	});
 
 	it('lists a field whose variable link differs, with the same value or not', () => {
-		const linked = preset('linked', { links: { width: 'box_w' } });
-		const vars = new Map<string, VariableEntry>([['box_w', { name: 'box_w', value: 20, used_by: [] }]]);
+		const linked = preset('linked', { resolved_links: { width: 'box_w' } });
 		const rows = (links: Record<string, string>, live = DEFAULTS) =>
-			comparePresetDiff(linked, live, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, links, vars);
+			comparePresetDiff(linked, live, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, links);
 		expect(rows({ width: 'box_w' })).toEqual([]);
 		expect(rows({})).toEqual([{ path: 'width', before: '=box_w (20)', after: '20' }]);
 		expect(rows({}, { ...DEFAULTS, width: 25 })).toEqual([{ path: 'width', before: '=box_w (20)', after: '25' }]);
@@ -413,7 +402,12 @@ describe('comparePresetDiff', () => {
 					updatePresetDiff(library, scope, edited, { fastener: 'm3' }, DEFAULTS, optional, COMPONENTS),
 				).toEqual(rows);
 			}
-			const layered = { ...library, user_layer: { params: edited }, resolved_params: edited };
+			const layered = {
+				...library,
+				below: { params: library.resolved_params },
+				user_layer: { params: edited },
+				resolved_params: edited,
+			};
 			expect(revertPresetDiff(layered, DEFAULTS, optional, COMPONENTS)).toEqual([
 				{ path: 'slots', before: '[{"width":10}]', after: '[null]' },
 			]);
@@ -449,5 +443,70 @@ describe('comparePresetDiff', () => {
 				after: JSON.stringify(name),
 			})),
 		);
+	});
+});
+
+describe('resolved library links', () => {
+	const own = { scope: 'library', library_id: 'lib', name: 'width', value: 25, used_by: [] };
+	const variables = new VariableCatalog([
+		own,
+		{ ...own, scope: 'global', library_id: '', value: 40 },
+		{ ...own, scope: 'user_library', name: 'mine', value: 4 },
+	]).forLibrary('lib');
+	const preset: Preset = {
+		key: 'short',
+		label: 'Short',
+		description: '',
+		source: 'library',
+		params: {},
+		resolved_params: { ...DEFAULTS, width: 40 },
+		resolved_links: { width: 'width' },
+	};
+
+	it('uses shared numbers and keeps personal links local unless added', () => {
+		const live = { ...DEFAULTS, width: 4 };
+		const rows = (add: string[]) =>
+			updatePresetDiff(
+				preset,
+				'library',
+				live,
+				{ fastener: 'm3' },
+				DEFAULTS,
+				FIELDS,
+				COMPONENTS,
+				{ width: 'mine' },
+				variables,
+				add,
+			);
+		expect(rows([])).toEqual([{ path: 'width', before: '=width (25)', after: '4' }]);
+		expect(rows(['mine'])).toEqual([{ path: 'width', before: '=width (25)', after: '=mine (4)' }]);
+		expect(libraryLinkDiff({ width: 'width' }, variables, [])).toEqual([
+			{ path: 'width', before: '=width (40)', after: '=width (25)' },
+		]);
+		expect(
+			updatePresetDiff(
+				preset,
+				'library',
+				live,
+				{ fastener: 'm3' },
+				DEFAULTS,
+				FIELDS,
+				COMPONENTS,
+				{ width: 'width' },
+				variables,
+			),
+		).toEqual([]);
+	});
+
+	it('reverts an explicit number to the inherited link the layer concealed', () => {
+		const layered = {
+			...preset,
+			user_layer: { params: { width: 40 } },
+			below: { params: preset.resolved_params, links: { width: 'parts/gap' } },
+			resolved_links: {},
+		};
+		expect(revertPresetDiff(layered, DEFAULTS, FIELDS, COMPONENTS)).toEqual([
+			{ path: 'width', before: '40', after: '=parts/gap (40)' },
+		]);
 	});
 });

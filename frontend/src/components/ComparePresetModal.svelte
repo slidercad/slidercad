@@ -32,7 +32,6 @@
 					studio.fields,
 					studio.components,
 					studio.paramLinks,
-					studio.variables.byName,
 				)
 			: [],
 	);

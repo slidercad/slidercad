@@ -7,10 +7,13 @@
 	import { READ_ONLY_LIBRARY_HINT, studio, type PresetScope } from '../lib/studioState.svelte';
 	import { appendTags } from '../lib/tags';
 	import Alert from './Alert.svelte';
+	import LibraryVariableOptions from './LibraryVariableOptions.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import FormField from './FormField.svelte';
 	import PresetScopeField from './PresetScopeField.svelte';
 	import TagInput from './TagInput.svelte';
+
+	let add = $state<string[]>([]);
 
 	/** Create (Ctrl+Shift+S): saves the current values as a new preset. Updating one is UpdatePresetModal's job. */
 	const formId = $props.id();
@@ -37,13 +40,13 @@
 	});
 
 	const userScopedComponentWarnings = $derived(scope === 'library' ? studio.userComponentPresetWarnings : []);
-	const hasLiveVariableLinks = $derived(Object.keys(studio.paramLinks).length > 0);
 
 	const submitLabel = $derived(scope === 'library' ? 'Create Library Preset' : 'Create User Preset');
 	const scriptFile = $derived(pathBasename(studio.activeModel?.rel_path ?? ''));
 
 	function initializeForm() {
 		formError = '';
+		add = [];
 		setAsPreferred = false;
 		label = suggestNewPresetName({
 			exportFilename: withoutLayoutSuffix(studio.defaultExportFilename, studio.layouts),
@@ -95,7 +98,13 @@
 		formError = '';
 		let key = '';
 		try {
-			key = await studio.createPreset(trimmed, description.trim(), scope, appendTags(tags, tagDraft));
+			key = await studio.createPreset(
+				trimmed,
+				description.trim(),
+				scope,
+				appendTags(tags, tagDraft),
+				scope === 'library' ? add : [],
+			);
 		} catch (err) {
 			formError = errorMessage(err);
 			return;
@@ -196,14 +205,11 @@
 				</Alert>
 			{/if}
 
-			{#if scope === 'library' && hasLiveVariableLinks}
-				<Alert variant="info" title="User variables stay local">
-					<p>
-						The library preset will receive the resolved numeric values. Your variable links stay in your
-						local user layer on this computer.
-					</p>
-				</Alert>
-			{/if}
+			{#if scope === 'library'}<LibraryVariableOptions
+					links={studio.paramLinks}
+					bind:add
+					disabled={saving}
+				/>{/if}
 
 			<label class="flex cursor-pointer items-center gap-2 text-xs">
 				<input

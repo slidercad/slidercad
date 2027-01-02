@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setParamByPath } from '../lib/params';
-import type { ParamField as Field, ParamsRecord, ParamUpdateMode, VariableEntry } from '../lib/types';
+import type { ParamField as Field, ParamsRecord, ParamUpdateMode, VariableEntry, VariableEdit } from '../lib/types';
 import ParamField from './ParamField.svelte';
 
 // Mounted through ParamField, which works out the limits and shows the notice about them.
@@ -293,8 +293,16 @@ describe('ParamField', () => {
 
 describe('ParamNumberField variable linking', () => {
 	const VARS: VariableEntry[] = [
-		{ name: 'magnet_gap', value: 0.15, unit: 'mm', description: 'Press fit', used_by: [] },
-		{ name: 'grid_units', value: 4, unit: 'U', used_by: [] },
+		{
+			name: 'magnet_gap',
+			value: 0.15,
+			unit: 'mm',
+			description: 'Press fit',
+			scope: 'global',
+			library_id: '',
+			used_by: [],
+		},
+		{ name: 'grid_units', value: 4, unit: 'U', scope: 'global', library_id: '', used_by: [] },
 	];
 
 	function mountLinkable(
@@ -305,6 +313,7 @@ describe('ParamNumberField variable linking', () => {
 			inList?: boolean;
 			boundPaths?: ReadonlySet<string>;
 			initialLinks?: Record<string, string>;
+			overridden?: VariableEntry;
 			presetLinks?: Record<string, string>;
 			liveLinkErrors?: Record<string, string>;
 		} = {},
@@ -338,10 +347,13 @@ describe('ParamNumberField variable linking', () => {
 			delete copy[path];
 			state.links = copy;
 		});
-		const onCreateAndLinkVariable = vi.fn(async (path: string, name: string, val: number, unit?: string) => {
-			state.vars = [...state.vars, { name, value: val, unit, used_by: [] }];
+		const onCreateAndLinkVariable = vi.fn(async (path: string, edit: VariableEdit) => {
+			if (edit.action !== 'create') throw new Error();
+			const { name, value: val, unit } = edit;
+			state.vars = [...state.vars, { name, value: val, unit, scope: 'global', library_id: '', used_by: [] }];
 			state.links = { ...state.links, [path]: name };
 			state.params = setParamByPath(state.params, path, val);
+			return null;
 		});
 		const onOpenVariables = vi.fn();
 		const onRebuild = vi.fn();
@@ -367,6 +379,7 @@ describe('ParamNumberField variable linking', () => {
 					return state.links;
 				},
 				presetLinks: opts.presetLinks ?? {},
+				variableOverride: () => opts.overridden,
 				liveLinkErrors: opts.liveLinkErrors ?? {},
 				get variables() {
 					return state.vars;
@@ -414,6 +427,26 @@ describe('ParamNumberField variable linking', () => {
 			linkMenuButton: () => target.querySelector<HTMLElement>('[aria-label="Variable link for Width"]'),
 		};
 	}
+
+	it('labels an overridden foreign link, opens its definition and allows unlinking', () => {
+		const field = mountLinkable(
+			{},
+			{
+				initialLinks: { width: 'parts/grid_units' },
+				overridden: { ...VARS[1], scope: 'library', library_id: 'parts' },
+			},
+		);
+		expect(field.target.textContent).toContain('=parts/grid_units');
+		expect(field.target.querySelector('[title*="overrides"]')?.textContent).toContain('4 U');
+		const item = (name: string) =>
+			[...field.target.querySelectorAll<HTMLButtonElement>('.menu-list__item')].find((b) =>
+				b.textContent?.includes(name),
+			)!;
+		item('Edit in Variables').click();
+		expect(field.onOpenVariables).toHaveBeenCalledWith('parts/grid_units');
+		item('Unlink variable').click();
+		expect(field.onUnlinkVariable).toHaveBeenCalledWith('width');
+	});
 
 	it('links by typing =var_name and displays both variable name and resolved value', () => {
 		const field = mountLinkable();
@@ -478,7 +511,17 @@ describe('ParamNumberField variable linking', () => {
 		const form = nameInput.closest('form')!;
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 		await vi.waitFor(() =>
-			expect(field.onCreateAndLinkVariable).toHaveBeenCalledWith('width', 'custom_w', 0.15, 'mm'),
+			expect(field.onCreateAndLinkVariable).toHaveBeenCalledWith(
+				'width',
+				expect.objectContaining({
+					action: 'create',
+					scope: 'global',
+					name: 'custom_w',
+					value: 0.15,
+					unit: 'mm',
+				}),
+				undefined,
+			),
 		);
 		flushSync();
 		expect(field.state.links).toEqual({ width: 'custom_w' });

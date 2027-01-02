@@ -1,5 +1,6 @@
-import { applyBindings, getParamByPath, isPlainObject, isSpecField, paramsEqual, setParamByPath } from './params';
-import type { ParamField, ParamsRecord, Preset, VariableEntry } from './types';
+import { evaluateNumericInput, isLengthUnit } from './numberInput';
+import { componentPreset, applyBindings, getParamByPath, isSpecField, paramsEqual, setParamByPath } from './params';
+import type { ParamField, ParamsRecord, ComponentPresetBundle, VariableEdit, VariableEntry } from './types';
 
 export const VALID_VARIABLE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const MAX_VARIABLE_NAME_LENGTH = 64;
@@ -70,7 +71,7 @@ export function collectBoundFieldPaths(fields: ParamField[]): ReadonlySet<string
 	return bound;
 }
 
-/** Whether a parameter field can be linked to a user variable. */
+/** Whether a parameter field can be linked to a variable. */
 export function isLinkableField(
 	field: ParamField,
 	opts: { inSpec?: boolean; inList?: boolean; boundPaths?: ReadonlySet<string> } = {},
@@ -80,7 +81,7 @@ export function isLinkableField(
 	return !opts.boundPaths?.has(field.path);
 }
 
-/** Maps linkable field paths to their numeric field type (`int` or `float`). */
+/** Collects the numeric fields a user can link. */
 function collectLinkableFieldPaths(fields: ParamField[]): ReadonlySet<string> {
 	const paths = new Set<string>();
 	const boundPaths = collectBoundFieldPaths(fields);
@@ -99,68 +100,111 @@ function collectLinkableFieldPaths(fields: ParamField[]): ReadonlySet<string> {
 	return paths;
 }
 
-function hasParamPath(root: ParamsRecord, path: string): boolean {
-	return getParamByPath(root, path) !== undefined;
-}
-
-function ancestorGroupDisabled(root: ParamsRecord, path: string): boolean {
-	const parts = path.split('.');
-	for (let i = 1; i < parts.length; i++) {
-		const prefix = parts.slice(0, i).join('.');
-		if (getParamByPath(root, prefix) === null) return true;
+/** A component preset's links are already relative to the open model's library. */
+export function componentPresetLinks(
+	field: ParamField,
+	key: string,
+	components: Record<string, ComponentPresetBundle>,
+): Record<string, string> {
+	const picked = componentPreset(components[field.component_id ?? ''], key);
+	if (!picked?.resolved_links) return {};
+	const paths = collectLinkableFieldPaths([field]);
+	const links: Record<string, string> = {};
+	for (const [relative, link] of Object.entries(picked.resolved_links)) {
+		const path = field.path + '.' + relative;
+		if (paths.has(path) && getParamByPath(field.pinned_params ?? {}, relative) === undefined) links[path] = link;
 	}
-	return false;
+	return links;
 }
 
-function applyLayerLinks(active: Record<string, string>, rawLinks: Record<string, string> | undefined): void {
-	if (!rawLinks) return;
-	for (const [rawPath, rawVar] of Object.entries(rawLinks)) {
-		const path = rawPath.trim();
-		const varName = typeof rawVar === 'string' ? rawVar.trim() : '';
-		if (path && varName) active[path] = varName;
+export function splitLink(libraryId: string, link: string) {
+	const i = link.indexOf('/');
+	return i < 0 ? { libraryId, name: link } : { libraryId: link.slice(0, i), name: link.slice(i + 1) };
+}
+
+export function formatLink(modelLibrary: string, libraryId: string, name: string) {
+	return modelLibrary === libraryId ? name : libraryId + '/' + name;
+}
+
+type Definition = Pick<VariableEntry, 'scope' | 'library_id' | 'name'>;
+
+export function sameVariable(a: Definition | undefined, b: Definition) {
+	return a?.scope === b.scope && a.library_id === b.library_id && a.name === b.name;
+}
+
+/** Index the definitions once. An inherited link resolves in the component's library. */
+export class VariableCatalog {
+	private readonly definitions = new Map<string, VariableEntry>();
+	constructor(private readonly entries: readonly VariableEntry[]) {
+		for (const entry of entries) this.definitions.set(this.key(entry), entry);
+	}
+	private key(entry: Definition) {
+		return entry.scope + '/' + entry.library_id + '/' + entry.name;
+	}
+	find(target: Definition) {
+		return this.definitions.get(this.key(target));
+	}
+	own(libraryId: string, name: string) {
+		return this.find({ scope: 'library', library_id: libraryId, name });
+	}
+	resolve(libraryId: string, name: string) {
+		return (
+			this.find({ scope: 'user_library', library_id: libraryId, name })
+			?? this.find({ scope: 'global', library_id: '', name })
+			?? this.own(libraryId, name)
+		);
+	}
+	forLibrary(id: string) {
+		const catalog = this;
+		const get = (link: string) => {
+			const { libraryId, name } = splitLink(id, link);
+			return this.resolve(libraryId, name);
+		};
+		const own = (link: string) => {
+			const { libraryId, name } = splitLink(id, link);
+			return this.own(libraryId, name);
+		};
+		const overridden = (link: string) => {
+			const library = own(link);
+			return library && library.value !== get(link)?.value ? library : undefined;
+		};
+		return {
+			id,
+			get,
+			own,
+			overridden,
+			get choices() {
+				return catalog.entries.filter(
+					(v) =>
+						(v.library_id === id || v.scope === 'global') && sameVariable(catalog.resolve(id, v.name), v),
+				);
+			},
+		};
 	}
 }
+export type ModelVariables = ReturnType<VariableCatalog['forLibrary']>;
 
-/**
- * Effective `{ path: varName }` variable links for `preset` after `user_layer` overrides.
- * Mirrors `effective_links` in `python/slidercad/presets.py`.
- */
-export function extractPresetLinks(preset: Preset | null | undefined, fields: ParamField[]): Record<string, string> {
-	if (!preset) return {};
-	const active: Record<string, string> = {};
-	applyLayerLinks(active, preset.links);
-
-	const layer = preset.user_layer;
-	if (layer) {
-		if (layer.params && isPlainObject(layer.params)) {
-			for (const path of Object.keys(active)) {
-				if (hasParamPath(layer.params, path) || ancestorGroupDisabled(layer.params, path)) {
-					delete active[path];
-				}
-			}
+/** Only unsaved links need a local rewrite. Saved ones come back in the refreshed preset. */
+export function rewriteLinks(
+	links: Record<string, string>,
+	modelLibrary: string,
+	edit: VariableEdit,
+	before: VariableCatalog,
+	after: VariableCatalog,
+) {
+	const updated = { ...links };
+	if (edit.action !== 'rename' && edit.action !== 'delete') return updated;
+	for (const [path, link] of Object.entries(links)) {
+		const { libraryId, name } = splitLink(modelLibrary, link);
+		if (name !== edit.name || (edit.library_id && edit.library_id !== libraryId)) continue;
+		const owner = before.resolve(libraryId, name);
+		if (edit.action === 'delete') {
+			if (!after.resolve(libraryId, name)) delete updated[path];
+		} else if (sameVariable(owner, edit) || (edit.scope === 'library' && owner?.scope === 'user_library')) {
+			updated[path] = formatLink(modelLibrary, libraryId, edit.new_name);
 		}
-		if (layer.component_presets) {
-			const pickedGroups = Object.entries(layer.component_presets)
-				.filter(([grp, key]) => grp.trim() !== '' && typeof key === 'string' && key.trim() !== '')
-				.map(([grp]) => grp.trim());
-			for (const path of Object.keys(active)) {
-				if (pickedGroups.some((grp) => path.startsWith(`${grp}.`))) {
-					delete active[path];
-				}
-			}
-		}
-		applyLayerLinks(active, layer.links);
 	}
-
-	const linkable = fields.length > 0 ? collectLinkableFieldPaths(fields) : null;
-	const resolved = preset.resolved_params;
-	const out: Record<string, string> = {};
-	for (const [path, varName] of Object.entries(active)) {
-		if (linkable && !linkable.has(path)) continue;
-		if (resolved && ancestorGroupDisabled(resolved, path)) continue;
-		out[path] = varName;
-	}
-	return out;
+	return updated;
 }
 
 /**
@@ -170,14 +214,14 @@ export function extractPresetLinks(preset: Preset | null | undefined, fields: Pa
 export function applyVariableValuesToParams(
 	params: ParamsRecord,
 	links: Record<string, string>,
-	variablesByName: ReadonlyMap<string, VariableEntry>,
+	variables: Pick<ModelVariables, 'get'>,
 	fields: ParamField[],
 ): { params: ParamsRecord; changed: boolean; errors: Record<string, string> } {
 	let next = params;
 	const errors: Record<string, string> = {};
 
 	for (const [path, varName] of Object.entries(links)) {
-		const variable = variablesByName.get(varName);
+		const variable = variables.get(varName);
 		if (!variable) {
 			errors[path] = `Unknown variable "${varName}"`;
 			continue;
@@ -240,4 +284,114 @@ export function removeLinksUnderPrefix(links: Record<string, string>, groupPath:
 		out[path] = varName;
 	}
 	return removed ? out : links;
+}
+
+export type VariableAction = 'create' | 'update' | 'rename' | 'delete' | 'override' | 'revert' | 'promote';
+
+export const READ_ONLY_VARIABLES = 'This library is read-only. Only your personal variables can change.';
+
+export function variableGroups(entries: VariableEntry[], libraryId: string, query: string) {
+	const filter = query.trim().toLowerCase();
+	return [
+		{ scope: 'library', label: 'In the library' },
+		{ scope: 'user_library', label: 'Yours for this library' },
+		{ scope: 'global', label: 'Yours for all libraries' },
+	]
+		.map((group) => ({
+			...group,
+			entries: entries.filter(
+				(v) =>
+					v.scope === group.scope
+					&& (!v.library_id || v.library_id === libraryId)
+					&& [v.name, v.description, v.unit].some((text) => text?.toLowerCase().includes(filter)),
+			),
+		}))
+		.filter((group) => group.entries.length);
+}
+
+/** Validate integer fields against the value they would actually see, including unsaved links. */
+export function liveEditConflict(
+	edit: VariableEdit,
+	entries: VariableEntry[],
+	id: string,
+	links: Record<string, string>,
+	fields: ParamField[],
+) {
+	if (edit.action !== 'create' && edit.action !== 'update') return null;
+	const projected = new VariableCatalog([...entries, { ...edit, used_by: [] }]).forLibrary(id);
+	for (const link of new Set(Object.values(links))) {
+		if (sameVariable(projected.get(link), edit)) {
+			const error = findLiveIntConflicts(link, edit.value, links, fields);
+			if (error) return error;
+		}
+	}
+	return null;
+}
+
+/** Only local names can be added. Inherited foreign links stay on their component. */
+export function personalVariables(links: Record<string, string>, variables: ModelVariables): VariableEntry[] {
+	const result: VariableEntry[] = [];
+	for (const link of new Set(Object.values(links))) {
+		const entry = variables.get(link);
+		if (entry && splitLink(variables.id, link).libraryId === variables.id && !variables.own(link))
+			result.push(entry);
+	}
+	return result;
+}
+
+/** What a library recipient sees after a save. Personal-only links stay in the user file. */
+export function libraryValues(
+	params: ParamsRecord,
+	links: Record<string, string>,
+	variables: ModelVariables,
+	add: string[] = [],
+	groupPath = '',
+) {
+	const shared: Record<string, string> = {};
+	for (const [path, link] of Object.entries(links)) {
+		const entry = variables.own(link) ?? (add.includes(link) ? variables.get(link) : undefined);
+		if (!entry) continue;
+		shared[path] = link;
+		params = setParamByPath(params, groupPath ? path.slice(groupPath.length + 1) : path, entry.value);
+	}
+	return { params, links: shared };
+}
+
+export function variableEdit({
+	action,
+	entry,
+	libraryId: library_id,
+	scope,
+	name,
+	value,
+	unit,
+	description,
+	isInt,
+}: {
+	action: VariableAction;
+	entry?: VariableEntry;
+	libraryId: string;
+	scope: string;
+	name: string;
+	value: string;
+	unit: string;
+	description: string;
+	isInt: boolean;
+}): VariableEdit {
+	const target = { scope, library_id: scope === 'global' ? '' : library_id, name: entry?.name ?? name.trim() };
+	if (action === 'delete' || action === 'revert') return { ...target, action: 'delete' };
+	if (action === 'promote') return { ...target, action, library_id };
+	const problem = validateVariableName(name);
+	if (problem) throw new Error(problem);
+	if (action === 'rename') return { ...target, action, new_name: name.trim() };
+	const number = evaluateNumericInput(value, { isInt, allowLengthUnits: isLengthUnit(unit) });
+	if (!number.ok) throw new Error(number.error);
+	return {
+		...target,
+		action: action === 'update' ? 'update' : 'create',
+		...(action === 'override' ? { scope: 'user_library' } : {}),
+		value: number.value,
+		unit: unit.trim(),
+		description: description.trim(),
+	};
 }

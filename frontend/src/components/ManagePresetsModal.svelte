@@ -3,9 +3,10 @@
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { studio } from '../lib/studioState.svelte';
-	import { describeUserLayerChanges, presetDisplayDescription } from '../lib/presetSelection';
+	import { presetChanges, describeUserLayerChanges, presetDisplayDescription } from '../lib/presetSelection';
 	import type { Preset, VerificationStatus } from '../lib/types';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
+	import VariableOverrides from './VariableOverrides.svelte';
 	import Alert from './Alert.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import PresetEditForm from './PresetEditForm.svelte';
@@ -69,7 +70,7 @@
 
 	/** A user preset's changes to a library preset carry the user's own verification. */
 	function verifyLocked(preset: Preset): boolean {
-		return locked(preset) && !preset.user_layer;
+		return locked(preset) && !presetChanges(preset).changed;
 	}
 
 	function initializeState() {
@@ -353,6 +354,7 @@
 
 	<div class="space-y-2.5">
 		{#snippet userLayerNote(target: Preset)}
+			<VariableOverrides preset={target} />
 			{#if target.user_layer}
 				<p class="hint">
 					Library preset has user modifications ({describeUserLayerChanges(target.user_layer)}).

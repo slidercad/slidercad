@@ -12,6 +12,7 @@ import type {
 	ParamsRecord,
 	Preset,
 	VariablesResponse,
+	VariableImpact,
 } from '../types';
 import { workspaceLayout } from '../workspaceLayout.svelte';
 import { TABBED_ARRANGEMENT } from './arrangements';
@@ -71,11 +72,12 @@ export const mockApi = {
 	pullLibraryGit: vi.fn(),
 	pushLibraryGit: vi.fn(),
 	syncLibraryGit: vi.fn(),
-	getVariables: vi.fn(async (): Promise<VariablesResponse> => ({ ok: true, variables: [] })),
-	createVariable: vi.fn(async (): Promise<VariablesResponse> => ({ ok: true, variables: [] })),
-	updateVariable: vi.fn(async (): Promise<VariablesResponse> => ({ ok: true, variables: [] })),
-	renameVariable: vi.fn(async (): Promise<VariablesResponse> => ({ ok: true, variables: [] })),
-	deleteVariable: vi.fn(async (): Promise<VariablesResponse> => ({ ok: true, variables: [] })),
+	getVariables: vi.fn(async (): Promise<VariablesResponse> => ({ ok: true, libraries: [], variables: [] })),
+	changeVariable: vi.fn(async (): Promise<VariablesResponse | VariableImpact> => ({
+		ok: true,
+		libraries: [],
+		variables: [],
+	})),
 };
 
 /** `vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());` */

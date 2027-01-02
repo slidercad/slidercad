@@ -1,5 +1,6 @@
 /** The cases in preset_rules.json, which pytest runs too against the preset engine in Python. */
 import { describe, expect, it } from 'vitest';
+import { componentPresetLinks } from './variables';
 import cases from '../../../python/tests/testdata/preset_rules.json';
 import { applyBindings, componentPresetValues, extractComponentPresetSelections } from './params';
 import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
@@ -22,6 +23,9 @@ describe('preset rules shared with Python', () => {
 		expect(picks).toStrictEqual(want);
 	});
 
+	it.each(cases.group_links)('group links: $name', ({ field, key, components, want }) => {
+		expect(componentPresetLinks(read<ParamField>(field), key, read<Components>(components))).toStrictEqual(want);
+	});
 	it.each(cases.group_values)('group values: $name', ({ field, key, components, want }) => {
 		const group = read<ParamField>(field);
 		const values = componentPresetValues(group, key, read<Components>(components));

@@ -11,6 +11,9 @@ import type {
 	ExportResponse,
 	OkResponse,
 	ParamCallout,
+	VariableRequest,
+	VariableImpact,
+	Variable,
 } from './apiTypes.gen';
 import type { BuildTimings } from './buildTimings';
 
@@ -195,3 +198,13 @@ export type BadgeTone =
 export type BadgeVariant = 'soft' | 'solid' | 'outline' | 'ghost' | 'dash';
 /** `xs` is daisyUI's badge-xs. `compact` is the tighter badge set inline with a control's own text. */
 export type BadgeSize = 'xs' | 'compact';
+
+/** A single edit, including the destination library for a promotion. */
+export type VariableEdit = Pick<VariableRequest, 'scope' | 'library_id'> & { name: string } & (
+		| ({ action: 'create' | 'update' } & Variable)
+		| { action: 'rename'; new_name: string }
+		| { action: 'delete' }
+		| { action: 'promote' }
+	);
+
+export type CreateAndLinkVariable = (path: string, edit: VariableEdit, plan?: string) => Promise<VariableImpact | null>;

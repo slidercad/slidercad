@@ -319,6 +319,7 @@ describe('StudioState', () => {
 		mockApi.updateModelDefaults.mockResolvedValueOnce({
 			ok: true,
 			updated: 1,
+			link_changes: [],
 			changes: [],
 			unsupported: [],
 		});
@@ -1894,7 +1895,7 @@ describe('StudioState tags & browse mode', () => {
 				presets: [...state.presets.filter((p) => p.key !== 'mine'), { ...mine, source: 'library' }],
 			});
 			await state.movePresetToLibrary('mine');
-			expect(mockApi.movePresetToLibrary).toHaveBeenCalledWith('lib/box', 'mine');
+			expect(mockApi.movePresetToLibrary).toHaveBeenCalledWith('lib/box', 'mine', {});
 			expect(state.models[0].presets?.find((p) => p.key === 'mine')?.source).toBe('library');
 
 			state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: true }] };
@@ -2292,6 +2293,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 				'lib/components/tab': {
 					id: 'lib/components/tab',
 					name: 'Tab',
+					library_id: 'lib',
 					defaults: { length: 6 },
 					presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 				},
@@ -2319,6 +2321,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		// Component preset updated via user_layer while clean
 		mockApi.getPresets.mockResolvedValueOnce({
 			ok: true,
+			components: detail.components,
 			preferred_key: 'tabbed',
 			presets: [
 				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
@@ -2345,6 +2348,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		// Active preset vanishes while clean -> falls back to base and refreshes summaries
 		mockApi.getPresets.mockResolvedValueOnce({
 			ok: true,
+			components: detail.components,
 			preferred_key: '',
 			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 		});
@@ -2382,6 +2386,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 				'lib/tab': {
 					id: 'lib/tab',
 					name: 'Tab',
+					library_id: 'lib',
 					defaults: { length: 10, width: 4 },
 					presets: [
 						{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
@@ -3994,7 +3999,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4033,14 +4039,15 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: {},
-				links: { width: 'wall_w' },
+				resolved_links: { width: 'wall_w' },
 				resolved_params: { width: 42 },
 			},
 		];
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4092,7 +4099,7 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: { tab: { size: 11 } },
-				links: { 'tab.size': 'model_var' },
+				resolved_links: { 'tab.size': 'model_var' },
 				resolved_params: { width: 50, tab: { size: 11 } },
 			},
 		];
@@ -4100,6 +4107,7 @@ describe('StudioState user variables', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10 },
 				fields: fields[1].children!,
 				presets: [
@@ -4125,9 +4133,10 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
+			libraries: [],
 			variables: [
-				{ name: 'model_var', value: 11, unit: 'mm', used_by: [] },
-				{ name: 'gap', value: 25, unit: 'mm', used_by: [] },
+				{ name: 'model_var', value: 11, unit: 'mm', scope: 'global', library_id: '', used_by: [] },
+				{ name: 'gap', value: 25, unit: 'mm', scope: 'global', library_id: '', used_by: [] },
 			],
 		});
 		await state.variables.refresh();
@@ -4155,14 +4164,15 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: {},
-				links: { width: 'gap' },
+				resolved_links: { width: 'gap' },
 				resolved_params: { width: 12 },
 			},
 		];
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4182,18 +4192,26 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'base',
 					params: {},
-					links: { width: 'gap' },
+					resolved_links: { width: 'gap' },
 					resolved_params: { width: 18 },
 				},
 			],
 			components: {},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect(state.presetDefaults.width).toBe(18));
 		expect(state.params.width).toBe(12);
 		expect(state.paramLinks).toEqual({});
@@ -4241,6 +4259,7 @@ describe('StudioState user variables', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10 },
 				fields: fields[1].children!,
 				presets: [
@@ -4251,7 +4270,7 @@ describe('StudioState user variables', () => {
 						description: '',
 						source: 'user',
 						params: {},
-						links: { size: 'gap' },
+						resolved_links: { size: 'gap' },
 						resolved_params: { size: 12 },
 					},
 				],
@@ -4260,7 +4279,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4285,11 +4305,19 @@ describe('StudioState user variables', () => {
 			},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(18));
 	});
 
@@ -4329,7 +4357,8 @@ describe('StudioState user variables', () => {
 		});
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'lip_var', value: 3, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'lip_var', value: 3, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4344,11 +4373,19 @@ describe('StudioState user variables', () => {
 		expect(state.paramLinks).toEqual({});
 
 		// Update the variable while the group is off.
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'lip_var', value: 6, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'lip_var', value: 6, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('lip_var', { value: 6, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'lip_var',
+			value: 6,
+			unit: 'mm',
+		});
 
 		// Toggle optional group back on: link is restored with the current variable value (6).
 		state.toggleNullableGroup('lid', lidField, true);
@@ -4361,7 +4398,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 40));
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 40, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 40, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4389,41 +4427,64 @@ describe('StudioState user variables', () => {
 			components: {},
 			preferred_key: '',
 		});
-		mockApi.createVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.selectModel('lib/box');
-		await state.createAndLinkVariable('width', 'gap', 12, 'mm');
+		await state.createAndLinkVariable('width', {
+			action: 'create',
+			name: 'gap',
+			scope: 'global',
+			library_id: '',
+			value: 12,
+			unit: 'mm',
+		});
 		expect(state.paramLinks).toEqual({ width: 'gap' });
 		expect(state.params.width).toBe(12);
 
 		// Live usage includes unsaved link without duplicating saved usages.
-		expect(state.liveVariableUsages('gap')).toEqual([
+		expect(state.liveVariableUsages(state.modelVariables.get('gap')!)).toEqual([
 			expect.objectContaining({ model_id: 'lib/box', field_path: 'width', unsaved: true }),
 		]);
 
 		// Updating variable value updates open model params and triggers render.
 		mockApi.renderModel.mockClear();
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect(state.params.width).toBe(18));
 		expect(mockApi.renderModel).toHaveBeenCalled();
 
 		// Renaming updates live paramLinks.
-		mockApi.renameVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'clearance', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'clearance', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.rename('gap', 'clearance');
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'rename',
+			name: 'gap',
+			new_name: 'clearance',
+		});
 		expect(state.paramLinks).toEqual({ width: 'clearance' });
 
 		// Deleting unlinks live paramLinks while keeping current numeric value.
-		mockApi.deleteVariable.mockResolvedValueOnce({ ok: true, variables: [] });
-		await state.variables.remove('clearance');
+		mockApi.changeVariable.mockResolvedValueOnce({ ok: true, libraries: [], variables: [] });
+		await state.variables.change({ scope: 'global', library_id: '', action: 'delete', name: 'clearance' });
 		expect(state.paramLinks).toEqual({});
 		expect(state.params.width).toBe(18);
 	});
@@ -4433,7 +4494,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		mockApi.createPreset.mockResolvedValueOnce({
 			ok: true,
@@ -4444,7 +4506,7 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'user',
 					params: {},
-					links: { width: 'wall_w' },
+					resolved_links: { width: 'wall_w' },
 					resolved_params: { width: 42 },
 				},
 			],
@@ -4506,6 +4568,7 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: {},
+				resolved_links: { 'tab.size': 'tab_size' },
 				resolved_params: { width: 50, tab: { size: 10, depth: 5 } },
 			},
 		];
@@ -4513,6 +4576,7 @@ describe('StudioState user variables', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10, depth: 5 },
 				fields: fields[1].children!,
 				presets: [
@@ -4522,7 +4586,7 @@ describe('StudioState user variables', () => {
 						description: '',
 						source: 'user',
 						params: {},
-						links: { size: 'tab_size' },
+						resolved_links: { size: 'tab_size' },
 						resolved_params: { size: 10, depth: 5 },
 					},
 				],
@@ -4531,11 +4595,12 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'tab_size', value: 10, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'tab_size', value: 10, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
-		expect(state.paramLinks).toEqual({});
+		expect(state.paramLinks).toEqual({ 'tab.size': 'tab_size' });
 		expect(state.paramsModified).toBe(false);
 
 		// (a) Unmodified model picks up the refreshed component preset value, stays unmodified, and renders.
@@ -4549,6 +4614,7 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'base',
 					params: {},
+					resolved_links: { 'tab.size': 'tab_size' },
 					resolved_params: { width: 50, tab: { size: 14, depth: 5 } },
 				},
 			],
@@ -4565,11 +4631,19 @@ describe('StudioState user variables', () => {
 			},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'tab_size', value: 14, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'tab_size', value: 14, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('tab_size', { value: 14, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'tab_size',
+			value: 14,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(14));
 		expect(state.paramsModified).toBe(false);
 		expect(mockApi.renderModel).toHaveBeenCalled();
@@ -4587,6 +4661,7 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'base',
 					params: {},
+					resolved_links: { 'tab.size': 'tab_size' },
 					resolved_params: { width: 50, tab: { size: 20, depth: 5 } },
 				},
 			],
@@ -4603,11 +4678,19 @@ describe('StudioState user variables', () => {
 			},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'tab_size', value: 20, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'tab_size', value: 20, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('tab_size', { value: 20, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'tab_size',
+			value: 20,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(20));
 		expect(state.params.width).toBe(75);
 		expect(state.paramsModified).toBe(true);
@@ -4625,23 +4708,32 @@ describe('StudioState user variables', () => {
 		});
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
 
-		// Link width -> gap (12), then edit width to plain 30 so history holds { width: 12, links: { width: 'gap' } }.
+		// Link width -> gap (12), then edit width to plain 30 so history holds { width: 12, resolved_links: { width: 'gap' } }.
 		state.linkVariable('width', 'gap');
 		expect(state.params.width).toBe(12);
 		state.updateParam('width', 30, 'immediate');
 		expect(state.paramLinks).toEqual({});
 
 		// Update gap to 18 while unlinked, then undo -> should restore link with current value 18 (not stale 12).
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 
 		expect(state.undoParams()).toBe(true);
 		expect(state.paramLinks).toEqual({ width: 'gap' });
@@ -4649,11 +4741,18 @@ describe('StudioState user variables', () => {
 
 		// Edit width again to put the linked snapshot back into past, then rename gap -> clearance.
 		state.updateParam('width', 45, 'immediate');
-		mockApi.renameVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'clearance', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'clearance', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.rename('gap', 'clearance');
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'rename',
+			name: 'gap',
+			new_name: 'clearance',
+		});
 
 		expect(state.undoParams()).toBe(true);
 		expect(state.paramLinks).toEqual({ width: 'clearance' });
@@ -4661,8 +4760,8 @@ describe('StudioState user variables', () => {
 
 		// Edit width again so past holds `clearance`, then delete `clearance` -> undo must not resurrect deleted link.
 		state.updateParam('width', 60, 'immediate');
-		mockApi.deleteVariable.mockResolvedValueOnce({ ok: true, variables: [] });
-		await state.variables.remove('clearance');
+		mockApi.changeVariable.mockResolvedValueOnce({ ok: true, libraries: [], variables: [] });
+		await state.variables.change({ scope: 'global', library_id: '', action: 'delete', name: 'clearance' });
 
 		expect(state.undoParams()).toBe(true);
 		expect(state.paramLinks).toEqual({});

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { RequestSequence } from '../lib/requestSequence';
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { pathBasename } from '../lib/paths';
@@ -7,8 +8,11 @@
 	import { groupUnsupportedDefaults } from '../lib/updateDefaults';
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
+	import LibraryVariableOptions from './LibraryVariableOptions.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import ParamDiffTable from './ParamDiffTable.svelte';
+
+	let add = $state<string[]>([]);
 
 	const formId = $props.id();
 
@@ -37,16 +41,25 @@
 		Boolean(previewData && previewData.changes.length === 0 && previewData.unsupported.length > 0),
 	);
 
-	const willApplyParams = $derived(paramChangesCount > 0);
+	const linkCount = $derived(previewData?.link_changes.length ?? 0);
+	const hasChanges = $derived(paramChangesCount > 0 || linkCount > 0);
 
-	const canSubmit = $derived(Boolean(previewData && !previewLoading && !applying && willApplyParams && acknowledged));
+	const canSubmit = $derived(Boolean(previewData && !previewLoading && !applying && hasChanges && acknowledged));
 
 	const footerSummary = $derived.by(() => {
-		if (!willApplyParams) return 'No changes to apply';
-		return `Updating ${paramChangesCount} parameter default${paramChangesCount === 1 ? '' : 's'}`;
+		if (!hasChanges) return 'No changes to apply';
+		return [
+			paramChangesCount ? `${paramChangesCount} parameter default${paramChangesCount === 1 ? '' : 's'}` : '',
+			linkCount ? `${linkCount} Base link${linkCount === 1 ? '' : 's'}` : '',
+		]
+			.filter(Boolean)
+			.join(', ');
 	});
 
+	const previews = new RequestSequence();
 	async function loadPreview(initForm: boolean): Promise<void> {
+		const ticket = previews.begin();
+		acknowledged = false;
 		previewLoading = true;
 		previewError = '';
 		if (initForm) {
@@ -54,21 +67,20 @@
 			applySuccess = '';
 		}
 		try {
-			const resp = await studio.previewUpdateDefaults();
+			const resp = await studio.previewUpdateDefaults(add);
+			if (!previews.isLatest(ticket)) return;
 			if (!resp.ok) {
 				previewData = null;
 				previewError = resp.error || 'Failed to inspect model source file';
 			} else {
 				previewData = resp;
-				if (initForm) {
-					acknowledged = false;
-				}
 			}
 		} catch (err) {
+			if (!previews.isLatest(ticket)) return;
 			previewData = null;
 			previewError = errorMessage(err);
 		} finally {
-			previewLoading = false;
+			if (previews.isLatest(ticket)) previewLoading = false;
 		}
 	}
 
@@ -81,10 +93,7 @@
 		() => isOpen,
 		() => {
 			previewData = null;
-			previewError = '';
-			applyError = '';
-			applySuccess = '';
-			acknowledged = false;
+			add = [];
 			void loadPreview(true);
 		},
 	);
@@ -114,13 +123,17 @@
 		applyError = '';
 		applySuccess = '';
 		try {
-			const resp = await studio.applyUpdateDefaults(previewData.sha256 ?? '');
+			const resp = await studio.applyUpdateDefaults(previewData.sha256 ?? '', add);
 
 			const targetRel = resp.rel_path || previewData.rel_path || 'source file';
 			const updatedCount = resp.updated ?? previewData.changes.length;
 			const skippedCount = resp.unsupported?.length ?? previewData.unsupported.length;
 
-			let msg = `Updated ${updatedCount} parameter default${updatedCount === 1 ? '' : 's'} in ${targetRel}.`;
+			let msg = updatedCount
+				? `Updated ${updatedCount} parameter default${updatedCount === 1 ? '' : 's'} in ${targetRel}.`
+				: '';
+			if (resp.link_changes.length)
+				msg += ` Updated ${resp.link_changes.length} Base link${resp.link_changes.length === 1 ? '' : 's'}.`;
 			if (skippedCount > 0) {
 				msg += ` ${skippedCount} external/unsupported parameter(s) were skipped.`;
 			}
@@ -131,6 +144,7 @@
 				...previewData,
 				sha256: resp.sha256 ?? previewData.sha256,
 				changes: [],
+				link_changes: [],
 				unsupported: [],
 			};
 		} catch (err) {
@@ -175,6 +189,12 @@
 				</label>
 			</div>
 
+			{#if !applySuccess}<LibraryVariableOptions
+					links={studio.paramLinks}
+					bind:add
+					disabled={applying}
+					onChange={() => void loadPreview(true)}
+				/>{/if}
 			{#if previewLoading && !previewData}
 				<div class="flex items-center justify-center gap-2 py-6 text-xs opacity-70">
 					<span class="loading loading-xs loading-spinner"></span>
@@ -247,7 +267,7 @@
 							</Alert>
 						{/if}
 
-						{#if previewData.changes.length > 0}
+						{#if hasChanges}
 							{#if baseVer.status !== 'unverified'}
 								<Alert variant="info" title="Resets verification status">
 									<p>
@@ -257,15 +277,27 @@
 								</Alert>
 							{/if}
 
-							<ParamDiffTable
-								rows={previewData.changes.map((ch) => ({
-									path: ch.path,
-									line: ch.line,
-									before: ch.old_literal,
-									after: ch.new_literal,
-								}))}
-							/>
-						{:else if previewData.unsupported.length === 0}
+							{#if linkCount}
+								<h3 class="text-xs font-semibold">Base links</h3>
+								<ParamDiffTable
+									rows={previewData.link_changes.map((ch) => ({
+										path: ch.personal ? ch.path + ' (yours)' : ch.path,
+										before: ch.before ? '=' + ch.before : 'Unlinked',
+										after: ch.after ? '=' + ch.after : 'Unlinked',
+									}))}
+								/>
+							{/if}
+							{#if paramChangesCount}
+								<ParamDiffTable
+									rows={previewData.changes.map((ch) => ({
+										path: ch.path,
+										line: ch.line,
+										before: ch.old_literal,
+										after: ch.new_literal,
+									}))}
+								/>
+							{/if}
+						{:else if previewData.unsupported.length === 0 && !applySuccess}
 							<div class="rounded-box bg-base-200/70 px-3 py-2 text-xs opacity-75">
 								Live parameters already match the defaults in
 								<code class="font-mono">{previewData.rel_path}</code>.
@@ -295,12 +327,12 @@
 				<span class="hint truncate">{footerSummary}</span>
 				<div class="flex shrink-0 items-center gap-2">
 					<button type="button" class="btn btn-ghost btn-sm" disabled={applying} onclick={closeModal}>
-						{applySuccess && !willApplyParams ? 'Close' : 'Cancel'}
+						{applySuccess && !hasChanges ? 'Close' : 'Cancel'}
 					</button>
 					<button type="submit" form={formId} class="btn btn-primary btn-sm" disabled={!canSubmit}>
 						{#if applying}
 							<span class="loading loading-xs loading-spinner"></span>
-						{:else if hasPartialChanges && willApplyParams}
+						{:else if hasPartialChanges && hasChanges}
 							Update {previewData.changes.length} Local Default{previewData.changes.length === 1
 								? ''
 								: 's'}

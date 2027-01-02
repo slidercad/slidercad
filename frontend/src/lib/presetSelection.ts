@@ -84,3 +84,14 @@ export function partitionPresets(presets: Preset[], unavailable: Record<string, 
 	}
 	return { compatible, incompatible };
 }
+
+/** A changed variable affects verification but creates no saved layer to revert. */
+export function presetChanges(preset: Pick<Preset | PresetSummary, 'user_layer' | 'variable_overrides'>) {
+	const variables = [...new Set(Object.values(preset.variable_overrides ?? {}))];
+	const layer = preset.user_layer;
+	const changes = typeof layer === 'object' ? describeUserLayerChanges(layer) : '';
+	const title = variables.length
+		? `Changed by your ${variables.length === 1 ? 'variable' : 'variables'} ${variables.join(', ')}${changes ? ' and ' + changes : ''}`
+		: 'Library preset has user modifications' + (changes ? ' (' + changes + ')' : '');
+	return { changed: Boolean(layer || variables.length), variables, title };
+}

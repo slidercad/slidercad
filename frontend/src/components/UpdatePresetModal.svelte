@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { presetChanges } from '../lib/presetSelection';
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
 	import { updatePresetDiff } from '../lib/paramDiff';
@@ -6,11 +7,14 @@
 	import { studio, type PresetScope } from '../lib/studioState.svelte';
 	import { getPresetVerification } from '../lib/verification';
 	import Alert from './Alert.svelte';
+	import LibraryVariableOptions from './LibraryVariableOptions.svelte';
 	import DialogShell from './DialogShell.svelte';
 	import ParamDiffTable from './ParamDiffTable.svelte';
 	import PresetScopeField from './PresetScopeField.svelte';
 	import PresetSourceBadges from './PresetSourceBadges.svelte';
 	import LucideChevronRight from '~icons/lucide/chevron-right';
+
+	let add = $state<string[]>([]);
 
 	/**
 	 * Save (Ctrl+S) on a library or base preset: says where the update goes, the library or the
@@ -29,7 +33,7 @@
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
 
 	const submitLabel = $derived(scope === 'library' ? 'Update Library Preset' : 'Update User Preset');
-	const hasLiveVariableLinks = $derived(Object.keys(studio.paramLinks).length > 0);
+
 	const diffRows = $derived(
 		preset
 			? updatePresetDiff(
@@ -41,7 +45,8 @@
 					studio.fields,
 					studio.components,
 					studio.paramLinks,
-					studio.variables.byName,
+					studio.modelVariables,
+					add,
 				)
 			: [],
 	);
@@ -59,8 +64,10 @@
 		() => {
 			formError = '';
 			advancedOpen = false;
+			add = [];
 			// Customizations the user already keeps stay theirs unless they pick otherwise.
-			const preferLibrary = studio.config.preset_save_scope === 'library' && !preset?.user_layer;
+			const preferLibrary =
+				studio.config.preset_save_scope === 'library' && (!preset || !presetChanges(preset).changed);
 			scope = !libraryBlocked && preferLibrary ? 'library' : 'user';
 		},
 	);
@@ -81,7 +88,7 @@
 		saving = true;
 		formError = '';
 		try {
-			await studio.updatePreset(preset.key, scope);
+			await studio.updatePreset(preset.key, scope, scope === 'library' ? add : []);
 			studio.status = {
 				kind: 'message',
 				message: `Updated ${scope === 'library' ? 'library' : 'user'} preset "${preset.label}"`,
@@ -142,14 +149,7 @@
 						{/each}
 					</Alert>
 				{/if}
-				{#if hasLiveVariableLinks}
-					<Alert variant="info" title="User variables stay local">
-						<p>
-							The library preset will receive the resolved numeric values. Your variable links stay in
-							your local user layer on this computer.
-						</p>
-					</Alert>
-				{/if}
+				<LibraryVariableOptions links={studio.paramLinks} bind:add disabled={saving} />
 			{:else if resetsVerification}
 				<p class="hint">Its verification status will reset to Unverified (any note is preserved).</p>
 			{/if}

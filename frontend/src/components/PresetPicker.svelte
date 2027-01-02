@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import type { Preset } from '../lib/types';
-	import { partitionPresets, presetDisplayDescription } from '../lib/presetSelection';
+	import { presetChanges, partitionPresets, presetDisplayDescription } from '../lib/presetSelection';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
@@ -80,7 +80,9 @@
 	/** Base or User sets a preset apart in the picker; a library's own presets need no badge. */
 	function hasSourceBadge(preset: Preset | null): boolean {
 		if (!preset) return false;
-		return preset.source === 'user' || Boolean(preset.user_layer) || (!hideBaseBadge && preset.source === 'base');
+		return (
+			preset.source === 'user' || presetChanges(preset).changed || (!hideBaseBadge && preset.source === 'base')
+		);
 	}
 	const showTriggerPreferred = $derived(
 		!compactTrigger && selectedPreset !== null && isPreferredPreset(selectedPreset),

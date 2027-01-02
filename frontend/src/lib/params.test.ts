@@ -404,11 +404,19 @@ describe('params helpers', () => {
 			latch: {
 				id: 'latch',
 				name: 'Latch',
+				library_id: 'lib',
 				defaults: {},
 				fields: [group('screw', 'screw', [leaf('screw.d')], 'm3')],
 				presets: [preset('plain'), preset('wide', { screw: 'm5' })],
 			},
-			screw: { id: 'screw', name: 'Screw', defaults: {}, fields: [leaf('d')], presets: [preset('m3')] },
+			screw: {
+				id: 'screw',
+				name: 'Screw',
+				library_id: 'lib',
+				defaults: {},
+				fields: [leaf('d')],
+				presets: [preset('m3')],
+			},
 		};
 
 		const stale = { latch: 'base', 'latch.screw': 'm4' };
@@ -555,6 +563,7 @@ describe('params helpers', () => {
 			'lib/components/fastener': {
 				id: 'lib/components/fastener',
 				name: 'Fastener',
+				library_id: 'lib',
 				defaults: { head_style: 'counterbore', elongation: 0 },
 				fields: fields[0].children,
 				presets: [
@@ -700,6 +709,7 @@ describe('user-layer component presets and warnings', () => {
 		'lib/components/tab': {
 			id: 'lib/components/tab',
 			name: 'Tab',
+			library_id: 'lib',
 			defaults: {},
 			presets: [
 				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
@@ -710,6 +720,7 @@ describe('user-layer component presets and warnings', () => {
 		'lib/specs/magnet': {
 			id: 'lib/specs/magnet',
 			name: 'Magnet',
+			library_id: 'lib',
 			defaults: {},
 			presets: [
 				{ key: 'm6x2', label: '6x2', description: '', source: 'library', params: {} },
