@@ -171,4 +171,56 @@ describe('AgentTerminal', () => {
 		await print('\x07');
 		expect(agentSession.unseen).toBe(true);
 	});
+
+	describe('the symbols font', () => {
+		const load = vi.fn();
+		const warn = vi.fn();
+
+		beforeEach(() => {
+			load.mockReset();
+			vi.spyOn(console, 'warn').mockImplementation(warn.mockReset());
+			Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
+		});
+		// The one happy-dom has, if any, is on the prototype.
+		afterEach(() => void Reflect.deleteProperty(document, 'fonts'));
+
+		/** Mounts a terminal whose font is still loading. */
+		const mountLoading = async () => {
+			let font!: { resolve: (faces: unknown[]) => void; reject: (err: Error) => void };
+			load.mockReturnValue(new Promise((resolve, reject) => (font = { resolve, reject })));
+			const open = vi.spyOn(Terminal.prototype, 'open');
+			await remount();
+			return { font, shown: open.mock.contexts[0] as Terminal };
+		};
+
+		it('loads with the terminal, which then measures its characters and draws again', async () => {
+			const { font, shown } = await mountLoading();
+			expect(load).toHaveBeenCalledExactlyOnceWith('12px "Symbols Nerd Font Mono"', '\ue0b0');
+			const refresh = vi.spyOn(shown, 'refresh');
+			// What makes xterm forget the widths it has measured.
+			expect(shown.options.fontWeightBold).toBe('bold');
+			font.resolve([]);
+			await vi.waitFor(() => expect(shown.options.fontWeightBold).toBe(700));
+			expect(refresh).toHaveBeenCalledWith(0, shown.rows - 1);
+		});
+
+		it('leaves a terminal alone that is gone by the time it has loaded', async () => {
+			const { font, shown } = await mountLoading();
+			await remount();
+			font.resolve([]);
+			await print('');
+			expect(shown.options.fontWeightBold).toBe('bold');
+		});
+
+		it('is done without when it does not load, or the page cannot load fonts', async () => {
+			const { font } = await mountLoading();
+			font.reject(new Error('no font'));
+			await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+			for (const fonts of [{}, undefined]) {
+				Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+				await remount();
+				expect(document.querySelector('.xterm')).not.toBeNull();
+			}
+		});
+	});
 });

@@ -913,7 +913,8 @@ dialog.studio-dialog {
 		--terminal-cursor-color: var(--color-base-content);
 		--terminal-selection-bg: color-mix(in oklab, var(--color-primary) 35%, transparent);
 		--terminal-scrollbar-color: var(--nav-pane-scrollbar-color);
-		--terminal-font-family: var(--font-mono);
+		/* The symbols come last, so text and the size of a cell are the same with and without them. */
+		--terminal-font-family: var(--font-mono), 'Symbols Nerd Font Mono';
 		--terminal-font-size: var(--text-xs);
 		--terminal-pad: calc(var(--spacing) * 2);
 		--terminal-failed-opacity: 0.5;

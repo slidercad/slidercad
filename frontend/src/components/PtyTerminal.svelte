@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '@xterm/xterm/css/xterm.css';
+	import '../assets/fonts/symbols-nerd-font.css';
 	import { FitAddon } from '@xterm/addon-fit';
 	import { Unicode11Addon } from '@xterm/addon-unicode11';
 	import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -49,6 +50,9 @@
 	/** For when the style of a pane that is not on screen yet does not say. */
 	const DEFAULT_FONT_SIZE = 12;
 
+	/** The symbols at the end of --terminal-font-family, and one of them, without which nothing is loaded. */
+	const SYMBOLS_FONT = [`${DEFAULT_FONT_SIZE}px "Symbols Nerd Font Mono"`, '\ue0b0'] as const;
+
 	/** A reset leaves the cursor hidden if it was. */
 	const FULL_RESET = '\x1bc\x1b[?25h';
 
@@ -90,6 +94,17 @@
 
 	function redraw(shown: Terminal) {
 		shown.refresh(0, shown.rows - 1);
+	}
+
+	/**
+	 * Draws again with a font that has just loaded. xterm keeps the width of each character it has drawn, also
+	 * of the empty boxes there were before, until an option of its font changes: 700 is the bold it has already.
+	 */
+	function useLoadedFont(shown: Terminal) {
+		shown.options.fontWeightBold = 700;
+		if (!onScreen) return;
+		fitTerminal();
+		redraw(shown);
 	}
 
 	function handleKey(shown: Terminal, event: KeyboardEvent): boolean {
@@ -183,9 +198,10 @@
 		});
 		sizes.observe(host);
 		let mounted = true;
-		void document.fonts?.ready.then(() => {
-			if (mounted && onScreen) fitTerminal();
-		});
+		document.fonts?.load?.(...SYMBOLS_FONT).then(
+			() => mounted && useLoadedFont(shown),
+			(err) => console.warn('Could not load the terminal symbols', err),
+		);
 		// The theme and the user's own colours are both set on the root element.
 		const colors = new MutationObserver(() => (shown.options.theme = readTerminalTheme(host)));
 		colors.observe(document.documentElement, { attributeFilter: ['data-theme', 'style'] });

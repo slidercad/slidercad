@@ -1,0 +1,15 @@
+/*
+ * Powerline and Nerd Font symbols for the terminals, for computers without a font that has them. Only
+ * PtyTerminal.svelte imports this, so the font is not loaded before a terminal opens.
+ */
+@font-face {
+	font-family: 'Symbols Nerd Font Mono';
+	src: url('./SymbolsNerdFontMono-Regular.woff2') format('woff2');
+	/* Bold and italic text get the symbols as they are: thickened or slanted, arrows no longer meet their cells.
+	   Not `italic`, with which WebKitGTK does not use the font for upright text. */
+	font-weight: 100 900;
+	font-style: oblique 0deg 20deg;
+	/* Private use and power symbols only. The font also has a few ordinary characters, such as ⚡ and ❯, which
+	   look as they did without it. */
+	unicode-range: U+23FB-23FE, U+2B58, U+E000-F8FF, U+F0000-FFFFD;
+}
