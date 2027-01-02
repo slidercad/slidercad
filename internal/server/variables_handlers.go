@@ -26,18 +26,26 @@ type VariableUsage struct {
 	PresetKey   string `json:"preset_key"`
 	PresetLabel string `json:"preset_label"`
 	FieldPath   string `json:"field_path"`
-	Scope       string `json:"scope"`
+	// Scope is the preset file holding the link, "library" or "user".
+	Scope string `json:"scope"`
 }
 
+// VariableEntry is one definition and the saved links that use it.
+//
 //ts:export
 type VariableEntry struct {
-	Scope     string `json:"scope"`
+	// Scope is "global" for all libraries, "user_library" for a personal value
+	// in one library, or "library" for a value shared with that library.
+	Scope string `json:"scope"`
+	// LibraryID is the library this definition belongs to, empty for global variables.
 	LibraryID string `json:"library_id"`
 	Name      string `json:"name"`
 	variables.Variable
 	UsedBy []VariableUsage `json:"used_by"`
 }
 
+// VariableLibrary describes a configured library and any error reading its variables.json.
+//
 //ts:export
 type VariableLibrary struct {
 	ID        string `json:"id"`
@@ -46,6 +54,8 @@ type VariableLibrary struct {
 	LoadError string `json:"load_error,omitempty"`
 }
 
+// variablesResponse lists definitions across all scopes, including overridden values.
+//
 //ts:export
 type variablesResponse struct {
 	OK                bool              `json:"ok"`
@@ -55,30 +65,38 @@ type variablesResponse struct {
 	CorruptBackupPath string            `json:"corrupt_backup_path,omitempty"`
 }
 
-// VariableRequest selects global (empty library_id), user_library or library.
-// Promotion names the user scope to copy and the destination library.
-// Send dry_run first for shared edits and return the plan as expected_plan.
+// variableRequest selects a definition to edit or promote. DELETE takes these
+// options in the query. Preview shared edits with dry_run and return the plan as expected_plan.
 //
 //ts:export
 type variableRequest struct {
-	Scope        string `json:"scope"`
+	// Scope selects "global", "user_library" (personal) or "library" (shared).
+	// Promotion takes the scope of the personal value to copy or move.
+	Scope string `json:"scope"`
+	// LibraryID selects the library, empty for global edits. For promotion it is the destination.
 	LibraryID    string `json:"library_id"`
 	DryRun       bool   `json:"dry_run,omitempty"`
 	ExpectedPlan string `json:"expected_plan,omitempty"`
 }
 
+// updateVariableRequest replaces the value and metadata of one definition.
+//
 //ts:export
 type updateVariableRequest struct {
 	variableRequest
 	variables.Variable
 }
 
+// createVariableRequest adds a named definition in the selected scope.
+//
 //ts:export
 type createVariableRequest struct {
 	updateVariableRequest
 	Name string `json:"name"`
 }
 
+// renameVariableRequest renames a definition and the links that follow it.
+//
 //ts:export
 type renameVariableRequest struct {
 	variableRequest

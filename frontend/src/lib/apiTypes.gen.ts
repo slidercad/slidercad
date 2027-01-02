@@ -272,8 +272,14 @@ export interface CreatePresetRequest {
 	tags?: string[];
 }
 
+/** CreateVariableRequest adds a named definition in the selected scope. */
 export interface CreateVariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
 	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
 	library_id: string;
 	dry_run?: boolean;
 	expected_plan?: string;
@@ -283,6 +289,7 @@ export interface CreateVariableRequest {
 	name: string;
 }
 
+/** DefaultChange describes a source literal or group setting edited by update-defaults. */
 export interface DefaultChange {
 	path: string;
 	line: number;
@@ -918,6 +925,7 @@ export interface ModelsResponse {
 	libraries_with_readme?: string[];
 }
 
+/** MovePresetRequest lists personal variables to copy into the library with this save. */
 export interface MovePresetRequest {
 	add_variables?: string[];
 }
@@ -1314,8 +1322,14 @@ export interface RenamePresetResponse {
 	key: string;
 }
 
+/** RenameVariableRequest renames a definition and the links that follow it. */
 export interface RenameVariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
 	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
 	library_id: string;
 	dry_run?: boolean;
 	expected_plan?: string;
@@ -1657,6 +1671,7 @@ export interface UpdateDefaultsRequest {
 	expected_sha256?: string;
 }
 
+/** UpdateDefaultsResponse reports the source and library Base edits on preview and apply. */
 export interface UpdateDefaultsResponse {
 	ok: boolean;
 	file?: string;
@@ -1692,8 +1707,14 @@ export interface UpdatePresetRequest {
 	scope: string;
 }
 
+/** UpdateVariableRequest replaces the value and metadata of one definition. */
 export interface UpdateVariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
 	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
 	library_id: string;
 	dry_run?: boolean;
 	expected_plan?: string;
@@ -1714,8 +1735,14 @@ export interface Variable {
 	description?: string;
 }
 
+/** VariableEntry is one definition and the saved links that use it. */
 export interface VariableEntry {
+	/**
+	 * scope is "global" for all libraries, "user_library" for a personal value
+	 * in one library, or "library" for a value shared with that library.
+	 */
 	scope: string;
+	/** library_id is the library this definition belongs to, empty for global variables. */
 	library_id: string;
 	name: string;
 	value: number;
@@ -1735,6 +1762,7 @@ export interface VariableImpact {
 	plan: string;
 }
 
+/** VariableLibrary describes a configured library and any error reading its variables.json. */
 export interface VariableLibrary {
 	id: string;
 	name: string;
@@ -1756,12 +1784,16 @@ export interface VariablePresetImpact {
 }
 
 /**
- * VariableRequest selects global (empty library_id), user_library or library.
- * Promotion names the user scope to copy and the destination library.
- * Send dry_run first for shared edits and return the plan as expected_plan.
+ * VariableRequest selects a definition to edit or promote. DELETE takes these
+ * options in the query. Preview shared edits with dry_run and return the plan as expected_plan.
  */
 export interface VariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
 	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
 	library_id: string;
 	dry_run?: boolean;
 	expected_plan?: string;
@@ -1783,9 +1815,11 @@ export interface VariableUsage {
 	preset_key: string;
 	preset_label: string;
 	field_path: string;
+	/** scope is the preset file holding the link, "library" or "user". */
 	scope: string;
 }
 
+/** VariablesResponse lists definitions across all scopes, including overridden values. */
 export interface VariablesResponse {
 	ok: boolean;
 	variables: VariableEntry[];

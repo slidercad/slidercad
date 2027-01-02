@@ -464,6 +464,8 @@ type ExportOptions struct {
 	StemOverride string `json:"stem_override,omitempty"`
 }
 
+// DefaultChange describes a source literal or group setting edited by update-defaults.
+//
 //ts:export
 type DefaultChange struct {
 	Path       string `json:"path"`
@@ -497,6 +499,8 @@ type UnsupportedDefaultChange struct {
 	InLibrary     bool   `json:"in_library,omitempty"`
 }
 
+// UpdateDefaultsResponse reports the source and library Base edits on preview and apply.
+//
 //ts:export
 type UpdateDefaultsResponse struct {
 	OK      bool            `json:"ok"`

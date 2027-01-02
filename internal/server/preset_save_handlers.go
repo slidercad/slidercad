@@ -25,6 +25,8 @@ type presetValuesRequest struct {
 	Links            map[string]string `json:"links,omitempty"`
 }
 
+// addVariablesRequest lists personal variables to copy into the library with this save.
+//
 //ts:export MovePresetRequest
 type addVariablesRequest struct {
 	AddVariables []string `json:"add_variables,omitempty"`
