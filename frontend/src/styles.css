@@ -1074,7 +1074,7 @@ dialog.studio-dialog {
 		/* Between the bottom of the 3D view and the details of a failure or warning */
 		--status-drawer-offset: var(--viewport-stage-pad);
 
-		/* The controls over the bottom of the 3D view: ExportLayoutSwitcher and ReferenceMenu */
+		/* The controls over the 3D view: ExportLayoutSwitcher, ReferenceMenu and ComparisonBanner */
 		--viewport-overlay-offset: calc(var(--spacing) * 3);
 		--viewport-overlay-bar-gap: calc(var(--spacing) * 2);
 		--viewport-overlay-height: calc(var(--spacing) * 7.5);
@@ -1089,12 +1089,28 @@ dialog.studio-dialog {
 		--viewport-overlay-button-opacity: 0.75;
 		--viewport-overlay-button-hover-bg: var(--list-item-hover-bg);
 		--viewport-overlay-button-transition-duration: var(--default-transition-duration);
-		--export-layout-switcher-button-pad-x: calc(var(--spacing) * 3);
+		--viewport-overlay-choice-pad-x: calc(var(--spacing) * 3);
 		/* Tinted, as the bases are too close in the dark themes to tell the chosen one by them alone */
-		--export-layout-switcher-button-active-bg: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
-		--export-layout-switcher-button-active-border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
-		--export-layout-switcher-button-active-shadow: var(--shadow-xs);
-		--export-layout-switcher-button-active-font-weight: var(--font-weight-medium);
+		--viewport-overlay-choice-active-bg: color-mix(in oklab, var(--color-primary) 16%, var(--color-base-100));
+		--viewport-overlay-choice-active-border-color: color-mix(in oklab, var(--color-primary) 45%, transparent);
+		--viewport-overlay-choice-active-shadow: var(--shadow-xs);
+		--viewport-overlay-choice-active-font-weight: var(--font-weight-medium);
+		/* The height of three-cad-viewer's toolbar, which the banner stays below */
+		--viewer-toolbar-height: calc(var(--spacing) * 9);
+		--comparison-banner-top: calc(
+			var(--viewport-stage-pad) + var(--viewer-toolbar-height) + var(--viewport-overlay-bar-gap)
+		);
+		--comparison-banner-max-width: var(--container-xl);
+		--comparison-banner-radius: var(--radius-box);
+		--comparison-banner-pad: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2) calc(var(--spacing) * 1.5)
+			calc(var(--spacing) * 3);
+		--comparison-banner-gap: calc(var(--spacing) * 3);
+		--comparison-banner-line-gap: calc(var(--spacing) * 1.5);
+		--comparison-banner-font-size: var(--text-xs);
+		--comparison-banner-title-font-weight: var(--font-weight-medium);
+		--comparison-banner-state-opacity: 0.75;
+		--comparison-banner-icon-size: 0.875rem;
+		--comparison-banner-failure-color: var(--warning-text-color);
 		--reference-menu-button-pad-x: calc(var(--spacing) * 1.5);
 		--reference-menu-button-gap: var(--spacing);
 
@@ -1127,7 +1143,7 @@ dialog.studio-dialog {
 		--viewer-toggle-hover-bg: var(--viewport-overlay-button-hover-bg);
 		--viewer-toggle-active-bg: var(--viewer-item-active-bg);
 		--viewer-toggle-transition-duration: var(--viewport-overlay-button-transition-duration);
-		--viewer-tab-active-bg: var(--export-layout-switcher-button-active-bg);
+		--viewer-tab-active-bg: var(--viewport-overlay-choice-active-bg);
 		--viewer-tab-active-indicator-color: var(--tab-active-indicator-color);
 		--viewer-tab-active-indicator-height: var(--tab-active-indicator-height);
 		--viewer-tab-disabled-opacity: 0.5;
@@ -3020,7 +3036,11 @@ dialog.studio-dialog {
 		transition-duration: var(--viewport-overlay-button-transition-duration);
 	}
 
-	.viewport-overlay__button:hover {
+	.viewport-overlay__button:disabled {
+		cursor: not-allowed;
+	}
+
+	.viewport-overlay__button:hover:not(:disabled) {
 		background-color: var(--viewport-overlay-button-hover-bg);
 		opacity: 1;
 	}
@@ -3034,16 +3054,80 @@ dialog.studio-dialog {
 		overflow-x: auto;
 	}
 
-	.export-layout-switcher__button {
-		padding-inline: var(--export-layout-switcher-button-pad-x);
+	.viewport-overlay__button--choice {
+		padding-inline: var(--viewport-overlay-choice-pad-x);
 	}
 
-	.export-layout-switcher__button[aria-pressed='true'] {
-		border-color: var(--export-layout-switcher-button-active-border-color);
-		background-color: var(--export-layout-switcher-button-active-bg);
-		box-shadow: var(--export-layout-switcher-button-active-shadow);
-		font-weight: var(--export-layout-switcher-button-active-font-weight);
+	.viewport-overlay__button--choice[aria-pressed='true'] {
+		border-color: var(--viewport-overlay-choice-active-border-color);
+		background-color: var(--viewport-overlay-choice-active-bg);
+		box-shadow: var(--viewport-overlay-choice-active-shadow);
+		font-weight: var(--viewport-overlay-choice-active-font-weight);
 		opacity: 1;
+	}
+
+	/* Centred below the viewer's toolbar, and as wide as it has to be. */
+	.comparison-banner {
+		position: absolute;
+		top: var(--comparison-banner-top);
+		inset-inline: var(--viewport-stage-pad);
+		z-index: 10;
+		width: fit-content;
+		max-width: min(var(--comparison-banner-max-width), 100% - 2 * var(--viewport-stage-pad));
+		margin-inline: auto;
+		border: var(--border) solid var(--viewport-overlay-border-color);
+		border-radius: var(--comparison-banner-radius);
+		background-color: var(--viewport-overlay-bg);
+		backdrop-filter: var(--viewport-overlay-backdrop-filter);
+		padding: var(--comparison-banner-pad);
+		box-shadow: var(--viewport-overlay-shadow);
+		font-size: var(--comparison-banner-font-size);
+	}
+
+	.comparison-banner__row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--comparison-banner-line-gap) var(--comparison-banner-gap);
+	}
+
+	.comparison-banner__title {
+		flex: 1;
+		font-weight: var(--comparison-banner-title-font-weight);
+		white-space: nowrap;
+	}
+
+	.comparison-banner__modes {
+		display: flex;
+		gap: var(--viewport-overlay-gap);
+	}
+
+	.comparison-banner__state,
+	.comparison-banner__failure {
+		display: flex;
+		align-items: center;
+		gap: var(--comparison-banner-line-gap);
+	}
+
+	.comparison-banner__state:not(:empty) {
+		padding-top: var(--comparison-banner-line-gap);
+		opacity: var(--comparison-banner-state-opacity);
+	}
+
+	.comparison-banner__state:has(.comparison-banner__failure) {
+		opacity: 1;
+	}
+
+	.comparison-banner__failure {
+		color: var(--comparison-banner-failure-color);
+		overflow-wrap: anywhere;
+		user-select: text;
+	}
+
+	.comparison-banner__icon {
+		flex-shrink: 0;
+		width: var(--comparison-banner-icon-size);
+		height: var(--comparison-banner-icon-size);
 	}
 
 	.reference-menu__button {

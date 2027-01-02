@@ -1,0 +1,304 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ComparisonResponse, ModelDetailResponse, RenderedShapes, RenderResponse } from './types';
+
+vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
+
+import { ApiRequestError } from './api';
+import type { CadViewportController } from './cadViewer';
+import { comparison } from './comparisonState.svelte';
+import { studio } from './studioState.svelte';
+import { makeDetail, makeGitChange, makeGitStatus, makeModel, makeViewport, mockApi } from './testing/studio';
+
+const HEAD = { sha: 'a'.repeat(40), short_sha: 'aaaaaaa', subject: 'First' };
+
+/** A build of one part, whose mesh stands for its width. */
+function built(version: string, width: unknown): RenderResponse {
+	const loc = [
+		[0, 0, 0],
+		[0, 0, 0, 1],
+	];
+	const mesh = `${version}-${String(width)}`;
+	return { ok: true, shapes: { id: '/box', parts: [{ id: '/box/lid', name: 'lid', mesh, shape: {}, loc }] } };
+}
+
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	let reject!: (reason: unknown) => void;
+	const promise = new Promise<T>((yes, no) => ([resolve, reject] = [yes, no]));
+	return { promise, resolve, reject };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+describe('ComparisonState', () => {
+	let viewport: CadViewportController;
+	/** The model now, which is 50 wide, and as the last commit has it, 40 wide. */
+	let now: ModelDetailResponse;
+	const committed = (parts: Partial<ModelDetailResponse> = {}): ComparisonResponse => ({
+		ok: true,
+		commit: HEAD,
+		detail: { ...makeDetail(makeModel('lib/box'), 40), ...parts },
+	});
+	/** The meshes of the parts that the 3D view was last given. */
+	const drawn = () =>
+		((vi.mocked(viewport.renderShapes).mock.lastCall?.[1] as RenderedShapes).parts ?? []).map(({ mesh }) => mesh);
+	const draws = () => vi.mocked(viewport.renderShapes).mock.calls.length;
+	const oldWidths = () => mockApi.renderComparison.mock.calls.map(([, { params }]) => params.width);
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		viewport = makeViewport();
+		studio.attachViewport(viewport);
+		studio.models = [makeModel('lib/box'), makeModel('lib/cup')];
+		now = makeDetail(studio.models[0], 50);
+		mockApi.getModel.mockImplementation(async (id: string) =>
+			id === 'lib/box' ? now : makeDetail(makeModel(id), 50),
+		);
+		mockApi.renderModel.mockImplementation(async (_: string, params: { width: number }) =>
+			built('now', params.width),
+		);
+		mockApi.startComparison.mockImplementation(async () => committed());
+		mockApi.renderComparison.mockImplementation(async (_: string, { params }) => built('old', params.width));
+		mockApi.stopComparison.mockImplementation(async () => ({ ok: true }));
+		await studio.selectModel('lib/box');
+	});
+
+	afterEach(async () => {
+		studio.clearActiveModel();
+		studio.attachViewport(null);
+		await settle();
+	});
+
+	const start = async () => {
+		await comparison.start('lib/box');
+		await settle();
+	};
+
+	it('shows the last commit with its own values beside the open model, and only that model once closed', async () => {
+		await start();
+		expect(comparison.commit).toEqual(HEAD);
+		expect(oldWidths()).toEqual([40]);
+		expect(drawn()).toEqual(['now-50', 'old-40']);
+		expect([comparison.busy, comparison.sameShape]).toEqual([false, false]);
+		comparison.close();
+		expect(drawn()).toEqual(['now-50']);
+		expect(comparison.modelId).toBeNull();
+		await settle();
+		expect(mockApi.stopComparison).toHaveBeenCalledExactlyOnceWith('lib/box');
+	});
+
+	it('opens the model first when another is open', async () => {
+		await studio.selectModel('lib/cup');
+		await start();
+		expect(studio.activeModelId).toBe('lib/box');
+		expect(drawn()).toEqual(['now-50', 'old-40']);
+	});
+
+	it('changes what is shown without building or moving the camera', async () => {
+		await start();
+		const builds = mockApi.renderModel.mock.calls.length;
+		comparison.setMode('before');
+		expect(drawn()).toEqual(['old-40']);
+		expect(vi.mocked(viewport.renderShapes).mock.lastCall![2]).toBe('keep');
+		comparison.setMode('now');
+		expect(drawn()).toEqual(['now-50']);
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(builds);
+		expect(mockApi.renderComparison).toHaveBeenCalledOnce();
+	});
+
+	it('moves both with a slider, and lets only the latest answer count', async () => {
+		await start();
+		const slow = deferred<RenderResponse>();
+		mockApi.renderComparison.mockImplementationOnce(() => slow.promise);
+		studio.updateParam('width', 60, 'immediate');
+		studio.updateParam('width', 70, 'immediate');
+		await settle();
+		expect(oldWidths()).toEqual([40, 60, 70]);
+		expect(drawn()).toEqual(['now-70', 'old-70']);
+		slow.resolve(built('old', 60));
+		await settle();
+		expect(drawn()).toEqual(['now-70', 'old-70']);
+		expect(comparison.busy).toBe(false);
+	});
+
+	it('does not hold up the open model', async () => {
+		await start();
+		mockApi.renderComparison.mockImplementationOnce(() => new Promise(() => {}));
+		studio.updateParam('width', 60, 'immediate');
+		await settle();
+		expect(studio.rendering).toBe(false);
+		expect(drawn()).toContain('now-60');
+		expect(comparison.busy).toBe(true);
+	});
+
+	it('builds the old version again after an edit only when its own values changed', async () => {
+		await start();
+		now = makeDetail(makeModel('lib/box'), 55);
+		await studio.handleFileChanged('/lib/box/box.py');
+		await settle();
+		expect(drawn()).toEqual(['now-55', 'old-40']);
+		expect(mockApi.renderComparison).toHaveBeenCalledOnce();
+	});
+
+	it('is drawn again when the view was lost', async () => {
+		await start();
+		viewport = makeViewport();
+		studio.attachViewport(viewport);
+		await studio.triggerRender(false, true);
+		expect(drawn()).toEqual(['now-50', 'old-40']);
+		expect(mockApi.renderComparison).toHaveBeenCalledOnce();
+	});
+
+	it('says when both are the same', async () => {
+		mockApi.renderComparison.mockImplementation(async () => built('now', 50));
+		await start();
+		expect(comparison.sameShape).toBe(true);
+	});
+
+	it('leaves the view and the status alone when the last commit does not build', async () => {
+		const status = $state.snapshot(studio.status);
+		const before = draws();
+		mockApi.renderComparison.mockRejectedValue(
+			new ApiRequestError('It does not build: boom', 422, 'compared_model_error', 'Traceback', 'Too thin'),
+		);
+		await start();
+		expect(comparison.failure).toMatchObject({ error: 'It does not build: boom', traceback: 'Traceback' });
+		expect([comparison.busy, comparison.hasShape]).toEqual([false, false]);
+		expect(draws()).toBe(before);
+		expect(studio.hasMesh).toBe(true);
+		expect($state.snapshot(studio.status)).toEqual(status);
+
+		mockApi.renderComparison.mockImplementation(async () => built('old', 60));
+		studio.updateParam('width', 60, 'immediate');
+		await settle();
+		expect(comparison.failure).toBeNull();
+		expect(drawn()).toEqual(['now-60', 'old-60']);
+	});
+
+	it('says why it could not start, and asks nothing more', async () => {
+		mockApi.startComparison.mockRejectedValue(new ApiRequestError('No commit yet', 409, 'no_commit_yet'));
+		await start();
+		studio.updateParam('width', 60, 'immediate');
+		await settle();
+		expect(comparison.failure?.error).toBe('No commit yet');
+		expect(comparison.busy).toBe(false);
+		expect(mockApi.renderComparison).not.toHaveBeenCalled();
+	});
+
+	it('draws a layout as the last commit has it, and says so when it has none', async () => {
+		const layout = (key: string, label: string) => ({ key, label, description: '', arrange: false });
+		now = { ...now, layouts: [layout('print', 'Print'), layout('flat', 'Flat')] };
+		mockApi.startComparison.mockImplementation(async () => committed({ layouts: [layout('print', 'Print')] }));
+		await studio.handleFileChanged('/lib/box/box.py');
+		await start();
+		studio.selectLayout('print');
+		await settle();
+		expect(mockApi.renderComparison.mock.lastCall![1]).toEqual({ params: { width: 40 }, layout: 'print' });
+
+		const asked = mockApi.renderComparison.mock.calls.length;
+		studio.selectLayout('flat');
+		await settle();
+		expect(comparison.failure?.error).toContain('"Flat"');
+		expect(drawn()).toEqual(['now-50']);
+		expect(mockApi.renderComparison).toHaveBeenCalledTimes(asked);
+		studio.selectLayout('');
+		await settle();
+		expect(comparison.failure).toBeNull();
+		expect(drawn()).toEqual(['now-50', 'old-40']);
+	});
+
+	it('forgets a build of one layout that arrives after another was picked', async () => {
+		const slow = deferred<RenderResponse>();
+		mockApi.renderComparison.mockImplementationOnce(() => slow.promise);
+		now = { ...now, layouts: [{ key: 'flat', label: 'Flat', description: '', arrange: true }] };
+		await studio.handleFileChanged('/lib/box/box.py');
+		await start();
+		studio.selectLayout('flat');
+		await settle();
+		slow.resolve(built('old', 40));
+		await settle();
+		expect(drawn()).toEqual(['now-50']);
+		expect(comparison.busy).toBe(false);
+	});
+
+	it.each([
+		['another model opens', () => void studio.selectModel('lib/cup')],
+		['the model closes', () => studio.clearActiveModel()],
+	])('ends when %s', async (_, leave) => {
+		await start();
+		leave();
+		expect(comparison.modelId).toBeNull();
+		await settle();
+		expect(mockApi.stopComparison).toHaveBeenCalledExactlyOnceWith('lib/box');
+		if (studio.activeModelId) expect(drawn()).toEqual(['now-50']);
+	});
+
+	it('ends when the last commit is another, or the model is unchanged', async () => {
+		const status = (head: string, ...paths: string[]) => ({
+			lib: makeGitStatus({ head, changes: paths.map((path) => makeGitChange(path)) }),
+		});
+		await start();
+		comparison.gitChanged(status(HEAD.sha, 'box/box.py', 'cup/cup.py'));
+		comparison.gitChanged({ lib: makeGitStatus({ error: 'git is busy' }) });
+		expect(comparison.modelId).toBe('lib/box');
+		comparison.gitChanged(status(HEAD.sha, 'cup/cup.py'));
+		expect(comparison.modelId).toBeNull();
+		await start();
+		comparison.gitChanged(status('b'.repeat(40), 'box/box.py'));
+		expect(comparison.modelId).toBeNull();
+		expect(drawn()).toEqual(['now-50']);
+	});
+
+	it('ends when the server has ended it', async () => {
+		await start();
+		mockApi.renderComparison.mockRejectedValueOnce(new ApiRequestError('Gone', 409, 'comparison_ended'));
+		studio.updateParam('width', 60, 'immediate');
+		await settle();
+		expect(comparison.modelId).toBeNull();
+		expect(drawn()).toEqual(['now-60']);
+	});
+
+	it('stops a start that is closed before it is ready, and starts the next only after that', async () => {
+		const slow = deferred<ComparisonResponse>();
+		mockApi.startComparison.mockImplementationOnce(() => slow.promise);
+		void comparison.start('lib/box');
+		await settle();
+		expect(comparison.busy).toBe(true);
+		comparison.close();
+		void comparison.start('lib/box');
+		await settle();
+		expect(mockApi.stopComparison).toHaveBeenCalledOnce();
+		expect(mockApi.startComparison).toHaveBeenCalledOnce();
+
+		// It got to the server after its end, which is therefore sent again.
+		slow.resolve(committed());
+		await settle();
+		expect(mockApi.stopComparison).toHaveBeenCalledTimes(2);
+		expect(mockApi.startComparison).toHaveBeenCalledTimes(2);
+		expect(drawn()).toEqual(['now-50', 'old-40']);
+	});
+
+	it('leaves the parts, the known meshes and an export as they are without it', async () => {
+		studio.hasDesktop = true;
+		mockApi.exportModel.mockResolvedValue({ ok: true, cancelled: true });
+		const observe = async () => {
+			await studio.triggerRender(false, true);
+			await studio.exportActiveModel('3mf', { layout: '' });
+			return $state.snapshot({
+				exported: mockApi.exportModel.mock.lastCall,
+				render: mockApi.renderModel.mock.lastCall!.slice(0, 3),
+				renderParts: studio.renderParts,
+				referenceParts: studio.referenceParts,
+				layoutInfo: await studio.resolveLayoutExportInfo(''),
+			});
+		};
+		const without = await observe();
+		await start();
+		for (const mode of ['both', 'before'] as const) {
+			comparison.setMode(mode);
+			expect(await observe()).toEqual(without);
+			expect(drawn()).toContain('old-40');
+		}
+		expect(without.render[2]).toMatchObject({ knownMeshes: ['now-50'] });
+	});
+});

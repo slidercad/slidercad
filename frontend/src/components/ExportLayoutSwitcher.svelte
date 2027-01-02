@@ -9,7 +9,7 @@
 	{#each layoutChoices(studio.layouts) as { key, label, description } (key)}
 		<button
 			type="button"
-			class="viewport-overlay__button export-layout-switcher__button"
+			class="viewport-overlay__button viewport-overlay__button--choice"
 			aria-pressed={studio.activeLayout === key}
 			title={description || undefined}
 			onclick={() => studio.selectLayout(key)}

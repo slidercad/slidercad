@@ -118,7 +118,8 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
 - **AI Agent, Terminal & Source Control Panes (desktop)**: Run your own coding
   agent or shell beside the model, and review, commit, discard, pull and push
   the changes in libraries kept in git, with your own `git` and only when you
-  ask, or open their branch and pull requests on GitHub.
+  ask, compare a model with the last commit in the 3D view, or open their branch
+  and pull requests on GitHub.
 - **Presets & Verification Notes**: Stores sparse-diff presets in `presets.json`
   (or `<stem>.presets.json` in shared folders) plus user-local overrides, with
   verification status badges (`unverified`, `unusable`, `usable`, `verified`)

@@ -71,6 +71,9 @@ export const mockApi = {
 	pushLibraryGit: vi.fn(),
 	syncLibraryGit: vi.fn(),
 	openExternalUrl: vi.fn(),
+	startComparison: vi.fn(),
+	renderComparison: vi.fn(),
+	stopComparison: vi.fn(async () => ({ ok: true })),
 };
 
 /** `vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());` */

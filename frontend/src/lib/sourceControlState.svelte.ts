@@ -1,5 +1,6 @@
 import * as api from './api';
 import { ApiRequestError } from './api';
+import { comparison } from './comparisonState.svelte';
 import { errorMessage } from './errors';
 import { PANE_IDS } from './layout';
 import { RequestSequence } from './requestSequence';
@@ -157,6 +158,7 @@ export class SourceControlState {
 			if (!this.overviewSeq.isLatest(ticket)) return;
 			this.overviewByLibrary = Object.fromEntries(libraries.map((status) => [status.library_id, status]));
 			libraries.forEach((status) => this.forgetUnchanged(status));
+			comparison.gitChanged(this.overviewByLibrary);
 		} catch {
 			// What was known stays. The pane says what is wrong with the library it shows.
 		}
@@ -183,6 +185,7 @@ export class SourceControlState {
 		this.detailError = '';
 		this.overviewByLibrary = { ...this.overviewByLibrary, [status.library_id]: status };
 		this.forgetUnchanged(status);
+		comparison.gitChanged(this.overviewByLibrary);
 	}
 
 	/** A file left out of a commit is only left out while it stays changed. */

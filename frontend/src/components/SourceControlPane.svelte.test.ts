@@ -9,6 +9,7 @@ vi.hoisted(() => {
 vi.mock('../lib/api', async () => (await import('../lib/testing/studio')).mockedApi());
 
 import { ApiRequestError } from '../lib/api';
+import { comparison } from '../lib/comparisonState.svelte';
 import { sourceControl } from '../lib/sourceControlState.svelte';
 import { studio } from '../lib/studioState.svelte';
 import { makeGitChange, makeGitStatus, makeModel, mockApi, supportDialogs } from '../lib/testing/studio';
@@ -111,6 +112,38 @@ describe('SourceControlPane', () => {
 		expect(mockApi.commitLibraryGit).toHaveBeenCalledWith('lib', { message: 'Widen', paths: ['box/box.py'] });
 		expect(text()).toContain('Committed 1 file.');
 		expect(sourceControl.commitMessage).toBe('');
+	});
+
+	it('compares a modified model with the last commit, also in a read-only library', async () => {
+		const start = vi.spyOn(comparison, 'start').mockResolvedValue();
+		studio.models = [makeModel('lib/box', { name: 'Box' }), makeModel('lib/cup', { name: 'Cup' })];
+		await open({
+			read_only: true,
+			changes: [makeGitChange('box/box.py'), makeGitChange('cup/cup.py', 'untracked')],
+		});
+		const compare = (name: string) => button(`Compare ${name} with the last commit`)!;
+		expect(compare('Cup').disabled).toBe(true);
+		expect(compare('Cup').title).toContain('does not have this model yet');
+		expect(compare('Box').getAttribute('aria-pressed')).toBe('false');
+		compare('Box').click();
+		expect(start).toHaveBeenCalledExactlyOnceWith('lib/box');
+		start.mockRestore();
+	});
+
+	it('shows which model is compared, and ends that with the same button', async () => {
+		mockApi.startComparison.mockReturnValue(new Promise(() => {}));
+		mockApi.stopComparison.mockResolvedValue({ ok: true });
+		studio.activeModelId = 'lib/box';
+		await open({ changes: [makeGitChange('box/box.py')] });
+		const compare = () => button('Compare Box with the last commit')!;
+		compare().click();
+		flushSync();
+		expect(compare().getAttribute('aria-pressed')).toBe('true');
+		compare().click();
+		flushSync();
+		expect(compare().getAttribute('aria-pressed')).toBe('false');
+		expect(comparison.modelId).toBeNull();
+		studio.activeModelId = null;
 	});
 
 	it('warns of a model that does not load', async () => {

@@ -1,4 +1,6 @@
 import type {
+	ComparisonRenderRequest,
+	ComparisonResponse,
 	AdoptLibraryRequest,
 	AppearanceUpdate,
 	AppUpdateStatus,
@@ -506,6 +508,24 @@ export function commitLibraryGit(libraryId: string, req: GitCommitRequest): Prom
 /** Takes a model's files back to the last commit, if they are still as the user was shown them. */
 export function discardLibraryGit(libraryId: string, req: GitDiscardRequest): Promise<GitActionResponse> {
 	return post(libraryUrl(libraryId, '/git/discard'), req);
+}
+
+/** Gets a model as the last commit has it ready to be built, in place of any other. It takes some seconds. */
+export function startComparison(modelId: string): Promise<ComparisonResponse> {
+	return post(modelUrl(modelId, '/comparison'));
+}
+
+/** Builds the last commit's version of the model that startComparison was for. */
+export function renderComparison(
+	modelId: string,
+	req: ComparisonRenderRequest,
+	signal?: AbortSignal,
+): Promise<RenderResponse> {
+	return post(modelUrl(modelId, '/comparison/render'), req, signal);
+}
+
+export function stopComparison(modelId: string): Promise<OkResponse> {
+	return request('DELETE', modelUrl(modelId, '/comparison'));
 }
 
 export function fetchLibraryGit(libraryId: string): Promise<GitActionResponse> {
