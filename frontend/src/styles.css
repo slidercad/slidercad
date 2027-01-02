@@ -1066,6 +1066,7 @@ dialog.studio-dialog {
 		--viewport-stage-pad: calc(var(--spacing) * 2);
 		--status-bar-height: 1.875rem;
 		--status-bar-bg: var(--titlebar-bg);
+		--status-bar-button-hover-bg: var(--list-item-hover-bg);
 		--status-bar-pad-x: 0.75rem;
 		--status-bar-grip-gap: var(--spacing);
 		--status-bar-git-font-family: var(--font-mono);
@@ -1561,6 +1562,13 @@ dialog.studio-dialog {
 
 	.pane-dock__group--framed .pane-dock__icon:is(:hover, :focus-visible) {
 		--btn-bg: var(--pane-dock-group-icon-hover-bg);
+	}
+
+	/* daisyUI's ghost-button hover fill (base-200 darkened 7%) lands on base-300,
+	   making ghost buttons in the status bar invisible on hover in dark and gray themes. */
+	.status-bar .btn-ghost:not(.tone-text--error, .tone-text--warning):is(:hover, :focus-visible) {
+		--btn-bg: var(--status-bar-button-hover-bg);
+		--btn-border: transparent;
 	}
 }
 

@@ -220,8 +220,9 @@ SliderCAD keeps code clean by storing variations outside Python in JSON:
   library's presets, kept in SliderCAD's config folder rather than the library,
   so they survive library updates. You can also pin your own `"preferred"`
   preset there.
-- **Compare:** The button above the preset picker lists which values differ from
-  the selected preset, or from Base, with the old and the new value of each.
+- **Compare:** **Compare with preset…** in the preset menu (`…`) lists which
+  values differ from the selected preset, or from Base, with the old and the new
+  value of each.
 - **Component & spec preset layering:** When a parent preset sets
   `"component_presets": {"profile": "40_series_10mm"}`, values resolve in order:
     1. Model defaults (including `group(..., preset=..., params=...)`)

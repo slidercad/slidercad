@@ -14,7 +14,9 @@
 	import LucideFolder from '~icons/lucide/folder';
 	import LucideGitBranch from '~icons/lucide/git-branch';
 	import LucideRotateCw from '~icons/lucide/rotate-cw';
+	import LucideTimer from '~icons/lucide/timer';
 	import LucideTriangleAlert from '~icons/lucide/triangle-alert';
+	import IconButton from './IconButton.svelte';
 	import XIcon from './XIcon.svelte';
 
 	/** The bar along the bottom of the window: the open file, how its last build went, and exporting it. */
@@ -68,16 +70,20 @@
 	});
 </script>
 
-{#snippet buildDetailsButton(text: string, className: string)}
+{#snippet buildDetailsButton(text: string, className: string, showTimer = false)}
 	<button
 		type="button"
-		class="btn h-6 min-h-0 shrink-0 btn-ghost px-1.5 font-normal whitespace-nowrap btn-xs {className}"
+		class="btn h-6 min-h-0 shrink-0 gap-1 btn-ghost px-1.5 font-normal whitespace-nowrap btn-xs {className}"
 		aria-expanded={statusDrawer.buildOpen}
 		aria-label="Toggle build details"
 		title="Build details"
 		onclick={() => (statusDrawer.buildOpen = !statusDrawer.buildOpen)}
 	>
-		{text}
+		{#if showTimer}
+			<!-- LucideTimer's dial is centered low (cy=14) and monospace digits sit above the line-box center. -->
+			<LucideTimer class="h-3.5 w-3.5 shrink-0 -translate-y-0.5" aria-hidden="true" />
+		{/if}
+		<span class="leading-none">{text}</span>
 	</button>
 {/snippet}
 
@@ -122,16 +128,14 @@
 					<LucideRotateCw class="h-3.5 w-3.5" aria-hidden="true" />
 				</button>
 			{/if}
-			<button
-				type="button"
-				class="btn btn-square h-6 min-h-0 w-6 shrink-0 btn-ghost opacity-75 btn-xs hover:opacity-100"
-				title="Close model and free its memory"
-				aria-label="Close model"
+			<IconButton
+				label="Close Model"
+				class="opacity-75 hover:text-error hover:opacity-100"
 				disabled={studio.exporting || studio.modelLoading}
 				onclick={() => void studio.closeActiveModel()}
 			>
-				<XIcon class="h-3.5 w-3.5" />
-			</button>
+				<XIcon />
+			</IconButton>
 			{#if git}
 				<button
 					type="button"
@@ -206,18 +210,19 @@
 				{studio.status.message}
 			</span>
 		{:else if studio.status.kind === 'ok'}
-			<div class="path-text hidden min-w-0 items-center gap-1.5 select-text @[460px]:flex">
+			<div class="hidden min-w-0 items-center gap-1.5 select-text @[460px]:flex">
 				{#if studio.status.bbox}
-					<span class="whitespace-nowrap" title="Bounding box (X × Y × Z mm)">
+					<span class="path-text whitespace-nowrap" title="Bounding box (X × Y × Z mm)">
 						{studio.status.bbox.dx.toFixed(2)} × {studio.status.bbox.dy.toFixed(2)} × {studio.status.bbox.dz.toFixed(
 							2,
 						)} mm
 					</span>
-					<span class="hidden shrink-0 opacity-40 @[600px]:inline" aria-hidden="true">·</span>
+					<span class="path-text hidden shrink-0 opacity-40 @[600px]:inline" aria-hidden="true">·</span>
 				{/if}
 				{@render buildDetailsButton(
 					studio.status.cached ? 'cached' : formatMs(totalMs(studio.status.timings)),
-					`font-[inherit] text-[length:inherit] ${studio.status.bbox ? 'hidden @[600px]:inline-flex' : ''}`,
+					`font-mono text-2xs opacity-75 hover:opacity-100 ${studio.status.bbox ? 'hidden @[600px]:inline-flex' : ''}`,
+					true,
 				)}
 			</div>
 			{#if statusDrawer.warning}
