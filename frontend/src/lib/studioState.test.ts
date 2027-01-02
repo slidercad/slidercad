@@ -3891,4 +3891,210 @@ describe('StudioState user variables', () => {
 			expect.objectContaining({ links: { width: 'wall_w' } }),
 		);
 	});
+
+	it('updates open model when a variable linked inside a component preset changes', async () => {
+		const box = makeModel('lib/box');
+		const fields = [
+			{ name: 'width', path: 'width', label: 'Width', type: 'float' as const, default: 50, description: '' },
+			{
+				name: 'tab',
+				path: 'tab',
+				label: 'Tab',
+				type: 'group' as const,
+				description: '',
+				component_id: 'lib/tab',
+				component_preset: 'linked_tab',
+				group_defaults: { size: 10, depth: 5 },
+				children: [
+					{
+						name: 'size',
+						path: 'tab.size',
+						label: 'Size',
+						type: 'float' as const,
+						default: 10,
+						description: '',
+					},
+					{
+						name: 'depth',
+						path: 'tab.depth',
+						label: 'Depth',
+						type: 'float' as const,
+						default: 5,
+						description: '',
+					},
+				],
+			},
+		];
+		const detail = makeDetail(box, 50);
+		detail.fields = fields;
+		detail.defaults = { width: 50, tab: { size: 10, depth: 5 } };
+		detail.presets = [
+			{
+				key: 'base',
+				label: 'Base',
+				description: '',
+				source: 'base',
+				params: {},
+				resolved_params: { width: 50, tab: { size: 10, depth: 5 } },
+			},
+		];
+		detail.components = {
+			'lib/tab': {
+				id: 'lib/tab',
+				name: 'Tab',
+				defaults: { size: 10, depth: 5 },
+				fields: fields[1].children!,
+				presets: [
+					{
+						key: 'linked_tab',
+						label: 'Linked Tab',
+						description: '',
+						source: 'user',
+						params: {},
+						links: { size: 'tab_size' },
+						resolved_params: { size: 10, depth: 5 },
+					},
+				],
+			},
+		};
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'tab_size', value: 10, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+		expect(state.paramLinks).toEqual({});
+		expect(state.paramsModified).toBe(false);
+
+		// (a) Unmodified model picks up the refreshed component preset value, stays unmodified, and renders.
+		mockApi.renderModel.mockClear();
+		mockApi.getPresets.mockResolvedValueOnce({
+			ok: true,
+			presets: [
+				{
+					key: 'base',
+					label: 'Base',
+					description: '',
+					source: 'base',
+					params: {},
+					resolved_params: { width: 50, tab: { size: 14, depth: 5 } },
+				},
+			],
+			components: {
+				'lib/tab': {
+					...detail.components['lib/tab'],
+					presets: [
+						{
+							...detail.components['lib/tab'].presets[0],
+							resolved_params: { size: 14, depth: 5 },
+						},
+					],
+				},
+			},
+			preferred_key: '',
+		});
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'tab_size', value: 14, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('tab_size', { value: 14, unit: 'mm' });
+		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(14));
+		expect(state.paramsModified).toBe(false);
+		expect(mockApi.renderModel).toHaveBeenCalled();
+
+		// (b) Modified model preserves manual edits on other fields while updating unedited linked component fields.
+		state.updateParam('width', 75, 'immediate');
+		expect(state.paramsModified).toBe(true);
+		mockApi.renderModel.mockClear();
+		mockApi.getPresets.mockResolvedValueOnce({
+			ok: true,
+			presets: [
+				{
+					key: 'base',
+					label: 'Base',
+					description: '',
+					source: 'base',
+					params: {},
+					resolved_params: { width: 50, tab: { size: 20, depth: 5 } },
+				},
+			],
+			components: {
+				'lib/tab': {
+					...detail.components['lib/tab'],
+					presets: [
+						{
+							...detail.components['lib/tab'].presets[0],
+							resolved_params: { size: 20, depth: 5 },
+						},
+					],
+				},
+			},
+			preferred_key: '',
+		});
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'tab_size', value: 20, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('tab_size', { value: 20, unit: 'mm' });
+		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(20));
+		expect(state.params.width).toBe(75);
+		expect(state.paramsModified).toBe(true);
+		expect(mockApi.renderModel).toHaveBeenCalled();
+	});
+
+	it('undo restores current variable values and tracks variable renames and deletions', async () => {
+		const box = makeModel('lib/box');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		mockApi.getPresets.mockResolvedValue({
+			ok: true,
+			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 50 } }],
+			components: {},
+			preferred_key: '',
+		});
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+
+		// Link width -> gap (12), then edit width to plain 30 so history holds { width: 12, links: { width: 'gap' } }.
+		state.linkVariable('width', 'gap');
+		expect(state.params.width).toBe(12);
+		state.updateParam('width', 30, 'immediate');
+		expect(state.paramLinks).toEqual({});
+
+		// Update gap to 18 while unlinked, then undo -> should restore link with current value 18 (not stale 12).
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('gap', { value: 18, unit: 'mm' });
+
+		expect(state.undoParams()).toBe(true);
+		expect(state.paramLinks).toEqual({ width: 'gap' });
+		expect(state.params.width).toBe(18);
+
+		// Edit width again to put the linked snapshot back into past, then rename gap -> clearance.
+		state.updateParam('width', 45, 'immediate');
+		mockApi.renameVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'clearance', value: 18, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.rename('gap', 'clearance');
+
+		expect(state.undoParams()).toBe(true);
+		expect(state.paramLinks).toEqual({ width: 'clearance' });
+		expect(state.params.width).toBe(18);
+
+		// Edit width again so past holds `clearance`, then delete `clearance` -> undo must not resurrect deleted link.
+		state.updateParam('width', 60, 'immediate');
+		mockApi.deleteVariable.mockResolvedValueOnce({ ok: true, variables: [] });
+		await state.variables.remove('clearance');
+
+		expect(state.undoParams()).toBe(true);
+		expect(state.paramLinks).toEqual({});
+		expect(state.liveLinkErrors).toEqual({});
+	});
 });

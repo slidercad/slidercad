@@ -344,6 +344,7 @@ describe('ParamNumberField variable linking', () => {
 			state.params = setParamByPath(state.params, path, val);
 		});
 		const onOpenVariables = vi.fn();
+		const onRebuild = vi.fn();
 		const onResetField = vi.fn();
 
 		const instance = mount(ParamField, {
@@ -375,6 +376,7 @@ describe('ParamNumberField variable linking', () => {
 				onUnlinkVariable,
 				onCreateAndLinkVariable,
 				onOpenVariables,
+				onRebuild,
 				onResetField,
 			},
 		});
@@ -396,6 +398,7 @@ describe('ParamNumberField variable linking', () => {
 			onUnlinkVariable,
 			onCreateAndLinkVariable,
 			onOpenVariables,
+			onRebuild,
 			onResetField,
 			type(text: string) {
 				input.focus();
@@ -481,11 +484,18 @@ describe('ParamNumberField variable linking', () => {
 		expect(field.state.links).toEqual({ width: 'custom_w' });
 	});
 
-	it('breaks the link when typing a plain number or dragging the slider', () => {
+	it('keeps the link on Enter when untouched, and breaks it when explicitly re-typing the same number', () => {
 		const field = mountLinkable({}, { value: 0.15, initialLinks: { width: 'magnet_gap' } });
 		expect(field.target.textContent).toContain('=magnet_gap');
 
-		// Typing plain number (even same value) breaks link
+		// Focusing an untouched linked field and pressing Enter triggers rebuild without breaking the link.
+		field.input.focus();
+		field.press('Enter');
+		expect(field.onUpdate).not.toHaveBeenCalled();
+		expect(field.onRebuild).toHaveBeenCalledTimes(1);
+		expect(field.state.links).toEqual({ width: 'magnet_gap' });
+
+		// Explicitly typing the same numeric value and pressing Enter breaks the link.
 		field.type('0.15');
 		field.press('Enter');
 		expect(field.onUpdate).toHaveBeenCalledWith('width', 0.15, 'immediate');

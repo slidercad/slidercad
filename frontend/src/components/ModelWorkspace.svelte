@@ -117,6 +117,7 @@
 		onCreateAndLinkVariable={(path, name, value, unit, desc) =>
 			studio.createAndLinkVariable(path, name, value, unit, desc)}
 		onOpenVariables={(focusName) => studio.variables.openModal(focusName)}
+		onRebuild={() => void studio.triggerRender(false)}
 		onPreviewCommit={() => studio.commitPreviewIfStale()}
 		onToggleNullableGroup={(path, f, enabled) => studio.toggleNullableGroup(path, f, enabled)}
 		onSelectComponentPreset={(path, presetKey) => studio.selectComponentPreset(path, presetKey)}

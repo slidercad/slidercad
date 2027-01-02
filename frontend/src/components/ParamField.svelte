@@ -42,6 +42,7 @@
 			description?: string,
 		) => Promise<void> | void;
 		onOpenVariables?: (focusName?: string) => void;
+		onRebuild?: () => void;
 		onPreviewCommit?: () => void;
 		onToggleNullableGroup?: (path: string, field: ParamField, enabled: boolean) => void;
 		onSelectComponentPreset?: (path: string, presetKey: string) => void;
@@ -90,6 +91,7 @@
 		onUnlinkVariable,
 		onCreateAndLinkVariable,
 		onOpenVariables,
+		onRebuild,
 		onPreviewCommit,
 		readmeLinks = {},
 		onOpenReadme,
@@ -209,6 +211,7 @@
 				{onUnlinkVariable}
 				{onCreateAndLinkVariable}
 				{onOpenVariables}
+				{onRebuild}
 				{onPreviewCommit}
 			/>
 		{:else if field.type === 'bool' && field.nullable}

@@ -84,6 +84,30 @@ export class ParamHistory {
 		this.lastKey = '';
 	}
 
+	/** Rewrites every recorded link referencing `oldName` to `newName` across past and future stacks. */
+	renameLink(oldName: string, newName: string): void {
+		if (!oldName || !newName || oldName === newName) return;
+		for (const stack of [this.past, this.future]) {
+			for (const snap of stack) {
+				for (const [path, linked] of Object.entries(snap.links)) {
+					if (linked === oldName) snap.links[path] = newName;
+				}
+			}
+		}
+	}
+
+	/** Removes every recorded link referencing `name` across past and future stacks. */
+	removeLink(name: string): void {
+		if (!name) return;
+		for (const stack of [this.past, this.future]) {
+			for (const snap of stack) {
+				for (const [path, linked] of Object.entries(snap.links)) {
+					if (linked === name) delete snap.links[path];
+				}
+			}
+		}
+	}
+
 	private step(from: ParamSnapshot[], to: ParamSnapshot[], current: ParamSnapshot): ParamSnapshot | null {
 		this.lastKey = '';
 		let target = from.pop();

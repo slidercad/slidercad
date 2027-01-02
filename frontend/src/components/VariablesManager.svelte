@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideExternalLink from '~icons/lucide/external-link';
 	import LucidePenLine from '~icons/lucide/pen-line';
@@ -80,7 +81,8 @@
 		if (!focused) return;
 		const match = variables.find((v) => v.name === focused);
 		if (!match) return;
-		expandedUsages = { ...expandedUsages, [focused]: true };
+		if (untrack(() => expandedUsages[focused])) return;
+		expandedUsages = { ...untrack(() => expandedUsages), [focused]: true };
 	});
 
 	/** Closes any open inline form or confirmation. Returns true if one was closed. */

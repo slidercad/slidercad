@@ -57,6 +57,8 @@
 			description?: string,
 		) => Promise<void> | void;
 		onOpenVariables?: (focusName?: string) => void;
+		/** Called when Enter is pressed on an untouched linked field to rebuild without breaking the link. */
+		onRebuild?: () => void;
 		/** Called when a drag ends where it began, so that what it previewed is undone. */
 		onPreviewCommit?: () => void;
 	}
@@ -78,6 +80,7 @@
 		onUnlinkVariable,
 		onCreateAndLinkVariable,
 		onOpenVariables,
+		onRebuild,
 		onPreviewCommit,
 	}: Props = $props();
 
@@ -90,6 +93,8 @@
 
 	/** What was typed and is not settled yet, or null while the box shows the value. */
 	let draft = $state<string | null>(null);
+	/** Whether the user typed into the box since the last settle, even if the text matches `shown`. */
+	let userEdited = $state(false);
 	let inputError = $state<string | null>(null);
 	let errorId = $derived(`param-${field.path}-error`);
 	let activeError = $derived(inputError ?? linkError ?? null);
@@ -105,6 +110,7 @@
 
 	function discardDraft() {
 		draft = null;
+		userEdited = false;
 		inputError = null;
 	}
 
@@ -125,6 +131,7 @@
 	});
 
 	function handleInput(typed: string) {
+		userEdited = true;
 		draft = typed === shown ? null : typed;
 		inputError = null;
 	}
@@ -173,9 +180,13 @@
 			inputError = result.error;
 			return false;
 		}
-		const typedPlainValue = draft !== null;
+		const edited = userEdited;
 		discardDraft();
-		const breaksLink = Boolean(linkedVar) && typedPlainValue;
+		if (linkedVar && !edited) {
+			if (rebuild) onRebuild?.();
+			return true;
+		}
+		const breaksLink = Boolean(linkedVar) && edited;
 		const canRebuild = rebuild && (result.value !== null || field.nullable);
 		if (result.value !== value || breaksLink || canRebuild) onUpdate(field.path, result.value, 'immediate');
 		return true;
@@ -186,7 +197,7 @@
 			e.preventDefault();
 			if (commit(true)) e.currentTarget.blur();
 		} else if (e.key === 'Escape') {
-			if (draft === null) {
+			if (draft === null && !userEdited) {
 				e.currentTarget.blur();
 				return;
 			}
@@ -362,7 +373,7 @@
 				class:input-error={Boolean(activeError)}
 				oninput={(e) => handleInput(e.currentTarget.value)}
 				onblur={() => {
-					if (draft !== null) commit();
+					if (draft !== null || (linkedVar && userEdited)) commit();
 				}}
 				onkeydown={handleKeydown}
 			/>

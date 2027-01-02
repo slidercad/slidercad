@@ -209,4 +209,33 @@ describe('VariablesManager', () => {
 		confirmBtn.click();
 		await vi.waitFor(() => expect(mockApi.deleteVariable).toHaveBeenCalledWith('clearance'));
 	});
+
+	it('expands the usage list without throwing when mounted with focusedVariable set', () => {
+		studio.variables.variables = [
+			{
+				name: 'gap',
+				value: 0.2,
+				unit: 'mm',
+				used_by: [
+					{
+						model_id: 'lib/box',
+						model_name: 'Box',
+						preset_key: 'base',
+						preset_label: 'Base',
+						field_path: 'width',
+						scope: 'user',
+					},
+				],
+			},
+		];
+		studio.variables.focusedVariable = 'gap';
+
+		const { target } = mountManager();
+
+		const usesBtn = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
+			b.textContent?.includes('1 use'),
+		)!;
+		expect(usesBtn.getAttribute('aria-expanded')).toBe('true');
+		expect(target.textContent).toContain('Box');
+	});
 });

@@ -92,4 +92,26 @@ describe('ParamHistory', () => {
 		expect(h.redo(linked)).toEqual(unlinkedSameValue);
 		expect(h.redo(unlinkedSameValue)).toEqual(editedValue);
 	});
+
+	it('rewrites and removes variable links across both past and future stacks', () => {
+		const c = clock();
+		const h = new ParamHistory(c.now);
+		h.record(snap(10, 'base', { width: 'gap', depth: 'other' }), 'width');
+		c.advance(COALESCE_MS + 1);
+		h.record(snap(20, 'base', { depth: 'other' }), 'width');
+		// Undo once so `future` holds a snapshot with `gap` as well.
+		h.undo(snap(15, 'base', { width: 'gap' }));
+
+		h.renameLink('gap', 'clearance');
+		expect(h.undo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({ width: 'clearance', depth: 'other' });
+		expect(h.redo(snap(10, 'base', { width: 'clearance', depth: 'other' }))?.links).toEqual({ depth: 'other' });
+		expect(h.redo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({ width: 'clearance' });
+
+		// Move back one step so both past and future contain `clearance`, then remove it.
+		h.undo(snap(15, 'base', { width: 'clearance' }));
+		h.removeLink('clearance');
+		expect(h.undo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({ depth: 'other' });
+		expect(h.redo(snap(10, 'base', { depth: 'other' }))?.links).toEqual({ depth: 'other' });
+		expect(h.redo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({});
+	});
 });

@@ -1835,8 +1835,22 @@ export class StudioState {
 		this.selectPresetKey(snapshot.selectedPresetKey);
 		this.selectedComponentPresets = snapshot.selectedComponentPresets;
 		this.paramLinks = { ...(snapshot.links ?? {}) };
-		this.params = snapshot.params;
-		this.refreshLiveLinkErrors();
+		if (Object.keys(this.paramLinks).length === 0) {
+			this.params = snapshot.params;
+			this.liveLinkErrors = {};
+		} else if (this.variables.loaded || this.variables.byName.size > 0) {
+			const applied = applyVariableValuesToParams(
+				snapshot.params,
+				this.paramLinks,
+				this.variables.byName,
+				this.fields,
+			);
+			this.params = applied.params;
+			this.liveLinkErrors = applied.errors;
+		} else {
+			this.params = snapshot.params;
+			this.liveLinkErrors = {};
+		}
 		void this.triggerRender(false);
 		return true;
 	}
@@ -2046,21 +2060,42 @@ export class StudioState {
 	private async handleVariablesUpdated(): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId || !this.activeModelLoaded || this.modelLoadError) return;
+		const wasModified = this.paramsModified;
+		const prevDefaults = deepClone(this.presetDefaults);
+		const prevParams = deepClone(this.params);
+		const prevLinks = { ...this.paramLinks };
 		await this.refreshPresetsPreservingEdits(modelId);
 		if (!this.isCurrentModel(modelId)) return;
-		if (Object.keys(this.paramLinks).length === 0) {
-			this.liveLinkErrors = {};
+
+		const editedDuringRefresh = !paramsEqual(this.params, prevParams) || !paramsEqual(this.paramLinks, prevLinks);
+		if (!wasModified && !editedDuringRefresh && this.selectedPreset) {
+			this.paramLinks = extractPresetLinks(this.selectedPreset, this.fields);
+			const nextParams = presetValues(this.selectedPreset, this.defaults);
+			const applied = applyVariableValuesToParams(
+				nextParams,
+				this.paramLinks,
+				this.variables.byName,
+				this.fields,
+			);
+			this.liveLinkErrors = applied.errors;
+			if (!paramsEqual(this.params, applied.params)) {
+				this.params = applied.params;
+				void this.triggerRender(false);
+			}
 			return;
 		}
-		const applied = applyVariableValuesToParams(this.params, this.paramLinks, this.variables.byName, this.fields);
+
+		const synced = syncUneditedLeaves(this.params, prevDefaults, this.presetDefaults, this.paramLinks);
+		const applied = applyVariableValuesToParams(synced, this.paramLinks, this.variables.byName, this.fields);
 		this.liveLinkErrors = applied.errors;
-		if (applied.changed) {
+		if (!paramsEqual(this.params, applied.params)) {
 			this.params = applied.params;
 			void this.triggerRender(false);
 		}
 	}
 
 	private async handleVariableRenamed(oldName: string, newName: string): Promise<void> {
+		this.history.renameLink(oldName, newName);
 		let liveChanged = false;
 		const nextLinks: Record<string, string> = {};
 		for (const [path, linked] of Object.entries(this.paramLinks)) {
@@ -2088,6 +2123,7 @@ export class StudioState {
 	}
 
 	private async handleVariableDeleted(name: string): Promise<void> {
+		this.history.removeLink(name);
 		let liveChanged = false;
 		const nextLinks: Record<string, string> = {};
 		for (const [path, linked] of Object.entries(this.paramLinks)) {
@@ -3359,6 +3395,35 @@ export class StudioState {
 			// ignore transient errors
 		}
 	}
+}
+
+function syncUneditedLeaves(
+	current: ParamsRecord,
+	prevDefaults: ParamsRecord,
+	nextDefaults: ParamsRecord,
+	paramLinks: Record<string, string>,
+	prefix = '',
+): ParamsRecord {
+	let out: ParamsRecord | null = null;
+	for (const [key, curVal] of Object.entries(current)) {
+		const path = prefix ? `${prefix}.${key}` : key;
+		const prevVal = Object.prototype.hasOwnProperty.call(prevDefaults, key) ? prevDefaults[key] : undefined;
+		const nextVal = Object.prototype.hasOwnProperty.call(nextDefaults, key) ? nextDefaults[key] : undefined;
+		if (isPlainObject(curVal) && isPlainObject(prevVal) && isPlainObject(nextVal)) {
+			const updatedChild = syncUneditedLeaves(curVal, prevVal, nextVal, paramLinks, path);
+			if (updatedChild !== curVal) {
+				out ??= { ...current };
+				out[key] = updatedChild;
+			}
+			continue;
+		}
+		if (Object.prototype.hasOwnProperty.call(paramLinks, path)) continue;
+		if (nextVal !== undefined && paramsEqual(curVal, prevVal) && !paramsEqual(curVal, nextVal)) {
+			out ??= { ...current };
+			out[key] = deepClone(nextVal);
+		}
+	}
+	return out ?? current;
 }
 
 export const studio = new StudioState();
