@@ -221,7 +221,11 @@ describe('AgentTerminal', () => {
 			symbolWidth = 12;
 			font.resolve([]);
 			await vi.waitFor(() => expect(symbolMeasurements).toBeGreaterThan(measuredBefore));
-			await vi.waitFor(() => expect(symbolSpan()?.style.letterSpacing).not.toBe(beforeSpacing));
+			await vi.waitFor(() => {
+				const afterSpacing = symbolSpan()?.style.letterSpacing;
+				expect(afterSpacing).toBeTruthy();
+				expect(parseFloat(afterSpacing!)).toBe(parseFloat(beforeSpacing!) - 4);
+			});
 		});
 
 		it('leaves a terminal alone that is gone by the time it has loaded', async () => {
