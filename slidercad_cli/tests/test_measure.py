@@ -150,10 +150,12 @@ def _payload(**changes: Any) -> dict[str, Any]:
         "path": "/lib/box/box.py",
         "preset": "wide",
         "origin": "user preset",
+        "variable_overrides": [],
         "with": ["width=5"],
         "totals": {**on_bed, "solids": 2},
         "parts": [tray, lid],
         "pairs": [],
+        "printing": {"judged": True, "limits": {}, "findings": []},
         "warnings": [],
         **changes,
     }
@@ -174,7 +176,10 @@ def test_text_gives_the_totals_and_each_part() -> None:
         "      center of mass (5.000, 5.000, 2.500)\n"
         "  lid: 10.0 x 10.0 x 5.0 mm at X 0.00 to 10.00, Y 0.00 to 10.00, Z 0.00 to 5.00\n"
         "      1 solid, volume 500.00 mm³, area 400.00 mm², not on the bed\n"
-        "      center of mass (5.000, 5.000, 2.500)"
+        "      center of mass (5.000, 5.000, 2.500)\n"
+        "\n"
+        "PRINTING\n"
+        "  no thin walls, overhangs or long bridges"
     )
 
 
@@ -190,6 +195,7 @@ def test_text_gives_each_pair_and_what_went_wrong() -> None:
                 {**reference, "status": "overlapping", "distance": 0.0, **overlap},
                 {**reference, "status": "error", "error": "RuntimeError: no"},
             ],
+            printing={"judged": False, "reason": "it is not on the print bed", "limits": {}, "findings": []},
             warnings=[{"code": "off-the-bed", "message": "too high"}],
             reference_error="ValueError: bad\nat box.py:3",
         )
@@ -201,6 +207,9 @@ def test_text_gives_each_pair_and_what_went_wrong() -> None:
         " at X 0.00 to 1.00, Y 0.00 to 1.00, Z 0.00 to 2.00\n"
         "  tray / Rail (reference): could not be measured: RuntimeError: no\n"
         "\n"
+        "PRINTING\n"
+        "  not judged for printing: it is not on the print bed\n"
+        "\n"
         "warning: too high\n"
         "warning: reference geometry was not measured: ValueError: bad\n"
         "  at box.py:3"
@@ -211,12 +220,12 @@ def test_text_lists_cylindrical_faces_only_when_asked() -> None:
     hole = {"part": "tray", "diameter": 3.2, "depth": 5.0, "axis": [0.0, 0.0, 1.0], "center": [1.0, 2.0, 2.5]}
     holes = [{**hole, "kind": "concave", "arc_degrees": 360.0}, {**hole, "kind": "convex", "arc_degrees": 90.0}]
     where = "axis (0.000, 0.000, 1.000), center (1.000, 2.000, 2.500)"
-    assert measure.format_text(_payload(holes=holes)).endswith(
+    assert (
         "\nCYLINDRICAL FACES\n"
         f"  tray: concave, diameter 3.200 mm, depth 5.000 mm, 360.0°, {where}\n"
-        f"  tray: convex, diameter 3.200 mm, depth 5.000 mm, 90.0°, {where}"
-    )
-    assert measure.format_text(_payload(holes=[])).endswith("\nCYLINDRICAL FACES\n  none")
+        f"  tray: convex, diameter 3.200 mm, depth 5.000 mm, 90.0°, {where}\n\n"
+    ) in measure.format_text(_payload(holes=holes))
+    assert "\nCYLINDRICAL FACES\n  none\n\n" in measure.format_text(_payload(holes=[]))
     assert "CYLINDRICAL" not in measure.format_text(_payload())
 
 
@@ -230,7 +239,7 @@ def test_run_prints_only_what_was_measured_to_stdout(
 ) -> None:
     _write_model(library, "box", _PLAIN_BOX.replace("    return p", "    print('from the model')\n    return p"))
     payload = _payload()
-    measured = {key: payload[key] for key in ("totals", "parts", "pairs", "warnings")}
+    measured = {key: payload[key] for key in ("totals", "parts", "pairs", "printing", "warnings")}
     monkeypatch.setattr(measure, "measure", lambda *_, **__: measured)
 
     assert cli_main(["measure", "lib/box", "--with", "width=5", *(["--json"] if as_json else [])]) == 0

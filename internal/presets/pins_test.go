@@ -18,7 +18,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	if got := PreferredKey("lib/clip", dir); got != "shipped" {
 		t.Fatalf("library pin: PreferredKey = %q, want %q", got, "shipped")
 	}
-	if got := LoadModelSummary("lib/clip", dir, false).Preferred; got != "shipped" {
+	if got := LoadModelSummary("lib/clip", dir, false, nil).Preferred; got != "shipped" {
 		t.Fatalf("library pin: summary Preferred = %q, want %q", got, "shipped")
 	}
 
@@ -46,7 +46,7 @@ func TestUserPinWinsOverProjectPinAndSurvivesWithoutOwnPresets(t *testing.T) {
 	if got := PreferredKey("lib/clip", dir); got != "" {
 		t.Fatalf("after resetting to base: PreferredKey = %q, want empty", got)
 	}
-	if got := LoadModelSummary("lib/clip", dir, false).Preferred; got != "" {
+	if got := LoadModelSummary("lib/clip", dir, false, nil).Preferred; got != "" {
 		t.Fatalf("after resetting to base: summary Preferred = %q, want empty", got)
 	}
 

@@ -23,20 +23,14 @@
 		Remove user modifications to <span class="font-semibold">{preset.label}</span>
 		({describeUserLayerChanges(preset.user_layer)})?
 		{#if preset.key === BASE_PRESET_KEY}
-			It goes back to the defaults in <code>{scriptFile}</code>.
+			It goes back to the library’s Base links and defaults in <code>{scriptFile}</code>.
 		{:else}
 			It goes back to the library preset's values.
 		{/if}
 		This cannot be undone.
 	{/snippet}
 	{#snippet extra(preset)}
-		{@const rows = revertPresetDiff(
-			preset,
-			studio.defaults,
-			studio.fields,
-			studio.components,
-			studio.variables.byName,
-		)}
+		{@const rows = revertPresetDiff(preset, studio.defaults, studio.fields, studio.components)}
 		{#if rows.length > 0}
 			<ParamDiffTable {rows} />
 		{/if}

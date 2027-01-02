@@ -31,6 +31,7 @@ const SCREWS: Record<string, ComponentPresetBundle> = {
 	'lib/screw': {
 		id: 'lib/screw',
 		name: 'Screw',
+		library_id: 'lib',
 		defaults: {},
 		presets: [{ key: 'm3', label: 'M3', description: '', source: 'library', params: { d: 3 } }],
 	},
@@ -260,7 +261,7 @@ describe('ParamField variable reset & list exclusion', () => {
 		expect(onResetField).toHaveBeenCalledWith('size', 12, 'gap');
 	});
 
-	it('resets a field inside a component group to the picked component preset value and clears links', () => {
+	it.each([undefined, 'parts/d'])('resets a field to the picked component value and link %s', (link) => {
 		const onResetField = vi.fn();
 		const tabSize = makeField({ name: 'size', path: 'tab.size', label: 'Tab Size', default: 10 });
 		const tabGroup = makeGroup({
@@ -275,6 +276,7 @@ describe('ParamField variable reset & list exclusion', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10 },
 				presets: [
 					{
@@ -292,6 +294,7 @@ describe('ParamField variable reset & list exclusion', () => {
 						source: 'library',
 						params: { size: 16 },
 						resolved_params: { size: 16 },
+						resolved_links: link ? { size: link } : {},
 					},
 				],
 			},
@@ -315,10 +318,10 @@ describe('ParamField variable reset & list exclusion', () => {
 		});
 		flushSync();
 
-		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Reset Tab Size to 16"]');
+		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label^="Reset Tab Size to "]');
 		expect(resetBtn).not.toBeNull();
 		resetBtn!.click();
-		expect(onResetField).toHaveBeenCalledWith('tab.size', 16, undefined);
+		expect(onResetField).toHaveBeenCalledWith('tab.size', 16, link);
 	});
 
 	it('resets a nullable field in an off-by-default group cleanly to null rather than undefined', async () => {
@@ -372,7 +375,7 @@ describe('ParamField variable reset & list exclusion', () => {
 				rootParams: { size: [5] },
 				groupParams: { size: [5] },
 				presetDefaults: { size: [5] },
-				variables: [{ name: 'gap', value: 5, used_by: [] }],
+				variables: [{ name: 'gap', value: 5, scope: 'global', library_id: '', used_by: [] }],
 				onUpdate: () => {},
 				onLinkVariable: () => null,
 			},

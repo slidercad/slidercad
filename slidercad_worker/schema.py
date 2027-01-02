@@ -9,10 +9,10 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, get_args, get_origin
 
-from slidercad._typing import is_union_type, safe_get_type_hints, safe_signature, unwrap_optional
+from slidercad._typing import is_union_type, number_kind, safe_get_type_hints, safe_signature, unwrap_optional
 from slidercad.callout import normalize_callout
 from slidercad.dynamic import check_function, is_dynamic
-from slidercad.params import group_start, is_spec, validate_spec_class
+from slidercad.params import group_start, is_spec, set_params, validate_spec_class
 
 from . import discovery
 
@@ -372,10 +372,12 @@ def introspect_dataclass(
                 group_info["component_role"] = comp_link[2]
                 group_info["group_defaults"] = group_defaults
             raw_group_params = meta.get("group_params")
-            if not nested_is_spec and isinstance(raw_group_params, dict) and effective_hidden:
+            if not nested_is_spec and isinstance(raw_group_params, dict):
                 pinned = {k: v for k, v in raw_group_params.items() if k in effective_hidden}
                 if pinned:
                     group_info["pinned_params"] = serialize_default(pinned)
+                if comp_link is not None and (paths := set_params(nested_cls, raw_group_params)):
+                    group_info["set_params"] = paths
             if comp_preset and comp_preset != "base":
                 group_info["component_preset"] = comp_preset
             if "when" in meta and isinstance(meta["when"], dict):
@@ -448,26 +450,10 @@ def introspect_dataclass(
             field_info["default"] = None if (is_nullable and serialized_default is None) else str(serialized_default)
         elif unwrapped is bool or isinstance(default_val, bool):
             field_info["type"] = "bool"
-        elif unwrapped is int or (isinstance(default_val, int) and not isinstance(default_val, bool)):
-            field_info["type"] = "int"
-            num_default = int(default_val) if default_val is not None else 0
-            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=True))
-            field_info.update(static_limits(meta))
-        elif unwrapped is float or isinstance(default_val, float):
-            field_info["type"] = "float"
-            num_default = float(default_val) if default_val is not None else 0.0
-            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=False))
-            field_info.update(static_limits(meta))
-        elif is_union_type(unwrapped) and all(m in (int, float) for m in get_args(unwrapped)):
-            members = get_args(unwrapped)
-            is_float_union = float in members
-            field_info["type"] = "float" if is_float_union else "int"
-            num_default = (
-                (float(default_val) if is_float_union else int(default_val))
-                if default_val is not None
-                else (0.0 if is_float_union else 0)
-            )
-            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=not is_float_union))
+        elif kind := number_kind(unwrapped, default_val):
+            field_info["type"] = kind
+            num_default = (int if kind == "int" else float)(default_val or 0)
+            field_info["step"] = meta.get("step", _infer_step(num_default, is_int=kind == "int"))
             field_info.update(static_limits(meta))
         else:
             field_info["type"] = "str"

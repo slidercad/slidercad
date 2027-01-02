@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/presets"
 )
 
 // exitGrace bounds how long a request that failed in transit waits to learn whether the worker
@@ -240,15 +243,33 @@ func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaRespons
 
 // ResolvedPresets is every preset's values, from the worker's preset engine.
 type ResolvedPresets struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error"`
+	OK          bool                      `json:"ok"`
+	Error       string                    `json:"error"`
+	Below       map[string]*presets.Layer `json:"below"`
+	GroupStarts map[string]presets.Layer  `json:"group_starts"`
 	// Presets holds a model's values by preset key.
 	Presets map[string]map[string]any `json:"presets"`
 	// Components holds each component's values by component ID, then preset key, without the
 	// pins of the group that holds it.
-	Components map[string]map[string]map[string]any `json:"components"`
+	Components         map[string]map[string]map[string]any    `json:"components"`
+	PresetLinks        map[string]map[string]string            `json:"preset_links"`
+	PresetHiddenLinks  map[string]map[string]string            `json:"preset_hidden_links"`
+	ComponentLinks     map[string]map[string]map[string]string `json:"component_links"`
+	ComponentOverrides map[string]map[string]map[string]string `json:"component_overrides"`
+	VariableOverrides  map[string]map[string]string            `json:"variable_overrides"`
 	// PresetErrors holds link validation errors by preset key.
 	PresetErrors map[string]string `json:"preset_errors,omitempty"`
+}
+
+// AllLinks includes the inherited fields a model hides in its groups. These
+// still affect the model and its verification when their variables change.
+func (r *ResolvedPresets) AllLinks(key string) map[string]string {
+	if len(r.PresetHiddenLinks[key]) == 0 {
+		return r.PresetLinks[key]
+	}
+	links := maps.Clone(r.PresetHiddenLinks[key])
+	maps.Copy(links, r.PresetLinks[key])
+	return links
 }
 
 // ResolvePresets asks the worker what every preset in body gives. body carries the model's
@@ -275,7 +296,9 @@ type PreparedSave struct {
 	// Params holds the current values without bind= fields, which a preset never stores.
 	Params map[string]any `json:"params"`
 	// Links holds the validated variable links to store.
-	Links map[string]string `json:"links,omitempty"`
+	Links     map[string]string `json:"links,omitempty"`
+	UserLinks map[string]string `json:"user_links"`
+	Keep      []string          `json:"keep"`
 }
 
 // ErrInvalidPresetValues is returned when the worker rejects preset values before saving (HTTP 422).
@@ -325,6 +348,8 @@ type RenderOptions struct {
 	KnownMeshes []string
 	// FromScratch has the worker read the model's code again and use nothing that it made before.
 	FromScratch bool
+	// BuildID is what BuildOutput finds the output of this render by, a single line.
+	BuildID string
 }
 
 // RenderRaw forwards a render request to the Python worker and returns the raw HTTP status code
@@ -345,6 +370,9 @@ func (m *Manager) RenderRaw(ctx context.Context, modelID string, params map[stri
 	}
 	if opts.FromScratch {
 		payload["from_scratch"] = true
+	}
+	if opts.BuildID != "" {
+		payload["build_id"] = opts.BuildID
 	}
 	return m.request(ctx, http.MethodPost, modelRoute(modelID, "render"), payload)
 }
@@ -382,7 +410,7 @@ func (m *Manager) ExportName(ctx context.Context, modelID string, params map[str
 	return strings.TrimSpace(out.ExportFilename), strings.TrimSpace(out.LibraryID), nil
 }
 
-func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
+func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, keep []string, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
 	payload := map[string]any{
 		"params":          params,
 		"dry_run":         dryRun,
@@ -390,6 +418,9 @@ func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map
 	}
 	if len(componentPresets) > 0 {
 		payload["component_presets"] = componentPresets
+	}
+	if len(keep) > 0 {
+		payload["keep"] = keep
 	}
 	out, err := fetch[UpdateDefaultsResponse](ctx, m, http.MethodPost, modelRoute(modelID, "update-defaults"), payload)
 	if !dryRun {

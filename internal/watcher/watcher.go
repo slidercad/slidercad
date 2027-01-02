@@ -111,7 +111,7 @@ func (w *Watcher) IncludeUserVariables(path string) {
 	w.mu.Unlock()
 }
 
-// OnVariablesChange registers fn to hear, after a short quiet period, that the user variables
+// OnVariablesChange registers fn to hear, after a short quiet period, that a library or user variables
 // file was created, edited, replaced, or removed. Call it before Watch.
 func (w *Watcher) OnVariablesChange(fn func(path string)) {
 	w.mu.Lock()

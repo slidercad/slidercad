@@ -6,9 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"math"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,79 +26,81 @@ type VariableUsage struct {
 	PresetKey   string `json:"preset_key"`
 	PresetLabel string `json:"preset_label"`
 	FieldPath   string `json:"field_path"`
-	Scope       string `json:"scope"`
+	// Scope is the preset file holding the link, "library" or "user".
+	Scope string `json:"scope"`
 }
 
-// VariableEntry is one user variable along with every model preset field linked to it.
+// VariableEntry is one definition and the saved links that use it.
 //
 //ts:export
 type VariableEntry struct {
-	Name        string          `json:"name"`
-	Value       float64         `json:"value"`
-	Unit        string          `json:"unit,omitempty"`
-	Description string          `json:"description,omitempty"`
-	UsedBy      []VariableUsage `json:"used_by"`
+	// Scope is "global" for all libraries, "user_library" for a personal value
+	// in one library, or "library" for a value shared with that library.
+	Scope string `json:"scope"`
+	// LibraryID is the library this definition belongs to, empty for global variables.
+	LibraryID string `json:"library_id"`
+	Name      string `json:"name"`
+	variables.Variable
+	UsedBy []VariableUsage `json:"used_by"`
 }
 
-// variablesResponse answers every request that reads or changes user variables.
+// VariableLibrary describes a configured library and any error reading its variables.json.
+//
+//ts:export
+type VariableLibrary struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ReadOnly  bool   `json:"read_only"`
+	LoadError string `json:"load_error,omitempty"`
+}
+
+// variablesResponse lists definitions across all scopes, including overridden values.
 //
 //ts:export
 type variablesResponse struct {
-	OK                bool            `json:"ok"`
-	Variables         []VariableEntry `json:"variables"`
-	LoadError         string          `json:"load_error,omitempty"`
-	CorruptBackupPath string          `json:"corrupt_backup_path,omitempty"`
+	OK                bool              `json:"ok"`
+	Variables         []VariableEntry   `json:"variables"`
+	Libraries         []VariableLibrary `json:"libraries"`
+	LoadError         string            `json:"load_error,omitempty"`
+	CorruptBackupPath string            `json:"corrupt_backup_path,omitempty"`
 }
 
-// createVariableRequest is the body of POST /api/variables.
+// variableRequest selects a definition to edit or promote. DELETE takes these
+// options in the query. Preview shared edits with dry_run and return the plan as expected_plan.
 //
 //ts:export
-type createVariableRequest struct {
-	Name        string  `json:"name"`
-	Value       float64 `json:"value"`
-	Unit        string  `json:"unit,omitempty"`
-	Description string  `json:"description,omitempty"`
+type variableRequest struct {
+	// Scope selects "global", "user_library" (personal) or "library" (shared).
+	// Promotion takes the scope of the personal value to copy or move.
+	Scope string `json:"scope"`
+	// LibraryID selects the library, empty for global edits. For promotion it is the destination.
+	LibraryID    string `json:"library_id"`
+	DryRun       bool   `json:"dry_run,omitempty"`
+	ExpectedPlan string `json:"expected_plan,omitempty"`
 }
 
-// updateVariableRequest is the body of PUT /api/variables/{name}.
+// updateVariableRequest replaces the value and metadata of one definition.
 //
 //ts:export
 type updateVariableRequest struct {
-	Value       float64 `json:"value"`
-	Unit        string  `json:"unit,omitempty"`
-	Description string  `json:"description,omitempty"`
+	variableRequest
+	variables.Variable
 }
 
-// renameVariableRequest is the body of PATCH /api/variables/{name}.
+// createVariableRequest adds a named definition in the selected scope.
+//
+//ts:export
+type createVariableRequest struct {
+	updateVariableRequest
+	Name string `json:"name"`
+}
+
+// renameVariableRequest renames a definition and the links that follow it.
 //
 //ts:export
 type renameVariableRequest struct {
+	variableRequest
 	NewName string `json:"new_name"`
-}
-
-func (s *Server) globalVariableValues() map[string]float64 {
-	if s.varsStore == nil {
-		return map[string]float64{}
-	}
-	return s.varsStore.GlobalValues()
-}
-
-func (s *Server) libraryMaps() (roots map[string]string, readOnly map[string]bool, writableRoots []string) {
-	cfg := s.cfgStore.Get()
-	roots = make(map[string]string, len(cfg.Libraries))
-	readOnly = make(map[string]bool, len(cfg.Libraries))
-	for _, lib := range cfg.Libraries {
-		if strings.TrimSpace(lib.Path) == "" {
-			continue
-		}
-		roots[lib.ID] = lib.Path
-		if lib.ReadOnly {
-			readOnly[lib.ID] = true
-		} else {
-			writableRoots = append(writableRoots, lib.Path)
-		}
-	}
-	return roots, readOnly, writableRoots
 }
 
 func (s *Server) knownModelNames(ctx context.Context) map[string]string {
@@ -127,61 +128,61 @@ func fallbackModelName(modelID string) string {
 }
 
 func (s *Server) buildVariablesResponse(ctx context.Context) variablesResponse {
-	resp := variablesResponse{
-		OK:        true,
-		Variables: []VariableEntry{},
-	}
-	if s.varsStore == nil {
-		return resp
-	}
+	resp := variablesResponse{OK: true, Variables: []VariableEntry{}, Libraries: []VariableLibrary{}, CorruptBackupPath: s.varsStore.CorruptBackupPath()}
 	if err := s.varsStore.LoadError(); err != nil {
 		resp.LoadError = err.Error()
 	}
-	resp.CorruptBackupPath = s.varsStore.CorruptBackupPath()
-
-	data := s.varsStore.Get()
-	roots, readOnly, _ := s.libraryMaps()
-	usagesByVar, _ := presets.FindVariableUsages(roots, readOnly)
-	modelNames := s.knownModelNames(ctx)
-
-	names := make([]string, 0, len(data.Global))
-	for name := range data.Global {
-		names = append(names, name)
-	}
-	slices.SortFunc(names, func(a, b string) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
-	})
-
-	for _, name := range names {
-		v := data.Global[name]
-		rawUsages := usagesByVar[name]
-		usedBy := make([]VariableUsage, 0, len(rawUsages))
-		for _, u := range rawUsages {
-			modelName := cmp.Or(modelNames[u.ModelID], fallbackModelName(u.ModelID))
-			presetLabel := cmp.Or(u.PresetLabel, u.PresetKey)
-			usedBy = append(usedBy, VariableUsage{
-				ModelID:     u.ModelID,
-				ModelName:   modelName,
-				PresetKey:   u.PresetKey,
-				PresetLabel: presetLabel,
-				FieldPath:   u.FieldPath,
-				Scope:       u.Scope,
-			})
+	roots := s.libraryRoots()
+	catalog := s.varsStore.Catalog(roots)
+	for _, lib := range s.cfgStore.Get().Libraries {
+		info := VariableLibrary{ID: lib.ID, Name: lib.Name, ReadOnly: lib.ReadOnly}
+		if err := catalog.Errors[lib.ID]; err != nil {
+			info.LoadError = err.Error()
 		}
-		slices.SortFunc(usedBy, func(a, b VariableUsage) int {
-			return cmp.Or(
-				cmp.Compare(a.ModelID, b.ModelID),
-				cmp.Compare(a.PresetKey, b.PresetKey),
-				cmp.Compare(a.FieldPath, b.FieldPath),
-			)
+		resp.Libraries = append(resp.Libraries, info)
+	}
+	files, _ := presets.ScanLinks(roots, "")
+	usages := files.Usages()
+	modelNames := s.knownModelNames(ctx)
+	add := func(scope, id string) {
+		entries := catalog.Scope(scope, id)
+		names := slices.SortedFunc(maps.Keys(entries), func(a, b string) int {
+			return cmp.Or(cmp.Compare(strings.ToLower(a), strings.ToLower(b)), cmp.Compare(a, b))
 		})
-		resp.Variables = append(resp.Variables, VariableEntry{
-			Name:        name,
-			Value:       v.Value,
-			Unit:        v.Unit,
-			Description: v.Description,
-			UsedBy:      usedBy,
-		})
+		for _, name := range names {
+			usedBy := []VariableUsage{}
+			for _, u := range usages[name] {
+				lib := modelLibrary(u.ModelID)
+				if id != "" && lib != id {
+					continue
+				}
+				_, owner := catalog.Resolve(lib, name)
+				if u.Scope == "library" {
+					if scope != variables.Library && (owner != scope || !catalog.Overridden(lib, name)) {
+						continue
+					}
+				} else if owner != scope {
+					continue
+				}
+				usedBy = append(usedBy, VariableUsage{
+					ModelID:   u.ModelID,
+					ModelName: cmp.Or(modelNames[u.ModelID], fallbackModelName(u.ModelID)),
+					PresetKey: u.PresetKey, PresetLabel: u.PresetLabel,
+					FieldPath: u.FieldPath, Scope: u.Scope,
+				})
+			}
+			slices.SortFunc(usedBy, func(a, b VariableUsage) int {
+				return cmp.Or(cmp.Compare(a.ModelID, b.ModelID), cmp.Compare(a.PresetKey, b.PresetKey), cmp.Compare(a.FieldPath, b.FieldPath), cmp.Compare(a.Scope, b.Scope))
+			})
+			resp.Variables = append(resp.Variables, VariableEntry{Scope: scope, LibraryID: id, Name: name, Variable: entries[name], UsedBy: usedBy})
+		}
+	}
+	add(variables.Global, "")
+	for _, id := range slices.Sorted(maps.Keys(catalog.User.Libraries)) {
+		add(variables.UserLibrary, id)
+	}
+	for _, id := range slices.Sorted(maps.Keys(catalog.Libraries)) {
+		add(variables.Library, id)
 	}
 	return resp
 }
@@ -235,46 +236,6 @@ func findFieldByPath(fields []worker.ParamField, path string) *worker.ParamField
 	return nil
 }
 
-func (s *Server) checkIntFieldConflicts(ctx context.Context, name string, value float64) string {
-	if math.Trunc(value) == value {
-		return ""
-	}
-	roots, readOnly, _ := s.libraryMaps()
-	usagesByVar, err := presets.FindVariableUsages(roots, readOnly)
-	if err != nil || len(usagesByVar[name]) == 0 {
-		return ""
-	}
-	running, _ := s.worker.Status()
-	if !running {
-		return ""
-	}
-	schemas := map[string]*worker.SchemaResponse{}
-	for _, u := range usagesByVar[name] {
-		if u.ModelID == "" {
-			continue
-		}
-		schema, seen := schemas[u.ModelID]
-		if !seen {
-			if fetched, err := s.worker.CachedSchema(ctx, u.ModelID); err == nil && fetched.OK {
-				schema = fetched
-			}
-			schemas[u.ModelID] = schema
-		}
-		if schema == nil {
-			continue
-		}
-		if field := findFieldByPath(schema.Fields, u.FieldPath); field != nil && field.Type == worker.FieldInt {
-			modelName := cmp.Or(strings.TrimSpace(schema.Model.Name), u.ModelID)
-			presetLabel := cmp.Or(u.PresetLabel, u.PresetKey)
-			return fmt.Sprintf(
-				"Cannot set %q to %g because integer field %q in %s (preset %q) is linked to it",
-				name, value, u.FieldPath, modelName, presetLabel,
-			)
-		}
-	}
-	return ""
-}
-
 func (s *Server) requireVarsStore(w http.ResponseWriter) bool {
 	if s.varsStore == nil {
 		writeError(w, http.StatusInternalServerError, "variables_unavailable", "User variables store is unavailable")
@@ -288,148 +249,130 @@ func (s *Server) requireVarsStore(w http.ResponseWriter) bool {
 }
 
 func (s *Server) handleGetVariables(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	writeJSON(w, http.StatusOK, s.buildVariablesResponse(r.Context()))
 }
 
 func (s *Server) handleCreateVariable(w http.ResponseWriter, r *http.Request) {
-	if !s.requireVarsStore(w) {
-		return
-	}
 	var req createVariableRequest
-	if !decodeVariableBody(w, r, &req) {
-		return
+	if decodeVariableBody(w, r, &req) {
+		s.changeVariable(w, r, req.variableRequest, variableEdit{Action: "create", Name: req.Name, Value: req.Variable})
 	}
-	name := strings.TrimSpace(req.Name)
-	if err := variables.ValidateName(name); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_variable_name", err.Error())
-		return
-	}
-	if err := variables.ValidateValue(req.Value); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_variable_value", err.Error())
-		return
-	}
-	err := s.varsStore.CreateGlobal(name, variables.Variable{
-		Value:       req.Value,
-		Unit:        req.Unit,
-		Description: req.Description,
-	})
-	if errors.Is(err, variables.ErrVariableExists) {
-		writeError(w, http.StatusConflict, "variable_exists", err.Error())
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "variables_save_error", err.Error())
-		return
-	}
-	s.worker.InvalidateSchemas()
-	s.broadcastSSE("variables-changed", pathEvent{Path: s.varsStore.Path()})
-	writeJSON(w, http.StatusOK, s.buildVariablesResponse(r.Context()))
 }
 
 func (s *Server) handleUpdateVariable(w http.ResponseWriter, r *http.Request) {
-	if !s.requireVarsStore(w) {
-		return
-	}
-	name := strings.TrimSpace(r.PathValue("name"))
 	var req updateVariableRequest
-	if !decodeVariableBody(w, r, &req) {
-		return
+	if decodeVariableBody(w, r, &req) {
+		s.changeVariable(w, r, req.variableRequest, variableEdit{Action: "update", Name: r.PathValue("name"), Value: req.Variable})
 	}
-	if err := variables.ValidateValue(req.Value); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_variable_value", err.Error())
-		return
-	}
-	if _, exists := s.varsStore.Get().Global[name]; !exists {
-		writeError(w, http.StatusNotFound, "variable_not_found", variables.ErrVariableNotFound.Error())
-		return
-	}
-	if conflict := s.checkIntFieldConflicts(r.Context(), name, req.Value); conflict != "" {
-		writeError(w, http.StatusUnprocessableEntity, "variable_int_conflict", conflict)
-		return
-	}
-	err := s.varsStore.UpdateGlobal(name, variables.Variable{
-		Value:       req.Value,
-		Unit:        req.Unit,
-		Description: req.Description,
-	})
-	if errors.Is(err, variables.ErrVariableNotFound) {
-		writeError(w, http.StatusNotFound, "variable_not_found", err.Error())
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "variables_save_error", err.Error())
-		return
-	}
-	s.worker.InvalidateSchemas()
-	s.broadcastSSE("variables-changed", pathEvent{Path: s.varsStore.Path()})
-	writeJSON(w, http.StatusOK, s.buildVariablesResponse(r.Context()))
 }
 
 func (s *Server) handleRenameVariable(w http.ResponseWriter, r *http.Request) {
-	if !s.requireVarsStore(w) {
-		return
-	}
-	oldName := strings.TrimSpace(r.PathValue("name"))
 	var req renameVariableRequest
-	if !decodeJSON(w, r, &req, false) {
-		return
+	if decodeJSON(w, r, &req, false) {
+		s.changeVariable(w, r, req.variableRequest, variableEdit{Action: "rename", Name: r.PathValue("name"), NewName: req.NewName})
 	}
-	newName := strings.TrimSpace(req.NewName)
-	if err := variables.ValidateName(newName); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_variable_name", err.Error())
-		return
-	}
-	err := s.varsStore.RenameGlobal(oldName, newName)
-	switch {
-	case errors.Is(err, variables.ErrVariableNotFound):
-		writeError(w, http.StatusNotFound, "variable_not_found", err.Error())
-		return
-	case errors.Is(err, variables.ErrVariableExists):
-		writeError(w, http.StatusConflict, "variable_exists", err.Error())
-		return
-	case err != nil:
-		writeError(w, http.StatusInternalServerError, "variables_save_error", err.Error())
-		return
-	}
-	if oldName != newName {
-		_, _, writableRoots := s.libraryMaps()
-		if err := presets.RenameVariableLinks(oldName, newName, writableRoots); err != nil {
-			_ = s.varsStore.RenameGlobal(newName, oldName)
-			writeError(w, http.StatusInternalServerError, "variables_rename_links_error", err.Error())
-			return
-		}
-		s.worker.InvalidateSchemas()
-		s.broadcastSSE("variables-changed", pathEvent{Path: s.varsStore.Path()})
-		s.broadcastSSE("presets-changed", pathEvent{Path: ""})
-	}
-	writeJSON(w, http.StatusOK, s.buildVariablesResponse(r.Context()))
 }
 
 func (s *Server) handleDeleteVariable(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	req := variableRequest{Scope: q.Get("scope"), LibraryID: q.Get("library_id"), DryRun: q.Get("dry_run") == "true", ExpectedPlan: q.Get("expected_plan")}
+	s.changeVariable(w, r, req, variableEdit{Action: "delete", Name: r.PathValue("name")})
+}
+
+func (s *Server) handlePromoteVariable(w http.ResponseWriter, r *http.Request) {
+	var req variableRequest
+	if decodeJSON(w, r, &req, false) {
+		s.changeVariable(w, r, req, variableEdit{Action: "promote", Name: r.PathValue("name")})
+	}
+}
+
+func (s *Server) changeVariable(w http.ResponseWriter, r *http.Request, req variableRequest, edit variableEdit) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	if !s.requireVarsStore(w) {
 		return
 	}
-	name := strings.TrimSpace(r.PathValue("name"))
-	current, exists := s.varsStore.Get().Global[name]
-	if !exists {
-		writeError(w, http.StatusNotFound, "variable_not_found", variables.ErrVariableNotFound.Error())
+	edit.Name, edit.NewName = strings.TrimSpace(edit.Name), strings.TrimSpace(edit.NewName)
+	edit.Scope, edit.LibraryID = req.Scope, req.LibraryID
+	if err := variables.ValidateName(edit.Name); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_variable_name", err.Error())
 		return
 	}
-	_, _, writableRoots := s.libraryMaps()
-	if err := presets.BakeDeletedVariableLinks(name, current.Value, writableRoots); err != nil {
-		writeError(w, http.StatusInternalServerError, "variables_bake_error", err.Error())
-		return
-	}
-	if _, err := s.varsStore.DeleteGlobal(name); err != nil {
-		if errors.Is(err, variables.ErrVariableNotFound) {
-			writeError(w, http.StatusNotFound, "variable_not_found", err.Error())
+	if edit.Action == "rename" {
+		if err := variables.ValidateName(edit.NewName); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_variable_name", err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "variables_save_error", err.Error())
+	}
+	if (req.Scope != variables.Global && req.Scope != variables.UserLibrary && req.Scope != variables.Library) ||
+		(edit.Action == "promote" && req.Scope == variables.Library) ||
+		(req.LibraryID == "") != (req.Scope == variables.Global && edit.Action != "promote") {
+		writeError(w, http.StatusBadRequest, "invalid_scope", "Specify a variable scope and its library")
 		return
 	}
-	s.worker.InvalidateSchemas()
-	s.broadcastSSE("variables-changed", pathEvent{Path: s.varsStore.Path()})
-	s.broadcastSSE("presets-changed", pathEvent{Path: ""})
+	if req.LibraryID != "" {
+		if _, ok := s.cfgStore.Get().FindLibrary(req.LibraryID); !ok {
+			writeError(w, http.StatusNotFound, "library_not_found", "Unknown library")
+			return
+		}
+	}
+	shared := edit.shared()
+	if shared && s.refuseReadOnly(w, req.LibraryID) {
+		return
+	}
+	if shared && !req.DryRun {
+		defer s.holdLibraryFiles()()
+	}
+	// A watcher notification may still be in the debounce interval.
+	if err := s.varsStore.Reload(); err != nil && s.varsStore.ReadError() != nil {
+		writeFailure(w, err, "variables_unavailable")
+		return
+	}
+	plan, err := s.planVariable(r.Context(), edit, req.DryRun)
+	switch {
+	case errors.Is(err, variables.ErrVariableExists):
+		writeError(w, http.StatusConflict, "variable_exists", err.Error())
+		return
+	case errors.Is(err, variables.ErrVariableNotFound):
+		writeError(w, http.StatusNotFound, "variable_not_found", err.Error())
+		return
+	case err != nil:
+		writeFailure(w, err, "variables_save_error")
+		return
+	}
+	if req.DryRun {
+		writeJSON(w, http.StatusOK, plan.impact)
+		return
+	}
+	if shared && req.ExpectedPlan != plan.impact.Plan {
+		writeJSON(w, http.StatusConflict, plan.impact)
+		return
+	}
+	if len(plan.impact.Problems) > 0 {
+		if shared {
+			writeJSON(w, http.StatusUnprocessableEntity, plan.impact)
+		} else {
+			code := "variable_change_blocked"
+			if plan.intConflict {
+				code = "variable_int_conflict"
+			}
+			writeError(w, http.StatusUnprocessableEntity, code, strings.Join(plan.impact.Problems, "\n"))
+		}
+		return
+	}
+	if err := s.applyVariable(context.WithoutCancel(r.Context()), plan); err != nil {
+		writeFailure(w, err, "variables_save_error")
+		return
+	}
+	path := s.varsStore.Path()
+	if shared {
+		path = variables.LibraryPath(plan.root)
+	}
+	s.variablesChanged(path, len(plan.files) > 0)
+	if len(plan.sources) > 0 {
+		s.broadcastSSE("file-changed", pathEvent{Path: ""})
+	}
 	writeJSON(w, http.StatusOK, s.buildVariablesResponse(r.Context()))
 }

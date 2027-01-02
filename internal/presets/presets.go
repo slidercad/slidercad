@@ -42,7 +42,7 @@ type BaseSection struct {
 }
 
 func (b *BaseSection) isEmpty() bool {
-	return b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil && !b.hasLayer()
+	return b == nil || PresetEntry(*b).isEmpty()
 }
 
 // hasLayer reports whether a user-scope base section holds changes to the base preset's values.
@@ -82,6 +82,11 @@ type PresetEntry struct {
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
 	Links            map[string]string `json:"links,omitempty"`
+}
+
+func (e PresetEntry) isEmpty() bool {
+	return e.Label == "" && e.Description == "" && len(e.Tags) == 0 && e.Verification == nil &&
+		len(e.ComponentPresets) == 0 && len(e.Params) == 0 && len(e.Links) == 0
 }
 
 // PresetFile is the structure stored on disk in presets.json / <stem>.presets.json / user preset
@@ -130,10 +135,34 @@ type Preset struct {
 	// some; the preset engine lays them over Params. The preset keeps its source, and
 	// ResolvedParams already includes the changes.
 	UserLayer *Layer `json:"user_layer,omitempty"`
+	// Below holds the resolved values and links a revert would restore, only for a preset with a user layer.
+	Below *Layer `json:"below,omitempty"`
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
 	// Absent only when it would be empty.
 	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
+	// ResolvedLinks maps editable field paths to the links in effect, including inherited
+	// links. A link is "name" in the displayed model's library or "<library_id>/<name>" outside it.
+	ResolvedLinks map[string]string `json:"resolved_links,omitzero"`
+	// VariableOverrides maps paths to library links whose effective values differ from the
+	// library's own numbers. It uses the same names as ResolvedLinks and includes hidden fields.
+	VariableOverrides map[string]string `json:"variable_overrides,omitzero"`
+	userVerification  *Verification
+}
+
+// Resolve attaches the worker's answer. A verification-only user entry
+// applies only while a variable actually overrides a library value.
+func (p *Preset) Resolve(params map[string]any, links, overrides map[string]string) {
+	if links == nil {
+		links = map[string]string{}
+	}
+	if overrides == nil {
+		overrides = map[string]string{}
+	}
+	p.ResolvedParams, p.ResolvedLinks, p.VariableOverrides = params, links, overrides
+	if p.Source != "user" && len(overrides) > 0 {
+		p.Verification = p.userVerification
+	}
 }
 
 // PresetSummary is the lightweight preset metadata attached to ModelInfo listings.
@@ -145,6 +174,8 @@ type PresetSummary struct {
 	Tags        []string `json:"tags,omitempty"`
 	// UserLayer is set when the user has saved changes to this library or base preset.
 	UserLayer bool `json:"user_layer,omitempty"`
+	// VariableOverrides identifies overridden links visible without loading a schema.
+	VariableOverrides map[string]string `json:"variable_overrides,omitempty"`
 }
 
 // ModelSummary holds the lightweight model-level tags and preset summaries read

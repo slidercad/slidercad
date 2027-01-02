@@ -2,10 +2,10 @@ package presets
 
 import (
 	"errors"
-	"fmt"
 	"maps"
-	"slices"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 // ErrPresetExists is returned when a new preset would take the name or key of one that exists.
@@ -51,44 +51,15 @@ func Create(modelID, modelDir string, opts CreateOptions) (string, error) {
 		return "", ErrPresetExists
 	}
 
-	if opts.Scope == "library" {
-		file, err := openLibraryFile(modelID, modelDir)
-		if err != nil {
-			return "", err
-		}
-		links := normalizeLinks(opts.Values.Links)
-		compPresets, params, _ := opts.Values.withoutLinks().stored()
-		file.Presets.Set(key, PresetEntry{
-			Label:            label,
-			Description:      strings.TrimSpace(opts.Description),
-			Tags:             NormalizeTags(opts.Tags),
-			ComponentPresets: compPresets,
-			Params:           params,
-		})
-		if err := file.save(); err != nil {
-			return "", err
-		}
-		if len(links) > 0 {
-			if err := setUserLinksLayerLocked(modelID, key, links); err != nil {
-				return "", err
-			}
-		}
-		return key, nil
-	}
-
-	file, err := openUserFile(modelID)
+	file, err := openScope(modelID, modelDir, opts.Scope)
 	if err != nil {
 		return "", err
 	}
-	compPresets, params, links := opts.Values.stored()
-	file.Presets.Set(key, PresetEntry{
-		Label:            label,
-		Description:      strings.TrimSpace(opts.Description),
-		Tags:             NormalizeTags(opts.Tags),
-		ComponentPresets: compPresets,
-		Params:           params,
-		Links:            links,
-	})
+	entry := PresetEntry{Label: label, Description: strings.TrimSpace(opts.Description), Tags: NormalizeTags(opts.Tags)}
+	file.Presets.Set(key, entry.withValues(opts.Values.stored()))
+	if opts.Scope == "library" {
+		return key, saveLibraryPreset(modelID, file, key, opts.Values.UserLinks, nil)
+	}
 	return key, file.save()
 }
 
@@ -124,44 +95,26 @@ func Update(modelID, modelDir, key, scope string, values Values) error {
 	if key == "" {
 		return errors.New("preset key is required")
 	}
-	switch {
-	case scope == "library" && key == "base":
-		return errors.New("the base preset's values live in the model's code")
-	case scope == "library":
-		links := normalizeLinks(values.Links)
-		compPresets, params, _ := values.withoutLinks().stored()
-		return updateLibraryPresetLocked(modelID, modelDir, key, compPresets, params, links)
-	case key == "base":
-		compPresets, params, links := values.stored()
-		return updateBaseLayerLocked(modelID, compPresets, params, links)
-	default:
-		compPresets, params, links := values.stored()
-		return updateUserEntryLocked(modelID, modelDir, key, compPresets, params, links)
+	if scope == "library" {
+		if key == "base" {
+			return errors.New("the base preset's values live in the model's code")
+		}
+		file, err := openLibraryFile(modelID, modelDir)
+		if err != nil {
+			return err
+		}
+		entry, ok := file.Presets.Get(key)
+		if !ok {
+			return ErrPresetNotFound
+		}
+		file.Presets.Set(key, entry.withValues(values.stored()))
+		return saveLibraryPreset(modelID, file, key, values.UserLinks, nil)
 	}
-}
-
-func updateLibraryPresetLocked(
-	modelID, modelDir, key string,
-	compPresets map[string]string,
-	params map[string]any,
-	userLinks map[string]string,
-) error {
-	file, err := openLibraryFile(modelID, modelDir)
-	if err != nil {
-		return err
+	picks, params, links := values.stored()
+	if key == "base" {
+		return updateBaseLayerLocked(modelID, picks, params, links)
 	}
-	entry, ok := file.Presets.Get(key)
-	if !ok {
-		return ErrPresetNotFound
-	}
-	file.Presets.Set(key, entry.withValues(compPresets, params, nil))
-	if err := file.save(); err != nil {
-		return err
-	}
-	if len(userLinks) > 0 {
-		return setUserLinksLayerLocked(modelID, key, userLinks)
-	}
-	return dropUserLayerLocked(modelID, key)
+	return updateUserEntryLocked(modelID, modelDir, key, picks, params, links)
 }
 
 func updateBaseLayerLocked(modelID string, compPresets map[string]string, params map[string]any, links map[string]string) error {
@@ -255,78 +208,111 @@ func Revert(modelID, modelDir, key string) error {
 	return file.save()
 }
 
-// MoveToLibrary moves a preset of the user's own into the library's presets file under the same
-// key, with its name, description, tags, verification and values, and removes the user's copy.
-// When the preset links to user-only variables, varValues supplies their numeric values to bake
-// into the library preset's params, and the user file keeps a user layer holding only those links.
-// Pins keep naming it, since a pin may name a preset in either scope.
-func MoveToLibrary(modelID, modelDir, key string, varValues map[string]float64) error {
+// MoveToLibrary keeps the metadata and pins, using the same prepared values
+// as any other library save. When overridden is true, the user verified the
+// preset under an overridden variable value: the library entry is downgraded
+// to unverified (keeping any note) and the user preset file keeps the user's
+// verification alongside any user-only links.
+func MoveToLibrary(modelID, modelDir, key string, values Values, overridden bool) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
-
-	key = strings.TrimSpace(key)
 	if key == "base" {
 		return errors.New("the base preset's values live in the model's code")
 	}
-	userFile, err := openUserFile(modelID)
+	user, err := readUserFile(modelID)
 	if err != nil {
 		return err
 	}
-	entry, ok := userFile.Presets.Get(key)
+	entry, ok := user.Presets.Get(key)
 	if !ok {
 		return ErrPresetNotFound
 	}
-	libFile, err := openLibraryFile(modelID, modelDir)
+	lib, err := openLibraryFile(modelID, modelDir)
 	if err != nil {
 		return err
 	}
-	if libFile.Presets.Has(key) {
-		// The user's entry is their changes to this library preset, not a preset of their own.
+	if lib.Presets.Has(key) {
 		return ErrPresetExists
 	}
-
-	links := normalizeLinks(entry.Links)
-	libEntry := entry
-	libEntry.Links = nil
-	if len(links) > 0 {
-		var baked map[string]any
-		if entry.Params != nil {
-			baked, _ = deepCopyValue(entry.Params).(map[string]any)
-		}
-		if baked == nil {
-			baked = map[string]any{}
-		}
-		for _, path := range slices.Sorted(maps.Keys(links)) {
-			varName := links[path]
-			val, found := varValues[varName]
-			if !found {
-				return fmt.Errorf("cannot move preset %q to library: linked variable %q does not exist", key, varName)
-			}
-			setParamPath(baked, path, val)
-		}
-		libEntry.Params = baked
+	userVerification := NormalizeVerification(entry.Verification)
+	if overridden {
+		entry.Verification = unverified(entry.Verification)
 	}
-
-	libFile.Presets.Set(key, libEntry)
-	if err := libFile.save(); err != nil {
-		return err
+	entry.ComponentPresets, entry.Params, entry.Links = values.stored()
+	lib.Presets.Set(key, entry)
+	if len(values.UserLinks) == 0 && !overridden {
+		userVerification = nil
 	}
-	if len(links) > 0 {
-		userFile.Presets.Set(key, PresetEntry{Links: links, Verification: entry.Verification})
-		return userFile.save()
-	}
-	userFile.Presets.Delete(key)
-	return userFile.save()
+	return saveLibraryPreset(modelID, lib, key, values.UserLinks, userVerification)
 }
 
-// setUserLinksLayerLocked writes a user layer holding only links under key in the user-scope file.
-func setUserLinksLayerLocked(modelID, key string, links map[string]string) error {
-	file, err := openUserFile(modelID)
+func saveLibraryPreset(modelID string, lib *scopedFile, key string, links map[string]string, verification *Verification) error {
+	user, err := openUserFile(modelID)
 	if err != nil {
 		return err
 	}
-	file.Presets.Set(key, PresetEntry{Links: links})
-	return file.save()
+	links = normalizeLinks(links)
+	verification = NormalizeVerification(verification)
+	if len(links) > 0 || verification != nil {
+		user.Presets.Set(key, PresetEntry{Links: links, Verification: verification})
+	} else if user.Presets.Has(key) {
+		user.Presets.Delete(key)
+	} else {
+		return lib.save()
+	}
+	return savePair(lib, user)
+}
+
+func savePair(lib, user *scopedFile) (err error) {
+	var undo fsutil.Rollback
+	defer undo.Finish(&err)
+	if err = undo.Capture(lib.path); err != nil {
+		return err
+	}
+	if err = lib.save(); err != nil {
+		return err
+	}
+	return user.save()
+}
+
+// SaveBase stores only links and metadata in a library Base. Numbers live in
+// source. A user-only link remains in the user's Base over the new literal.
+func SaveBase(modelID, modelDir string, links, userLinks map[string]string, sourceChanged bool) error {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	lib, err := openLibraryFile(modelID, modelDir)
+	if err != nil {
+		return err
+	}
+	user, err := openUserFile(modelID)
+	if err != nil {
+		return err
+	}
+	if lib.Base == nil {
+		lib.Base = &BaseSection{}
+	}
+	if sourceChanged || !maps.Equal(lib.Base.Links, links) {
+		lib.Base.Verification = unverified(lib.Base.Verification)
+	}
+	lib.Base.Params, lib.Base.ComponentPresets, lib.Base.Links = nil, nil, normalizeLinks(links)
+	if user.Base == nil && len(userLinks) == 0 {
+		return lib.save()
+	}
+	if user.Base == nil {
+		user.Base = &BaseSection{}
+	}
+	// Only replace the links. Unrelated user changes remain private.
+	if sourceChanged || !maps.Equal(user.Base.Links, userLinks) {
+		user.Base.Verification = unverified(user.Base.Verification)
+	}
+	for path := range userLinks {
+		deleteParamPath(user.Base.Params, path)
+	}
+	for path := range links {
+		deleteParamPath(user.Base.Params, path)
+	}
+	user.Base.Links = normalizeLinks(userLinks)
+	return savePair(lib, user)
 }
 
 // dropUserLayerLocked removes the user's layer under key, once the library preset it sat on

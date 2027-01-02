@@ -102,14 +102,16 @@ describe('ParamHistory', () => {
 		// Undo once so `future` holds a snapshot with `gap` as well.
 		h.undo(snap(15, 'base', { width: 'gap' }));
 
-		h.renameLink('gap', 'clearance');
+		h.updateLinks(({ links }) => (links.width === 'gap' ? { ...links, width: 'clearance' } : links));
 		expect(h.undo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({ width: 'clearance', depth: 'other' });
 		expect(h.redo(snap(10, 'base', { width: 'clearance', depth: 'other' }))?.links).toEqual({ depth: 'other' });
 		expect(h.redo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({ width: 'clearance' });
 
 		// Move back one step so both past and future contain `clearance`, then remove it.
 		h.undo(snap(15, 'base', { width: 'clearance' }));
-		h.removeLink('clearance');
+		h.updateLinks(({ links }) =>
+			Object.fromEntries(Object.entries(links).filter(([, link]) => link !== 'clearance')),
+		);
 		expect(h.undo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({ depth: 'other' });
 		expect(h.redo(snap(10, 'base', { depth: 'other' }))?.links).toEqual({ depth: 'other' });
 		expect(h.redo(snap(20, 'base', { depth: 'other' }))?.links).toEqual({});

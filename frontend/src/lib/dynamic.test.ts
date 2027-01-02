@@ -160,6 +160,7 @@ describe('spec presets', () => {
 		const bundle = {
 			id: 'lib/screw',
 			name: 'Screw',
+			library_id: 'lib',
 			defaults: {},
 			presets: [
 				{
@@ -217,7 +218,7 @@ describe('auto spec presets', () => {
 	});
 
 	it('asks for the spec presets of an Auto spec', () => {
-		const bundle = { id: 'lib/screw', name: 'Screw', defaults: {}, presets };
+		const bundle = { id: 'lib/screw', name: 'Screw', library_id: 'lib', defaults: {}, presets };
 		expect(Object.keys(buildSpecPresets([auto], { 'lib/screw': bundle }).screw!)).toEqual(['m4', 'm5']);
 	});
 

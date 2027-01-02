@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import type { Preset } from '../lib/types';
-	import { partitionPresets, presetDisplayDescription } from '../lib/presetSelection';
+	import { presetChanges, partitionPresets, presetDisplayDescription } from '../lib/presetSelection';
 	import { formatVerificationTooltip, getPresetVerification, getVerificationMeta } from '../lib/verification';
 	import VerificationIcon from './VerificationIcon.svelte';
 	import LucideCheck from '~icons/lucide/check';
@@ -67,10 +67,22 @@
 	let menuMaxHeight = $state(256);
 
 	const selectedPreset = $derived(presets.find((p) => p.key === selectedKey) ?? null);
+	const selectedVerification = $derived(getPresetVerification(selectedPreset));
+	const selectedVerificationMeta = $derived(getVerificationMeta(selectedVerification.status));
+	const hasSelectedNoteOnly = $derived(
+		selectedVerification.status === 'unverified' && selectedVerification.note !== '',
+	);
+	const showTriggerVerification = $derived(
+		!compactTrigger
+			&& selectedPreset !== null
+			&& (selectedVerification.status !== 'unverified' || hasSelectedNoteOnly),
+	);
 	/** Base or User sets a preset apart in the picker; a library's own presets need no badge. */
 	function hasSourceBadge(preset: Preset | null): boolean {
 		if (!preset) return false;
-		return preset.source === 'user' || Boolean(preset.user_layer) || (!hideBaseBadge && preset.source === 'base');
+		return (
+			preset.source === 'user' || presetChanges(preset).changed || (!hideBaseBadge && preset.source === 'base')
+		);
 	}
 	const showTriggerPreferred = $derived(
 		!compactTrigger && selectedPreset !== null && isPreferredPreset(selectedPreset),
@@ -367,6 +379,19 @@
 				{#if showTriggerPreferred}
 					<Badge tone="primary" size="compact">Preferred</Badge>
 				{/if}
+			</span>
+		{/if}
+
+		{#if showTriggerVerification}
+			<span
+				class="relative inline-flex shrink-0 items-center {modified ? 'opacity-55' : 'opacity-95'}"
+				title={formatVerificationTooltip(selectedVerification.status, selectedVerification.note, modified)}
+			>
+				<VerificationIcon status={selectedVerification.status} class="h-3.5 w-3.5" />
+				{#if hasSelectedNoteOnly}
+					<NoticeDot tone="info" class="-top-0.5 -right-0.5 ring-1 ring-base-100" />
+				{/if}
+				<span class="sr-only">({selectedVerificationMeta.label})</span>
 			</span>
 		{/if}
 

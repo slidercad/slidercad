@@ -1,4 +1,4 @@
-"""`slidercad-cli measure`: exact sizes, clearances, overlaps and hole diameters of what a model builds."""
+"""`slidercad-cli measure`: exact sizes, clearances, overlaps, hole diameters and what prints badly."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from slidercad.layouts import LayoutSpec
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, geometry, items, presets, workspace
+from . import current, evaluate, geometry, items, printing, variables, workspace
 
 # Shapes this close count as touching, in mm. Built geometry is no more exact than this.
 CONTACT_TOLERANCE = 1e-4
@@ -64,7 +64,9 @@ def measure(
         tuple(replace(part, name=body.name) for part, body in zip(built.parts, bodies, strict=True))
     )
     parts = [_part(part, body.shape) for part, body in zip(built.parts, bodies, strict=True)]
-    warnings = geometry.problems(built, printable=geometry.belongs_on_bed(meta, layouts, layout))
+    printable = geometry.belongs_on_bed(meta, layouts, layout)
+    verdict = printing.judge(built, (body.shape for body in bodies), printable=printable)
+    warnings = [*geometry.problems(built, printable=printable), *printing.problems(verdict)]
 
     references = _bodies(tessellate.collect_named_parts(reference, "Reference", is_reference=True))
     pairs = [_pair("part-part", a, b) for a, b in combinations(bodies, 2)]
@@ -81,6 +83,7 @@ def measure(
         },
         "parts": parts,
         "pairs": pairs,
+        "printing": verdict.to_json(),
     }
     if holes:
         out["holes"], unread = _cylinders(bodies)
@@ -317,6 +320,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     """What was measured, then the totals, each part, each pair, the cylindrical faces and the warnings."""
     preset = ", ".join(filter(None, [payload["preset"] + evaluate.with_note(payload["with"]), payload["origin"]]))
     lines = [f"{payload['name']} ({payload['id']})", f"preset: {preset}"]
+    lines.extend(f"user variable: {text}" for text in variables.override_texts(payload["variable_overrides"]))
     if payload.get("layout"):
         lines.append(f"layout: {payload['layout']}")
 
@@ -331,6 +335,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     section("CLEARANCES", [_pair_line(pair) for pair in payload["pairs"]])
     if "holes" in payload:
         section("CYLINDRICAL FACES", [_cylinder_line(hole) for hole in payload["holes"]] or ["none"])
+    section("PRINTING", _printing_lines(payload["printing"]))
 
     warnings = [warning["message"] for warning in payload["warnings"]]
     if error := payload.get("reference_error"):
@@ -380,6 +385,15 @@ def _cylinder_line(cylinder: Mapping[str, Any]) -> str:
     )
 
 
+def _printing_lines(measured: Mapping[str, Any]) -> list[str]:
+    findings = tuple(
+        printing.Finding(f["code"], f["part"], f["size"], _bounds(f["bounds"]), f.get("angle"))
+        for f in measured["findings"]
+    )
+    verdict = printing.Verdict(findings, measured.get("reason", ""), tuple(measured.get("walls_not_judged", ())))
+    return [*(f"{finding.part}: {finding}" for finding in findings), *verdict.remarks()]
+
+
 def _point_text(point: Sequence[float]) -> str:
     return "(" + ", ".join(f"{round(v, 3) + 0.0:.3f}" for v in point) + ")"
 
@@ -413,7 +427,7 @@ def run(args: argparse.Namespace) -> int:
             if open_model is not None:
                 case, settings = current.resolve_case(state, meta, open_model, args.settings)
             else:
-                case, settings = evaluate.case_with(state, meta, args.preset, args.settings).case, args.settings
+                case, settings = evaluate.case_with(state, meta, args.preset, args.settings), args.settings
         except workspace.SetupError:  # a --with the model does not take
             raise
         except Exception as exc:
@@ -422,22 +436,21 @@ def run(args: argparse.Namespace) -> int:
             workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
             return 1
 
-        case_key, params, preset = case
         layout = current.resolve_layout(state, meta, open_model, args.layout)
         try:
-            _, result, _, _ = state.build_shape(model_id, params)
+            _, result, _, _ = state.build_shape(model_id, case.params)
             reference, reference_error = None, {}
             if layout:
                 result = state.apply_layout(model_id, layout.key, result, state.last_build.get("params_obj"))
             else:
-                reference, reference_error = _reference(state, model_id, params, lib_root)
+                reference, reference_error = _reference(state, model_id, case.params, lib_root)
             layouts = state.get_layouts(model_id)
             measured = measure(result, reference, meta, holes=args.holes, layouts=layouts, layout=layout)
         except Exception as exc:
             if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
                 raise workspace.SetupError(str(exc)) from exc
             found = workspace.failure(state, exc, lib_root, str(exc) if isinstance(exc, geometry.GeometryError) else "")
-            workspace.print_failure(found, workspace.case_label(case_key, evaluate.with_note(settings), layout))
+            workspace.print_failure(found, workspace.case_label(case.key, evaluate.with_note(settings), layout))
             return 1
 
     payload = {
@@ -445,8 +458,9 @@ def run(args: argparse.Namespace) -> int:
         "id": model_id,
         "name": str(meta["name"]),
         "path": str(meta["path"]),
-        "preset": case_key,
-        "origin": presets.origin(preset),
+        "preset": case.key,
+        "origin": case.origin,
+        "variable_overrides": case.variable_overrides(),
         "with": settings,
         **({"layout": layout.key} if layout else {}),
         **measured,

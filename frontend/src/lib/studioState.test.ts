@@ -17,6 +17,7 @@ vi.mock('./api', async () => (await import('./testing/studio')).mockedApi());
 
 import type { CadViewportController } from './cadViewer';
 import { ApiRequestError, type RenderOptions } from './api';
+import { OUTPUT_PAUSE_MS } from './buildOutput';
 import { StudioState } from './studioState.svelte';
 import { makeDetail, makeModel, makeViewport, mockApi, resetPanes } from './testing/studio';
 import { workspaceLayout } from './workspaceLayout.svelte';
@@ -318,6 +319,7 @@ describe('StudioState', () => {
 		mockApi.updateModelDefaults.mockResolvedValueOnce({
 			ok: true,
 			updated: 1,
+			link_changes: [],
 			changes: [],
 			unsupported: [],
 		});
@@ -680,7 +682,7 @@ describe('StudioState', () => {
 					signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')));
 				}),
 		);
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 
 		const renderPromise = state.triggerRender(false, true);
 		expect(state.rendering).toBe(true);
@@ -690,7 +692,7 @@ describe('StudioState', () => {
 		expect(mockApi.cancelRender).toHaveBeenCalledTimes(1);
 		expect(state.rendering).toBe(false);
 		expect(state.buildStartedAt).toBeNull();
-		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
+		expect(state.status).toMatchObject({ kind: 'cancelled', output: '' });
 
 		// skipOnboarding saves onboarding_skipped: true
 		state.onboardingOpen = true;
@@ -837,9 +839,9 @@ describe('StudioState', () => {
 		expect(state.exporting).toBe(false);
 
 		// Cancelled preserves previous status & lastExportPath silently
-		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.exportModel.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		const cancelRes = await state.exportActiveModel('step');
-		expect(cancelRes).toEqual({ ok: true, cancelled: true });
+		expect(cancelRes).toEqual({ ok: true, cancelled: true, output: '' });
 		expect(state.lastExportPath).toBe('/exports/box_50mm.stl');
 		expect(state.status).toEqual({ kind: 'message', message: 'Exported box_50mm.stl (2 KB)' });
 
@@ -1893,7 +1895,7 @@ describe('StudioState tags & browse mode', () => {
 				presets: [...state.presets.filter((p) => p.key !== 'mine'), { ...mine, source: 'library' }],
 			});
 			await state.movePresetToLibrary('mine');
-			expect(mockApi.movePresetToLibrary).toHaveBeenCalledWith('lib/box', 'mine');
+			expect(mockApi.movePresetToLibrary).toHaveBeenCalledWith('lib/box', 'mine', {});
 			expect(state.models[0].presets?.find((p) => p.key === 'mine')?.source).toBe('library');
 
 			state.config = { ...state.config, libraries: [{ id: 'lib', name: 'Lib', path: '/lib', read_only: true }] };
@@ -2291,6 +2293,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 				'lib/components/tab': {
 					id: 'lib/components/tab',
 					name: 'Tab',
+					library_id: 'lib',
 					defaults: { length: 6 },
 					presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 				},
@@ -2318,6 +2321,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		// Component preset updated via user_layer while clean
 		mockApi.getPresets.mockResolvedValueOnce({
 			ok: true,
+			components: detail.components,
 			preferred_key: 'tabbed',
 			presets: [
 				{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
@@ -2344,6 +2348,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 		// Active preset vanishes while clean -> falls back to base and refreshes summaries
 		mockApi.getPresets.mockResolvedValueOnce({
 			ok: true,
+			components: detail.components,
 			preferred_key: '',
 			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: {} }],
 		});
@@ -2381,6 +2386,7 @@ describe('StudioState preset guards, modals, SSE, and borrowed README', () => {
 				'lib/tab': {
 					id: 'lib/tab',
 					name: 'Tab',
+					library_id: 'lib',
 					defaults: { length: 10, width: 4 },
 					presets: [
 						{ key: 'base', label: 'Base', description: '', source: 'base', params: {} },
@@ -2752,8 +2758,49 @@ describe('StudioState builds that show their parts first', () => {
 		expect(state.modelFailure).toMatchObject({ stage: 'build', message: 'no reach', output: 'reach is 0' });
 	});
 
+	describe('when the worker goes down in a build', () => {
+		const crashed = new ApiRequestError('EOF', 502, 'worker_error', '', '', undefined, 'reach is 0');
+		const detailed = { kind: 'error', error: 'EOF', output: 'reach is 0' };
+		let workerError: (error: string) => void;
+
+		beforeEach(async () => {
+			mockApi.getConfig.mockResolvedValueOnce({ config: state.config, needs_onboarding: true });
+			await state.init();
+			const [handlers] = mockApi.subscribeEvents.mock.lastCall as unknown as [
+				{ onWorkerError: typeof workerError },
+			];
+			workerError = handlers.onWorkerError;
+		});
+
+		it('keeps what the model printed when the news of the worker comes after the failed build', async () => {
+			mockApi.renderModel.mockRejectedValueOnce(crashed);
+			state.updateParam('width', 30, 'immediate');
+			await vi.waitFor(() => expect(state.status).toMatchObject(detailed));
+			workerError('python worker exited unexpectedly');
+			expect(state.status).toMatchObject(detailed);
+			expect(state.workerError).toBe('python worker exited unexpectedly');
+		});
+
+		it('has what the model printed when the news of the worker comes first', async () => {
+			let fail!: (err: unknown) => void;
+			mockApi.renderModel.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+			state.updateParam('width', 30, 'immediate');
+			workerError('python worker exited unexpectedly');
+			fail(crashed);
+			await vi.waitFor(() => expect(state.status).toMatchObject(detailed));
+		});
+
+		it('says so in place of an error in the model, which is not about the worker', async () => {
+			mockApi.renderModel.mockRejectedValueOnce(new ApiRequestError('no reach', 422, 'model_build_error'));
+			state.updateParam('width', 30, 'immediate');
+			await vi.waitFor(() => expect(state.status).toMatchObject({ kind: 'error', error: 'no reach' }));
+			workerError('python worker exited unexpectedly');
+			expect(state.status).toMatchObject({ action: 'Worker error' });
+		});
+	});
+
 	it('takes outdated reference geometry off when its build is cancelled', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockResolvedValueOnce(parts('b'));
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
@@ -2763,11 +2810,11 @@ describe('StudioState builds that show their parts first', () => {
 		expect(drawnIds()).toEqual(['/lug/Lug b']);
 		expect(state.referencePartIds).toEqual([]);
 		expect(state.buildingReference).toBe(false);
-		expect(state.status).toEqual({ kind: 'message', message: 'Build cancelled' });
+		expect(state.status).toMatchObject({ kind: 'cancelled', output: '' });
 	});
 
 	it('takes it off too when the edit after it is cancelled before its parts are there', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
 		await vi.waitFor(() => expect(state.buildingReference).toBe(true));
@@ -2788,7 +2835,7 @@ describe('StudioState builds that show their parts first', () => {
 	});
 
 	it('leaves reference geometry that belongs to the parts on screen when a build is cancelled', async () => {
-		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true });
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: '' });
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
 
@@ -2800,7 +2847,7 @@ describe('StudioState builds that show their parts first', () => {
 	describe('closing a model while it builds', () => {
 		beforeEach(() => {
 			vi.useFakeTimers();
-			mockApi.cancelRender.mockResolvedValue({ ok: true, cancelled: true });
+			mockApi.cancelRender.mockResolvedValue({ ok: true, cancelled: true, output: '' });
 			mockApi.closeModel.mockReturnValue(new Promise(() => {}));
 			mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 			state.updateParam('width', 30, 'immediate');
@@ -2900,8 +2947,13 @@ describe('StudioState builds that show their parts first', () => {
 	});
 
 	it('does not let a late cancelRender completion overwrite a newer edit or close', async () => {
-		let finishCancel!: () => void;
-		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel = resolve)));
+		const finishCancels: (() => void)[] = [];
+		mockApi.cancelRender.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					finishCancels.push(() => resolve({ ok: true, cancelled: true, output: 'late' }));
+				}),
+		);
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 30, 'immediate');
 		const cancelling = state.cancelActiveBuild();
@@ -2911,20 +2963,206 @@ describe('StudioState builds that show their parts first', () => {
 		await vi.waitFor(() => expect(state.rendering).toBe(false));
 		expect(state.status.kind).toBe('ok');
 
-		finishCancel();
+		finishCancels[0]();
 		await cancelling;
-		expect(state.status.kind).toBe('ok');
+		expect(state.status).toMatchObject({ kind: 'ok', output: undefined });
 
 		// Closing while cancelRender is still in flight leaves status idle.
-		let finishCancel2!: () => void;
-		mockApi.cancelRender.mockReturnValueOnce(new Promise<void>((resolve) => (finishCancel2 = resolve)));
 		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
 		state.updateParam('width', 45, 'immediate');
 		const cancelling2 = state.cancelActiveBuild();
 		await state.closeActiveModel();
-		finishCancel2();
+		finishCancels[1]();
 		await cancelling2;
-		expect(state.status.kind).toBe('idle');
+		expect(state.status).toEqual({ kind: 'idle' });
+		mockApi.cancelRender.mockReset();
+	});
+
+	describe('what a build prints while it runs', () => {
+		const buildIdOf = (call = -1) => options(call).buildId;
+		const never = () => new Promise<never>(() => {});
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			mockApi.getBuildOutput.mockImplementation(async (id: string) => ({ ok: true, output: `from ${id}` }));
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			mockApi.getBuildOutput.mockReset();
+			mockApi.cancelRender.mockReset();
+		});
+
+		it('has one name for both requests of an edit, and another for the next edit', async () => {
+			mockApi.renderModel.mockResolvedValueOnce(parts('b')).mockResolvedValueOnce(whole('b', 'r2'));
+			state.updateParam('width', 30, 'immediate');
+			await vi.waitFor(() => expect(state.rendering).toBe(false));
+			const [opened, openedReference, edited, editedReference] = [0, 1, 2, 3].map(
+				(call) => (mockApi.renderModel.mock.calls[call][2] as RenderOptions).buildId,
+			);
+			expect(opened).toMatch(/^[0-9a-f]{32}$/);
+			expect([openedReference, editedReference]).toEqual([opened, edited]);
+			expect(edited).not.toBe(opened);
+		});
+
+		it('follows the build under way, and nothing without one', async () => {
+			expect(state.followOutput()).toBeUndefined();
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			const stop = state.followOutput()!;
+			expect(state.liveOutput).toBe('');
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			expect(state.liveOutput).toBe(`from ${buildIdOf()}`);
+			stop();
+		});
+
+		it('shows it only for the values that are built, also while a slider is dragged', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			const printed = `from ${buildIdOf()}`;
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			expect(state.liveOutput).toBe(printed);
+
+			// What is there goes at once, and what was asked for before the drag does not come.
+			let answer!: (output: { ok: true; output: string }) => void;
+			mockApi.getBuildOutput.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			state.updateParam('width', 31, 'preview');
+			expect(state.liveOutput).toBe('');
+			answer({ ok: true, output: `${printed}, and more` });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(state.liveOutput).toBe('');
+			expect([state.rendering, mockApi.renderModel.mock.calls.length]).toEqual([true, 3]);
+
+			state.updateParam('width', 30, 'preview');
+			expect(state.liveOutput).toBe(`${printed}, and more`);
+			stop();
+		});
+
+		it('keeps what the parts printed while their reference geometry is built', async () => {
+			mockApi.renderModel.mockResolvedValueOnce({ ...parts('b'), output: 'lug of 30' });
+			mockApi.renderModel.mockImplementationOnce(never);
+			let answer!: (output: { ok: true; output: string }) => void;
+			mockApi.getBuildOutput.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			mockApi.getBuildOutput.mockRejectedValue(new Error('offline'));
+			state.updateParam('width', 30, 'immediate');
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			expect([state.buildingReference, state.liveOutput]).toEqual([true, 'lug of 30']);
+
+			// Asked for while the parts were still being built.
+			answer({ ok: true, output: 'lug' });
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS * 3);
+			expect(state.liveOutput).toBe('lug of 30');
+			stop();
+		});
+
+		it('leaves out what comes of a build after the next one began', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			let answer!: (output: { ok: true; output: string }) => void;
+			mockApi.getBuildOutput.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+
+			state.updateParam('width', 40, 'immediate');
+			answer({ ok: true, output: 'of the older edit' });
+			await vi.advanceTimersByTimeAsync(0);
+			expect(state.liveOutput).toBe('');
+			stop();
+		});
+
+		it('keeps the output of a cancelled build, and then has all of it', async () => {
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			const buildId = buildIdOf();
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			let answer!: (cancelled: { ok: true; cancelled: true; output: string }) => void;
+			mockApi.cancelRender.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+			const cancelling = state.cancelActiveBuild();
+			const cancelled = { kind: 'cancelled', buildKey: state.currentKey };
+			expect(state.status).toEqual({ ...cancelled, output: `from ${buildId}` });
+			expect(mockApi.cancelRender).toHaveBeenCalledWith(buildId);
+			answer({ ok: true, cancelled: true, output: `from ${buildId}, all of it` });
+			await cancelling;
+			expect(state.status).toEqual({ ...cancelled, output: `from ${buildId}, all of it` });
+			stop();
+		});
+
+		it('keeps what is known of a cancelled build when the rest cannot be had', async () => {
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			const buildId = buildIdOf();
+			const stop = state.followOutput()!;
+			await vi.advanceTimersByTimeAsync(OUTPUT_PAUSE_MS);
+			mockApi.cancelRender.mockRejectedValueOnce(new Error('gone'));
+			await state.cancelActiveBuild();
+			expect(state.status).toMatchObject({ kind: 'cancelled', output: `from ${buildId}` });
+			stop();
+		});
+
+		it('has the output of a cancelled build that nobody followed, also when no worker starts after it', async () => {
+			mockApi.renderModel.mockImplementationOnce(never);
+			state.updateParam('width', 30, 'immediate');
+			mockApi.cancelRender.mockRejectedValueOnce(
+				new ApiRequestError('no worker', 502, 'worker_cancel_failed', '', '', undefined, 'lug of 30'),
+			);
+			await state.cancelActiveBuild();
+			expect(state.status).toMatchObject({ kind: 'cancelled', output: 'lug of 30' });
+		});
+
+		it('leaves the output of a build out when a later edit is cancelled before its own began', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			state.updateParam('width', 31);
+			mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: 'of 30' });
+			await state.cancelActiveBuild();
+			expect(state.status).toEqual({ kind: 'cancelled', buildKey: state.currentKey, output: '' });
+		});
+
+		it.each(['preview', 'immediate'] as const)(
+			'says of values that are still on screen what their build did, after another was cancelled (%s)',
+			async (mode) => {
+				state.toggleShowReference(); // so that what is on screen is complete
+				mockApi.renderModel.mockResolvedValueOnce({ ok: true, shapes: { id: '/lug' }, output: 'lug of 25' });
+				state.updateParam('width', 25, 'immediate');
+				await vi.waitFor(() => expect(state.rendering).toBe(false));
+				const built = state.status;
+				expect(built).toMatchObject({ kind: 'ok', output: 'lug of 25' });
+
+				mockApi.renderModel.mockImplementationOnce(never);
+				state.updateParam('width', 30, 'immediate');
+				let answer!: (cancelled: { ok: true; cancelled: true; output: string }) => void;
+				mockApi.cancelRender.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+				const cancelling = state.cancelActiveBuild();
+				expect(state.status.kind).toBe('cancelled');
+				const builds = mockApi.renderModel.mock.calls.length;
+
+				state.updateParam('width', 25, mode);
+				state.commitPreviewIfStale();
+				expect(state.status).toEqual(built);
+				answer({ ok: true, cancelled: true, output: 'lug of 30' });
+				await cancelling;
+				expect(state.status).toEqual(built);
+				expect(mockApi.renderModel).toHaveBeenCalledTimes(builds);
+			},
+		);
+
+		it('shows no output of one model under another', async () => {
+			mockApi.renderModel.mockImplementation(never);
+			state.updateParam('width', 30, 'immediate');
+			mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: 'of the lug' });
+			await state.cancelActiveBuild();
+			expect(state.status).toMatchObject({ output: 'of the lug' });
+
+			mockApi.getModel.mockImplementationOnce(never);
+			void state.selectModel('lib/box');
+			await vi.advanceTimersByTimeAsync(0);
+			expect([state.status, state.liveOutput]).toEqual([{ kind: 'idle' }, '']);
+		});
 	});
 
 	it('closes the model, here and in the worker, and remembers its unsaved values', async () => {
@@ -3047,6 +3285,21 @@ describe('StudioState export layouts', () => {
 		expect(state.modelFailure).toBeNull();
 		expect(state.hasMesh).toBe(true);
 		expect(state.openModelReport).not.toHaveProperty('error');
+	});
+
+	it('goes back to a layout that is still on screen after the build of another was cancelled', async () => {
+		state.selectLayout('print_flat');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		const [built, builds] = [state.status, mockApi.renderModel.mock.calls.length];
+
+		mockApi.renderModel.mockReturnValueOnce(new Promise(() => {}));
+		state.selectLayout('mill_back');
+		mockApi.cancelRender.mockResolvedValueOnce({ ok: true, cancelled: true, output: 'turned over' });
+		await state.cancelActiveBuild();
+		expect(state.status).toMatchObject({ kind: 'cancelled', output: 'turned over' });
+		state.selectLayout('print_flat');
+		expect(state.status).toEqual(built);
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(builds + 1);
 	});
 
 	it('drops a build of the layout that was on screen before', async () => {
@@ -3746,7 +3999,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -3785,14 +4039,15 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: {},
-				links: { width: 'wall_w' },
+				resolved_links: { width: 'wall_w' },
 				resolved_params: { width: 42 },
 			},
 		];
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -3844,7 +4099,7 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: { tab: { size: 11 } },
-				links: { 'tab.size': 'model_var' },
+				resolved_links: { 'tab.size': 'model_var' },
 				resolved_params: { width: 50, tab: { size: 11 } },
 			},
 		];
@@ -3852,6 +4107,7 @@ describe('StudioState user variables', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10 },
 				fields: fields[1].children!,
 				presets: [
@@ -3877,9 +4133,10 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
+			libraries: [],
 			variables: [
-				{ name: 'model_var', value: 11, unit: 'mm', used_by: [] },
-				{ name: 'gap', value: 25, unit: 'mm', used_by: [] },
+				{ name: 'model_var', value: 11, unit: 'mm', scope: 'global', library_id: '', used_by: [] },
+				{ name: 'gap', value: 25, unit: 'mm', scope: 'global', library_id: '', used_by: [] },
 			],
 		});
 		await state.variables.refresh();
@@ -3907,14 +4164,15 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: {},
-				links: { width: 'gap' },
+				resolved_links: { width: 'gap' },
 				resolved_params: { width: 12 },
 			},
 		];
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -3934,18 +4192,26 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'base',
 					params: {},
-					links: { width: 'gap' },
+					resolved_links: { width: 'gap' },
 					resolved_params: { width: 18 },
 				},
 			],
 			components: {},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect(state.presetDefaults.width).toBe(18));
 		expect(state.params.width).toBe(12);
 		expect(state.paramLinks).toEqual({});
@@ -3993,6 +4259,7 @@ describe('StudioState user variables', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10 },
 				fields: fields[1].children!,
 				presets: [
@@ -4003,7 +4270,7 @@ describe('StudioState user variables', () => {
 						description: '',
 						source: 'user',
 						params: {},
-						links: { size: 'gap' },
+						resolved_links: { size: 'gap' },
 						resolved_params: { size: 12 },
 					},
 				],
@@ -4012,7 +4279,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4037,11 +4305,19 @@ describe('StudioState user variables', () => {
 			},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(18));
 	});
 
@@ -4081,7 +4357,8 @@ describe('StudioState user variables', () => {
 		});
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'lip_var', value: 3, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'lip_var', value: 3, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4096,11 +4373,19 @@ describe('StudioState user variables', () => {
 		expect(state.paramLinks).toEqual({});
 
 		// Update the variable while the group is off.
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'lip_var', value: 6, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'lip_var', value: 6, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('lip_var', { value: 6, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'lip_var',
+			value: 6,
+			unit: 'mm',
+		});
 
 		// Toggle optional group back on: link is restored with the current variable value (6).
 		state.toggleNullableGroup('lid', lidField, true);
@@ -4113,7 +4398,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 40));
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 40, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 40, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
@@ -4141,41 +4427,64 @@ describe('StudioState user variables', () => {
 			components: {},
 			preferred_key: '',
 		});
-		mockApi.createVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.selectModel('lib/box');
-		await state.createAndLinkVariable('width', 'gap', 12, 'mm');
+		await state.createAndLinkVariable('width', {
+			action: 'create',
+			name: 'gap',
+			scope: 'global',
+			library_id: '',
+			value: 12,
+			unit: 'mm',
+		});
 		expect(state.paramLinks).toEqual({ width: 'gap' });
 		expect(state.params.width).toBe(12);
 
 		// Live usage includes unsaved link without duplicating saved usages.
-		expect(state.liveVariableUsages('gap')).toEqual([
+		expect(state.liveVariableUsages(state.modelVariables.get('gap')!)).toEqual([
 			expect.objectContaining({ model_id: 'lib/box', field_path: 'width', unsaved: true }),
 		]);
 
 		// Updating variable value updates open model params and triggers render.
 		mockApi.renderModel.mockClear();
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect(state.params.width).toBe(18));
 		expect(mockApi.renderModel).toHaveBeenCalled();
 
 		// Renaming updates live paramLinks.
-		mockApi.renameVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'clearance', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'clearance', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.rename('gap', 'clearance');
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'rename',
+			name: 'gap',
+			new_name: 'clearance',
+		});
 		expect(state.paramLinks).toEqual({ width: 'clearance' });
 
 		// Deleting unlinks live paramLinks while keeping current numeric value.
-		mockApi.deleteVariable.mockResolvedValueOnce({ ok: true, variables: [] });
-		await state.variables.remove('clearance');
+		mockApi.changeVariable.mockResolvedValueOnce({ ok: true, libraries: [], variables: [] });
+		await state.variables.change({ scope: 'global', library_id: '', action: 'delete', name: 'clearance' });
 		expect(state.paramLinks).toEqual({});
 		expect(state.params.width).toBe(18);
 	});
@@ -4185,7 +4494,8 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		mockApi.createPreset.mockResolvedValueOnce({
 			ok: true,
@@ -4196,7 +4506,7 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'user',
 					params: {},
-					links: { width: 'wall_w' },
+					resolved_links: { width: 'wall_w' },
 					resolved_params: { width: 42 },
 				},
 			],
@@ -4258,6 +4568,7 @@ describe('StudioState user variables', () => {
 				description: '',
 				source: 'base',
 				params: {},
+				resolved_links: { 'tab.size': 'tab_size' },
 				resolved_params: { width: 50, tab: { size: 10, depth: 5 } },
 			},
 		];
@@ -4265,6 +4576,7 @@ describe('StudioState user variables', () => {
 			'lib/tab': {
 				id: 'lib/tab',
 				name: 'Tab',
+				library_id: 'lib',
 				defaults: { size: 10, depth: 5 },
 				fields: fields[1].children!,
 				presets: [
@@ -4274,7 +4586,7 @@ describe('StudioState user variables', () => {
 						description: '',
 						source: 'user',
 						params: {},
-						links: { size: 'tab_size' },
+						resolved_links: { size: 'tab_size' },
 						resolved_params: { size: 10, depth: 5 },
 					},
 				],
@@ -4283,11 +4595,12 @@ describe('StudioState user variables', () => {
 		mockApi.getModel.mockResolvedValueOnce(detail);
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'tab_size', value: 10, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'tab_size', value: 10, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
-		expect(state.paramLinks).toEqual({});
+		expect(state.paramLinks).toEqual({ 'tab.size': 'tab_size' });
 		expect(state.paramsModified).toBe(false);
 
 		// (a) Unmodified model picks up the refreshed component preset value, stays unmodified, and renders.
@@ -4301,6 +4614,7 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'base',
 					params: {},
+					resolved_links: { 'tab.size': 'tab_size' },
 					resolved_params: { width: 50, tab: { size: 14, depth: 5 } },
 				},
 			],
@@ -4317,11 +4631,19 @@ describe('StudioState user variables', () => {
 			},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'tab_size', value: 14, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'tab_size', value: 14, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('tab_size', { value: 14, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'tab_size',
+			value: 14,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(14));
 		expect(state.paramsModified).toBe(false);
 		expect(mockApi.renderModel).toHaveBeenCalled();
@@ -4339,6 +4661,7 @@ describe('StudioState user variables', () => {
 					description: '',
 					source: 'base',
 					params: {},
+					resolved_links: { 'tab.size': 'tab_size' },
 					resolved_params: { width: 50, tab: { size: 20, depth: 5 } },
 				},
 			],
@@ -4355,11 +4678,19 @@ describe('StudioState user variables', () => {
 			},
 			preferred_key: '',
 		});
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'tab_size', value: 20, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'tab_size', value: 20, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('tab_size', { value: 20, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'tab_size',
+			value: 20,
+			unit: 'mm',
+		});
 		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(20));
 		expect(state.params.width).toBe(75);
 		expect(state.paramsModified).toBe(true);
@@ -4377,23 +4708,32 @@ describe('StudioState user variables', () => {
 		});
 		mockApi.getVariables.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 12, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
 		await state.variables.refresh();
 		await state.selectModel('lib/box');
 
-		// Link width -> gap (12), then edit width to plain 30 so history holds { width: 12, links: { width: 'gap' } }.
+		// Link width -> gap (12), then edit width to plain 30 so history holds { width: 12, resolved_links: { width: 'gap' } }.
 		state.linkVariable('width', 'gap');
 		expect(state.params.width).toBe(12);
 		state.updateParam('width', 30, 'immediate');
 		expect(state.paramLinks).toEqual({});
 
 		// Update gap to 18 while unlinked, then undo -> should restore link with current value 18 (not stale 12).
-		mockApi.updateVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'gap', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'update',
+			name: 'gap',
+			value: 18,
+			unit: 'mm',
+		});
 
 		expect(state.undoParams()).toBe(true);
 		expect(state.paramLinks).toEqual({ width: 'gap' });
@@ -4401,11 +4741,18 @@ describe('StudioState user variables', () => {
 
 		// Edit width again to put the linked snapshot back into past, then rename gap -> clearance.
 		state.updateParam('width', 45, 'immediate');
-		mockApi.renameVariable.mockResolvedValueOnce({
+		mockApi.changeVariable.mockResolvedValueOnce({
 			ok: true,
-			variables: [{ name: 'clearance', value: 18, unit: 'mm', used_by: [] }],
+			libraries: [],
+			variables: [{ name: 'clearance', value: 18, unit: 'mm', scope: 'global', library_id: '', used_by: [] }],
 		});
-		await state.variables.rename('gap', 'clearance');
+		await state.variables.change({
+			scope: 'global',
+			library_id: '',
+			action: 'rename',
+			name: 'gap',
+			new_name: 'clearance',
+		});
 
 		expect(state.undoParams()).toBe(true);
 		expect(state.paramLinks).toEqual({ width: 'clearance' });
@@ -4413,8 +4760,8 @@ describe('StudioState user variables', () => {
 
 		// Edit width again so past holds `clearance`, then delete `clearance` -> undo must not resurrect deleted link.
 		state.updateParam('width', 60, 'immediate');
-		mockApi.deleteVariable.mockResolvedValueOnce({ ok: true, variables: [] });
-		await state.variables.remove('clearance');
+		mockApi.changeVariable.mockResolvedValueOnce({ ok: true, libraries: [], variables: [] });
+		await state.variables.change({ scope: 'global', library_id: '', action: 'delete', name: 'clearance' });
 
 		expect(state.undoParams()).toBe(true);
 		expect(state.paramLinks).toEqual({});

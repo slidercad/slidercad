@@ -31,7 +31,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	dir := makeCanonicalModelDir(t, "bracket")
 	const modelID = "lib/bracket"
 	defaults := map[string]any{"width": 20.0}
-	listSummaries := func() []PresetSummary { return LoadModelSummary(modelID, dir, false).Presets }
+	listSummaries := func() []PresetSummary { return LoadModelSummary(modelID, dir, false, nil).Presets }
 
 	// Empty initially.
 	if got := listSummaries(); got != nil {
@@ -151,7 +151,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	}
 
 	// Spec summary suppresses Base even when presets exist; 0-preset model with Base metadata includes Base.
-	if got := LoadModelSummary(modelID, dir, true).Presets; len(got) != 2 || got[0].Key != "heavy" {
+	if got := LoadModelSummary(modelID, dir, true, nil).Presets; len(got) != 2 || got[0].Key != "heavy" {
 		t.Fatalf("spec LoadModelSummary should exclude base, got %+v", got)
 	}
 	baseOnlyDir := makeCanonicalModelDir(t, "base_only")
@@ -159,7 +159,7 @@ func TestPresetTagsLifecycleAndSummaries(t *testing.T) {
 	if _, err := Rename("lib/base_only", baseOnlyDir, "base", "base", "RC Default", "", &baseOnlyTags); err != nil {
 		t.Fatal(err)
 	}
-	if got := LoadModelSummary("lib/base_only", baseOnlyDir, false).Presets; len(got) != 1 || got[0].Key != "base" || got[0].Label != "RC Default" || !slices.Equal(got[0].Tags, []string{"RC"}) {
+	if got := LoadModelSummary("lib/base_only", baseOnlyDir, false, nil).Presets; len(got) != 1 || got[0].Key != "base" || got[0].Label != "RC Default" || !slices.Equal(got[0].Tags, []string{"RC"}) {
 		t.Fatalf("0-preset model with custom Base metadata = %+v", got)
 	}
 }
@@ -171,7 +171,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 	defaults := map[string]any{"width": 20.0}
 
 	// Empty initially.
-	summary := LoadModelSummary(modelID, dir, false)
+	summary := LoadModelSummary(modelID, dir, false, nil)
 	if summary.Tags != nil || summary.LibraryTags != nil || summary.UserTags != nil || summary.Presets != nil {
 		t.Fatalf("initial LoadModelSummary = %+v, want all nil", summary)
 	}
@@ -229,7 +229,7 @@ func TestModelTagsLoadSetClearAndRoundTrip(t *testing.T) {
 		t.Fatalf("SetVerification library: %v", err)
 	}
 
-	summary = LoadModelSummary(modelID, dir, false)
+	summary = LoadModelSummary(modelID, dir, false, nil)
 	if !slices.Equal(summary.LibraryTags, []string{"Functional", "Workshop"}) {
 		t.Fatalf("LibraryTags after Save/Rename/SetVerification = %v", summary.LibraryTags)
 	}

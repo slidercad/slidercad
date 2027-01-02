@@ -270,6 +270,33 @@
 				}
 			],
 			"preferred": ""
+		},
+		{
+			"name": "library Base links trim whitespace and layer with a user Base entry",
+			"library": {
+				"base": {
+					"label": "Standard",
+					"params": { "width": 1 },
+					"links": { " width ": " tray_width ", "empty": "  ", " ": "ignored" }
+				}
+			},
+			"user": {
+				"model": "lib/tray",
+				"base": {
+					"params": { "height": 12 },
+					"links": { " tab.size ": " my_tab " }
+				}
+			},
+			"presets": [
+				{
+					"key": "base",
+					"label": "Standard",
+					"source": "base",
+					"links": { "width": "tray_width" },
+					"user_layer": { "params": { "height": 12 }, "links": { "tab.size": "my_tab" } }
+				}
+			],
+			"preferred": ""
 		}
 	],
 	"refused": [

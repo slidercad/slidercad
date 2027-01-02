@@ -118,6 +118,10 @@ export function presetValues(preset: Preset | null | undefined, defaults: Params
 	return deepClone(preset?.resolved_params ?? defaults);
 }
 
+export function componentPreset(bundle: ComponentPresetBundle | undefined, key: string) {
+	return bundle?.presets.find((p) => p.key === key) ?? bundle?.presets.find((p) => p.key === 'base');
+}
+
 /**
  * The values a component group takes when its preset `key` is picked: that component preset as
  * the server resolved it, then what the model pins on the group's hidden fields.
@@ -129,7 +133,7 @@ export function componentPresetValues(
 ): ParamsRecord {
 	const bundle =
 		field.component_id && hasOwn(components, field.component_id) ? components[field.component_id] : undefined;
-	const preset = bundle?.presets.find((p) => p.key === key);
+	const preset = componentPreset(bundle, key);
 	const values =
 		preset?.resolved_params
 		?? (bundle && Object.keys(bundle.defaults).length > 0 ? bundle.defaults : getGroupDefaultsForField(field));
@@ -370,7 +374,9 @@ export function normalizeParamsWithFields(params: ParamsRecord, fields: ParamFie
 		) {
 			const itemDefaults = f.item.default;
 			const itemChildren = f.item.children ?? [];
+			const itemNullable = f.item.nullable;
 			out[f.name] = val.map((el) => {
+				if (el === null && itemNullable) return null;
 				const merged = isPlainObject(el) ? mergeWithDefaults(itemDefaults, el) : deepClone(itemDefaults);
 				return normalizeParamsWithFields(merged, itemChildren);
 			});

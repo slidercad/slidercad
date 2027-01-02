@@ -108,15 +108,15 @@
 		presetLinks={studio.presetLinks}
 		boundFieldPaths={studio.boundFieldPaths}
 		liveLinkErrors={studio.liveLinkErrors}
-		variables={studio.variables.variables}
+		variables={studio.modelVariables.choices}
+		variableOverride={studio.modelVariables.overridden}
 		dynamicState={studio.dynamicState}
 		onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
 		onResetField={(path, val, link) => studio.resetField(path, val, link)}
 		onLinkVariable={(path, varName) => studio.linkVariable(path, varName)}
 		onUnlinkVariable={(path) => studio.unlinkVariable(path)}
-		onCreateAndLinkVariable={(path, name, value, unit, desc) =>
-			studio.createAndLinkVariable(path, name, value, unit, desc)}
-		onOpenVariables={(focusName) => studio.variables.openModal(focusName)}
+		onCreateAndLinkVariable={(path, edit, plan) => studio.createAndLinkVariable(path, edit, plan)}
+		onOpenVariables={(focusName) => studio.openVariables(focusName)}
 		onRebuild={() => void studio.triggerRender(false)}
 		onPreviewCommit={() => studio.commitPreviewIfStale()}
 		onToggleNullableGroup={(path, f, enabled) => studio.toggleNullableGroup(path, f, enabled)}

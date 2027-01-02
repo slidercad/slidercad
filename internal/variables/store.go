@@ -58,34 +58,17 @@ func NewStore() (*Store, error) {
 // If an existing file is corrupt, NewStoreAt backs it up to <path>.corrupt.<timestamp>,
 // preserves the original file on disk, records LoadError(), and initializes empty state in memory.
 func NewStoreAt(path string) (*Store, error) {
-	s := &Store{
-		path: filepath.Clean(path),
-		file: emptyFile(),
-	}
-
-	data, err := os.ReadFile(s.path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return s, nil
-		}
+	s := &Store{path: filepath.Clean(path)}
+	if err := s.Reload(); err != nil && s.readFailed {
 		return nil, err
 	}
-
-	loaded, parseErr := ParseUserVariables(data)
-	if parseErr != nil {
-		s.loadErr = parseErr
-		s.corruptBackupPath = backupCorruptVariables(s.path, data)
-		s.lastBackedUp = bytes.Clone(data)
-		return s, nil
-	}
-	s.file = loaded
 	return s, nil
 }
 
 func emptyFile() UserVariablesFile {
 	return UserVariablesFile{
-		Global:    map[string]Variable{},
-		Libraries: map[string]map[string]Variable{},
+		Global:    Entries{},
+		Libraries: map[string]Entries{},
 	}
 }
 
@@ -178,107 +161,32 @@ func (s *Store) Reload() error {
 func (s *Store) Get() UserVariablesFile {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return cloneFile(s.file)
+	return s.file.Clone()
 }
 
-// GlobalValues returns a flat copy of global variable names to their numeric values.
-func (s *Store) GlobalValues() map[string]float64 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make(map[string]float64, len(s.file.Global))
-	for k, v := range s.file.Global {
-		out[k] = v.Value
-	}
-	return out
-}
-
-// CreateGlobal adds a new global variable, rejecting invalid names, non-finite values, and duplicates.
-func (s *Store) CreateGlobal(name string, v Variable) error {
-	if err := ValidateName(name); err != nil {
-		return err
-	}
-	if err := ValidateValue(v.Value); err != nil {
-		return err
-	}
-	v = normalizeVariable(v)
-
+// Edit changes one user scope atomically. An empty library ID selects global.
+func (s *Store) Edit(id string, edit func(Entries) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.readFailed {
+	if s.readFailed || (s.loadErr != nil && s.corruptBackupPath == "") {
 		return s.loadErr
 	}
-	if _, exists := s.file.Global[name]; exists {
-		return ErrVariableExists
+	next := s.file.Clone()
+	entries := next.Global
+	if id != "" {
+		entries = next.Libraries[id]
+		if entries == nil {
+			entries = Entries{}
+		}
+		next.Libraries[id] = entries
 	}
-	next := cloneFile(s.file)
-	next.Global[name] = v
-	return s.commitLocked(next)
-}
-
-// UpdateGlobal updates an existing global variable's value, unit, and description.
-func (s *Store) UpdateGlobal(name string, v Variable) error {
-	if err := ValidateValue(v.Value); err != nil {
+	if err := edit(entries); err != nil {
 		return err
 	}
-	v = normalizeVariable(v)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.readFailed {
-		return s.loadErr
+	if len(entries) == 0 {
+		delete(next.Libraries, id)
 	}
-	if _, exists := s.file.Global[name]; !exists {
-		return ErrVariableNotFound
-	}
-	next := cloneFile(s.file)
-	next.Global[name] = v
 	return s.commitLocked(next)
-}
-
-// RenameGlobal renames an existing global variable from oldName to newName.
-func (s *Store) RenameGlobal(oldName, newName string) error {
-	if err := ValidateName(newName); err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.readFailed {
-		return s.loadErr
-	}
-	existing, exists := s.file.Global[oldName]
-	if !exists {
-		return ErrVariableNotFound
-	}
-	if oldName == newName {
-		return nil
-	}
-	if _, taken := s.file.Global[newName]; taken {
-		return ErrVariableExists
-	}
-	next := cloneFile(s.file)
-	delete(next.Global, oldName)
-	next.Global[newName] = existing
-	return s.commitLocked(next)
-}
-
-// DeleteGlobal removes an existing global variable and returns its value prior to deletion.
-func (s *Store) DeleteGlobal(name string) (Variable, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.readFailed {
-		return Variable{}, s.loadErr
-	}
-	existing, exists := s.file.Global[name]
-	if !exists {
-		return Variable{}, ErrVariableNotFound
-	}
-	next := cloneFile(s.file)
-	delete(next.Global, name)
-	if err := s.commitLocked(next); err != nil {
-		return Variable{}, err
-	}
-	return existing, nil
 }
 
 func (s *Store) commitLocked(next UserVariablesFile) error {
@@ -287,15 +195,7 @@ func (s *Store) commitLocked(next UserVariablesFile) error {
 			return err
 		}
 	} else {
-		// Omit empty maps cleanly on disk while preserving any populated libraries map.
-		onDisk := UserVariablesFile{}
-		if len(next.Global) > 0 {
-			onDisk.Global = next.Global
-		}
-		if len(next.Libraries) > 0 {
-			onDisk.Libraries = next.Libraries
-		}
-		data, err := json.MarshalIndent(onDisk, "", "  ")
+		data, err := json.MarshalIndent(next, "", "  ")
 		if err != nil {
 			return err
 		}

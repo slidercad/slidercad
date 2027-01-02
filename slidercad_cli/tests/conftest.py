@@ -17,6 +17,7 @@ import pytest
 
 from slidercad_cli import presets
 from slidercad_worker import cad_warmup, library_isolation
+from slidercad_worker.state import WorkerState
 
 
 @pytest.fixture(autouse=True)
@@ -146,6 +147,19 @@ class Library:
     def user_file(self, model: str) -> Path:
         return presets.user_file(self.config.parent / "presets", f"lib/{model}")
 
+    def set_presets(self, model: str, **doc: Any) -> None:
+        """Replace the library's presets.json of a model."""
+        (self.root / model / "presets.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    def set_variables(self, **numbers: float) -> None:
+        """Replace the library's own variables."""
+        doc = {"variables": {name: {"value": number} for name, number in numbers.items()}}
+        (self.root / "variables.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    def set_user_variables(self, doc: dict[str, Any] | str) -> None:
+        text = doc if isinstance(doc, str) else json.dumps(doc)
+        (self.config.parent / "variables.json").write_text(text, encoding="utf-8")
+
     def save(self, model: str, **doc: Any) -> None:
         path = self.user_file(model)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,6 +187,23 @@ def open_in_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
         monkeypatch.setenv("SLIDERCAD_OPEN_MODEL_FILE", str(path))
 
     return report
+
+
+@pytest.fixture
+def exported(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The values of each export, which writes a file without building anything."""
+    params_of: list[dict[str, Any]] = []
+
+    def export(
+        self: WorkerState, model_id: str, params: dict[str, Any], fmt: str, output_path: str = "", **_: Any
+    ) -> tuple[dict[str, Any], None]:
+        params_of.append(dict(params))
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"stl")
+        return {"ok": True, "path": output_path, "size": 3}, None
+
+    monkeypatch.setattr(WorkerState, "export", export)
+    return params_of
 
 
 def on_screen(**changes: Any) -> dict[str, Any]:

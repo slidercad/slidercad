@@ -7,7 +7,6 @@ tell that the app is still running, so it names the file in SLIDERCAD_OPEN_MODEL
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 import re
@@ -17,13 +16,11 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from slidercad.layouts import LayoutSpec, find_layout
-from slidercad.presets import resolve_preset
 
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
 from . import evaluate, presets, workspace
-from . import picks as preset_picks
 
 OPEN_MODEL_ENV = "SLIDERCAD_OPEN_MODEL_FILE"
 
@@ -117,7 +114,6 @@ def resolve_state(
     meta: Mapping[str, Any],
     open_model: OpenModel,
     *,
-    schema: Mapping[str, Any] | None = None,
     listing: Sequence[Mapping[str, Any]] | None = None,
 ) -> OpenState:
     """The open preset, which may be the user's, and what has been changed from it.
@@ -133,15 +129,8 @@ def resolve_state(
     entry = next((entry for entry in listing if entry["key"] == open_model.preset), None)
     if entry is None:
         raise ValueError(f"The preset open in SliderCAD is no longer there: {open_model.preset}")
-    if schema is None:
-        schema = state.get_schema(str(meta["id"]))
-    fields = schema.get("fields") or []
-    bundles = workspace.collect_component_bundles(state, fields)
-    vars_map = workspace.user_variable_values(state)
-    return OpenState(
-        open_model.preset,
-        changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles, variables=vars_map),
-    )
+    case = workspace.engine(state, meta, listing).case(entry)
+    return OpenState(open_model.preset, changed_values(open_model, case))
 
 
 def resolve_case(
@@ -152,10 +141,11 @@ def resolve_case(
     Raises SetupError when one of `settings` is not one the model takes, and ValueError as `resolve_state` does.
     """
     workspace.require_geometry(meta)
-    # First, as a model that does not import has no values on screen either, and this says why.
-    schema = None if meta.get("parametric") is False else state.get_schema(str(meta["id"]))
-    preset, changed = resolve_state(state, meta, open_model, schema=schema)
-    case = evaluate.case_with(state, meta, preset, settings, on_screen=changed).case
+    if meta.get("parametric") is not False:
+        # First, as a model that does not import has no values on screen either, and this says why.
+        state.get_schema(str(meta["id"]))
+    preset, changed = resolve_state(state, meta, open_model)
+    case = evaluate.case_with(state, meta, preset, settings, on_screen=changed, open_links=open_model.links)
     return case, [*changed, *settings]
 
 
@@ -198,50 +188,27 @@ def error_lines(error: Mapping[str, Any], lib_root: Path) -> list[str]:
     return [f"{label}{first}", *(f"{indent}{line}" for line in [*rest, *places])]
 
 
-def changed_values(
-    open_model: OpenModel,
-    preset: Mapping[str, Any],
-    defaults: Mapping[str, Any],
-    fields: Sequence[evaluate.Field],
-    bundles: evaluate.Bundles,
-    *,
-    variables: Mapping[str, float | int] | None = None,
-) -> list[str]:
-    """What the user has changed from the preset and not saved, each as `--with` takes it."""
-    before = resolve_preset(defaults, fields, preset, bundles, variables=variables)
-    picks = preset_picks.all_picks(fields, bundles, preset)
-    return list(
-        _changes(
-            fields,
-            open_model.params,
-            before,
-            open_model.component_presets,
-            picks,
-            bundles,
-            fields,
-            variables=variables,
-        )
-    )
+def changed_values(open_model: OpenModel, case: workspace.Case) -> list[str]:
+    """What the user has changed from `case`, the open preset, and not saved, each as `--with` takes it.
+
+    Makes the changes of whole groups to `case` on the way, to tell what else was changed in them.
+    """
+    return list(_changes(case.engine.fields, open_model.params, open_model.component_presets, case))
 
 
 def _changes(
     level: Sequence[evaluate.Field],
     now: Mapping[str, Any],
-    before: Mapping[str, Any],
     picks_now: Mapping[str, str],
-    picks_before: dict[str, str],
-    bundles: evaluate.Bundles,
-    all_fields: Sequence[evaluate.Field],
+    case: workspace.Case,
     bound: Mapping[str, str] | None = None,
-    *,
-    variables: Mapping[str, float | int] | None = None,
 ) -> Iterator[str]:
     for field in level:
         name, path = field["name"], field["path"]
         # What bind= sets follows from another value. What the model has since dropped is gone.
         if name not in now or name in (bound or {}) or field.get("hidden"):
             continue
-        value, old = now[name], before.get(name)
+        value, old = now[name], workspace.value_at(case.params, path)
         if field["type"] != "group":
             if value != old:
                 yield f"{path}={_as_text(field, value)}"
@@ -252,29 +219,22 @@ def _changes(
             continue
         if not isinstance(value, Mapping):
             continue  # It has just become a group in the code, and the app has yet to reload.
+        setting = ""
         if field.get("component_id"):
             pick = picks_now.get(path) or presets.BASE
-            if old is None or pick != picks_before.get(path):
-                yield f"{path}={pick}"
-                values_of = evaluate.switched_on if old is None else evaluate.component_values
-                old = values_of(field, pick, bundles, variables=variables)
-                preset_picks.pick(picks_before, path, pick, all_fields, bundles)
-            if evaluate.is_spec_group(field):
-                continue  # A model only picks a spec's preset. Its values are edited in the spec.
+            if old is None or pick != case.picks.get(path):
+                setting = f"{path}={pick}"
         elif old is None:
-            yield f"{path}={{}}"
-            old = copy.deepcopy(field.get("group_defaults") or {})
-        yield from _changes(
-            field.get("children") or (),
-            value,
-            old,
-            picks_now,
-            picks_before,
-            bundles,
-            all_fields,
-            field.get("bind"),
-            variables=variables,
-        )
+            setting = f"{path}={{}}"
+        if setting:
+            yield setting
+            try:
+                evaluate.apply_settings(case, [setting])
+            except (workspace.SetupError, ValueError):
+                continue  # Nor will it do for the values on screen, which says why.
+        if evaluate.is_spec_group(field):
+            continue  # A model only picks a spec's preset. Its values are edited in the spec.
+        yield from _changes(field.get("children") or (), value, picks_now, case, field.get("bind"))
 
 
 def _as_text(field: evaluate.Field, value: Any) -> str:

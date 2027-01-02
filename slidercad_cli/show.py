@@ -9,11 +9,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from slidercad._variables import VariablesError
 from slidercad.layouts import ASSEMBLED
 
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, items, presets, workspace
+from . import current, evaluate, items, presets, variables, workspace
 
 # What a parameter's entry keeps from its schema field, besides its path.
 PARAMETER_KEYS = (
@@ -49,7 +50,16 @@ MAX_VALUES_WIDTH = 100
 MAX_LINK_PRESETS = 8
 
 
-def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
+def _preset(
+    preset: Mapping[str, Any],
+    opens_on: str,
+    overrides: Sequence[Mapping[str, Any]],
+    user_verification: Mapping[str, str],
+) -> dict[str, Any]:
+    verification = preset.get("verification") or {}
+    if overrides:
+        # The library's is about its own values, which the user's variables have changed.
+        verification = user_verification
     out: dict[str, Any] = {
         "key": preset["key"],
         "label": preset["label"],
@@ -57,7 +67,7 @@ def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
         "source": preset["source"],
         "tags": preset.get("tags") or [],
         "preferred": preset["key"] == opens_on,
-        "verification": str((preset.get("verification") or {}).get("status") or ""),
+        "verification": str(verification.get("status") or ""),
         "params": preset.get("params") or {},
         "component_presets": preset.get("component_presets") or {},
     }
@@ -65,7 +75,25 @@ def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
         out["links"] = dict(links)
     if layer := preset.get("user_layer"):
         out["user_layer"] = layer
+    if overrides:
+        out["variable_overrides"] = list(overrides)
     return out
+
+
+def _with_variable_overrides(
+    state: WorkerState, meta: Mapping[str, Any], known: workspace.ModelPresets
+) -> list[dict[str, Any]]:
+    """The entry of each preset, with the library's variables in it that the user has given another value."""
+    engine = workspace.engine(state, meta, known.listing)
+    return [
+        _preset(
+            entry,
+            known.opens_on,
+            engine.case(entry).variable_overrides(),
+            known.user_verifications.get(entry["key"], {}),
+        )
+        for entry in known.listing
+    ]
 
 
 def _parameters(
@@ -197,8 +225,9 @@ def run_show(
 
     listing: list[dict[str, Any]] = []
     try:
-        listing, opens_on, result["tags"] = workspace.model_presets(state, meta)
-        result["presets"] = [_preset(entry, opens_on) for entry in listing]
+        known = workspace.model_presets(state, meta)
+        listing, result["tags"] = known.listing, known.tags
+        result["presets"] = [_preset(entry, known.opens_on, [], {}) for entry in listing]
     except ValueError as exc:
         result["error"] = str(exc)
     try:
@@ -212,11 +241,18 @@ def run_show(
     if open_model is not None and result["layouts"]:
         result["current"]["layout"] = open_model.layout
     result["links"] = items.component_links(state, fields, schema.get("defaults"))
+    if has_geometry and not result["error"]:
+        try:
+            result["presets"] = _with_variable_overrides(state, meta, known)
+        except VariablesError as exc:
+            result["error"] = str(exc)
+        except Exception:
+            pass  # A component's presets cannot be read. `check` says why, and the rest is still known.
 
     # Without its values, which the app may still be loading, there is the rest to show.
     if open_model is not None and (open_model.preset or settings) and not result["error"]:
         try:
-            preset, changed = current.resolve_state(state, meta, open_model, schema=schema, listing=listing)
+            preset, changed = current.resolve_state(state, meta, open_model, listing=listing)
         except ValueError as exc:
             result["error"] = str(exc)
             return result
@@ -229,7 +265,7 @@ def run_show(
         try:
             open_links = open_model.links if open_model is not None else None
             result["evaluated"] = evaluate.evaluate(
-                state, meta, fields, preset, settings, on_screen=changed, open_links=open_links
+                state, meta, preset, settings, on_screen=changed, open_links=open_links
             )
         except workspace.SetupError:
             raise
@@ -313,11 +349,15 @@ def _values_line(values: Sequence[str]) -> str:
     return f"{text[: MAX_VALUES_WIDTH - len(more) - 3].rstrip()}...{more}"
 
 
+def _origin(preset: Mapping[str, Any]) -> str:
+    return presets.origin(preset, has_overrides=bool(preset.get("variable_overrides")))
+
+
 def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     notes = ["opens first"] if preset["preferred"] else []
     if preset["verification"] not in ("", "unverified"):
         notes.append(preset["verification"])
-    if origin := presets.origin(preset):
+    if origin := _origin(preset):
         notes.append(origin)
     about = f": {preset['description']}" if preset["description"] else ""
     noted = f" ({', '.join(notes)})" if notes else ""
@@ -328,6 +368,8 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
         lines.append(f"      {_values_line(values)}")
     if changes := preset.get("user_layer"):
         lines.append(f"      User changes: {', '.join(_override_values(changes))}")
+    if overrides := preset.get("variable_overrides"):
+        lines.append(f"      User variables: {'; '.join(variables.override_texts(overrides))}")
     return lines
 
 
@@ -405,7 +447,7 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
     lines = [f"Current model in SliderCAD: {payload['name']}", f"File:           {payload['path']}"]
     key, changed = payload["current"]["preset"], payload["current"]["changed"]
     if entry := next((entry for entry in payload["presets"] if entry["key"] == key), None):
-        about = [key, f'"{entry["label"]}"', presets.origin(entry)]
+        about = [key, f'"{entry["label"]}"', _origin(entry)]
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(map(_changed_text, changed)) or 'none'}")
     if current_links := payload["current"].get("links"):
@@ -418,7 +460,8 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
                 continue
             if info and info.get("value") is not None:
                 unit = f" {info['unit']}" if info.get("unit") else ""
-                parts.append(f"{field_path} = {var_name} ({info['value']}{unit})")
+                shipped = f", {info['library_value']}{unit} in the library" if "library_value" in info else ""
+                parts.append(f"{field_path} = {var_name} ({info['value']}{unit}{shipped})")
             else:
                 parts.append(f"{field_path} = {var_name}")
         if parts:

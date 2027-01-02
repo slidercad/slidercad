@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -651,7 +652,13 @@ func TestWatcherReportsFilesThatAModelMayRead(t *testing.T) {
 	expectEvent(t, events, code)
 }
 
-func TestWatcherReportsUserVariablesCreateEditAtomicRenameAndDelete(t *testing.T) {
+func TestWatcherReportsVariables(t *testing.T) {
+	for _, scope := range []string{"user", "library"} {
+		t.Run(scope, func(t *testing.T) { testVariablesWatch(t, scope) })
+	}
+}
+
+func testVariablesWatch(t *testing.T, scope string) {
 	library, cfgDir := t.TempDir(), t.TempDir()
 	varsPath := filepath.Join(cfgDir, "variables.json")
 
@@ -660,8 +667,13 @@ func TestWatcherReportsUserVariablesCreateEditAtomicRenameAndDelete(t *testing.T
 	presetEvents := make(chan string, 10)
 	w := New(func(p string) { pyEvents <- p }, func(p string) { presetEvents <- p })
 	w.IncludeUserVariables(varsPath)
+	if scope == "library" {
+		varsPath = filepath.Join(library, "variables.json")
+	}
 	w.OnVariablesChange(func(p string) { varEvents <- p })
-	if err := w.Watch([]string{library}); err != nil {
+	nested := filepath.Join(library, "nested", "variables.json")
+	testutil.WriteFile(t, nested, "{}")
+	if err := w.Watch([]string{t.TempDir(), library}); err != nil {
 		t.Fatal(err)
 	}
 	defer w.Stop()
@@ -676,6 +688,16 @@ func TestWatcherReportsUserVariablesCreateEditAtomicRenameAndDelete(t *testing.T
 
 	// 3. Atomic tmp + rename write.
 	if err := fsutil.WriteFileAtomic(varsPath, []byte(`{"global":{"gap":{"value":0.3}}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, varEvents, varsPath)
+
+	moved := varsPath + ".tmp"
+	if err := os.Rename(varsPath, moved); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, varEvents, varsPath)
+	if err := os.Rename(moved, varsPath); err != nil {
 		t.Fatal(err)
 	}
 	expectEvent(t, varEvents, varsPath)
@@ -697,5 +719,49 @@ func TestWatcherReportsUserVariablesCreateEditAtomicRenameAndDelete(t *testing.T
 	case p := <-presetEvents:
 		t.Fatalf("config dir sibling file triggered preset reload: %s", p)
 	case <-time.After(450 * time.Millisecond):
+	}
+	// A nested file can be model input, but never defines library variables.
+	testutil.WriteFile(t, nested, "{}\n")
+	expectEvent(t, pyEvents, nested)
+	w.Stop()
+	if len(varEvents) != 0 {
+		t.Fatal("nested variables file triggered a variables event")
+	}
+}
+
+func TestIsVariablesFileUsesPathKey(t *testing.T) {
+	rootA := filepath.Join(t.TempDir(), "LibA")
+	rootB := filepath.Join(t.TempDir(), "LibB")
+	userVars := filepath.Join(t.TempDir(), "Config", "variables.json")
+	s := &watchSession{
+		roots:             []string{rootA + string(os.PathSeparator), rootB},
+		userVariablesPath: userVars,
+	}
+
+	rootAVars := filepath.Join(rootA, "variables.json")
+	rootBVars := filepath.Join(rootB, "variables.json")
+	upperRootAVars := filepath.Join(strings.ToUpper(rootA), "VARIABLES.JSON")
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"library root variables.json", rootAVars, true},
+		{"second root variables.json", rootBVars, true},
+		{"uncleaned library variables.json", filepath.Join(rootA, "sub", "..", "variables.json"), true},
+		{"dot segment library variables.json", rootB + string(os.PathSeparator) + "." + string(os.PathSeparator) + "variables.json", true},
+		{"user variables.json", userVars, true},
+		{"uncleaned user variables.json", filepath.Join(filepath.Dir(userVars), ".", "variables.json"), true},
+		{"nested variables.json", filepath.Join(rootA, "nested", "variables.json"), false},
+		{"sibling preset file", filepath.Join(rootA, "presets.json"), false},
+		{"unrelated variables.json", filepath.Join(t.TempDir(), "variables.json"), false},
+		{"case variant matches PathKey", upperRootAVars, fsutil.PathKey(upperRootAVars) == fsutil.PathKey(rootAVars)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.isVariablesFile(tc.path); got != tc.want {
+				t.Errorf("isVariablesFile(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
 	}
 }

@@ -99,10 +99,12 @@ def _find_current_library_root(caller_file: str | Path) -> Path | None:
     if start.is_file():
         start = start.parent
     # A library registered in SliderCAD is the same library here as in the app: the innermost
-    # one holding the file, if libraries nest.
-    registered = [root for root, _ in _configured_libraries() if root == start or root in start.parents]
-    if registered:
-        return max(registered, key=lambda root: len(root.parts))
+    # one holding the file, if libraries nest. SliderCAD's worker says which libraries it has, as
+    # they may come from another config.json than the user's.
+    registered = {root for root, _ in _configured_libraries()}
+    for candidate in (start, *start.parents):
+        if candidate in registered or _library_imports.is_library_root(candidate):
+            return candidate
     # Otherwise the nearest folder that declares a library, then the repository holding the file.
     # Folder names inside a library never decide where it starts.
     for marker in ("library.json", ".git"):

@@ -1,4 +1,4 @@
-// Package variables manages SliderCAD's user variables file (<config>/variables.json).
+// Package variables manages SliderCAD's user and library variables.
 package variables
 
 import (
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"strings"
@@ -33,8 +34,8 @@ type Variable struct {
 // UserVariablesFile is the on-disk shape of <config>/variables.json. Unknown top-level keys are
 // ignored on read; there is no version envelope.
 type UserVariablesFile struct {
-	Global    map[string]Variable            `json:"global,omitempty"`
-	Libraries map[string]map[string]Variable `json:"libraries,omitempty"`
+	Global    Entries            `json:"global,omitempty"`
+	Libraries map[string]Entries `json:"libraries,omitempty"`
 }
 
 // ValidateName checks that name is a valid ASCII identifier (up to 64 characters).
@@ -135,12 +136,12 @@ func parseVariableEntry(raw json.RawMessage, where string) (Variable, error) {
 	}, nil
 }
 
-func parseVariableMap(raw json.RawMessage, where string) (map[string]Variable, error) {
+func parseVariableMap(raw json.RawMessage, where string) (Entries, error) {
 	obj, err := parseObject(raw, where)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]Variable, len(obj))
+	out := make(Entries, len(obj))
 	for name, entryRaw := range obj {
 		if err := ValidateName(name); err != nil {
 			return nil, fmt.Errorf("%s.%s: %w", where, name, err)
@@ -165,10 +166,7 @@ func ParseUserVariables(data []byte) (UserVariablesFile, error) {
 		return UserVariablesFile{}, err
 	}
 
-	out := UserVariablesFile{
-		Global:    map[string]Variable{},
-		Libraries: map[string]map[string]Variable{},
-	}
+	out := emptyFile()
 
 	if rawGlobal, ok := root["global"]; ok {
 		parsed, err := parseVariableMap(rawGlobal, "global")
@@ -198,20 +196,11 @@ func ParseUserVariables(data []byte) (UserVariablesFile, error) {
 	return out, nil
 }
 
-func cloneFile(src UserVariablesFile) UserVariablesFile {
-	out := UserVariablesFile{
-		Global:    make(map[string]Variable, len(src.Global)),
-		Libraries: make(map[string]map[string]Variable, len(src.Libraries)),
-	}
-	for k, v := range src.Global {
-		out.Global[k] = v
-	}
-	for libID, vars := range src.Libraries {
-		cp := make(map[string]Variable, len(vars))
-		for k, v := range vars {
-			cp[k] = v
-		}
-		out.Libraries[libID] = cp
+func (src UserVariablesFile) Clone() UserVariablesFile {
+	out := emptyFile()
+	maps.Copy(out.Global, src.Global)
+	for id, entries := range src.Libraries {
+		out.Libraries[id] = maps.Clone(entries)
 	}
 	return out
 }

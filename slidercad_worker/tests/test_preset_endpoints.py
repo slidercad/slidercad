@@ -206,81 +206,156 @@ def test_prepare_save_rejects_incomplete_spec_presets() -> None:
         assert payload["ok"] is True
 
 
-def test_resolve_and_prepare_save_with_variable_links() -> None:
-    fields: list[dict[str, Any]] = [
-        {"name": "size", "path": "size", "type": "float"},
-        {"name": "count", "path": "count", "type": "int"},
-        {
-            "name": "lug",
-            "path": "lug",
-            "type": "group",
-            "nullable": True,
-            "bind": {"size": "size"},
-            "children": [
-                {"name": "size", "path": "lug.size", "type": "float", "hidden": True},
-                {"name": "head", "path": "lug.head", "type": "float"},
+# A hook of the library "shop" that holds the lug of "lib". The user has changed lib's "play" from 5 to 6.
+LINKED: dict[str, Any] = {
+    "library_id": "shop",
+    "defaults": DEFAULTS,
+    "fields": FIELDS,
+    "components": {
+        "lib/lug": {
+            **COMPONENTS["lib/lug"],
+            "library_id": "lib",
+            "presets": [
+                {"key": "base", "links": {"head": "play"}},
+                {"key": "big", "params": {"head": 7.0, "style": "domed"}},
             ],
-        },
+        }
+    },
+    "variables": {"shop": {"play": 1.0, "mine": 9.0}, "lib": {"play": 6.0}},
+    "library_variables": {"shop": {"play": 1.0}, "lib": {"play": 5.0}},
+}
+
+
+def test_resolve_says_what_each_field_is_linked_to() -> None:
+    presets = [
+        {"key": "base", "links": {"size": "play"}},
+        {"key": "big", "component_presets": {"lug": "big"}, "params": {"size": 40.0}},
+        {"key": "broken", "links": {"size": "gone"}},
     ]
-    defaults = {"size": 15.0, "count": 2, "lug": {"size": 15.0, "head": 3.0}}
-    variables = {"std_size": 25.0, "hole_count": 4.0, "frac": 1.5}
-
     with running_worker_server() as (_, token, port):
-        status, payload = _post(
-            port,
-            token,
-            "/presets/resolve",
-            {
-                "defaults": defaults,
-                "fields": fields,
-                "components": {},
-                "variables": variables,
-                "presets": [
-                    {"key": "good", "links": {"size": "std_size", "count": "hole_count"}},
-                    {"key": "bad_int", "links": {"count": "frac"}},
-                    {"key": "missing", "links": {"size": "nope"}},
-                ],
-            },
-        )
+        status, payload = _post(port, token, "/presets/resolve", {**LINKED, "presets": presets})
         assert status == 200
-        assert payload["presets"]["good"] == {"size": 25.0, "count": 4, "lug": {"size": 25.0, "head": 3.0}}
-        assert "preset_links" not in payload
-        assert "good" not in payload["preset_errors"]
-        assert "non-integer variable 'frac'" in payload["preset_errors"]["bad_int"]
-        assert "unknown variable 'nope'" in payload["preset_errors"]["missing"]
+        flat = _post(port, token, "/presets/resolve", {**LINKED, "presets": presets, "variables": {"play": 1.0}})
+    assert payload == {
+        "ok": True,
+        "presets": {
+            "base": {"size": 1.0, "lug": {"size": 1.0, "head": 6.0, "style": "flat"}},
+            "big": {"size": 40.0, "lug": {"size": 40.0, "head": 7.0, "style": "flat"}},
+            "broken": {"size": 1.0, "lug": {"size": 1.0, "head": 6.0, "style": "flat"}},
+        },
+        "preset_links": {
+            "base": {"size": "play", "lug.head": "lib/play"},
+            "big": {},
+            "broken": {"size": "gone", "lug.head": "lib/play"},
+        },
+        "below": {},
+        "group_starts": {},
+        "preset_hidden_links": {"base": {}, "big": {}, "broken": {}},
+        "variable_overrides": {"base": {"lug.head": "lib/play"}, "big": {}, "broken": {"lug.head": "lib/play"}},
+        "preset_errors": {"broken": "Field 'size' links to unknown variable 'gone'"},
+        "components": {
+            "lib/lug": {
+                "base": {"size": 10.0, "head": 6.0, "style": "round"},
+                "big": {"size": 10.0, "head": 7.0, "style": "domed"},
+            }
+        },
+        "component_links": {"lib/lug": {"base": {"head": "lib/play"}, "big": {}}},
+        "component_overrides": {"lib/lug": {"base": {"head": "lib/play"}, "big": {}}},
+    }
+    assert flat == (400, {"ok": False, "error": "variables.play must be an object"})
 
-        # prepare-save returns cleaned links (dropping links inside disabled groups) and resolves linked values.
-        status, payload = _post(
-            port,
-            token,
-            "/presets/prepare-save",
-            {
-                "defaults": defaults,
-                "fields": fields,
-                "components": {},
-                "variables": variables,
-                "params": {"size": 15.0, "count": 2, "lug": None},
-                "links": {"size": "std_size", "count": "hole_count", "lug.head": "nope"},
-            },
-        )
+
+def test_resolve_keeps_hidden_component_links_out_of_editable_links() -> None:
+    lug = {**FIELDS[1], "children": [{**child, "hidden": True} for child in FIELDS[1]["children"]]}
+    body = {**LINKED, "fields": [FIELDS[0], lug], "presets": [{"key": "base"}]}
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/resolve", body)
+    assert status == 200
+    assert payload["preset_links"]["base"] == {}
+    assert payload["preset_hidden_links"]["base"] == {"lug.head": "lib/play"}
+    assert payload["variable_overrides"]["base"] == {"lug.head": "lib/play"}
+
+
+def test_prepare_save_for_the_user_and_for_the_library() -> None:
+    body = {
+        **LINKED,
+        "base_links": {"size": "play"},
+        "params": {"size": 9.0, "lug": {"size": 9.0, "head": 6.0, "style": "flat"}},
+        "links": {"size": "mine", "lug.head": "lib/play"},
+    }
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/prepare-save", {**body, "scope": "user"})
         assert status == 200
-        assert payload["links"] == {"size": "std_size", "count": "hole_count"}
-        assert payload["params"]["size"] == 25.0
-        assert payload["params"]["count"] == 4
+        assert payload == {
+            "ok": True,
+            "component_presets": {},
+            "baseline": {"size": 1.0, "lug": {"size": 15.0, "head": 6.0, "style": "flat"}},
+            "params": {"size": 9.0, "lug": {"head": 6.0, "style": "flat"}},
+            "links": {"size": "mine"},
+            "user_links": {},
+            "keep": [],
+        }
 
-        # prepare-save rejects non-integer variable on int field with 422.
-        status, payload = _post(
-            port,
-            token,
-            "/presets/prepare-save",
-            {
-                "defaults": defaults,
-                "fields": fields,
-                "components": {},
-                "variables": variables,
-                "params": {"size": 15.0, "count": 2, "lug": None},
-                "links": {"count": "frac"},
-            },
-        )
-        assert status == 422
-        assert "non-integer variable 'frac'" in payload["error"]
+        status, payload = _post(port, token, "/presets/prepare-save", {**body, "scope": "library"})
+        assert status == 200
+        assert payload["baseline"]["lug"]["head"] == payload["params"]["lug"]["head"] == 5.0
+        assert (payload["links"], payload["user_links"]) == ({}, {"size": "mine"})
+        assert payload["params"]["size"] == 9.0
+        assert payload["keep"] == ["size"], "the library has this number in place of its Base link"
+
+        unlinked = {**body, "scope": "library", "links": {}}
+        status, payload = _post(port, token, "/presets/prepare-save", unlinked)
+        assert (status, payload["keep"]) == (200, ["lug.head", "size"])
+
+
+def test_prepare_save_refuses_links_that_cannot_be() -> None:
+    body = {**LINKED, "params": DEFAULTS}
+    with running_worker_server() as (_, token, port):
+
+        def refusal(**changed: Any) -> tuple[int, str]:
+            status, payload = _post(port, token, "/presets/prepare-save", {**body, **changed})
+            return status, payload["error"]
+
+        assert refusal(links={"size": "gone"}) == (422, "Field 'size' links to unknown variable 'gone'")
+        assert refusal(links={"lug.size": "play"}) == (422, "Field 'lug.size' cannot be linked: hidden parameter")
+        assert refusal(is_spec=True, links={"size": "play"}) == (422, "A spec's fields cannot be linked to variables")
+        assert refusal(scope="shelf") == (400, "scope must be 'user' or 'library'")
+
+
+def test_resolve_shows_inherited_links_hidden_by_a_user_layer() -> None:
+    presets = [
+        {"key": "base", "links": {"size": "play"}},
+        {"key": "mine", "user_layer": {"params": {"size": 2, "lug": {"head": 3}}}},
+    ]
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/resolve", {**LINKED, "presets": presets})
+    assert status == 200
+    assert payload["preset_links"]["mine"] == {}
+    assert payload["below"] == {
+        "mine": {"links": payload["preset_links"]["base"], "params": payload["presets"]["base"]}
+    }
+
+
+def test_optional_start_inherits_the_library_link_even_when_the_user_changed_the_component_preset() -> None:
+    lug = {**FIELDS[1], "nullable": True, "component_preset": "small", "group_defaults": DEFAULTS["lug"]}
+    component = LINKED["components"]["lib/lug"]
+    small = {"key": "small", "links": {"head": "play"}, "user_layer": {"params": {"head": 8.0}}}
+    body = {
+        **LINKED,
+        "defaults": {"size": 15.0, "lug": None},
+        "fields": [FIELDS[0], lug],
+        "presets": [{"key": "base"}],
+        "components": {"lib/lug": {**component, "presets": [small]}},
+    }
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/resolve", body)
+        assert status == 200
+        assert payload["preset_links"]["base"] == {}
+        assert payload["component_links"]["lib/lug"]["small"] == {}
+        start = payload["group_starts"]["lug"]
+        assert start["links"] == {"lug.head": "lib/play"}
+        assert start["params"]["head"] == 6.0
+        lug["set_params"] = ["head"]
+        status, payload = _post(port, token, "/presets/resolve", body)
+        assert status == 200
+        assert payload["group_starts"] == {}

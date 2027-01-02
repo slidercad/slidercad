@@ -100,8 +100,26 @@ export interface ApplyRefactorRequest {
 	fingerprint: string;
 }
 
+/** BuildOutputResponse is what a build has printed so far. */
+export interface BuildOutputResponse {
+	ok: boolean;
+	output: string;
+}
+
 /** CalloutSeverity is the semantic importance of a parameter or group callout. */
 export type CalloutSeverity = 'info' | 'warning' | 'critical';
+
+/** CancelRenderRequest is the body of a cancelled build: which one it is, for what it printed. */
+export interface CancelRenderRequest {
+	build_id?: string;
+}
+
+/** CancelRenderResponse says whether there was anything to stop, and what the build had printed until then. */
+export interface CancelRenderResponse {
+	ok: boolean;
+	cancelled: boolean;
+	output: string;
+}
 
 /** CancelledResponse answers work the user stopped, in place of what it would have reported. */
 export interface CancelledResponse {
@@ -135,6 +153,8 @@ export interface CompleteSetupRequest {
  * for parent model preset resolution and inline component preset pickers.
  */
 export interface ComponentPresetBundle {
+	/** library_id identifies the library that owns the component and its preset links. */
+	library_id: string;
 	id: string;
 	name: string;
 	defaults: Record<string, unknown>;
@@ -242,6 +262,7 @@ export interface CreateFolderResponse {
 
 /** CreatePresetRequest is the body that adds a preset. */
 export interface CreatePresetRequest {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
@@ -251,14 +272,24 @@ export interface CreatePresetRequest {
 	tags?: string[];
 }
 
-/** CreateVariableRequest is the body of POST /api/variables. */
+/** CreateVariableRequest adds a named definition in the selected scope. */
 export interface CreateVariableRequest {
-	name: string;
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
+	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
 	value: number;
 	unit?: string;
 	description?: string;
+	name: string;
 }
 
+/** DefaultChange describes a source literal or group setting edited by update-defaults. */
 export interface DefaultChange {
 	path: string;
 	line: number;
@@ -266,6 +297,18 @@ export interface DefaultChange {
 	new_value: unknown;
 	old_literal: string;
 	new_literal: string;
+}
+
+/**
+ * DefaultLinkChange is one Base link added, changed or removed.
+ * Before and After are variable names, with an empty string for no link.
+ */
+export interface DefaultLinkChange {
+	/** personal marks a change to the user's links, kept on this computer. */
+	personal?: boolean;
+	path: string;
+	before: string;
+	after: string;
 }
 
 /** DeleteFolderRequest is the body of POST /api/libraries/{id}/folders/delete. */
@@ -780,6 +823,8 @@ export interface ModelDetailResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	model: ModelInfo;
@@ -884,6 +929,11 @@ export interface ModelsResponse {
 	libraries_with_readme?: string[];
 }
 
+/** MovePresetRequest lists personal variables to copy into the library with this save. */
+export interface MovePresetRequest {
+	add_variables?: string[];
+}
+
 /** MovedModel is a model whose ID or name a refactor changes. */
 export interface MovedModel {
 	old_id: string;
@@ -952,6 +1002,11 @@ export interface ParamField {
 	component_role?: ModelRole;
 	component_preset?: string;
 	pinned_params?: Record<string, unknown>;
+	/**
+	 * set_params lists the paths set by group(params=...), relative to this group.
+	 * Their values do not follow links from the component's preset.
+	 */
+	set_params?: string[];
 	/** bind maps a child field to the path of the value it copies, from group(bind=...). */
 	bind?: Record<string, string>;
 	hidden?: boolean;
@@ -1022,12 +1077,24 @@ export interface Preset {
 	 * ResolvedParams already includes the changes.
 	 */
 	user_layer?: PresetLayer;
+	/** below holds the resolved values and links a revert would restore, only for a preset with a user layer. */
+	below?: PresetLayer;
 	/**
 	 * resolved_params is set by the server, never stored: every value the preset gives, worked
 	 * out by the worker's preset engine, so the UI applies a preset without resolving it.
 	 * Absent only when it would be empty.
 	 */
 	resolved_params?: Record<string, unknown>;
+	/**
+	 * resolved_links maps editable field paths to the links in effect, including inherited
+	 * links. A link is "name" in the displayed model's library or "<library_id>/<name>" outside it.
+	 */
+	resolved_links?: Record<string, string>;
+	/**
+	 * variable_overrides maps paths to library links whose effective values differ from the
+	 * library's own numbers. It uses the same names as ResolvedLinks and includes hidden fields.
+	 */
+	variable_overrides?: Record<string, string>;
 }
 
 /**
@@ -1050,6 +1117,8 @@ export interface PresetSummary {
 	tags?: string[];
 	/** user_layer is set when the user has saved changes to this library or base preset. */
 	user_layer?: boolean;
+	/** variable_overrides identifies overridden links visible without loading a schema. */
+	variable_overrides?: Record<string, string>;
 }
 
 /**
@@ -1057,6 +1126,7 @@ export interface PresetSummary {
  * component preset picks, and variable links.
  */
 export interface PresetValuesPayload {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
@@ -1084,6 +1154,8 @@ export interface PresetsResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 }
@@ -1255,13 +1327,24 @@ export interface RenamePresetResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	key: string;
 }
 
-/** RenameVariableRequest is the body of PATCH /api/variables/{name}. */
+/** RenameVariableRequest renames a definition and the links that follow it. */
 export interface RenameVariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
+	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
 	new_name: string;
 }
 
@@ -1281,6 +1364,8 @@ export interface RenderRequest {
 	known_meshes?: string[];
 	/** from_scratch reads the model's code again and uses nothing that was made before. */
 	from_scratch?: boolean;
+	/** build_id is what the page asks for the output of this build by. Both requests of a build have the same. */
+	build_id?: string;
 }
 
 /** ResolvedLibrarySource is the commit an install from GitHub would download. */
@@ -1298,6 +1383,8 @@ export interface SavePresetResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	selected_key: string;
@@ -1561,6 +1648,14 @@ export interface TransferFilesResponse {
 	files: string[];
 }
 
+/** UncheckedModel explains what could not be checked or updated in one model. */
+export interface UncheckedModel {
+	/** model_id is empty when the user's own presets file for the model cannot be read. */
+	model_id: string;
+	model_name: string;
+	reason: string;
+}
+
 export interface UnrewritableImport {
 	library_id: string;
 	library_name: string;
@@ -1568,6 +1663,7 @@ export interface UnrewritableImport {
 	reason: string;
 }
 
+/** UnsupportedDefaultChange explains why a field cannot be edited in source. */
 export interface UnsupportedDefaultChange {
 	path: string;
 	reason: string;
@@ -1580,6 +1676,7 @@ export interface UnsupportedDefaultChange {
 
 /** UpdateDefaultsRequest asks to preview, or write, the current values as the model's defaults. */
 export interface UpdateDefaultsRequest {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
@@ -1588,6 +1685,7 @@ export interface UpdateDefaultsRequest {
 	expected_sha256?: string;
 }
 
+/** UpdateDefaultsResponse reports the source and Base edits on preview and apply. */
 export interface UpdateDefaultsResponse {
 	ok: boolean;
 	file?: string;
@@ -1595,6 +1693,8 @@ export interface UpdateDefaultsResponse {
 	sha256?: string;
 	updated?: number;
 	changes: DefaultChange[];
+	/** link_changes is filled in by the server even when no Python literal changes. */
+	link_changes: DefaultLinkChange[];
 	unsupported: UnsupportedDefaultChange[];
 	error?: string;
 	stage?: string;
@@ -1614,14 +1714,24 @@ export interface UpdateLibraryRequest {
 
 /** UpdatePresetRequest is the body that saves the current values into a preset. */
 export interface UpdatePresetRequest {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
 	scope: string;
 }
 
-/** UpdateVariableRequest is the body of PUT /api/variables/{name}. */
+/** UpdateVariableRequest replaces the value and metadata of one definition. */
 export interface UpdateVariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
+	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
 	value: number;
 	unit?: string;
 	description?: string;
@@ -1639,13 +1749,77 @@ export interface Variable {
 	description?: string;
 }
 
-/** VariableEntry is one user variable along with every model preset field linked to it. */
+/** VariableEntry is one definition and the saved links that use it. */
 export interface VariableEntry {
+	/**
+	 * scope is "global" for all libraries, "user_library" for a personal value
+	 * in one library, or "library" for a value shared with that library.
+	 */
+	scope: string;
+	/** library_id is the library this definition belongs to, empty for global variables. */
+	library_id: string;
 	name: string;
 	value: number;
 	unit?: string;
 	description?: string;
 	used_by: VariableUsage[];
+}
+
+/** VariableImpact previews a shared variable edit. Only Problems block the edit. */
+export interface VariableImpact {
+	presets: VariablePresetImpact[];
+	source_changes: VariableSourceChange[];
+	/** unchecked lists incomplete checks and skipped edits for review before confirming. */
+	unchecked: UncheckedModel[];
+	problems: string[];
+	/** plan is the hash to send back as expected_plan when confirming this preview. */
+	plan: string;
+}
+
+/** VariableLibrary describes a configured library and any error reading its variables.json. */
+export interface VariableLibrary {
+	id: string;
+	name: string;
+	read_only: boolean;
+	load_error?: string;
+}
+
+/**
+ * VariablePresetImpact lists the fields that follow a variable, including hidden
+ * component fields, and whether changing the value clears verification.
+ */
+export interface VariablePresetImpact {
+	model_id: string;
+	model_name: string;
+	preset_key: string;
+	preset_label: string;
+	field_paths: string[];
+	resets_verification: boolean;
+}
+
+/**
+ * VariableRequest selects a definition to edit or promote. DELETE takes these
+ * options in the query. Preview shared edits with dry_run and return the plan as expected_plan.
+ */
+export interface VariableRequest {
+	/**
+	 * scope selects "global", "user_library" (personal) or "library" (shared).
+	 * Promotion takes the scope of the personal value to copy or move.
+	 */
+	scope: string;
+	/** library_id selects the library, empty for global edits. For promotion it is the destination. */
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
+}
+
+/** VariableSourceChange is a Python literal edit for a direct library Base link. */
+export interface VariableSourceChange {
+	file: string;
+	line: number;
+	path: string;
+	before: string;
+	after: string;
 }
 
 /** VariableUsage describes one preset field linked to a variable. */
@@ -1655,13 +1829,15 @@ export interface VariableUsage {
 	preset_key: string;
 	preset_label: string;
 	field_path: string;
+	/** scope is the preset file holding the link, "library" or "user". */
 	scope: string;
 }
 
-/** VariablesResponse answers every request that reads or changes user variables. */
+/** VariablesResponse lists definitions across all scopes, including overridden values. */
 export interface VariablesResponse {
 	ok: boolean;
 	variables: VariableEntry[];
+	libraries: VariableLibrary[];
 	load_error?: string;
 	corrupt_backup_path?: string;
 }

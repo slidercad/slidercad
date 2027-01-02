@@ -11,6 +11,9 @@ import type {
 	ExportResponse,
 	OkResponse,
 	ParamCallout,
+	VariableRequest,
+	VariableImpact,
+	Variable,
 } from './apiTypes.gen';
 import type { BuildTimings } from './buildTimings';
 
@@ -159,6 +162,8 @@ export type StatusState =
 			previewTraceback?: string;
 	  }
 	| { kind: 'message'; message: string }
+	/** The user stopped the build of the values `buildKey`. `output` is what the model had printed. */
+	| { kind: 'cancelled'; buildKey: string; output: string }
 	/**
 	 * `action` names a failed side action (export, open in editor, ...); a build or reload failure leaves it
 	 * unset. `buildKey` says which values a failed build was of; a failure to read the model again has none.
@@ -170,6 +175,8 @@ export type StatusState =
 			traceback?: string;
 			summary?: string;
 			stage?: string;
+			/** The server's word for what went wrong, when it came with one. */
+			code?: string;
 			/** What the model printed before it failed. */
 			output?: string;
 			action?: string;
@@ -191,3 +198,13 @@ export type BadgeTone =
 export type BadgeVariant = 'soft' | 'solid' | 'outline' | 'ghost' | 'dash';
 /** `xs` is daisyUI's badge-xs. `compact` is the tighter badge set inline with a control's own text. */
 export type BadgeSize = 'xs' | 'compact';
+
+/** A single edit, including the destination library for a promotion. */
+export type VariableEdit = Pick<VariableRequest, 'scope' | 'library_id'> & { name: string } & (
+		| ({ action: 'create' | 'update' } & Variable)
+		| { action: 'rename'; new_name: string }
+		| { action: 'delete' }
+		| { action: 'promote' }
+	);
+
+export type CreateAndLinkVariable = (path: string, edit: VariableEdit, plan?: string) => Promise<VariableImpact | null>;

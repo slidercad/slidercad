@@ -21,7 +21,7 @@
 	} from '../lib/params';
 	import { fieldValue, groupFieldValues, listGroupValues } from '../lib/paramValues';
 	import type { ParamsRecord } from '../lib/types';
-	import { removeLinksUnderPrefix } from '../lib/variables';
+	import { componentPresetLinks, removeLinksUnderPrefix } from '../lib/variables';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideComponent from '~icons/lucide/component';
 	import LucideTable2 from '~icons/lucide/table-2';
@@ -124,15 +124,22 @@
 
 	/** What the picked preset gives, which the values are compared with and reset to. */
 	let presetBaseline = $derived(componentId ? componentPresetValues(field, presetKey, components) : null);
+	let groupLinks = $derived(componentPresetLinks(field, presetKey, components));
 	let presetOverridden = $derived.by(() => {
 		if (!isOn || !isPlainObject(value) || presetBaseline === null) return false;
+		if (
+			Object.keys({ ...props.paramLinks, ...groupLinks }).some(
+				(path) => path.startsWith(field.path + '.') && props.paramLinks?.[path] !== groupLinks[path],
+			)
+		)
+			return true;
 		return (field.children ?? []).some((c) => !c.hidden && !paramsEqual(value[c.name], presetBaseline[c.name]));
 	});
 	let childPresetDefaults = $derived(
 		presetBaseline ? setParamByPath(presetDefaults, field.path, presetBaseline) : presetDefaults,
 	);
 	let childPresetLinks = $derived(
-		presetBaseline !== null ? removeLinksUnderPrefix(presetLinks, field.path) : presetLinks,
+		presetBaseline !== null ? { ...removeLinksUnderPrefix(presetLinks, field.path), ...groupLinks } : presetLinks,
 	);
 
 	/** Auto is the group's null, as turning an optional spec off; a preset is that spec's values. */

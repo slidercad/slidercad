@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { presetChanges } from '../lib/presetSelection';
 	import { movableItem, startExplorerDrag, type ExplorerItem, type MovableItem } from '../lib/explorerDrag';
 	import { modelRole, type TreeNode } from '../lib/modelTree';
 	import { sourceControl } from '../lib/sourceControlState.svelte';
@@ -244,12 +245,8 @@
 				<span class="min-w-0 flex-1 truncate text-xs {isPresetActive ? 'font-semibold' : 'font-normal'}">
 					{node.preset.label}
 				</span>
-				{#if node.preset.user_layer}
-					<RowIcon
-						icon={LucidePenLine}
-						class="row-icon__pen-line"
-						title="Library preset has user modifications"
-					/>
+				{#if presetChanges(node.preset).changed}
+					<RowIcon icon={LucidePenLine} class="row-icon__pen-line" title={presetChanges(node.preset).title} />
 				{:else if node.preset.source === 'user'}
 					<RowIcon icon={LucideUser} title="User preset" />
 				{/if}

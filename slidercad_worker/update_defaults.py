@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad import load_preset
-from slidercad.class_presets import preset_picks
+from slidercad.class_presets import preset_links, preset_picks
 from slidercad.params import group_start, is_spec
 
 from . import coercion, errors, schema, source_edit
@@ -155,6 +155,18 @@ def _nested_spec_refusal(path: str, owner_cls: type, spec_cls: type) -> dict[str
     }
 
 
+def _leaf_paths(values: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Flatten nested mappings to dotted leaf paths."""
+    leaves: dict[str, Any] = {}
+    for key, val in values.items():
+        sub = f"{prefix}.{key}" if prefix else key
+        if isinstance(val, Mapping):
+            leaves.update(_leaf_paths(val, sub))
+        else:
+            leaves[sub] = val
+    return leaves
+
+
 def _collect_sparse_component_overrides(
     cls: type,
     raw_override: dict[str, Any],
@@ -164,11 +176,16 @@ def _collect_sparse_component_overrides(
     skip_fields: Collection[str] = (),
     repicked: Collection[str] = (),
     written: Mapping[str, Any] | None = None,
+    linked: Collection[str] = (),
+    keep: Collection[str] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance.
 
     `repicked` holds the paths whose preset the user chose over the one `base_instance` uses, and
-    `written` is the `params=` in the source now.
+    `written` is the `params=` in the source now. What that sets of the paths in `linked`, which
+    have their number from a variable, stays though it may be the same: without it they would follow
+    the variable. `keep` holds relative paths newly unlinked from a variable that must be written
+    explicitly even when their number equals `base_instance`.
     """
     written = written or {}
     hints = schema.safe_get_type_hints(cls)
@@ -204,7 +221,9 @@ def _collect_sparse_component_overrides(
                     prefix=field_path,
                     skip_fields=f.metadata.get("bind") or (),
                     repicked=repicked,
-                    written=written.get(f.name),
+                    written=written.get(f.name) if isinstance(written.get(f.name), Mapping) else None,
+                    linked=linked,
+                    keep=keep,
                 )
                 if nested_sparse or base_val is None:
                     sparse[f.name] = nested_sparse
@@ -212,7 +231,7 @@ def _collect_sparse_component_overrides(
             continue
 
         coerced = coercion.coerce_value(val_override, target_type, base_val)
-        if not _values_equal(coerced, base_val):
+        if not _values_equal(coerced, base_val) or field_path in keep or (f.name in written and field_path in linked):
             if isinstance(coerced, enum.Enum):
                 unsupported.append(
                     {
@@ -498,6 +517,7 @@ def plan_field_defaults(
     library_root: Path | None = None,
     component_presets: dict[str, Any] | None = None,
     component_index: dict[Path, dict[str, Any]] | None = None,
+    keep: Collection[str] | None = None,
 ) -> DefaultsPlan:
     """Plan the edits that make `overrides` (the UI's current values) the model's defaults.
 
@@ -506,6 +526,7 @@ def plan_field_defaults(
     another file, written as a group(...) call with a preset and sparse params).
     """
     plan = DefaultsPlan(src, py_path, library_root)
+    keep_paths = set(keep or ())
     for ch in _collect_default_changes(params_cls, overrides, resolved_py=plan.py_path):
         path = ch["path"]
         owner_cls = ch["owner_cls"]
@@ -525,7 +546,7 @@ def plan_field_defaults(
         if field_stmt is None:
             continue
         if ch.get("external_group"):
-            _plan_component_group(plan, ch, field_stmt, component_presets or {}, component_index)
+            _plan_component_group(plan, ch, field_stmt, component_presets or {}, component_index, keep=keep_paths)
         elif ch.get("nullable_group_toggle"):
             _plan_group_toggle(plan, ch, field_stmt, enable=ch["new_value"] is not None)
         else:
@@ -628,6 +649,8 @@ def _plan_component_group(
     field_stmt: ast.AnnAssign,
     component_presets: dict[str, Any],
     component_index: dict[Path, dict[str, Any]] | None = None,
+    *,
+    keep: Collection[str] = (),
 ) -> None:
     """Rewrite a component's group(...) call: whether it is on, its preset, and its params.
 
@@ -682,22 +705,33 @@ def _plan_component_group(
 
     # What the source gives the group when it is on, and what it should give instead.
     start = default_val if was_enabled else group_start(nested_cls, metadata)
-    cur_serialized = schema.serialize_default(start)
+    # What bind= sets is not the group's to change, so it is the same on both sides.
+    bound = {target: getattr(start, target) for target in metadata.get("bind") or ()}
+    cur_serialized = schema.serialize_default(_on_base(nested_cls, metadata, start, bound))
     cur_preset = str(metadata.get("component_preset") or "").strip()
     new_preset = _picked_preset(component_presets.get(path), cur_preset, is_spec(nested_cls))
     preset_inst = load_preset(nested_cls, new_preset or "base")
+    if new_preset == cur_preset:
+        raw_override = _filled_in(raw_override, cur_serialized)
+    keep_sub = {p.removeprefix(f"{path}.") for p in keep if p.startswith(f"{path}.")}
     new_params_dict: dict[str, Any] = {}
     if not is_spec(nested_cls):  # a spec's values are edited only in the spec
         new_params_dict = _component_params(
-            plan, ch, preset_inst, new_preset, component_presets, component_index, raw_override
+            plan, ch, preset_inst, new_preset, component_presets, component_index, raw_override, keep=keep_sub
         )
 
-    # What bind= sets is not the group's to change, so it is the same on both sides.
-    bound = {target: getattr(start, target) for target in metadata.get("bind") or ()}
     preset_inst = dataclasses.replace(preset_inst, **bound)
     new_serialized = schema.serialize_default(_apply_component_preset_to_instance(preset_inst, new_params_dict))
 
-    if cur_preset == new_preset and _values_equal(cur_serialized, new_serialized):
+    cur_params_leaves = _leaf_paths(schema.serialize_default(metadata.get("group_params") or {}))
+    new_params_leaves = _leaf_paths(schema.serialize_default(new_params_dict))
+    kept_changes = [
+        (sub_path, new_params_leaves[sub_path])
+        for sub_path in sorted(keep_sub)
+        if sub_path in new_params_leaves and sub_path not in cur_params_leaves
+    ]
+
+    if cur_preset == new_preset and _values_equal(cur_serialized, new_serialized) and not kept_changes:
         if not was_enabled:
             _plan_group_toggle(plan, ch, field_stmt, enable=True)
         return
@@ -733,7 +767,9 @@ def _plan_component_group(
     before = cur_serialized
     if not was_enabled and cur_preset != new_preset:
         before = schema.serialize_default(preset_inst)
-    for sub_path, old_v, new_v in _collect_leaf_diffs(before, new_serialized, ""):
+    leaf_diffs = _collect_leaf_diffs(before, new_serialized, "")
+    diffed_paths = {sub_path for sub_path, _, _ in leaf_diffs}
+    for sub_path, old_v, new_v in leaf_diffs:
         plan.change(
             f"{path}.{sub_path}",
             call_line,
@@ -742,6 +778,35 @@ def _plan_component_group(
             source_edit.format_python_literal(old_v),
             source_edit.format_python_literal(new_v),
         )
+    for sub_path, new_v in kept_changes:
+        if sub_path not in diffed_paths:
+            lit = source_edit.format_python_literal(new_v)
+            plan.change(f"{path}.{sub_path}", call_line, new_v, new_v, lit, lit)
+
+
+def _on_base(cls: type, metadata: Mapping[str, Any], start: Any, bound: dict[str, Any]) -> Any:
+    """`start`, or for a plain `group(Component)` what the app shows: the component's Base, with its variables.
+
+    Python gives such a group the numbers in the component's source, which its variables may have left behind.
+    """
+    if metadata.get("component_preset") or metadata.get("group_params"):
+        return start
+    if not _values_equal(start, dataclasses.replace(cls(), **bound)):
+        return start  # the params= of a group around this one
+    return dataclasses.replace(load_preset(cls, "base"), **bound)
+
+
+def _filled_in(values: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """`values`, which may be only what changes, with the rest as it is in `current`."""
+    return {
+        **current,
+        **{
+            name: _filled_in(value, current[name])
+            if isinstance(value, Mapping) and isinstance(current.get(name), Mapping)
+            else value
+            for name, value in values.items()
+        },
+    }
 
 
 def _picked_preset(picked: Any, declared: str, nested_is_spec: bool) -> str:
@@ -760,10 +825,13 @@ def _component_params(
     component_presets: dict[str, Any],
     component_index: dict[Path, dict[str, Any]] | None,
     raw_override: dict[str, Any],
+    *,
+    keep: Collection[str] = (),
 ) -> dict[str, Any]:
     """The `params=` that turns the component's preset into the UI's values, refusing what it cannot say."""
     path, nested_cls, metadata = ch["path"], ch["nested_cls"], ch["field_obj"].metadata
     written = metadata.get("group_params") or {}
+    is_same_preset = preset_key == str(metadata.get("component_preset") or "").strip()
     hidden = schema.hidden_child_names(
         nested_cls, metadata, schema.resolve_component_link(nested_cls, plan.py_path, component_index)
     )
@@ -779,6 +847,8 @@ def _component_params(
             if str(chosen.get(p) or "").strip() not in ("", key)
         },
         written=written,
+        linked=preset_links(nested_cls, preset_key or "base") if is_same_preset and written else (),
+        keep=keep,
     )
     for item in refused:
         plan.refuse(f"{path}.{item['path']}", item["reason"], item["reason_code"], item["owner_class"])
@@ -801,6 +871,7 @@ def apply_to_file(
     expected_sha256: str,
     component_presets: dict[str, Any] | None,
     component_index: dict[Path, dict[str, Any]] | None = None,
+    keep: Collection[str] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Preview, or write, the UI's current values as the model's defaults.
 
@@ -820,6 +891,7 @@ def apply_to_file(
         library_root=library_root,
         component_presets=component_presets if isinstance(component_presets, dict) else None,
         component_index=component_index,
+        keep=keep,
     )
     changes = plan.changes
 

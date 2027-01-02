@@ -12,7 +12,7 @@ if str(PKG_ROOT) not in sys.path:
     sys.path.insert(0, str(PKG_ROOT))
 
 import pytest
-from slidercad.presets import bind_values, component_picks, resolve_component_preset
+from slidercad.presets import Resolver, Variables, bind_values, component_picks, resolve_component_preset
 
 CASES = json.loads((Path(__file__).parent / "testdata" / "preset_rules.json").read_text(encoding="utf-8"))
 
@@ -49,3 +49,17 @@ def test_group_values(case):
         pinned=field.get("pinned_params"),
     )
     assert bind_values({field["name"]: values}, [field])[field["name"]] == case["want"]
+
+
+@cases("group_links")
+def test_group_links(case):
+    group, components = case["field"], case["components"]
+    resolver = Resolver(components, Variables(case["library_id"], case["variables"], case["variables"]))
+    for component_id, bundle in components.items():
+        for preset in bundle["presets"]:
+            assert resolver.resolve_component(component_id, preset["key"]).links == preset["resolved_links"]
+
+    model = resolver.model({group["name"]: {}}, [group])
+    picked = resolver.resolve(model, {"component_presets": {group["path"]: case["key"]}})
+    assert picked.links == case["want"]
+    assert picked.problems == []

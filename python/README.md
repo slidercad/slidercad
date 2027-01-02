@@ -67,10 +67,10 @@ if __name__ == "__main__":
   presets that do not fit, returning `False` or a reason string for those, and
   `True` or `None` for the rest.
 - **`load_preset(cls, key, /, **overrides)`** — resolves a library preset from
-  `presets.json` (with its `component_presets` and bindings applied) into a
-  `cls` instance for standalone scripts. Keyword arguments change fields on top
-  of the preset; a nested group takes an instance, a dict of only the fields to
-  change, or `None`.
+  `presets.json` (with its `component_presets`, links to the library's
+  `variables.json` and bindings applied) into a `cls` instance for standalone
+  scripts. Keyword arguments change fields on top of the preset; a nested group
+  takes an instance, a dict of only the fields to change, or `None`.
 - **`register_libraries(caller_file=None, *, aliases=None)`** — adds the active
   library root to `sys.path` and binds cross-library namespaces declared in
   `library.json` for standalone CLI runs.

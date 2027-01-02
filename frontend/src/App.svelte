@@ -19,6 +19,7 @@
 	import ReadmePane from './components/ReadmePane.svelte';
 	import PresetDetailsModal from './components/PresetDetailsModal.svelte';
 	import ConfigProblemNotice from './components/ConfigProblemNotice.svelte';
+	import ComparePresetModal from './components/ComparePresetModal.svelte';
 	import CreatePresetModal from './components/CreatePresetModal.svelte';
 	import DiagnosticsButton from './components/DiagnosticsButton.svelte';
 	import DiagnosticsModal from './components/DiagnosticsModal.svelte';
@@ -52,6 +53,7 @@
 			|| studio.presetDetailsModalOpen
 			|| studio.createPresetModalOpen
 			|| studio.updatePresetModalOpen
+			|| studio.comparePresetModalOpen
 			|| studio.updateSourceModalOpen
 			|| studio.managePresetsModalOpen
 			|| studio.variables.modalOpen
@@ -354,6 +356,7 @@
 <PresetDetailsModal />
 <CreatePresetModal />
 <UpdatePresetModal />
+<ComparePresetModal />
 <UpdateSourceModal />
 <ManagePresetsModal />
 <ManageVariablesModal />

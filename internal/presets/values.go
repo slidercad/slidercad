@@ -17,11 +17,8 @@ type Values struct {
 	SchemaShape      map[string]any
 	ComponentPresets map[string]string
 	Links            map[string]string
-}
-
-func (v Values) withoutLinks() Values {
-	v.Links = nil
-	return v
+	UserLinks        map[string]string
+	Keep             []string
 }
 
 // stored returns the component presets, params, and links a preset entry keeps.
@@ -46,6 +43,29 @@ func (v Values) stored() (map[string]string, map[string]any, map[string]string) 
 				setMapAtPath(params, path, sparseDiffWithShape(current, baseline, mapAtPath(shape, path)))
 			}
 		}
+	}
+	// A number that breaks an inherited link or backs a user-only link
+	// must survive even when it happens to equal the baseline.
+	keep := func(fullPath string) {
+		path := fullPath
+		parent := v.CurrentParams
+		for {
+			head, tail, more := strings.Cut(path, ".")
+			if !more {
+				break
+			}
+			parent, _ = parent[head].(map[string]any)
+			path = tail
+		}
+		if val, ok := parent[path]; ok {
+			setParamPath(params, fullPath, val)
+		}
+	}
+	for _, path := range v.Keep {
+		keep(path)
+	}
+	for path := range v.UserLinks {
+		keep(path)
 	}
 	for path := range links {
 		deleteParamPath(params, path)

@@ -18,7 +18,7 @@ from dataclasses import MISSING, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypeVar, cast, get_args, get_origin, overload
 
-from ._typing import has_default, public_fields, safe_get_type_hints, unwrap_optional
+from ._typing import create_params_class, has_default, public_fields, safe_get_type_hints, unwrap_optional
 from .bindings import binding_field
 from .callout import CalloutInput, check_callout
 from .dynamic import check_function, is_dynamic
@@ -183,17 +183,51 @@ def _read_presets_doc(src_path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
-    """The ``presets`` object of the presets.json beside ``factory``'s module, or {} when there is none."""
+def source_file(factory: Callable[[], Any]) -> Path | None:
+    """The file that defines ``factory``, or None for code that is in no file."""
     try:
         src = inspect.getsourcefile(factory)
     except Exception:
         src = None
-    if not src:
-        return {}
-    data = _read_presets_doc(Path(src))
-    presets = data.get("presets")
+    return Path(src) if src else None
+
+
+def _read_preset_entries(factory: Callable[[], Any]) -> dict[str, Any]:
+    """The ``presets`` object of the presets.json beside ``factory``'s module, or {} when there is none."""
+    src = source_file(factory)
+    presets = _read_presets_doc(src).get("presets") if src else None
     return presets if isinstance(presets, dict) else {}
+
+
+def read_base_links(cls: type) -> dict[str, Any]:
+    """The variable links of Base in the presets.json beside ``cls``'s module, or {} when there are none.
+
+    That file is about the class that the module's ``create`` takes. Its Base says nothing of the
+    other classes there, which are groups inside that one.
+    """
+    create = getattr(sys.modules.get(cls.__module__), "create", None)
+    src = source_file(cls)
+    if src is None or (callable(create) and create_params_class(create, cls.__module__) is not cls):
+        return {}
+    base = _read_presets_doc(src).get("base")
+    links = base.get("links") if isinstance(base, dict) else None
+    return links if isinstance(links, dict) else {}
+
+
+def set_params(cls: type, overrides: Mapping[str, Any], prefix: str = "") -> list[str]:
+    """The dotted path of each field that ``group(params=overrides)`` sets, for a group of class ``cls``.
+
+    Switching a group inside it on or off sets none of that group's fields.
+    """
+    hints = safe_get_type_hints(cls)
+    out: list[str] = []
+    for name, value in overrides.items():
+        child, _ = unwrap_optional(hints.get(name))
+        if not (isinstance(child, type) and is_dataclass(child)):
+            out.append(prefix + name)
+        elif isinstance(value, Mapping):
+            out.extend(set_params(child, value, f"{prefix}{name}."))
+    return out
 
 
 def _missing_spec_fields(

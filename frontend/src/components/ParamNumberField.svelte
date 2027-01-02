@@ -6,17 +6,12 @@
 	import LucideVariable from '~icons/lucide/variable';
 	import { dropdownMenu } from '../lib/dropdownMenu';
 	import { widenToValue, type Bounds } from '../lib/dynamic';
-	import { errorMessage } from '../lib/errors';
+	import VariableEditor from './VariableEditor.svelte';
 	import { iconButtonClass } from '../lib/iconButton';
 	import { evaluateNumericInput, isLengthUnit } from '../lib/numberInput';
 	import { stepNumber } from '../lib/params';
-	import type { ParamField, ParamUpdateMode, VariableEntry } from '../lib/types';
-	import {
-		formatVariableValue,
-		isVariableCompatibleWithField,
-		parseVariableLinkInput,
-		validateVariableName,
-	} from '../lib/variables';
+	import type { ParamField, ParamUpdateMode, VariableEntry, CreateAndLinkVariable } from '../lib/types';
+	import { formatVariableValue, isVariableCompatibleWithField, parseVariableLinkInput } from '../lib/variables';
 	import Badge from './Badge.svelte';
 	import MenuItem from './MenuItem.svelte';
 
@@ -35,13 +30,14 @@
 		placeholder: string;
 		/** Inside a standalone spec editor, where a value may be required. */
 		inSpec: boolean;
-		/** Whether this field can link to a global user variable. */
+		/** Whether this field can link to a variable. */
 		linkable?: boolean;
 		/** Name of the variable currently linked to this field, if any. */
 		linkedVar?: string;
+		overridden?: VariableEntry;
 		/** Live validation error for the linked variable (e.g. removed or became non-integer externally). */
 		linkError?: string;
-		/** Available global user variables for linking. */
+		/** Available variables for linking. */
 		variables?: readonly VariableEntry[];
 		describedBy?: string;
 		/** The name, with the buttons after it. */
@@ -49,13 +45,7 @@
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
 		onLinkVariable?: (path: string, varName: string) => string | null | void;
 		onUnlinkVariable?: (path: string) => void;
-		onCreateAndLinkVariable?: (
-			path: string,
-			name: string,
-			value: number,
-			unit?: string,
-			description?: string,
-		) => Promise<void> | void;
+		onCreateAndLinkVariable?: CreateAndLinkVariable;
 		onOpenVariables?: (focusName?: string) => void;
 		/** Called when Enter is pressed on an untouched linked field to rebuild without breaking the link. */
 		onRebuild?: () => void;
@@ -71,6 +61,7 @@
 		inSpec,
 		linkable = false,
 		linkedVar,
+		overridden,
 		linkError,
 		variables = [],
 		describedBy,
@@ -101,13 +92,6 @@
 
 	// Inline "Create variable from value" form state
 	let creatingVar = $state(false);
-	let createName = $state('');
-	let createValue = $state('');
-	let createUnit = $state('');
-	let createError = $state('');
-	let createBusy = $state(false);
-	let createNameEl: HTMLInputElement | undefined = $state();
-
 	function discardDraft() {
 		draft = null;
 		userEdited = false;
@@ -127,7 +111,6 @@
 	$effect(() => {
 		void path;
 		creatingVar = false;
-		createError = '';
 	});
 
 	function handleInput(typed: string) {
@@ -277,53 +260,6 @@
 		else onPreviewCommit?.();
 	}
 
-	function openCreateForm() {
-		creatingVar = true;
-		createName = '';
-		createValue = String(value ?? 0);
-		createUnit = field.unit ?? '';
-		createError = '';
-		queueMicrotask(() => createNameEl?.focus());
-	}
-
-	function cancelCreateForm() {
-		if (createBusy) return;
-		creatingVar = false;
-		createError = '';
-	}
-
-	async function submitCreateVariable(e: SubmitEvent) {
-		e.preventDefault();
-		if (!onCreateAndLinkVariable || createBusy) return;
-		const trimmedName = createName.trim();
-		const nameErr = validateVariableName(trimmedName);
-		if (nameErr) {
-			createError = nameErr;
-			createNameEl?.focus();
-			return;
-		}
-		if (variables.some((v) => v.name === trimmedName)) {
-			createError = `Variable "${trimmedName}" already exists`;
-			createNameEl?.focus();
-			return;
-		}
-		const valRes = evaluateNumericInput(createValue, { isInt, allowLengthUnits: false });
-		if (!valRes.ok) {
-			createError = valRes.error;
-			return;
-		}
-		createBusy = true;
-		createError = '';
-		try {
-			await onCreateAndLinkVariable(field.path, trimmedName, valRes.value, createUnit.trim() || undefined);
-			creatingVar = false;
-		} catch (err) {
-			createError = errorMessage(err);
-		} finally {
-			createBusy = false;
-		}
-	}
-
 	function pickVariable(varName: string) {
 		const err = onLinkVariable?.(field.path, varName);
 		if (typeof err === 'string' && err) inputError = err;
@@ -449,7 +385,11 @@
 					{/if}
 					{#if onCreateAndLinkVariable}
 						<li>
-							<MenuItem label="Create variable from value…" icon={LucidePlus} onclick={openCreateForm} />
+							<MenuItem
+								label="Create variable from value…"
+								icon={LucidePlus}
+								onclick={() => (creatingVar = true)}
+							/>
 						</li>
 					{/if}
 					{#if onOpenVariables}
@@ -477,57 +417,18 @@
 			<LucideLink class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 			<span class="truncate">={linkedVar}</span>
 		</Badge>
+		{#if overridden}
+			{@const note = `Your variable overrides the library’s ${formatVariableValue(overridden)}`}
+			<Badge size="compact" tone="warning" title={note}>Yours<span class="sr-only">: {note}</span></Badge>
+		{/if}
 	</div>
 {/if}
-{#if creatingVar}
-	<form
-		class="mt-1.5 space-y-1.5 rounded-box border border-base-300 bg-base-200/70 p-2"
-		aria-label="Create variable for {field.label}"
-		onsubmit={submitCreateVariable}
-		novalidate
-	>
-		<div class="flex items-center justify-between gap-1 text-2xs font-medium opacity-80">
-			<span>New variable</span>
-			<span class="font-mono opacity-70">{createValue}{createUnit ? ` ${createUnit}` : ''}</span>
-		</div>
-		<input
-			bind:this={createNameEl}
-			type="text"
-			autocomplete="off"
-			spellcheck={false}
-			bind:value={createName}
-			oninput={() => {
-				if (createError) createError = '';
-			}}
-			onkeydown={(e) => {
-				if (e.key === 'Escape') {
-					e.preventDefault();
-					e.stopPropagation();
-					cancelCreateForm();
-				}
-			}}
-			placeholder="variable_name"
-			aria-label="Variable name"
-			disabled={createBusy}
-			class="input-bordered input w-full font-mono text-xs input-xs"
-			class:input-error={Boolean(createError)}
-		/>
-		{#if createError}
-			<div role="alert" class="hint hint--error">{createError}</div>
-		{/if}
-		<div class="flex items-center justify-end gap-1">
-			<button type="button" class="btn btn-ghost btn-xs" disabled={createBusy} onclick={cancelCreateForm}>
-				Cancel
-			</button>
-			<button type="submit" class="btn btn-primary btn-xs" disabled={createBusy}>
-				{#if createBusy}
-					<span class="loading loading-xs loading-spinner"></span>
-				{:else}
-					Create &amp; Link
-				{/if}
-			</button>
-		</div>
-	</form>
+{#if creatingVar && onCreateAndLinkVariable}
+	<VariableEditor
+		action="create"
+		fromField={{ field, value: value ?? 0, create: onCreateAndLinkVariable }}
+		onclose={() => (creatingVar = false)}
+	/>
 {/if}
 {#if hasRange}
 	<input

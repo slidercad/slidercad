@@ -4,6 +4,7 @@ import { applyAccentColors } from './accentColorsDom';
 import { updatableSkillTargetIds } from './agentSkills';
 import * as api from './api';
 import { ApiRequestError } from './api';
+import { followBuildOutput, newBuildId } from './buildOutput';
 import { addTimings, timingsOf, type BuildTimings } from './buildTimings';
 import type { CadViewportController } from './cadViewer';
 import { ExplorerState } from './explorerState.svelte';
@@ -29,7 +30,13 @@ import { NavigationHistory, type Place } from './navigation.svelte';
 import { ParamHistory, type ParamSnapshot } from './paramHistory';
 import { withShownReferences } from './partUpdates';
 import { pathBasename } from './paths';
-import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey } from './presetSelection';
+import {
+	presetChanges,
+	BASE_PRESET_KEY,
+	hasCustomBaseMeta,
+	isCustomBaseLabel,
+	openingPresetKey,
+} from './presetSelection';
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { DynamicEvaluation } from './dynamicEvaluation.svelte';
 import { RequestSequence } from './requestSequence';
@@ -42,7 +49,12 @@ import { readStored, writeStored } from './storage';
 import {
 	applyVariableValuesToParams,
 	collectBoundFieldPaths,
-	extractPresetLinks,
+	componentPresetLinks,
+	liveEditConflict,
+	splitLink,
+	rewriteLinks,
+	sameVariable,
+	type VariableCatalog,
 	findFieldByPath,
 	isVariableCompatibleWithField,
 	removeLinksUnderPrefix,
@@ -96,6 +108,7 @@ import type {
 	Stoppable,
 	LibraryStatus,
 	ComponentPresetBundle,
+	PresetLayer,
 	Config,
 	SkillsStatusResponse,
 	ConfigResponse,
@@ -125,6 +138,8 @@ import type {
 	StatusState,
 	UpdateDefaultsResponse,
 	VariableUsage,
+	VariableEntry,
+	VariableEdit,
 	VerificationStatus,
 } from './types';
 
@@ -179,9 +194,14 @@ export interface Failure {
 	traceback?: string;
 	summary?: string;
 	stage?: string;
+	/** The server's word for what went wrong, such as WORKER_ERROR. */
+	code?: string;
 	/** What the model printed before it failed. */
 	output?: string;
 }
+
+/** The code of a request that the worker did not live to answer. */
+const WORKER_ERROR = 'worker_error';
 
 /** What to build, and whether something newer has taken its place since. */
 interface BuildRequest {
@@ -192,6 +212,7 @@ interface BuildRequest {
 	key: string;
 	withPreview: boolean;
 	fromScratch: boolean;
+	buildId: string;
 	signal: AbortSignal;
 	isStale: () => boolean;
 }
@@ -211,7 +232,8 @@ function failureIn({ error, traceback, summary, stage, output }: ModelResult, fa
 export function failureOf(err: unknown): Failure {
 	const error = errorMessage(err);
 	if (!(err instanceof ApiRequestError)) return { error };
-	return { error, traceback: err.traceback, summary: err.summary, stage: err.stage, output: err.output };
+	const { traceback, summary, stage, code, output } = err;
+	return { error, traceback, summary, stage, code, output };
 }
 
 /** Throws what the server said when it refused, or `fallback` when it did not say why. */
@@ -224,7 +246,15 @@ function statusesById(statuses: LibraryStatus[]): Record<string, LibraryStatus> 
 }
 
 /** A preset as the Explorer lists it. */
-function presetSummary({ key, label, description, source, tags, user_layer }: Preset): PresetSummary {
+function presetSummary({
+	key,
+	label,
+	description,
+	source,
+	tags,
+	user_layer,
+	variable_overrides,
+}: Preset): PresetSummary {
 	return {
 		key,
 		label,
@@ -232,6 +262,7 @@ function presetSummary({ key, label, description, source, tags, user_layer }: Pr
 		source,
 		...(tags?.length ? { tags: [...tags] } : {}),
 		...(user_layer ? { user_layer: true } : {}),
+		...(variable_overrides && Object.keys(variable_overrides).length ? { variable_overrides } : {}),
 	};
 }
 
@@ -344,6 +375,7 @@ export class StudioState {
 	} | null>(null);
 	createPresetModalOpen = $state(false);
 	updatePresetModalOpen = $state(false);
+	comparePresetModalOpen = $state(false);
 	updateSourceModalOpen = $state(false);
 	managePresetsModalOpen = $state(false);
 	exportModalOpen = $state(false);
@@ -368,17 +400,15 @@ export class StudioState {
 	/** Every tag of the models and their presets, for the tag fields to suggest. */
 	knownTags = $derived<KnownTag[]>(collectKnownTags(this.models));
 	readonly explorer = new ExplorerState(this);
-	readonly variables = new VariablesState({
-		onVariablesUpdated: () => {
-			void this.handleVariablesUpdated();
-		},
-		onVariableRenamed: (oldName, newName) => {
-			void this.handleVariableRenamed(oldName, newName);
-		},
-		onVariableDeleted: (name) => {
-			void this.handleVariableDeleted(name);
-		},
-	});
+	readonly variables: VariablesState = new VariablesState(
+		(edit, before) => this.reloadPresets(edit, before),
+		(edit) =>
+			liveEditConflict(edit, this.variables.variables, this.modelVariables.id, this.paramLinks, this.fields),
+	);
+
+	openVariables(link?: string, libraryId = this.modelVariables.id): void {
+		this.variables.openModal(link ? splitLink(libraryId, link) : undefined);
+	}
 
 	private navigation = new NavigationHistory();
 	canGoBack = $derived(this.navigation.back.some((place) => this.canVisit(place)));
@@ -443,6 +473,7 @@ export class StudioState {
 	/** What is known of the layouts, by render key. Replaced when the values change or the model is built anew. */
 	private layoutExportInfo = new Map<string, LayoutExportInfo>();
 
+	private groupStarts: Record<string, PresetLayer> = {};
 	#components = $state<Record<string, ComponentPresetBundle>>({});
 
 	/** The spec and component bundles the open model uses. A change re-asks which spec presets fit. */
@@ -467,6 +498,7 @@ export class StudioState {
 	selectedPresetKey = $state(BASE_PRESET_KEY);
 	/** Live `{ dottedPath: varName }` variable links for the active model. */
 	paramLinks = $state<Record<string, string>>({});
+	modelVariables = $derived(this.variables.catalog.forLibrary(this.activeModel?.library_id ?? ''));
 	/** Validation errors for currently linked fields (e.g. external edit broke a linked variable). */
 	liveLinkErrors = $state<Record<string, string>>({});
 	boundFieldPaths = $derived(collectBoundFieldPaths(this.fields));
@@ -537,8 +569,7 @@ export class StudioState {
 		const status = this.status;
 		if (this.rendering || (status.kind !== 'ok' && status.kind !== 'error')) return undefined;
 		// Values changed since, by a slider still being dragged, have not been built.
-		if (status.buildKey && status.buildKey !== this.makeRenderKey(this.activeModelId, this.params))
-			return undefined;
+		if (this.isOutdated(status.buildKey)) return undefined;
 		if (status.kind === 'ok') {
 			const { previewWarning, previewTraceback } = status;
 			return previewWarning
@@ -590,7 +621,7 @@ export class StudioState {
 	private applyPreset(preset: Preset | null): void {
 		this.selectedPresetKey = preset?.key ?? BASE_PRESET_KEY;
 		this.selectedComponentPresets = extractComponentPresetSelections(preset, this.fields, this.components);
-		this.paramLinks = extractPresetLinks(preset, this.fields);
+		this.paramLinks = { ...preset?.resolved_links };
 		this.liveLinkErrors = {};
 		this.params = presetValues(preset, this.defaults);
 		this.refreshLiveLinkErrors();
@@ -603,7 +634,7 @@ export class StudioState {
 
 	presetDefaults = $derived.by<ParamsRecord>(() => presetValues(this.selectedPreset, this.defaults));
 
-	presetLinks = $derived.by<Record<string, string>>(() => extractPresetLinks(this.selectedPreset, this.fields));
+	presetLinks = $derived(this.selectedPreset?.resolved_links ?? {});
 
 	presetComponentPresets = $derived.by<Record<string, string>>(() =>
 		extractComponentPresetSelections(this.selectedPreset, this.fields, this.components),
@@ -634,6 +665,14 @@ export class StudioState {
 	// Render & status
 	buildStartedAt = $state<number | null>(null);
 	rendering = $derived(this.buildStartedAt !== null);
+	/** The values and the layout now chosen, built or not, as makeRenderKey has them. */
+	currentKey = $derived.by(() => (this.activeModelId ? this.makeRenderKey(this.activeModelId, this.params) : ''));
+	/** The build under way: what it is called, for its output, and what it is of, as currentKey has it. */
+	private building = $state.raw<{ id: string; key: string } | null>(null);
+	/** What that build has printed, as far as is known: see followOutput. */
+	private printed = $state('');
+	/** The same, and '' while a change that is not built yet makes it the output of other values. */
+	liveOutput = $derived(this.building?.key === this.currentKey ? this.printed : '');
 	exporting = $state(false);
 	hasMesh = $state(false);
 	/** The reference parts on screen, as the active model has them. */
@@ -739,8 +778,8 @@ export class StudioState {
 	/** Settles when the build on its way does, however it ends. */
 	private currentBuild: Promise<void> = Promise.resolve();
 	private renderAbort: AbortController | null = null;
-	/** The values on screen, as makeRenderKey has them, and whether reference geometry was built with them. */
-	private lastRendered: { key: string; withPreview: boolean } | null = null;
+	/** What is on screen: its values, as currentKey has them, whether with reference geometry, and its status. */
+	private lastRendered: { key: string; withPreview: boolean; status: StatusState } | null = null;
 	private inFlightRenderWithPreview: boolean | null = null;
 	private debounceTimer: ReturnType<typeof setTimeout> | null = null;
 	private reloadBadgeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -853,7 +892,9 @@ export class StudioState {
 			},
 			onWorkerError: (err) => {
 				this.workerError = err;
-				if (this.activeModelId) {
+				// The request that it ended may have failed already, which says more: what the model had printed.
+				const isShown = this.status.kind === 'error' && this.status.code === WORKER_ERROR;
+				if (this.activeModelId && !isShown) {
 					this.status = { kind: 'error', action: 'Worker error', error: err };
 				}
 			},
@@ -869,7 +910,6 @@ export class StudioState {
 		});
 
 		await this.loadConfig();
-		void this.variables.refresh();
 		if (this.hasDesktop) {
 			void this.refreshSkillsStatus();
 		}
@@ -1240,7 +1280,6 @@ export class StudioState {
 
 	private async handleSSEReconnect(): Promise<void> {
 		await this.loadConfig();
-		void this.variables.refresh();
 		if (!this.needsOnboarding) {
 			await this.refreshModels();
 		}
@@ -1321,6 +1360,7 @@ export class StudioState {
 	/** Takes in the settings, and what the server says about itself along with them. */
 	private takeConfig(resp: ConfigResponse): void {
 		this.config = { ...resp.config, libraries: resp.config.libraries ?? [] };
+		void this.variables.refresh();
 		this.needsOnboarding = resp.needs_onboarding;
 		this.hasDesktop = resp.has_desktop;
 		this.updatesCheckEnabled = resp.updates_check_enabled;
@@ -1376,6 +1416,7 @@ export class StudioState {
 	private closeModelModals(): void {
 		this.createPresetModalOpen = false;
 		this.updatePresetModalOpen = false;
+		this.comparePresetModalOpen = false;
 		this.presetDetailsModalOpen = false;
 		this.presetDetailsKey = null;
 		this.managePresetsModalOpen = false;
@@ -1417,6 +1458,7 @@ export class StudioState {
 		this.needsSettling = false;
 		this.modelLoading = false;
 		this.components = {};
+		this.groupStarts = {};
 		this.selectedComponentPresets = {};
 		this.paramLinks = {};
 		this.liveLinkErrors = {};
@@ -1552,6 +1594,8 @@ export class StudioState {
 							has_readme: refreshed.has_readme,
 							preferred_preset: refreshed.preferred_preset,
 						};
+						if (this.activeModelReady && this.presets.some((p) => presetChanges(p).variables.length))
+							this.syncModelPresetSummaries(refreshed.id, this.presets);
 					}
 				}
 			}
@@ -1600,6 +1644,8 @@ export class StudioState {
 			this.lastRendered = null;
 			this.readmeModelId = null;
 			this.needsSettling = true;
+			// The last build, and what it printed, was of the model before.
+			if (this.status.kind !== 'message') this.status = { kind: 'idle' };
 		}
 		this.activeModelId = modelId;
 		this.modelLoading = true;
@@ -1608,7 +1654,7 @@ export class StudioState {
 		this.setLastExport('');
 		this.nameExport('');
 		this.pendingRender = null;
-		this.cancelPendingRender();
+		this.abandonBuild();
 
 		try {
 			const resp = await api.getModel(modelId);
@@ -1651,7 +1697,9 @@ export class StudioState {
 		this.defaults = deepClone(detail.defaults ?? {});
 		this.setLayouts(detail.layouts ?? []);
 		this.components = detail.components ?? {};
+		this.groupStarts = detail.group_starts ?? {};
 		this.presets = detail.presets ?? [];
+		this.syncModelPresetSummaries(model.id, this.presets);
 		this.applyPreferredKey(detail.preferred_key ?? '');
 	}
 
@@ -1675,23 +1723,9 @@ export class StudioState {
 			if (findFieldByPath(this.fields, path)) restoredLinks[path] = varName;
 		}
 		this.paramLinks = restoredLinks;
-		let nextParams = normalizeParamsWithFields(
-			mergeWithDefaults(this.defaults, unsaved.params, this.fields),
-			this.fields,
+		this.params = this.linkedValues(
+			normalizeParamsWithFields(mergeWithDefaults(this.defaults, unsaved.params, this.fields), this.fields),
 		);
-		if (this.variables.loaded && Object.keys(this.paramLinks).length > 0) {
-			const applied = applyVariableValuesToParams(
-				nextParams,
-				this.paramLinks,
-				this.variables.byName,
-				this.fields,
-			);
-			nextParams = applied.params;
-			this.liveLinkErrors = applied.errors;
-		} else {
-			this.liveLinkErrors = {};
-		}
-		this.params = nextParams;
 	}
 
 	/** The preset the active model opens on: its preferred one, else Base (null), else a spec's first. */
@@ -1701,7 +1735,7 @@ export class StudioState {
 
 	/** Where to land when the selected preset is gone: Base (null), or for a spec, which has none, its opening preset. */
 	private presetAfterLoss(): Preset | null {
-		return this.activeModelIsSpec ? this.openingPreset() : null;
+		return this.activeModelIsSpec ? this.openingPreset() : this.presetByKey(BASE_PRESET_KEY);
 	}
 
 	/** Names the selected preset and leaves the values alone. One deleted since makes way for another. */
@@ -1735,8 +1769,10 @@ export class StudioState {
 		if (!groupField) return;
 		const resolved = componentPresetValues(groupField, normalizedKey, this.components);
 		this.recordUndo();
-		this.paramLinks = removeLinksUnderPrefix(this.paramLinks, groupPath);
-		this.liveLinkErrors = removeLinksUnderPrefix(this.liveLinkErrors, groupPath);
+		this.paramLinks = {
+			...removeLinksUnderPrefix(this.paramLinks, groupPath),
+			...componentPresetLinks(groupField, normalizedKey, this.components),
+		};
 		this.selectedComponentPresets = withComponentPick(
 			this.selectedComponentPresets,
 			groupField,
@@ -1744,12 +1780,18 @@ export class StudioState {
 			this.components,
 		);
 		this.params = setParamByPath(this.params, groupPath, resolved);
+		this.refreshLiveLinkErrors();
 		void this.triggerRender(false);
 	}
 
 	resetComponentGroupToPreset(groupPath: string): void {
 		const activeKey = this.selectedComponentPresets[groupPath] || BASE_PRESET_KEY;
 		this.selectComponentPreset(groupPath, activeKey);
+	}
+
+	private groupStart(field: ParamField) {
+		const start = this.groupStarts[field.path];
+		return { values: start?.params ?? getGroupDefaultsForField(field), links: start?.links ?? {} };
 	}
 
 	toggleNullableGroup(groupPath: string, field: ParamField, enabled: boolean): void {
@@ -1769,44 +1811,19 @@ export class StudioState {
 			this.params = setParamByPath(this.params, groupPath, null);
 		} else {
 			const remembered = this.nullableGroupMemory.get(groupPath);
-			let nextVal: ParamsRecord;
-			let restoredLinks: Record<string, string> | null = null;
-			if (remembered) {
-				nextVal = deepClone(remembered.values);
-				if (Object.keys(remembered.links).length > 0) {
-					restoredLinks = {};
-					for (const [path, varName] of Object.entries(remembered.links)) {
-						if (!this.variables.loaded || this.variables.byName.has(varName)) {
-							restoredLinks[path] = varName;
+			const start = field.component_preset || BASE_PRESET_KEY;
+			const key = this.selectedComponentPresets[groupPath] || start;
+			const picked = field.component_id && (key !== start || isSpecField(field));
+			const { values, links } =
+				remembered
+				?? (picked
+					? {
+							values: componentPresetValues(field, key, this.components),
+							links: componentPresetLinks(field, key, this.components),
 						}
-					}
-				}
-			} else if (field.component_id) {
-				const startingKey = field.component_preset || BASE_PRESET_KEY;
-				const compKey = this.selectedComponentPresets[groupPath] || startingKey;
-				// On the preset it starts from, a component also has the model's group(params=...).
-				nextVal =
-					compKey === startingKey && !isSpecField(field)
-						? getGroupDefaultsForField(field)
-						: componentPresetValues(field, compKey, this.components);
-			} else {
-				nextVal = getGroupDefaultsForField(field);
-			}
-			let nextParams = setParamByPath(this.params, groupPath, nextVal);
-			if (restoredLinks && Object.keys(restoredLinks).length > 0) {
-				this.paramLinks = { ...this.paramLinks, ...restoredLinks };
-				if (this.variables.loaded || this.variables.byName.size > 0) {
-					const applied = applyVariableValuesToParams(
-						nextParams,
-						this.paramLinks,
-						this.variables.byName,
-						this.fields,
-					);
-					nextParams = applied.params;
-					this.liveLinkErrors = applied.errors;
-				}
-			}
-			this.params = nextParams;
+					: this.groupStart(field));
+			this.paramLinks = { ...this.paramLinks, ...links };
+			this.params = this.linkedValues(setParamByPath(this.params, groupPath, values));
 		}
 		void this.triggerRender(false);
 	}
@@ -1862,25 +1879,15 @@ export class StudioState {
 		if (!snapshot) return false;
 		this.selectPresetKey(snapshot.selectedPresetKey);
 		this.selectedComponentPresets = snapshot.selectedComponentPresets;
-		this.paramLinks = { ...(snapshot.links ?? {}) };
-		if (Object.keys(this.paramLinks).length === 0) {
-			this.params = snapshot.params;
-			this.liveLinkErrors = {};
-		} else if (this.variables.loaded || this.variables.byName.size > 0) {
-			const applied = applyVariableValuesToParams(
-				snapshot.params,
-				this.paramLinks,
-				this.variables.byName,
-				this.fields,
-			);
-			this.params = applied.params;
-			this.liveLinkErrors = applied.errors;
-		} else {
-			this.params = snapshot.params;
-			this.liveLinkErrors = {};
-		}
+		this.paramLinks = { ...snapshot.links };
+		this.params = this.linkedValues(snapshot.params);
 		void this.triggerRender(false);
 		return true;
+	}
+
+	/** Whether the values or the layout are no longer those of the build `buildKey`, as while a slider is dragged. */
+	isOutdated(buildKey: string | undefined): boolean {
+		return Boolean(buildKey) && buildKey !== this.currentKey;
 	}
 
 	private makeRenderKey(modelId: string, params: ParamsRecord, layout = this.activeLayout): string {
@@ -1932,18 +1939,23 @@ export class StudioState {
 		return info;
 	}
 
+	private setFieldLink(path: string, name?: string) {
+		if (name) this.paramLinks = { ...this.paramLinks, [path]: name };
+		else if (this.paramLinks[path]) {
+			const next = { ...this.paramLinks };
+			delete next[path];
+			this.paramLinks = next;
+		}
+		if (this.liveLinkErrors[path]) {
+			const next = { ...this.liveLinkErrors };
+			delete next[path];
+			this.liveLinkErrors = next;
+		}
+	}
+
 	updateParam(path: string, value: unknown, mode: ParamUpdateMode = 'debounced'): void {
 		this.recordUndo(path);
-		if (Object.prototype.hasOwnProperty.call(this.paramLinks, path)) {
-			const nextLinks = { ...this.paramLinks };
-			delete nextLinks[path];
-			this.paramLinks = nextLinks;
-		}
-		if (Object.prototype.hasOwnProperty.call(this.liveLinkErrors, path)) {
-			const nextErrors = { ...this.liveLinkErrors };
-			delete nextErrors[path];
-			this.liveLinkErrors = nextErrors;
-		}
+		this.setFieldLink(path);
 		this.params = setParamByPath(this.params, path, value);
 		this.cancelScheduledRender();
 		if (mode === 'immediate') {
@@ -1959,37 +1971,19 @@ export class StudioState {
 	/** Resets one field back to the given value and optional variable link in a single undo step. */
 	resetField(path: string, value: unknown, link?: string): void {
 		this.recordUndo();
-		const nextLinks = { ...this.paramLinks };
-		if (link) {
-			nextLinks[path] = link;
-		} else {
-			delete nextLinks[path];
-		}
-		this.paramLinks = nextLinks;
+		this.setFieldLink(path, link);
 		const nextParams = value !== undefined ? setParamByPath(this.params, path, deepClone(value)) : this.params;
-		if (link && (this.variables.loaded || this.variables.byName.size > 0)) {
-			const applied = applyVariableValuesToParams(
-				nextParams,
-				this.paramLinks,
-				this.variables.byName,
-				this.fields,
-			);
-			this.params = applied.params;
-			this.liveLinkErrors = applied.errors;
-		} else {
-			this.params = nextParams;
-			this.refreshLiveLinkErrors();
-		}
+		this.params = this.linkedValues(nextParams);
 		this.cancelScheduledRender();
 		void this.triggerRender(false);
 	}
 
 	/**
-	 * Links a numeric field to a global user variable. Returns an error message on failure,
+	 * Links a numeric field to a variable in this model’s library. Returns an error message on failure,
 	 * or null when linked.
 	 */
 	linkVariable(path: string, varName: string): string | null {
-		const variable = this.variables.byName.get(varName);
+		const variable = this.variables.catalog.resolve(this.modelVariables.id, varName);
 		if (!variable) return `Unknown variable "${varName}"`;
 		const field = findFieldByPath(this.fields, path);
 		if (field) {
@@ -1997,12 +1991,7 @@ export class StudioState {
 			if (compatErr) return compatErr;
 		}
 		this.recordUndo();
-		this.paramLinks = { ...this.paramLinks, [path]: varName };
-		if (Object.prototype.hasOwnProperty.call(this.liveLinkErrors, path)) {
-			const nextErrors = { ...this.liveLinkErrors };
-			delete nextErrors[path];
-			this.liveLinkErrors = nextErrors;
-		}
+		this.setFieldLink(path, varName);
 		const resolvedVal = field?.type === 'int' ? Math.trunc(variable.value) : variable.value;
 		this.params = setParamByPath(this.params, path, resolvedVal);
 		this.cancelScheduledRender();
@@ -2012,44 +2001,33 @@ export class StudioState {
 
 	/** Removes a variable link from `path`, keeping its current numeric value in place. */
 	unlinkVariable(path: string): void {
-		if (!Object.prototype.hasOwnProperty.call(this.paramLinks, path)) return;
+		if (!this.paramLinks[path]) return;
 		this.recordUndo();
-		const nextLinks = { ...this.paramLinks };
-		delete nextLinks[path];
-		this.paramLinks = nextLinks;
-		if (Object.prototype.hasOwnProperty.call(this.liveLinkErrors, path)) {
-			const nextErrors = { ...this.liveLinkErrors };
-			delete nextErrors[path];
-			this.liveLinkErrors = nextErrors;
+		this.setFieldLink(path);
+	}
+
+	/** Link only once the new definition has been confirmed and saved. */
+	async createAndLinkVariable(path: string, edit: VariableEdit, plan?: string) {
+		const modelId = this.activeModelId;
+		const current = this.modelVariables.get(edit.name);
+		if (current && current.scope !== edit.scope && (current.scope === 'user_library' || edit.scope === 'library')) {
+			throw new Error(
+				'A personal variable already supplies this name. Choose another name or link to the existing variable.',
+			);
 		}
+		const impact = await this.variables.change(edit, plan);
+		if (impact || this.activeModelId !== modelId) return impact;
+		const error = this.linkVariable(path, edit.name);
+		if (error) throw new Error(error);
+		return null;
 	}
 
-	/** Creates a new global variable and immediately links `path` to it. */
-	async createAndLinkVariable(
-		path: string,
-		name: string,
-		value: number,
-		unit?: string,
-		description?: string,
-	): Promise<void> {
-		await this.variables.create({
-			name,
-			value,
-			...(unit ? { unit } : {}),
-			...(description ? { description } : {}),
-		});
-		const err = this.linkVariable(path, name);
-		if (err) throw new Error(err);
-	}
-
-	/** Saved usages of `varName` combined with any unsaved links on the open model. */
-	liveVariableUsages(varName: string): Array<VariableUsage & { unsaved?: boolean }> {
-		const saved: Array<VariableUsage & { unsaved?: boolean }> = [
-			...(this.variables.byName.get(varName)?.used_by ?? []),
-		];
+	/** Include live links only on the definition that supplies them. */
+	liveVariableUsages(variable: VariableEntry): Array<VariableUsage & { unsaved?: boolean }> {
+		const saved: Array<VariableUsage & { unsaved?: boolean }> = [...variable.used_by];
 		if (!this.activeModel || !this.activeModelLoaded) return saved;
 		for (const [path, linked] of Object.entries(this.paramLinks)) {
-			if (linked !== varName) continue;
+			if (!sameVariable(this.modelVariables.get(linked), variable)) continue;
 			const alreadySaved = saved.some(
 				(u) =>
 					u.model_id === this.activeModel!.id
@@ -2063,8 +2041,8 @@ export class StudioState {
 					preset_key: this.selectedPresetKey,
 					preset_label: this.selectedPreset?.label ?? 'Base',
 					field_path: path,
-					scope: 'unsaved',
-					unsaved: true,
+					scope: 'live',
+					unsaved: this.presetLinks[path] !== linked,
 				});
 			}
 		}
@@ -2077,193 +2055,31 @@ export class StudioState {
 		await this.selectModel(usage.model_id, usage.preset_key);
 	}
 
-	private refreshLiveLinkErrors(): void {
-		if (!this.variables.loaded || Object.keys(this.paramLinks).length === 0) {
+	private linkedValues(params: ParamsRecord): ParamsRecord {
+		if ((!this.variables.loaded && this.variables.variables.length === 0) || !Object.keys(this.paramLinks).length) {
 			this.liveLinkErrors = {};
-			return;
+			return params;
 		}
-		const { errors } = applyVariableValuesToParams(
-			this.params,
-			this.paramLinks,
-			this.variables.byName,
-			this.fields,
-		);
-		this.liveLinkErrors = errors;
+		const applied = applyVariableValuesToParams(params, this.paramLinks, this.modelVariables, this.fields);
+		this.liveLinkErrors = applied.errors;
+		return applied.params;
+	}
+
+	private refreshLiveLinkErrors(): void {
+		this.linkedValues(this.params);
 	}
 
 	private async handleVariablesChangedSSE(): Promise<void> {
 		await this.variables.refresh();
-		await this.handleVariablesUpdated();
-	}
-
-	private async handleVariablesUpdated(): Promise<void> {
-		const modelId = this.activeModelId;
-		if (!modelId || !this.activeModelLoaded || this.modelLoadError) return;
-		const wasModified = this.paramsModified;
-		const prevDefaults = deepClone(this.presetDefaults);
-		const prevPresetLinks = { ...this.presetLinks };
-		const prevComponents = this.components;
-		const prevParams = deepClone(this.params);
-		const prevLinks = { ...this.paramLinks };
-		await this.refreshPresetsPreservingEdits(modelId);
-		if (!this.isCurrentModel(modelId)) return;
-
-		const editedDuringRefresh = !paramsEqual(this.params, prevParams) || !paramsEqual(this.paramLinks, prevLinks);
-		if (!wasModified && !editedDuringRefresh && this.selectedPreset) {
-			this.paramLinks = extractPresetLinks(this.selectedPreset, this.fields);
-			const nextParams = presetValues(this.selectedPreset, this.defaults);
-			const applied = applyVariableValuesToParams(
-				nextParams,
-				this.paramLinks,
-				this.variables.byName,
-				this.fields,
-			);
-			this.liveLinkErrors = applied.errors;
-			if (!paramsEqual(this.params, applied.params)) {
-				this.params = applied.params;
-				void this.triggerRender(false);
-			}
-			return;
-		}
-
-		let prevEffectiveBaseline = prevDefaults;
-		let nextEffectiveBaseline = this.presetDefaults;
-		let effectivePrevPresetLinks = prevPresetLinks;
-		for (const field of collectComponentFields(this.fields)) {
-			const liveVal = getParamByPath(this.params, field.path);
-			if (!isPlainObject(liveVal)) continue;
-			const pickedKey = this.selectedComponentPresets[field.path] || field.component_preset || BASE_PRESET_KEY;
-			const savedKey = this.presetComponentPresets[field.path] || field.component_preset || BASE_PRESET_KEY;
-			const differsFromSaved = pickedKey !== savedKey;
-			const wasOffInPreset = !isPlainObject(getParamByPath(prevEffectiveBaseline, field.path));
-			if (!differsFromSaved && !wasOffInPreset) continue;
-			prevEffectiveBaseline = setParamByPath(
-				prevEffectiveBaseline,
-				field.path,
-				componentPresetValues(field, pickedKey, prevComponents),
-			);
-			nextEffectiveBaseline = setParamByPath(
-				nextEffectiveBaseline,
-				field.path,
-				componentPresetValues(field, pickedKey, this.components),
-			);
-			if (differsFromSaved) {
-				effectivePrevPresetLinks = removeLinksUnderPrefix(effectivePrevPresetLinks, field.path);
-			}
-		}
-
-		const synced = syncUneditedLeaves(
-			this.params,
-			prevEffectiveBaseline,
-			nextEffectiveBaseline,
-			this.paramLinks,
-			effectivePrevPresetLinks,
-		);
-		const applied = applyVariableValuesToParams(synced, this.paramLinks, this.variables.byName, this.fields);
-		this.liveLinkErrors = applied.errors;
-		if (!paramsEqual(this.params, applied.params)) {
-			this.params = applied.params;
-			void this.triggerRender(false);
-		}
-	}
-
-	private async handleVariableRenamed(oldName: string, newName: string): Promise<void> {
-		this.history.renameLink(oldName, newName);
-		let liveChanged = false;
-		const nextLinks: Record<string, string> = {};
-		for (const [path, linked] of Object.entries(this.paramLinks)) {
-			if (linked === oldName) {
-				nextLinks[path] = newName;
-				liveChanged = true;
-			} else {
-				nextLinks[path] = linked;
-			}
-		}
-		if (liveChanged) this.paramLinks = nextLinks;
-
-		for (const [groupPath, remembered] of this.nullableGroupMemory) {
-			if (Object.values(remembered.links).includes(oldName)) {
-				const updated = Object.fromEntries(
-					Object.entries(remembered.links).map(([p, v]) => [p, v === oldName ? newName : v]),
-				);
-				this.nullableGroupMemory.set(groupPath, { ...remembered, links: updated });
-			}
-		}
-
-		for (const [id, snap] of this.paramMemory) {
-			if (Object.values(snap.links ?? {}).includes(oldName)) {
-				const updated = Object.fromEntries(
-					Object.entries(snap.links).map(([p, v]) => [p, v === oldName ? newName : v]),
-				);
-				this.paramMemory.set(id, { ...snap, links: updated });
-			}
-		}
-
-		if (this.activeModelId && this.activeModelLoaded && !this.modelLoadError) {
-			await this.refreshPresetsPreservingEdits(this.activeModelId);
-		}
-	}
-
-	private async handleVariableDeleted(name: string): Promise<void> {
-		this.history.removeLink(name);
-		let liveChanged = false;
-		const nextLinks: Record<string, string> = {};
-		for (const [path, linked] of Object.entries(this.paramLinks)) {
-			if (linked === name) {
-				liveChanged = true;
-				continue;
-			}
-			nextLinks[path] = linked;
-		}
-		if (liveChanged) {
-			this.paramLinks = nextLinks;
-			this.refreshLiveLinkErrors();
-		}
-
-		for (const [groupPath, remembered] of this.nullableGroupMemory) {
-			if (Object.values(remembered.links).includes(name)) {
-				const updated = Object.fromEntries(Object.entries(remembered.links).filter(([, v]) => v !== name));
-				this.nullableGroupMemory.set(groupPath, { ...remembered, links: updated });
-			}
-		}
-
-		for (const [id, snap] of this.paramMemory) {
-			if (Object.values(snap.links ?? {}).includes(name)) {
-				const updated = Object.fromEntries(Object.entries(snap.links).filter(([, v]) => v !== name));
-				this.paramMemory.set(id, { ...snap, links: updated });
-			}
-		}
-
-		if (this.activeModelId && this.activeModelLoaded && !this.modelLoadError) {
-			await this.refreshPresetsPreservingEdits(this.activeModelId);
-		}
-	}
-
-	/** Refreshes the open model's presets from server without clobbering live parameter edits or links. */
-	private async refreshPresetsPreservingEdits(modelId: string): Promise<void> {
-		try {
-			const resp = await api.getPresets(modelId);
-			if (!resp.ok || !this.isCurrentModel(modelId)) return;
-			this.syncModelPresetSummaries(modelId, resp.presets);
-			if (resp.preferred_key !== undefined) {
-				this.applyPreferredKey(resp.preferred_key, modelId);
-			}
-			this.presets = resp.presets;
-			if (resp.components) {
-				this.components = resp.components;
-			}
-		} catch {
-			// ignore transient errors
-		}
+		await this.reloadPresets();
+		await this.refreshModels();
 	}
 
 	commitPreviewIfStale(): void {
 		const modelId = this.activeModelId;
 		if (!modelId || this.rendering || this.debounceTimer) return;
 		// What it previewed also stopped any reference geometry that was still to come.
-		if (!this.isBuilt(this.makeRenderKey(modelId, this.params), this.wantsPreview)) {
-			void this.triggerRender(false);
-		}
+		if (!this.returnToBuilt(this.currentKey, this.wantsPreview)) void this.triggerRender(false);
 	}
 
 	private cancelScheduledRender(): void {
@@ -2282,8 +2098,34 @@ export class StudioState {
 	private abandonBuild(): void {
 		this.cancelPendingRender();
 		this.latestRenderSeq++;
+		this.endBuild();
+	}
+
+	/** Returns what the build is called. */
+	private beginBuild(key: string): string {
+		const id = newBuildId();
+		this.building = { id, key };
+		this.printed = '';
+		this.buildStartedAt = Date.now();
+		this.buildingReference = false;
+		return id;
+	}
+
+	private endBuild(): void {
+		this.building = null;
+		this.printed = '';
 		this.buildStartedAt = null;
 		this.buildingReference = false;
+	}
+
+	/** Keeps liveOutput up to date for the build under way, until the returned function is called. */
+	followOutput(): (() => void) | undefined {
+		const { building, buildStartedAt } = this;
+		if (!building || buildStartedAt === null) return undefined;
+		return followBuildOutput(building.id, buildStartedAt, (output) => {
+			// It only ever grows, so an answer with less is from before what is known.
+			if (this.building === building && output.length > this.printed.length) this.printed = output;
+		});
 	}
 
 	/** Takes reference geometry of values before those of the parts off the screen, for when nothing replaces it. */
@@ -2297,25 +2139,17 @@ export class StudioState {
 	}
 
 	async cancelActiveBuild(): Promise<void> {
-		const modelId = this.activeModelId;
+		const { building, currentKey, liveOutput } = this;
+		if (!building) return;
 		this.dropOutdatedReference();
 		this.abandonBuild();
-		const cancelSeq = this.latestRenderSeq;
-		const cancelLayout = this.activeLayout;
-		const cancelKey = modelId ? this.makeRenderKey(modelId, this.params) : '';
-		try {
-			await api.cancelRender();
-		} catch {
-			// ignore cancel errors if worker already stopped
-		}
-		if (
-			this.latestRenderSeq === cancelSeq
-			&& this.activeModelId === modelId
-			&& this.activeLayout === cancelLayout
-			&& (!modelId || this.makeRenderKey(modelId, this.params) === cancelKey)
-		) {
-			this.status = { kind: 'message', message: 'Build cancelled' };
-		}
+		this.clearStatusMessageTimer();
+		this.status = { kind: 'cancelled', buildKey: currentKey, output: liveOutput };
+		const cancelled = this.status;
+		// The build is stopped also when this fails, as it does when no worker starts in place of the old one.
+		const { output = '' } = await api.cancelRender(building.id).catch(failureOf);
+		// Only that status gets the rest of the output, and not one of a newer build or another model.
+		if (building.key === currentKey && output.length > liveOutput.length) cancelled.output = output;
 	}
 
 	/** Builds the model anew, from its files and with nothing that was kept from before. */
@@ -2342,7 +2176,7 @@ export class StudioState {
 		const layout = this.activeLayout;
 		const withPreview = this.wantsPreview;
 		if (force) this.layoutExportInfo = new Map();
-		if (!force && !resetCamera && this.isBuilt(key, withPreview)) {
+		if (!force && !resetCamera && this.returnToBuilt(key, withPreview)) {
 			this.abandonBuild();
 			return;
 		}
@@ -2355,26 +2189,22 @@ export class StudioState {
 		const abort = new AbortController();
 		this.renderAbort = abort;
 		this.inFlightRenderWithPreview = withPreview;
-		this.buildStartedAt = Date.now();
-		this.buildingReference = false;
+		const buildId = this.beginBuild(key);
 		// Newer params (e.g., slider drag) or another layout make a result stale even before their own build starts.
-		const isStale = () =>
-			seq !== this.latestRenderSeq
-			|| !this.isCurrentModel(modelId)
-			|| this.makeRenderKey(modelId, this.params) !== key;
+		const isStale = () => seq !== this.latestRenderSeq || this.currentKey !== key;
 
-		const request = { modelId, params, layout, key, withPreview, fromScratch, signal: abort.signal, isStale };
+		const { signal } = abort;
+		const request = { modelId, params, layout, key, withPreview, fromScratch, buildId, signal, isStale };
 		const build = async () => {
 			try {
 				await this.buildAndShow(request, resetCamera);
 			} catch (err) {
-				if (!abort.signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
+				if (!signal.aborted && !isStale()) this.showBuildFailure(failureOf(err), key);
 			} finally {
 				if (seq === this.latestRenderSeq) {
 					this.renderAbort = null;
 					this.inFlightRenderWithPreview = null;
-					this.buildStartedAt = null;
-					this.buildingReference = false;
+					this.endBuild();
 				}
 			}
 		};
@@ -2392,6 +2222,7 @@ export class StudioState {
 			return;
 		}
 		const timings = this.showAnswer({ ...request, withPreview: false }, parts, resetCamera);
+		this.printed = parts.build.output ?? '';
 		this.buildingReference = true;
 
 		const whole = await this.requestBuild(request, false);
@@ -2413,9 +2244,9 @@ export class StudioState {
 
 	/** Asks for a build, without the meshes on screen. Null when something newer has taken its place. */
 	private async requestBuild(request: BuildRequest, deferReference: boolean): Promise<BuildAnswer | null> {
-		const { modelId, params, layout, withPreview: preview, fromScratch, signal, isStale } = request;
+		const { modelId, params, layout, withPreview: preview, fromScratch, buildId, signal, isStale } = request;
 		const start = performance.now();
-		const options = { preview, layout, deferReference, fromScratch, knownMeshes: this.meshes.keys };
+		const options = { preview, layout, deferReference, fromScratch, buildId, knownMeshes: this.meshes.keys };
 		const build = await api.renderModel(modelId, params, options, signal);
 		if (build.superseded || isStale()) return null;
 		const receivedAt = performance.now();
@@ -2435,7 +2266,6 @@ export class StudioState {
 			this.showBuildFailure(failureIn(build, 'Model build failed'), key);
 			return undefined;
 		}
-		this.lastRendered = { key, withPreview };
 		const drawn = this.showBuild(modelId, build, this.cameraFor(build, resetCamera), key);
 		const timings = timingsOf(build, roundTripMs, drawn, decodeMs);
 		const total = earlier ? addTimings(earlier, timings) : timings;
@@ -2449,6 +2279,7 @@ export class StudioState {
 			previewWarning: build.preview_warning,
 			previewTraceback: build.preview_traceback,
 		};
+		this.lastRendered = { key, withPreview, status: this.status };
 		return total;
 	}
 
@@ -2457,10 +2288,18 @@ export class StudioState {
 		return this.showReference && !this.activeLayout;
 	}
 
-	/** Whether the last build is of these values, and has the reference geometry if that is wanted. */
-	private isBuilt(key: string, withPreview: boolean): boolean {
-		if (key !== this.lastRendered?.key) return false;
-		return !this.activeModelHasPreview || withPreview === this.lastRendered.withPreview;
+	/**
+	 * Whether these values are on screen already, with the reference geometry if that is wanted. If so, the status is
+	 * of them again, and no longer of a build that was cancelled since.
+	 */
+	private returnToBuilt(key: string, withPreview: boolean): boolean {
+		const built = this.lastRendered;
+		if (key !== built?.key || (this.activeModelHasPreview && withPreview !== built.withPreview)) return false;
+		if (this.status.kind === 'cancelled' || this.statusBeforeMessage?.kind === 'cancelled') {
+			this.clearStatusMessageTimer();
+			this.status = built.status;
+		}
+		return true;
 	}
 
 	private showBuild(
@@ -2534,7 +2373,8 @@ export class StudioState {
 		const basePreset = presets.find((p) => p.key === BASE_PRESET_KEY);
 		const named = presets.filter((p) => p.key !== BASE_PRESET_KEY);
 		const hasBaseMeta = Boolean(basePreset && hasCustomBaseMeta(basePreset));
-		const listsBase = !isSpec && basePreset && (named.length > 0 || hasBaseMeta || basePreset.user_layer);
+		const listsBase =
+			!isSpec && basePreset && (named.length > 0 || hasBaseMeta || presetChanges(basePreset).changed);
 		const listed = listsBase ? [basePreset, ...named] : named;
 		this.patchModel(modelId, { presets: listed.map(presetSummary) });
 	}
@@ -2546,9 +2386,10 @@ export class StudioState {
 	}
 
 	/** The current values, component preset picks, and variable links as a preset save sends them. */
-	private presetValuesPayload(): PresetValuesPayload {
+	private presetValuesPayload(add: string[]): PresetValuesPayload {
 		const links = Object.keys(this.paramLinks).length > 0 ? { ...this.paramLinks } : undefined;
 		return {
+			...(add.length ? { add_variables: add } : {}),
 			params: this.params,
 			component_presets: this.selectedComponentPresets,
 			...(links ? { links } : {}),
@@ -2568,6 +2409,7 @@ export class StudioState {
 		if (!this.isCurrentModel(modelId)) return;
 		if (resp.components) {
 			this.components = resp.components;
+			this.groupStarts = resp.group_starts ?? {};
 		}
 		if (resp.presets) {
 			this.presets = resp.presets;
@@ -2579,13 +2421,19 @@ export class StudioState {
 				this.fields,
 				this.components,
 			);
-			this.paramLinks = extractPresetLinks(this.selectedPreset, this.fields);
+			this.paramLinks = { ...this.selectedPreset?.resolved_links };
 			this.refreshLiveLinkErrors();
 		}
 	}
 
 	/** Saves the current values as a new preset and selects it; returns its key. */
-	async createPreset(label: string, description: string, scope: PresetScope, tags: string[]): Promise<string> {
+	async createPreset(
+		label: string,
+		description: string,
+		scope: PresetScope,
+		tags: string[],
+		add: string[] = [],
+	): Promise<string> {
 		const modelId = this.activeModelId;
 		if (!modelId || !this.activeModelLoaded) return '';
 		const resp = await api.createPreset(modelId, {
@@ -2593,7 +2441,7 @@ export class StudioState {
 			description,
 			scope,
 			tags,
-			...this.presetValuesPayload(),
+			...this.presetValuesPayload(add),
 		});
 		throwIfRefused(resp, 'Failed to create preset');
 		this.applySavedPresets(modelId, resp);
@@ -2618,10 +2466,10 @@ export class StudioState {
 	}
 
 	/** Saves the current values into an existing preset of the open model. */
-	async updatePreset(key: string, scope: PresetScope): Promise<void> {
+	async updatePreset(key: string, scope: PresetScope, add: string[] = []): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId || !this.activeModelLoaded) return;
-		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload() });
+		const resp = await api.updatePreset(modelId, key, { scope, ...this.presetValuesPayload(add) });
 		throwIfRefused(resp, 'Failed to update preset');
 		this.applySavedPresets(modelId, resp);
 	}
@@ -2637,7 +2485,7 @@ export class StudioState {
 		const preset = this.selectedPreset;
 		if (!preset || !this.paramsModified) return;
 		const scopes = this.presetUpdateScopes(preset);
-		if (scopes.length > 1 || !(preset.source === 'user' || preset.user_layer)) {
+		if (scopes.length > 1 || !(preset.source === 'user' || presetChanges(preset).changed)) {
 			this.updatePresetModalOpen = true;
 			return;
 		}
@@ -2657,8 +2505,8 @@ export class StudioState {
 	}
 
 	/** Where a preset's verification is kept: with the user's changes to it, when it has some. */
-	presetVerificationScope(preset: Pick<Preset, 'source' | 'user_layer'>): string {
-		return preset.user_layer ? 'user' : preset.source;
+	presetVerificationScope(preset: Pick<Preset, 'source' | 'user_layer' | 'variable_overrides'>): string {
+		return presetChanges(preset).changed ? 'user' : preset.source;
 	}
 
 	/**
@@ -2670,10 +2518,10 @@ export class StudioState {
 	}
 
 	/** Moves a preset of the user's own into the open model's library presets, keeping its key. */
-	async movePresetToLibrary(key: string): Promise<void> {
+	async movePresetToLibrary(key: string, add: string[] = []): Promise<void> {
 		const modelId = this.activeModelId;
 		if (!modelId) return;
-		const resp = await api.movePresetToLibrary(modelId, key);
+		const resp = await api.movePresetToLibrary(modelId, key, add.length ? { add_variables: add } : {});
 		throwIfRefused(resp, 'Failed to move preset');
 		this.applySavedPresets(modelId, resp, false);
 	}
@@ -2841,21 +2689,21 @@ export class StudioState {
 		this.updateSourceModalOpen = true;
 	}
 
-	async previewUpdateDefaults(): Promise<UpdateDefaultsResponse> {
+	async previewUpdateDefaults(add: string[] = []): Promise<UpdateDefaultsResponse> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			throw new Error('No active model');
 		}
-		return api.updateModelDefaults(modelId, { ...this.presetValuesPayload(), dry_run: true });
+		return api.updateModelDefaults(modelId, { ...this.presetValuesPayload(add), dry_run: true });
 	}
 
-	async applyUpdateDefaults(expectedSha256: string): Promise<UpdateDefaultsResponse> {
+	async applyUpdateDefaults(expectedSha256: string, add: string[] = []): Promise<UpdateDefaultsResponse> {
 		const modelId = this.activeModelId;
 		if (!modelId) {
 			throw new Error('No active model');
 		}
 		const resp = await api.updateModelDefaults(modelId, {
-			...this.presetValuesPayload(),
+			...this.presetValuesPayload(add),
 			dry_run: false,
 			expected_sha256: expectedSha256,
 		});
@@ -2866,8 +2714,9 @@ export class StudioState {
 		this.clearHistoryIfFieldsChange(detail);
 		this.takeModel(detail.model, detail);
 
-		if ((resp.updated ?? 0) > 0) {
-			this.applyPreset(null);
+		if ((resp.updated ?? 0) > 0 || resp.link_changes.length || add.length) {
+			void this.variables.refresh();
+			this.applyPreset(this.presetByKey(BASE_PRESET_KEY));
 			this.lastRendered = null;
 			this.paramMemory.delete(modelId);
 			void this.triggerRender(false, true);
@@ -3388,51 +3237,12 @@ export class StudioState {
 				return;
 			}
 
-			// Carry over only what the user changed, so edited source defaults take effect.
-			// `params` may still belong to the previous model if this one is loading.
-			const ownsParams = this.activeModel?.id === modelId;
-			const edits = ownsParams ? changedParams(this.params, this.presetDefaults) : {};
-			const componentEdits = ownsParams
-				? Object.entries(this.selectedComponentPresets).filter(
-						([path, key]) => this.presetComponentPresets[path] !== key,
-					)
-				: [];
-			const linkEdits = ownsParams ? { ...this.paramLinks } : {};
-			const hadLinkEdits = ownsParams && !paramsEqual(this.paramLinks, this.presetLinks);
-
+			const previous = this.activeModel?.id === modelId ? this.liveBaseline() : null;
 			this.clearHistoryIfFieldsChange(resp);
 			this.takeModel(resp.model, resp);
 			this.selectPresetKey(this.selectedPresetKey);
-			this.selectedComponentPresets = {
-				...extractComponentPresetSelections(this.selectedPreset, this.fields, this.components),
-				...Object.fromEntries(componentEdits),
-			};
-			if (hadLinkEdits) {
-				const keptLinks: Record<string, string> = {};
-				for (const [path, varName] of Object.entries(linkEdits)) {
-					if (findFieldByPath(this.fields, path)) keptLinks[path] = varName;
-				}
-				this.paramLinks = keptLinks;
-			} else {
-				this.paramLinks = extractPresetLinks(this.selectedPreset, this.fields);
-			}
-			let nextParams = normalizeParamsWithFields(
-				mergeWithDefaults(presetValues(this.selectedPreset, this.defaults), edits, this.fields),
-				this.fields,
-			);
-			if (Object.keys(this.paramLinks).length > 0 && (this.variables.loaded || this.variables.byName.size > 0)) {
-				const applied = applyVariableValuesToParams(
-					nextParams,
-					this.paramLinks,
-					this.variables.byName,
-					this.fields,
-				);
-				nextParams = applied.params;
-				this.liveLinkErrors = applied.errors;
-			} else {
-				this.liveLinkErrors = {};
-			}
-			this.params = nextParams;
+			if (previous) this.mergePresetEdits(previous);
+			else this.applyPreset(this.selectedPreset);
 			this.setModelLoadFailure();
 			this.lastRendered = null;
 			this.observedHasPreview = false;
@@ -3455,78 +3265,131 @@ export class StudioState {
 		await this.refreshModels();
 	}
 
-	private async reloadPresets(): Promise<void> {
-		const modelId = this.activeModelId;
-		if (!modelId) return;
-		const wasModified = this.paramsModified;
-		try {
-			const resp = await api.getPresets(modelId);
-			if (!resp.ok) return;
-			this.syncModelPresetSummaries(modelId, resp.presets);
-			if (resp.preferred_key !== undefined) {
-				this.applyPreferredKey(resp.preferred_key, modelId);
+	/** What the server supplies, including the component picks made since selecting the preset. */
+	private liveBaseline() {
+		let params = this.presetDefaults;
+		let links = this.presetLinks;
+		const picks: Record<string, string> = {};
+		let inherited = this.presetComponentPresets;
+		for (const field of collectComponentFields(this.fields)) {
+			const path = field.path;
+			const key = this.selectedComponentPresets[path];
+			if (!key || !isPlainObject(getParamByPath(this.params, path))) continue;
+			if (key === inherited[path]) {
+				if (isPlainObject(getParamByPath(params, path))) continue;
+				if (key === (field.component_preset || BASE_PRESET_KEY) && !isSpecField(field)) {
+					const { values, links: initial } = this.groupStart(field);
+					params = setParamByPath(params, path, values);
+					links = { ...links, ...initial };
+					continue;
+				}
 			}
-			if (!this.isCurrentModel(modelId)) return;
-			this.presets = resp.presets;
-			if (resp.components) {
-				this.components = resp.components;
-			}
-			if (wasModified) return;
-			// Without unsaved edits, the preset's new values apply immediately.
-			if (!this.hasPreset(this.selectedPresetKey)) {
-				this.applyPreset(this.presetAfterLoss());
-				void this.triggerRender(false);
-				return;
-			}
-			this.selectedComponentPresets = extractComponentPresetSelections(
-				this.selectedPreset,
-				this.fields,
-				this.components,
-			);
-			const nextLinks = extractPresetLinks(this.selectedPreset, this.fields);
-			const linksChanged = !paramsEqual(this.paramLinks, nextLinks);
-			this.paramLinks = nextLinks;
-			this.refreshLiveLinkErrors();
-			const values = presetValues(this.selectedPreset, this.defaults);
-			if (!paramsEqual(this.params, values) || linksChanged) {
-				this.params = values;
-				void this.triggerRender(false);
-			}
-		} catch {
-			// ignore transient errors
+			inherited = withComponentPick(inherited, field, key, this.components);
+			picks[path] = key;
+			params = setParamByPath(params, path, componentPresetValues(field, key, this.components));
+			links = { ...removeLinksUnderPrefix(links, path), ...componentPresetLinks(field, key, this.components) };
 		}
+		return { params, links, picks };
 	}
-}
 
-function syncUneditedLeaves(
-	current: ParamsRecord,
-	prevDefaults: ParamsRecord,
-	nextDefaults: ParamsRecord,
-	paramLinks: Record<string, string>,
-	prevPresetLinks: Record<string, string>,
-	prefix = '',
-): ParamsRecord {
-	let out: ParamsRecord | null = null;
-	for (const [key, curVal] of Object.entries(current)) {
-		const path = prefix ? `${prefix}.${key}` : key;
-		const prevVal = Object.prototype.hasOwnProperty.call(prevDefaults, key) ? prevDefaults[key] : undefined;
-		const nextVal = Object.prototype.hasOwnProperty.call(nextDefaults, key) ? nextDefaults[key] : undefined;
-		if (isPlainObject(curVal) && isPlainObject(prevVal) && isPlainObject(nextVal)) {
-			const updatedChild = syncUneditedLeaves(curVal, prevVal, nextVal, paramLinks, prevPresetLinks, path);
-			if (updatedChild !== curVal) {
-				out ??= { ...current };
-				out[key] = updatedChild;
-			}
-			continue;
+	/** Rebase each field separately. Unlinking at an unchanged number is also an edit. */
+	private mergePresetEdits(
+		previous: ReturnType<StudioState['liveBaseline']>,
+		rewrite?: (links: Record<string, string>) => Record<string, string>,
+	) {
+		const edits = changedParams(this.params, previous.params);
+		this.selectedComponentPresets = this.presetComponentPresets;
+		for (const field of collectComponentFields(this.fields)) {
+			const key = previous.picks[field.path];
+			if (key)
+				this.selectedComponentPresets = withComponentPick(
+					this.selectedComponentPresets,
+					field,
+					key,
+					this.components,
+				);
 		}
-		if (Object.prototype.hasOwnProperty.call(paramLinks, path)) continue;
-		if ((paramLinks[path] ?? undefined) !== (prevPresetLinks[path] ?? undefined)) continue;
-		if (nextVal !== undefined && paramsEqual(curVal, prevVal) && !paramsEqual(curVal, nextVal)) {
-			out ??= { ...current };
-			out[key] = deepClone(nextVal);
+		const next = this.liveBaseline();
+		let values = mergeWithDefaults(next.params, edits, this.fields);
+		const live = rewrite?.(this.paramLinks) ?? this.paramLinks;
+		const links = { ...next.links };
+		for (const path of Object.keys({ ...previous.links, ...links, ...this.paramLinks })) {
+			const current = getParamByPath(this.params, path);
+			if (
+				this.paramLinks[path] === previous.links[path]
+				&& (previous.links[path] || paramsEqual(current, getParamByPath(previous.params, path)))
+			)
+				continue;
+			if (current !== undefined && getParamByPath(values, path) !== undefined && !live[path])
+				values = setParamByPath(values, path, current);
+			if (live[path]) links[path] = live[path];
+			else delete links[path];
 		}
+		this.paramLinks = Object.fromEntries(
+			Object.entries(links).filter(
+				([path]) => findFieldByPath(this.fields, path) && getParamByPath(values, path) !== undefined,
+			),
+		);
+		this.params = this.linkedValues(normalizeParamsWithFields(values, this.fields));
 	}
-	return out ?? current;
+
+	private readonly presetReads = new RequestSequence();
+
+	private async reloadPresets(edit?: VariableEdit, before?: VariableCatalog): Promise<void> {
+		const modelId = this.activeModelId;
+		const rewrite =
+			edit && before && (edit.action === 'rename' || edit.action === 'delete')
+				? (links: Record<string, string>, id = this.modelVariables.id) =>
+						rewriteLinks(links, id, edit, before, this.variables.catalog)
+				: undefined;
+		if (rewrite) {
+			for (const [id, snap] of this.paramMemory)
+				this.paramMemory.set(id, { ...snap, links: rewrite(snap.links, id.split('/')[0]) });
+			for (const remembered of this.nullableGroupMemory.values()) remembered.links = rewrite(remembered.links);
+		}
+		if (!modelId || !this.activeModelLoaded || this.modelLoadError) return;
+		const ticket = this.presetReads.begin();
+		let resp: Awaited<ReturnType<typeof api.getPresets>> | undefined;
+		try {
+			resp = await api.getPresets(modelId);
+		} catch {
+			/* Still apply the variable change to live links. */
+		}
+		if (!this.isCurrentModel(modelId)) return;
+		const current = this.params;
+		if (rewrite) {
+			this.history.updateLinks((snap) => {
+				const result = rewrite(snap.links);
+				const old = this.presetByKey(snap.selectedPresetKey);
+				const fresh = resp?.presets?.find((p) => p.key === snap.selectedPresetKey);
+				if (old && fresh) {
+					for (const [path, link] of Object.entries(snap.links)) {
+						if (old.resolved_links?.[path] !== link) continue;
+						const saved = fresh.resolved_links?.[path];
+						if (saved) result[path] = saved;
+						else delete result[path];
+					}
+				}
+				return result;
+			});
+		}
+		if (resp?.ok && this.presetReads.isLatest(ticket)) {
+			const previous = this.liveBaseline();
+			const modified = this.paramsModified;
+			this.syncModelPresetSummaries(modelId, resp.presets);
+			if (resp.preferred_key !== undefined) this.applyPreferredKey(resp.preferred_key, modelId);
+			this.presets = resp.presets;
+			this.components = resp.components;
+			this.groupStarts = resp.group_starts ?? {};
+			if (!modified) this.applyPreset(this.selectedPreset ?? this.presetAfterLoss());
+			else if (this.selectedPreset) this.mergePresetEdits(previous, rewrite);
+			else if (rewrite) this.paramLinks = rewrite(this.paramLinks);
+		} else if (rewrite) {
+			this.paramLinks = rewrite(this.paramLinks);
+		}
+		if (!resp?.ok || !this.presetReads.isLatest(ticket)) this.params = this.linkedValues(this.params);
+		if (!paramsEqual(current, this.params)) void this.triggerRender(false);
+	}
 }
 
 export const studio = new StudioState();

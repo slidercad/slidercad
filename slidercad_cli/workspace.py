@@ -7,18 +7,21 @@ import json
 import os
 import sys
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
 from slidercad._manifest import read_manifest
+from slidercad._variables import VARIABLES_FILE, library_values
 from slidercad.layouts import LayoutSpec
 from slidercad.libraries import _slidercad_config_path
-from slidercad.presets import resolve_component_preset, resolve_preset, validate_preset_links
+from slidercad.presets import LinkProblem, Model, Resolver, Variables, base_links, resolve_component_preset
 
 from slidercad_worker import discovery, library_isolation, schema
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
+from . import picks as preset_picks
 from . import presets, variables
 
 
@@ -253,22 +256,37 @@ def build_workspace(
     # Every command builds from scratch: what it says must not depend on what it built before.
     state = WorkerState(libraries, reuse=False)
     cfg_file = _config_file(config_path)
-    state._cli_config_path = cfg_file  # type: ignore[attr-defined]
     saves_to_library = _read_config(config_path).get("preset_save_scope") == "library"
     for lib in state.libraries:
         configured = in_app.get(lib["id"])
         # Only a library in SliderCAD has user presets: their file is named after its ID there.
         lib["user_presets_root"] = cfg_file.parent / "presets" if configured else None
+        lib["user_variables_file"] = cfg_file.parent / VARIABLES_FILE
         # Where the app's own save window would put a new preset.
         to_user = configured is not None and (configured["read_only"] or not saves_to_library)
         lib["new_presets"] = "user" if to_user else "library"
     return state, resolved_targets
 
 
-def user_variable_values(state: WorkerState) -> dict[str, float | int]:
-    """``{name: value}`` for global user variables beside this workspace's config.json."""
-    cfg_path: Path | None = getattr(state, "_cli_config_path", None)
-    return variables.global_values(cfg_path)
+def _variables(state: WorkerState, library_id: str, *, with_user: bool) -> Variables:
+    """What links stand for, as seen from `library_id`: with the user's variables, or only what libraries ship."""
+    libraries = state.libraries.by_id
+
+    def library(key: str) -> Mapping[str, variables.Number]:
+        return library_values(Path(libraries[key]["root"])) if key in libraries else {}
+
+    shipped = variables.ByLibrary(library)
+    if not with_user:
+        return Variables(library_id, effective=shipped, library=shipped)
+
+    def effective(key: str) -> Mapping[str, variables.Number]:
+        if key not in libraries:
+            return {}
+        # Only a library in SliderCAD has variables of the user's: they are kept under its ID there.
+        own_id = key if libraries[key]["user_presets_root"] is not None else None
+        return {**shipped[key], **variables.user_values(libraries[key]["user_variables_file"], own_id)}
+
+    return Variables(library_id, effective=variables.ByLibrary(effective), library=shipped)
 
 
 def user_presets_file(state: WorkerState, meta: Mapping[str, Any]) -> Path | None:
@@ -281,6 +299,7 @@ class ModelPresets(NamedTuple):
     listing: list[dict[str, Any]]  # as presets.listing gives it
     opens_on: str
     tags: list[str]  # the model's own
+    user_verifications: dict[str, dict[str, str]]  # what the user says of a preset with changes of theirs, by key
 
 
 def model_presets(state: WorkerState, meta: Mapping[str, Any], *, with_user: bool = True) -> ModelPresets:
@@ -295,6 +314,7 @@ def model_presets(state: WorkerState, meta: Mapping[str, Any], *, with_user: boo
         presets.normalize_tags(
             [*presets.normalize_tags(library.get("tags")), *presets.normalize_tags(user.get("tags"))]
         ),
+        presets.verifications(user),
     )
 
 
@@ -402,12 +422,21 @@ def collect_component_bundles(
             listing = model_presets(state, comp_meta, with_user=with_user).listing
         except ValueError as exc:
             raise ValueError(f"{comp_id}: {exc}") from exc
+        bundle["library_id"] = str(comp_meta.get("library_id") or "")
         bundle["defaults"] = comp_schema.get("defaults") or {}
         bundle["fields"] = comp_schema.get("fields") or []
         bundle["role"] = str(comp_meta.get("role") or "")
-        bundle["presets"] = [preset for preset in listing if preset["key"] != presets.BASE]
+        # Of Base, only the links of the library are in every model that builds the component in.
+        links = base_links(listing)
+        bundle["presets"] = [{"key": presets.BASE, "source": "base", "links": links}] if links else []
+        bundle["presets"] += [preset for preset in listing if preset["key"] != presets.BASE]
         collect_component_bundles(state, bundle["fields"], bundles, with_user=with_user)
     return bundles
+
+
+def named_presets(bundle: Mapping[str, Any]) -> list[str]:
+    """The keys of the presets in a component's bundle, without Base."""
+    return [str(preset["key"]) for preset in bundle["presets"] if preset["key"] != presets.BASE]
 
 
 def spec_candidates(
@@ -416,8 +445,8 @@ def spec_candidates(
     """Every preset of each spec group that filters them or has an Auto, as the app offers them."""
     return {
         group_path: {
-            preset["key"]: resolve_component_preset(node["component_id"], preset["key"], bundles)
-            for preset in bundles[node["component_id"]]["presets"]
+            key: resolve_component_preset(node["component_id"], key, bundles)
+            for key in named_presets(bundles[node["component_id"]])
         }
         for group_path, node in schema.iter_component_links(fields)
         if node.get("component_role") == "spec" and {"compatible", "preset"} & set(node.get("dynamic") or ())
@@ -526,12 +555,94 @@ def resolve_single_model(state: WorkerState, target: Path) -> tuple[dict[str, An
     return entry["meta"], entry["lib_root"]
 
 
-class Case(NamedTuple):
-    """One preset of a model, with every value it gives."""
+class Engine(NamedTuple):
+    """`slidercad.presets` set up for one model: everything that its presets are resolved from."""
+
+    resolver: Resolver
+    model: Model
+    base_links: Mapping[str, str]  # those of the library
+
+    @property
+    def fields(self) -> Sequence[Mapping[str, Any]]:
+        return self.model.fields
+
+    @property
+    def components(self) -> Mapping[str, Mapping[str, Any]]:
+        return self.resolver.components
+
+    def case(self, preset: Mapping[str, Any]) -> Case:
+        """The values that `preset`, one of `presets.listing`, gives the model."""
+        given = self.resolver.resolve(self.model, preset)
+        return Case(
+            preset["key"],
+            preset["key"],
+            preset,
+            self,
+            given.values,
+            picks=preset_picks.all_picks(self.fields, self.components, preset),
+            links={**given.links, **given.hidden_links},
+            overridden=dict(given.overridden),
+            problems=given.problems,
+        )
+
+
+@dataclass(eq=False)
+class Case:
+    """One preset of a model, with every value it gives. `evaluate.apply_settings` changes these."""
 
     key: str
+    label: str  # what messages call it: the key, and anything that `--with` changed
+    preset: Mapping[str, Any]
+    engine: Engine
     params: dict[str, Any]
-    preset: dict[str, Any]
+    picks: dict[str, str] = field(default_factory=dict)  # the preset each component or spec group is on, by its path
+    links: dict[str, str] = field(default_factory=dict)  # the variable of each linked field, by path
+    overridden: dict[str, str] = field(default_factory=dict)  # those of a library that the user's own replace
+    problems: list[LinkProblem] = field(default_factory=list)
+
+    @property
+    def origin(self) -> str:
+        return presets.origin(self.preset, has_overrides=bool(self.overridden))
+
+    def library_value(self, path: str) -> Any:
+        """What the library's own variable would give the field at `path`, which is one of `overridden`."""
+        shipped = self.engine.resolver.variables
+        library_id, name = variables.split_link(self.overridden[path], shipped.library_id)
+        return shipped.library[library_id][name]
+
+    def variable_overrides(self) -> list[dict[str, Any]]:
+        """Each linked field where the user's variable gives another value than the library's, for `--json`."""
+        return [
+            {
+                "path": path,
+                "variable": link,
+                "value": value_at(self.params, path),
+                "library_value": self.library_value(path),
+            }
+            for path, link in sorted(self.overridden.items())
+        ]
+
+
+def value_at(values: Any, path: str) -> Any:
+    """The value at a dotted `path`, or None when there is none."""
+    for name in path.split("."):
+        values = values.get(name) if isinstance(values, Mapping) else None
+    return values
+
+
+def set_value(values: dict[str, Any], path: str, value: Any) -> None:
+    """Put `value` at a dotted `path`, in groups that are all there."""
+    *groups, name = path.split(".")
+    for group in groups:
+        values = values[group]
+    values[name] = value
+
+
+def nested(path: str, value: Any) -> dict[str, Any]:
+    """`params` that set only `path`."""
+    for name in reversed(path.split(".")):
+        value = {name: value}
+    return value
 
 
 def require_geometry(meta: Mapping[str, Any]) -> None:
@@ -542,42 +653,48 @@ def require_geometry(meta: Mapping[str, Any]) -> None:
         raise ValueError("A spec holds values only and has no 3D geometry.")
 
 
-def resolve_model_cases(
+def engine(
     state: WorkerState,
     meta: Mapping[str, Any],
+    listing: Sequence[Mapping[str, Any]],
     *,
-    preset_key: str | None = None,
-    all_presets: bool = False,
     with_user: bool = True,
+) -> Engine:
+    """The engine for a model with the presets `listing`, as the app has it, or as its library ships it.
+
+    Raises ValueError when a file that it takes cannot be used, and whatever a component's code raises.
+    """
+    schema_payload = state.get_schema(str(meta["id"]))
+    fields = schema_payload.get("fields") or []
+    components = collect_component_bundles(state, fields, with_user=with_user)
+    resolver = Resolver(components, _variables(state, str(meta["library_id"]), with_user=with_user))
+    links = base_links(listing)
+    return Engine(resolver, resolver.model(schema_payload.get("defaults") or {}, fields, links), links)
+
+
+def resolve_model_cases(
+    state: WorkerState, meta: Mapping[str, Any], *, preset_key: str | None = None, all_presets: bool = False
 ) -> list[Case]:
     """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
     require_geometry(meta)
     if meta.get("parametric") is False:
         if preset_key is not None and preset_key != presets.BASE:
             raise ValueError("Plain scripts do not have presets.")
-        return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
+        resolver = Resolver({})
+        return [Engine(resolver, resolver.model({}, ()), {}).case({"key": presets.BASE, "source": "base"})]
 
-    schema_payload = state.get_schema(str(meta["id"]))
-    listing = model_presets(state, meta, with_user=with_user).listing
+    listing = chosen = model_presets(state, meta).listing
     if not all_presets:
         wanted = preset_key or presets.BASE
         chosen = [preset for preset in listing if preset["key"] == wanted]
         if not chosen:
             raise ValueError(f"Unknown preset {wanted!r} (available: {', '.join(p['key'] for p in listing)})")
-        listing = chosen
 
-    defaults = schema_payload.get("defaults") or {}
-    fields = schema_payload.get("fields") or []
-    components = collect_component_bundles(state, fields, with_user=with_user)
-    vars_map: dict[str, float | int] | None = user_variable_values(state) if with_user else None
-    cases: list[Case] = []
-    for preset in listing:
-        resolved = resolve_preset(defaults, fields, preset, components, variables=vars_map)
-        if with_user and (
-            link_errors := validate_preset_links(fields, preset, components, vars_map, resolved_values=resolved)
-        ):
-            raise ValueError("; ".join(link_errors))
-        cases.append(Case(preset["key"], resolved, preset))
+    of_model = engine(state, meta, listing)
+    cases = [of_model.case(preset) for preset in chosen]
+    for case in cases:
+        if case.problems:
+            raise ValueError("; ".join(case.problems))
     return cases
 
 

@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { errorMessage } from '../lib/errors';
 	import { onOpen } from '../lib/onOpen.svelte';
-	import { presetDisplayDescription } from '../lib/presetSelection';
+	import { presetChanges, presetDisplayDescription } from '../lib/presetSelection';
 	import { studio } from '../lib/studioState.svelte';
 	import { submitOnCtrlEnter } from '../lib/submitShortcut';
 	import { normalizeTags } from '../lib/tags';
 	import type { VerificationStatus } from '../lib/types';
 	import { VERIFICATION_STATUSES, getPresetVerification } from '../lib/verification';
+	import VariableOverrides from './VariableOverrides.svelte';
 	import Alert from './Alert.svelte';
 	import Badge from './Badge.svelte';
 	import PresetSourceBadges from './PresetSourceBadges.svelte';
@@ -37,7 +38,7 @@
 	 * unless a user preset changes them: its verification is the user's own.
 	 */
 	const locked = $derived(
-		Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user' && !preset.user_layer),
+		Boolean(preset && studio.activeLibraryReadOnly && preset.source !== 'user' && !presetChanges(preset).changed),
 	);
 
 	const isPreferred = $derived(
@@ -139,6 +140,7 @@
 						<Badge tone="warning">Modified</Badge>
 					{/if}
 				</div>
+				<VariableOverrides {preset} />
 				{#if presetDesc}
 					<p class="text-xs leading-relaxed break-words whitespace-pre-wrap opacity-80">
 						{presetDesc}

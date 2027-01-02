@@ -5,11 +5,14 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from slidercad.layouts import LayoutSpec
 
 from slidercad_worker import tessellate
+
+if TYPE_CHECKING:
+    import numpy as np
 
 Point = tuple[float, float, float]
 
@@ -276,6 +279,39 @@ def shape_bounds(shape: Any) -> Bounds | None:
     except Exception:
         return None
     return Bounds((x0, y0, z0), (x1, y1, z1))
+
+
+def mesh(shape: Any, tolerance: float) -> tuple[np.ndarray, np.ndarray, tuple[int, ...]]:
+    """The vertices and triangles of a shape, solid by solid and then its loose faces, as `MeshPart` wants them."""
+    import numpy as np
+
+    find_solids = getattr(shape, "solids", None)
+    solids = list(find_solids()) if callable(find_solids) else []
+    find_faces = getattr(shape, "faces", None)
+    if not solids and callable(find_faces) and not list(find_faces()):
+        # Only lines, as a sketched path or an axis is: there is no surface to tessellate.
+        return np.empty((0, 3), dtype=np.float64), np.empty((0, 3), dtype=np.int64), ()
+    pieces = [shape]
+    if solids:
+        inside = {face for solid in solids for face in solid.faces()}
+        pieces = [*solids, *(face for face in shape.faces() if face not in inside)]
+
+    all_vertices, all_triangles, counts, offset = [], [], [], 0
+    for index, piece in enumerate(pieces):
+        raw_vertices, raw_triangles = piece.tessellate(tolerance)
+        vertices = np.array([[v.X, v.Y, v.Z] for v in raw_vertices], dtype=np.float64).reshape(-1, 3)
+        triangles = np.array(raw_triangles, dtype=np.int64).reshape(-1, 3)
+        if index < len(solids):
+            # A solid that is inside out has its triangles facing in, which a section would take for empty.
+            if len(triangles):
+                corners = vertices[triangles] - vertices.mean(axis=0)
+                if np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])) < 0:
+                    triangles = triangles[:, ::-1]
+            counts.append(len(triangles))
+        all_vertices.append(vertices)
+        all_triangles.append(triangles + offset)
+        offset += len(vertices)
+    return np.concatenate(all_vertices), np.concatenate(all_triangles), tuple(counts)
 
 
 def size_text(bounds: Bounds) -> str:

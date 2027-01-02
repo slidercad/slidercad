@@ -9,6 +9,7 @@ class InfiniteLoopParams:
 
 
 def create(params: InfiniteLoopParams):
+    print("about to loop")
     while params.loop:
         time.sleep(0.05)
     return b3d.Box(10, 10, 10)

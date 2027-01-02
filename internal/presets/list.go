@@ -66,6 +66,7 @@ func libraryBase(libFile PresetFile) Preset {
 		preset.Description = strings.TrimSpace(base.Description)
 		preset.Tags = NormalizeTags(base.Tags)
 		preset.Verification = NormalizeVerification(base.Verification)
+		preset.Links = normalizeLinks(base.Links)
 	}
 	return preset
 }
@@ -75,10 +76,11 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, noBa
 	result := make([]Preset, 0, len(merged)+1)
 	if !noBase {
 		base := libraryBase(libFile)
-		if changes := userFile.Base; changes.hasLayer() {
+		if changes := userFile.Base; changes != nil {
+			base.userVerification = NormalizeVerification(changes.Verification)
 			base.UserLayer = userLayer(changes.ComponentPresets, changes.Params, changes.Links, defaults)
 			if base.UserLayer != nil {
-				base.Verification = NormalizeVerification(changes.Verification)
+				base.Verification = base.userVerification
 			}
 		}
 		result = append(result, base)
@@ -97,6 +99,7 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, noBa
 			Links:            normalizeLinks(m.entry.Links),
 		}
 		if m.layer != nil {
+			preset.userVerification = NormalizeVerification(m.layer.Verification)
 			preset.UserLayer = userLayer(m.layer.ComponentPresets, m.layer.Params, m.layer.Links, defaults)
 			if preset.UserLayer == nil {
 				preset.Verification = NormalizeVerification(m.entry.Verification)
@@ -121,33 +124,86 @@ func userLayer(componentPresets map[string]string, params map[string]any, links 
 	return layer
 }
 
+// The model list has no schema. A direct number, link or component pick
+// still tells us which of the model's own Base links have been cleared.
+func hidesLink(above *PresetEntry, path string) bool {
+	if above == nil {
+		return false
+	}
+	if above.Links[path] != "" {
+		return true
+	}
+	params, prefix := above.Params, ""
+	for _, part := range strings.Split(path, ".") {
+		prefix += part
+		if above.ComponentPresets[prefix] != "" {
+			return true
+		}
+		prefix += "."
+		value, ok := params[part]
+		params, _ = value.(map[string]any)
+		if ok && params == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func summaryOverrides(base map[string]string, entry, layer *PresetEntry, overrides map[string]bool) map[string]string {
+	if len(overrides) == 0 {
+		return nil
+	}
+	links := map[string]string{}
+	for path, name := range base {
+		if overrides[name] && !hidesLink(entry, path) && !hidesLink(layer, path) {
+			links[path] = name
+		}
+	}
+	if entry != nil {
+		for path, name := range entry.Links {
+			if overrides[name] && !hidesLink(layer, path) {
+				links[path] = name
+			}
+		}
+	}
+	return links
+}
+
 // summarizeFiles lists the base preset only when there is something to tell about it or to choose
 // it over.
-func summarizeFiles(libFile, userFile PresetFile, noBase bool) ModelSummary {
+func summarizeFiles(libFile, userFile PresetFile, noBase bool, overrides map[string]bool) ModelSummary {
 	merged := mergePresetEntries(libFile, userFile)
+	base := libraryBase(libFile)
 	baseChanged := userFile.Base.hasLayer()
+	baseOverrides := summaryOverrides(base.Links, nil, (*PresetEntry)(userFile.Base), overrides)
 
 	var summaries []PresetSummary
-	if !noBase && (len(merged) > 0 || libFile.Base.isDescribed() || baseChanged) {
-		base := libraryBase(libFile)
+	if !noBase && (len(merged) > 0 || libFile.Base.isDescribed() || baseChanged || len(baseOverrides) > 0) {
 		summaries = append(summaries, PresetSummary{
-			Key:         base.Key,
-			Label:       base.Label,
-			Description: base.Description,
-			Source:      base.Source,
-			Tags:        base.Tags,
-			UserLayer:   baseChanged,
+			Key:               base.Key,
+			Label:             base.Label,
+			Description:       base.Description,
+			Source:            base.Source,
+			Tags:              base.Tags,
+			UserLayer:         baseChanged,
+			VariableOverrides: baseOverrides,
 		})
 	}
 	for _, m := range merged {
 		label, description, tags, _ := m.display()
+		changed := m.layer != nil && (len(m.layer.Params) > 0 || len(m.layer.ComponentPresets) > 0 || len(m.layer.Links) > 0)
+		var linked map[string]string
+		if m.source == "library" {
+			linked = summaryOverrides(base.Links, &m.entry, m.layer, overrides)
+		}
 		summaries = append(summaries, PresetSummary{
-			Key:         m.key,
-			Label:       label,
-			Description: description,
-			Source:      m.source,
-			Tags:        tags,
-			UserLayer:   m.layer != nil,
+			Key:               m.key,
+			Label:             label,
+			Description:       description,
+			Source:            m.source,
+			Tags:              tags,
+			UserLayer:         changed,
+			VariableOverrides: linked,
 		})
 	}
 
@@ -164,16 +220,16 @@ func summarizeFiles(libFile, userFile PresetFile, noBase bool) ModelSummary {
 // LoadModelSummary reads a model's library and user preset files and returns its
 // normalized tags and lightweight preset summaries. Missing or malformed preset files
 // are ignored without logging.
-func LoadModelSummary(modelID, modelDir string, noBase bool) ModelSummary {
+func LoadModelSummary(modelID, modelDir string, noBase bool, overrides map[string]bool) ModelSummary {
 	storeMu.Lock()
 	defer storeMu.Unlock()
-	return loadModelSummaryLocked(modelID, modelDir, noBase)
+	return loadModelSummaryLocked(modelID, modelDir, noBase, overrides)
 }
 
-func loadModelSummaryLocked(modelID, modelDir string, noBase bool) ModelSummary {
+func loadModelSummaryLocked(modelID, modelDir string, noBase bool, overrides map[string]bool) ModelSummary {
 	libFile, _ := readLibraryFile(modelID, modelDir)
 	userFile, _ := readUserFile(modelID)
-	return summarizeFiles(libFile, userFile, noBase)
+	return summarizeFiles(libFile, userFile, noBase, overrides)
 }
 
 // HasUserPresets reports whether the user has saved presets of their own for a model.
@@ -201,6 +257,19 @@ func ListStrict(modelID, modelDir string, defaults map[string]any, noBase bool) 
 		return nil, err
 	}
 	return buildPresetList(libFile, userFile, defaults, noBase), nil
+}
+
+// ListLibraryStrict returns the synthesized base preset followed by library presets,
+// or an error if the library preset file is malformed. It never reads the user preset file.
+func ListLibraryStrict(modelID, modelDir string, defaults map[string]any, noBase bool) ([]Preset, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		return nil, err
+	}
+	return buildPresetList(libFile, PresetFile{}, defaults, noBase), nil
 }
 
 // List is ListStrict for a caller that can do with part of the list: a malformed preset file is

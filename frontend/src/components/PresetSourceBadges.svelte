@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { BASE_PRESET_KEY, describeUserLayerChanges } from '../lib/presetSelection';
+	import { presetChanges, BASE_PRESET_KEY } from '../lib/presetSelection';
 	import { PRESET_SOURCE_BADGES } from '../lib/statusBadges';
 	import type { Preset, PresetSummary } from '../lib/types';
 	import Badge from './Badge.svelte';
@@ -10,7 +10,7 @@
 	 * Library when nothing sits over it: there it is the usual case.
 	 */
 	interface Props {
-		preset: Pick<Preset | PresetSummary, 'key' | 'source' | 'user_layer'>;
+		preset: Pick<Preset | PresetSummary, 'key' | 'source' | 'user_layer' | 'variable_overrides'>;
 		compact?: boolean;
 		/** Leaves out the Base badge, where the base preset is marked some other way. */
 		hideBase?: boolean;
@@ -19,16 +19,11 @@
 	let { preset, compact = false, hideBase = false }: Props = $props();
 
 	const isBase = $derived(preset.key === BASE_PRESET_KEY);
-	const layered = $derived(Boolean(preset.user_layer));
+	const changes = $derived(presetChanges(preset));
 	const showBase = $derived(isBase && !hideBase);
-	const showLibrary = $derived(preset.source === 'library' && (!compact || layered));
-	const showUser = $derived(preset.source === 'user' || layered);
-	const userTitle = $derived.by(() => {
-		if (!layered) return 'User preset';
-		// A preset's summary only says there are changes; the full preset says how many.
-		const changes = typeof preset.user_layer === 'object' ? describeUserLayerChanges(preset.user_layer) : '';
-		return changes ? `Library preset has user modifications (${changes})` : 'Library preset has user modifications';
-	});
+	const showLibrary = $derived(preset.source === 'library' && (!compact || changes.changed));
+	const showUser = $derived(preset.source === 'user' || changes.changed);
+	const userTitle = $derived(changes.changed ? changes.title : 'User preset');
 	const size = $derived(compact ? 'compact' : 'xs');
 </script>
 

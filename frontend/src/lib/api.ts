@@ -1,4 +1,7 @@
 import type {
+	BuildOutputResponse,
+	CancelRenderRequest,
+	CancelRenderResponse,
 	AdoptLibraryRequest,
 	AppearanceUpdate,
 	AppUpdateStatus,
@@ -12,7 +15,10 @@ import type {
 	CreateFolderRequest,
 	CreateFolderResponse,
 	CreatePresetRequest,
-	CreateVariableRequest,
+	VariableEdit,
+	VariableImpact,
+	VariableRequest,
+	MovePresetRequest,
 	DeleteFolderRequest,
 	DeleteItemRequest,
 	DiagnosticsReport,
@@ -69,7 +75,6 @@ import type {
 	RenameModelResponse,
 	RenamePresetRequest,
 	RenamePresetResponse,
-	RenameVariableRequest,
 	RenderRequest,
 	RenderResponse,
 	ResolvedLibrarySource,
@@ -101,7 +106,6 @@ import type {
 	UpdateDefaultsResponse,
 	UpdateLibraryRequest,
 	UpdatePresetRequest,
-	UpdateVariableRequest,
 	UpgradePreviewRequest,
 	VariablesResponse,
 	WindowState,
@@ -165,7 +169,10 @@ function readFailure(text: string): Partial<Omit<ErrorResponse, 'ok'>> {
 
 /** Sends a request and reads the answer's JSON, undefined when it has none. Throws an ApiRequestError when it failed. */
 async function request<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-	const res = await send(method, url, body, signal);
+	return readResponse(await send(method, url, body, signal), url);
+}
+
+async function readResponse<T>(res: Response, url: string): Promise<T> {
 	const text = await res.text();
 	if (!res.ok) {
 		const { error, code, traceback, summary, stage, output } = readFailure(text);
@@ -180,8 +187,8 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
 	}
 }
 
-function get<T>(url: string): Promise<T> {
-	return request('GET', url);
+function get<T>(url: string, signal?: AbortSignal): Promise<T> {
+	return request('GET', url, undefined, signal);
 }
 
 function post<T>(url: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
@@ -300,8 +307,14 @@ export function windowClose(): Promise<void> {
 	return post('/api/window/close');
 }
 
-export function cancelRender(): Promise<void> {
-	return post('/api/render/cancel');
+/** Stops the worker, and answers with what the build called `buildId` had printed. */
+export function cancelRender(buildId = ''): Promise<CancelRenderResponse> {
+	return post('/api/render/cancel', (buildId ? { build_id: buildId } : {}) satisfies CancelRenderRequest);
+}
+
+/** What a build that is still going on has printed so far. */
+export function getBuildOutput(buildId: string, signal?: AbortSignal): Promise<BuildOutputResponse> {
+	return get(`/api/render/${encodeURIComponent(buildId)}/output`, signal);
 }
 
 export function scaffoldModel(payload: ScaffoldRequest): Promise<ScaffoldResponse> {
@@ -344,13 +357,22 @@ export interface RenderOptions {
 	knownMeshes?: string[];
 	/** Reads the model's files again and uses nothing that was made before. */
 	fromScratch?: boolean;
+	/** What getBuildOutput and cancelRender find this build by: see newBuildId. */
+	buildId?: string;
 }
 
 /** Builds a model for the 3D view, assembled and with its reference geometry unless `options` say otherwise. */
 export function renderModel(
 	modelId: string,
 	params: ParamsRecord,
-	{ preview = true, layout = '', deferReference = false, knownMeshes = [], fromScratch = false }: RenderOptions = {},
+	{
+		preview = true,
+		layout = '',
+		deferReference = false,
+		knownMeshes = [],
+		fromScratch = false,
+		buildId = '',
+	}: RenderOptions = {},
 	signal?: AbortSignal,
 ): Promise<RenderResponse> {
 	const render = {
@@ -360,6 +382,7 @@ export function renderModel(
 		...(deferReference ? { defer_reference: true } : {}),
 		...(knownMeshes.length > 0 ? { known_meshes: knownMeshes } : {}),
 		...(fromScratch ? { from_scratch: true } : {}),
+		...(buildId ? { build_id: buildId } : {}),
 	} satisfies RenderRequest;
 	return post(modelUrl(modelId, '/render'), render, signal);
 }
@@ -443,8 +466,12 @@ export function updatePreset(modelId: string, key: string, payload: UpdatePreset
 }
 
 /** Moves a preset of the user's own into the library's presets file. */
-export function movePresetToLibrary(modelId: string, key: string): Promise<SavePresetResponse> {
-	return post(presetUrl(modelId, key, '/move-to-library'));
+export function movePresetToLibrary(
+	modelId: string,
+	key: string,
+	payload: MovePresetRequest = {},
+): Promise<SavePresetResponse> {
+	return post(presetUrl(modelId, key, '/move-to-library'), payload);
 }
 
 /** Drops the user's changes to a library or base preset. */
@@ -489,31 +516,38 @@ export function setModelTags(modelId: string, tags: string[], scope?: 'library' 
 }
 
 // ---------------------------------------------------------------------------
-// Global user variables
-// ---------------------------------------------------------------------------
-
-function variableUrl(name: string): string {
-	return `/api/variables/${encodeURIComponent(name)}`;
-}
+// Variables
 
 export function getVariables(): Promise<VariablesResponse> {
 	return get('/api/variables');
 }
 
-export function createVariable(payload: CreateVariableRequest): Promise<VariablesResponse> {
-	return post('/api/variables', payload);
-}
-
-export function updateVariable(name: string, payload: UpdateVariableRequest): Promise<VariablesResponse> {
-	return request('PUT', variableUrl(name), payload);
-}
-
-export function renameVariable(name: string, payload: RenameVariableRequest): Promise<VariablesResponse> {
-	return request('PATCH', variableUrl(name), payload);
-}
-
-export function deleteVariable(name: string): Promise<VariablesResponse> {
-	return request('DELETE', variableUrl(name));
+/** A shared edit can answer with a new preview if the confirmed files have changed. */
+export async function changeVariable(
+	edit: VariableEdit,
+	options: Pick<VariableRequest, 'dry_run' | 'expected_plan'> = {},
+): Promise<VariablesResponse | VariableImpact> {
+	const { action, name, ...fields } = edit;
+	const payload = { ...fields, ...options };
+	const url = '/api/variables/' + encodeURIComponent(name);
+	const method = { create: 'POST', update: 'PUT', rename: 'PATCH', delete: 'DELETE', promote: 'POST' }[action];
+	let target = url;
+	if (action === 'delete') {
+		const query = new URLSearchParams();
+		for (const [key, value] of Object.entries(payload)) query.set(key, String(value));
+		target += '?' + query;
+	} else if (action === 'create') target = '/api/variables';
+	else if (action === 'promote') target += '/promote';
+	const body = action === 'delete' ? undefined : action === 'create' ? { name, ...payload } : payload;
+	const response = await send(method, target, body);
+	if (response.status === 409 || response.status === 422) {
+		const impact = (await response
+			.clone()
+			.json()
+			.catch(() => null)) as VariableImpact | null;
+		if (impact?.plan) return impact;
+	}
+	return readResponse(response, target);
 }
 
 /** The libraries that are in a git repository, without their commits. Desktop only, as is all that runs git. */

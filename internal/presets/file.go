@@ -86,6 +86,10 @@ func readPresetFile(path string) (PresetFile, error) {
 		}
 		return PresetFile{}, err
 	}
+	return parsePresetFile(path, raw)
+}
+
+func parsePresetFile(path string, raw []byte) (PresetFile, error) {
 	raw = bytes.TrimPrefix(raw, []byte("\ufeff")) // some editors on Windows write one
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return PresetFile{}, fmt.Errorf("preset file %s is empty", path)

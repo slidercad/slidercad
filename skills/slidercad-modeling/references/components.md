@@ -171,11 +171,65 @@ Each value lives in exactly one place, and everything else reads it from there:
   must keep equal.
 - A published constant (Gridfinity's 42 mm pitch) is a module constant in the
   component that draws it, imported by whatever else needs it.
+- A number that several models share but that someone may want to change for all
+  of them at once, such as a printer clearance, can be a
+  [library variable](#library-variables).
 
 A component or spec may import other files from its own library by plain name,
 whatever the library calls its folders. Those imports keep resolving inside that
 library when another library imports the file through its namespace, so a
 component can link its library's specs directly.
+
+### Library variables
+
+Most libraries need none. Add one when the same adjustable number is in several
+models or components and should change in all of them together. Ask the user
+before you add the first. A value of one model is a parameter, and one that
+nobody should change is a constant.
+
+Variables are in `variables.json` at the root of the library:
+
+```json
+{
+	"variables": {
+		"magnet_clearance": {
+			"value": 0.1,
+			"unit": "mm",
+			"description": "Extra gap around magnets"
+		}
+	}
+}
+```
+
+`links` in a `presets.json` of the same library puts one in place of a field's
+number, by the field's path. In `base` it counts for the model's defaults and so
+under every preset, in a named preset for that one:
+
+```json
+{
+	"base": {
+		"label": "Standard",
+		"links": { "magnets.clearance": "magnet_clearance" }
+	}
+}
+```
+
+- **Nothing changes in the code.** The field keeps its plain number, equal to
+  the variable, so that the model still runs as plain Python.
+  `slidercad-cli check` warns where the two differ.
+- **When you change a variable by hand**, write the new number in the code of
+  each field that `base` links to it, and remove the verification `status` (keep
+  the `note`) of each preset whose size changes with it, in models that embed
+  the component too. Changed in SliderCAD, all of this is done for the user.
+- **Link only a visible number field** of a model or component, not one of a
+  spec or one set by `bind=`. A whole-number field needs a whole number. Do not
+  give a field both a link and a number in the same preset.
+- **Link in the component** that has the field, not again in each model. A model
+  that embeds it takes the link along, unless it sets the field itself, in
+  `group(params=...)` or with another default.
+- **Only the library's own variables** can be linked, never those of a library
+  it requires. Users can give a variable another value for themselves, so do not
+  count on its number in the geometry.
 
 ## Common composition patterns
 

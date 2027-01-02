@@ -1,7 +1,14 @@
 <script module lang="ts">
 	import type { DynamicState } from '../lib/dynamic';
 	import type { ReadmeLink } from '../lib/readmeParameters';
-	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode, VariableEntry } from '../lib/types';
+	import type {
+		ComponentPresetBundle,
+		ParamField,
+		ParamsRecord,
+		ParamUpdateMode,
+		VariableEntry,
+		CreateAndLinkVariable,
+	} from '../lib/types';
 
 	export interface ParamFieldProps {
 		field: ParamField;
@@ -9,7 +16,7 @@
 		section?: boolean;
 		/** Inside a standalone spec editor, unset fields mean "Not set" (not "Auto") and required fields are marked. */
 		inSpec?: boolean;
-		/** Inside a list item: list items do not support global variable links. */
+		/** Inside a list item: list items do not support variable links. */
 		inList?: boolean;
 		rootParams: ParamsRecord;
 		groupParams: ParamsRecord;
@@ -26,21 +33,16 @@
 		boundFieldPaths?: ReadonlySet<string>;
 		/** Validation errors on currently linked fields, by dotted field path. */
 		liveLinkErrors?: Record<string, string>;
-		/** Available global user variables for linking. */
+		/** Available variables for linking. */
 		variables?: readonly VariableEntry[];
+		variableOverride?: (link: string) => VariableEntry | undefined;
 		/** What the model's functions said about each field, by path: limits, visibility, fitting presets. */
 		dynamicState?: DynamicState;
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
 		onResetField?: (path: string, value: unknown, link?: string) => void;
 		onLinkVariable?: (path: string, varName: string) => string | null | void;
 		onUnlinkVariable?: (path: string) => void;
-		onCreateAndLinkVariable?: (
-			path: string,
-			name: string,
-			value: number,
-			unit?: string,
-			description?: string,
-		) => Promise<void> | void;
+		onCreateAndLinkVariable?: CreateAndLinkVariable;
 		onOpenVariables?: (focusName?: string) => void;
 		onRebuild?: () => void;
 		onPreviewCommit?: () => void;
@@ -84,6 +86,7 @@
 		boundFieldPaths,
 		liveLinkErrors = {},
 		variables = [],
+		variableOverride,
 		dynamicState = {},
 		onUpdate,
 		onResetField,
@@ -204,6 +207,7 @@
 				{inSpec}
 				{linkable}
 				{linkedVar}
+				overridden={linkedVar ? variableOverride?.(linkedVar) : undefined}
 				{linkError}
 				{variables}
 				heading={numberHeading}

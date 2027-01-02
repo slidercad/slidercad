@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/variables"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
@@ -17,6 +19,8 @@ import (
 //
 //ts:export
 type ComponentPresetBundle struct {
+	// LibraryID identifies the library that owns the component and its preset links.
+	LibraryID    string              `json:"library_id"`
 	ID           string              `json:"id"`
 	Name         string              `json:"name"`
 	Defaults     map[string]any      `json:"defaults"`
@@ -81,6 +85,11 @@ func isSpec(schema *worker.SchemaResponse) bool {
 // listPresets lists a model's presets, or fails when one of its presets files cannot be read.
 func listPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Preset, error) {
 	return presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
+}
+
+// listLibraryPresets lists only a model's library presets, ignoring its user preset file.
+func listLibraryPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Preset, error) {
+	return presets.ListLibraryStrict(modelID, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
 }
 
 // specLinks maps the path of each group that takes a spec to the ID of that spec.
@@ -158,9 +167,9 @@ func flagSpecPresetRefs(
 	}
 }
 
-func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPresetBundle {
+func newComponentBundle(id string, schema *worker.SchemaResponse, libraryOnly bool) ComponentPresetBundle {
 	bundle := ComponentPresetBundle{
-		ID:       id,
+		ID: id, LibraryID: modelLibrary(id),
 		Name:     schema.Model.Name,
 		Defaults: schema.Defaults,
 		Fields:   schema.Fields,
@@ -169,6 +178,12 @@ func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPrese
 		bundle.Defaults = map[string]any{}
 	}
 	var err error
+	if libraryOnly {
+		if bundle.Presets, err = listLibraryPresets(id, schema); err != nil {
+			bundle.PresetsError = err.Error()
+		}
+		return bundle
+	}
 	if bundle.Presets, err = listPresets(id, schema); err != nil {
 		// A component with one unreadable presets file still offers the presets in the other.
 		bundle.PresetsError = err.Error()
@@ -183,7 +198,9 @@ func (s *Server) loadComponentBundles(
 	ctx context.Context,
 	rootModelID string,
 	fields []worker.ParamField,
-) map[string]ComponentPresetBundle {
+	libraryOnly bool,
+) (map[string]ComponentPresetBundle, error) {
+	var problems []error
 	bundles := map[string]ComponentPresetBundle{}
 	visited := map[string]bool{rootModelID: true}
 
@@ -196,15 +213,79 @@ func (s *Server) loadComponentBundles(
 			if id := strings.TrimSpace(f.ComponentID); id != "" && !visited[id] {
 				visited[id] = true
 				if schema, err := s.worker.CachedSchema(ctx, id); err == nil && schema.OK {
-					bundles[id] = newComponentBundle(id, schema)
+					bundles[id] = newComponentBundle(id, schema, libraryOnly)
+					if msg := bundles[id].PresetsError; msg != "" {
+						problems = append(problems, fmt.Errorf("%s: %s", id, msg))
+					}
 					walk(schema.Fields)
+				} else if err != nil {
+					problems = append(problems, fmt.Errorf("%s: %w", id, err))
+				} else {
+					problems = append(problems, fmt.Errorf("%s: %s", id, schema.Error))
 				}
 			}
 			walk(f.Children)
 		}
 	}
 	walk(fields)
-	return bundles
+	return bundles, errors.Join(problems...)
+}
+
+func (s *Server) libraryRoots() map[string]string {
+	roots := map[string]string{}
+	for _, lib := range s.cfgStore.Get().Libraries {
+		if lib.Path != "" {
+			roots[lib.ID] = lib.Path
+		}
+	}
+	return roots
+}
+
+func (s *Server) variableCatalog() variables.Catalog { return s.varsStore.Catalog(s.libraryRoots()) }
+
+func modelLibrary(id string) string {
+	lib, _, _ := strings.Cut(id, "/")
+	return lib
+}
+
+// presetBody is shared by resolve and prepare-save. Library-only previews
+// exclude the user's layers, even on nested components.
+func presetBody(modelID string, schema *worker.SchemaResponse, bundles map[string]ComponentPresetBundle, catalog variables.Catalog) map[string]any {
+	effective, own := catalog.Values()
+	return map[string]any{
+		"defaults":          schema.Defaults,
+		"fields":            schema.Fields,
+		"components":        bundles,
+		"library_id":        modelLibrary(modelID),
+		"variables":         effective,
+		"library_variables": own,
+	}
+}
+
+func libraryPresets(list []presets.Preset) []presets.Preset {
+	out := make([]presets.Preset, 0, len(list))
+	for _, p := range list {
+		if p.Source != "user" {
+			p.UserLayer = nil
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (s *Server) resolvePresets(ctx context.Context, modelID string, schema *worker.SchemaResponse, list []presets.Preset, bundles map[string]ComponentPresetBundle, catalog variables.Catalog, libraryOnly bool) (*worker.ResolvedPresets, error) {
+	if libraryOnly {
+		list = libraryPresets(list)
+		bundles = maps.Clone(bundles)
+		for id, bundle := range bundles {
+			bundle.Presets = libraryPresets(bundle.Presets)
+			bundles[id] = bundle
+		}
+		catalog.User = variables.UserVariablesFile{}
+	}
+	body := presetBody(modelID, schema, bundles, catalog)
+	body["presets"] = list
+	return s.worker.ResolvePresets(ctx, body)
 }
 
 // presetAnswer starts the answer of every route that reports presets: the model's presets, its
@@ -223,21 +304,18 @@ func (s *Server) presetAnswer(
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return nil, false
 	}
-	bundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
+	bundles, _ := s.loadComponentBundles(r.Context(), modelID, schema.Fields, false)
 	flagSpecPresetRefs(list, schema.Fields, bundles)
-	resolved, err := s.worker.ResolvePresets(r.Context(), map[string]any{
-		"defaults":   schema.Defaults,
-		"fields":     schema.Fields,
-		"presets":    list,
-		"components": bundles,
-		"variables":  s.globalVariableValues(),
-	})
+	catalog := s.variableCatalog()
+	resolved, err := s.resolvePresets(r.Context(), modelID, schema, list, bundles, catalog, false)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return nil, false
 	}
 	for i := range list {
-		list[i].ResolvedParams = resolved.Presets[list[i].Key]
+		key := list[i].Key
+		list[i].Below = resolved.Below[key]
+		list[i].Resolve(resolved.Presets[key], resolved.PresetLinks[key], resolved.VariableOverrides[key])
 		if linkErr := strings.TrimSpace(resolved.PresetErrors[list[i].Key]); linkErr != "" && !strings.Contains(list[i].Error, linkErr) {
 			list[i].Error = strings.TrimSpace(list[i].Error + " " + linkErr)
 		}
@@ -245,13 +323,15 @@ func (s *Server) presetAnswer(
 	for id, bundle := range bundles {
 		// bundle is a copy, but its Presets slice shares the map's backing array.
 		for i := range bundle.Presets {
-			bundle.Presets[i].ResolvedParams = resolved.Components[id][bundle.Presets[i].Key]
+			p := &bundle.Presets[i]
+			p.Resolve(resolved.Components[id][p.Key], resolved.ComponentLinks[id][p.Key], resolved.ComponentOverrides[id][p.Key])
 		}
 	}
 	return &presetsResponse{
 		OK:           true,
 		Presets:      list,
 		Components:   bundles,
+		GroupStarts:  resolved.GroupStarts,
 		PreferredKey: presets.PreferredKey(modelID, schema.Model.Dir),
 	}, true
 }

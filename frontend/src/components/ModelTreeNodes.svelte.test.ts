@@ -42,6 +42,13 @@ describe('ModelTreeNodes preset icons', () => {
 		expect(iconsOf({ key, user_layer: true })).toEqual([{ label: text, tooltip: text, tone: 'row-icon--muted' }]);
 	});
 
+	it('names an inherited variable on a preset without a user layer', () => {
+		const text = 'Changed by your variable parts/gap';
+		expect(iconsOf({ variable_overrides: { 'lid.size': 'parts/gap' } })).toEqual([
+			{ label: text, tooltip: text, tone: 'row-icon--muted' },
+		]);
+	});
+
 	it('leaves an unmodified library preset unmarked', () => {
 		expect(iconsOf({})).toEqual([]);
 	});

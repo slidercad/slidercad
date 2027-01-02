@@ -2,8 +2,35 @@ package worker
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 )
+
+func TestSchemaKeepsGroupKeysForPresetResolution(t *testing.T) {
+	const group = `{
+		"name":"lug","path":"lug","label":"Lug","type":"group","description":"",
+		"default":null,"nullable":true,"group_defaults":{"gap":2},
+		"component_id":"lib/lug","component_name":"Lug","component_role":"component",
+		"component_preset":"big","pinned_params":{"gap":2},"set_params":["gap","pad.height"],
+		"bind":{"width":"size"},"children":[{"name":"gap","path":"lug.gap","label":"Gap",
+			"type":"float","description":"","default":2,"hidden":true}]
+	}`
+	var schema SchemaResponse
+	if err := json.Unmarshal([]byte(`{"fields":[`+group+`]}`), &schema); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(schema.Fields[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got map[string]any
+	if err := json.Unmarshal([]byte(group), &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out, &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("round-trip group = %s, want %s (error %v)", out, group, err)
+	}
+}
 
 func TestParamFieldKeepsDynamicKeywords(t *testing.T) {
 	in := `{"name":"width","path":"cutouts.width","label":"Width","type":"float","description":"","min":3,"dynamic":["max","when"]}`

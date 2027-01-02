@@ -1,5 +1,5 @@
 {
-	"about": "The preset rules the page repeats (frontend/src/lib/params.ts) from the preset engine (python/slidercad/presets.py). Vitest and pytest both run these cases, so that the app shows what a script and slidercad-cli get. bind: what bind= makes of values. picks: the component preset each linked group is on. group_values: what a group takes when a component preset is picked for it; resolved_params is what the server sends with each preset.",
+	"about": "The preset rules the page repeats (frontend/src/lib/params.ts) from the preset engine (python/slidercad/presets.py). Vitest and pytest both run these cases, so that the app shows what a script and slidercad-cli get. bind: what bind= makes of values. picks: the component preset each linked group is on. group_values: what a group takes when a component preset is picked for it; resolved_params is what the server sends with each preset. group_links (run by pytest alone until the page does this too): which fields that links to variables, by path in a model of library_id; resolved_links is what the worker answers in component_links.",
 	"bind": [
 		{
 			"name": "a target takes its source from the level that declares the group",
@@ -1003,6 +1003,310 @@
 				}
 			},
 			"want": { "gap": 4, "screw": { "d": 5 } }
+		}
+	],
+	"group_links": [
+		{
+			"name": "a component of the model's own library links to its variables by name",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "clip",
+				"path": "clip",
+				"type": "group",
+				"children": [
+					{ "name": "length", "path": "clip.length", "type": "float" },
+					{ "name": "width", "path": "clip.width", "type": "float" },
+					{ "name": "count", "path": "clip.count", "type": "int" }
+				],
+				"component_id": "shop/clip"
+			},
+			"key": "base",
+			"components": {
+				"shop/clip": {
+					"library_id": "shop",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "play", "width": "play", "count": "holes" }
+						}
+					]
+				}
+			},
+			"want": { "clip.length": "play" }
+		},
+		{
+			"name": "another library's variables go by its ID too",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "clip",
+				"path": "clip",
+				"type": "group",
+				"children": [
+					{ "name": "length", "path": "clip.length", "type": "float" },
+					{ "name": "width", "path": "clip.width", "type": "float" },
+					{ "name": "count", "path": "clip.count", "type": "int" }
+				],
+				"component_id": "parts/clip"
+			},
+			"key": "many",
+			"components": {
+				"parts/clip": {
+					"library_id": "parts",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "parts/play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "parts/play", "width": "parts/play", "count": "parts/holes" }
+						}
+					]
+				}
+			},
+			"want": { "clip.length": "parts/play", "clip.width": "parts/play", "clip.count": "parts/holes" }
+		},
+		{
+			"name": "a preset's number replaces the link of Base",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "clip",
+				"path": "clip",
+				"type": "group",
+				"children": [
+					{ "name": "length", "path": "clip.length", "type": "float" },
+					{ "name": "width", "path": "clip.width", "type": "float" },
+					{ "name": "count", "path": "clip.count", "type": "int" }
+				],
+				"component_id": "parts/clip"
+			},
+			"key": "fixed",
+			"components": {
+				"parts/clip": {
+					"library_id": "parts",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "parts/play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "parts/play", "width": "parts/play", "count": "parts/holes" }
+						}
+					]
+				}
+			},
+			"want": {}
+		},
+		{
+			"name": "a preset the component no longer has gives the links of Base",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "clip",
+				"path": "clip",
+				"type": "group",
+				"children": [
+					{ "name": "length", "path": "clip.length", "type": "float" },
+					{ "name": "width", "path": "clip.width", "type": "float" },
+					{ "name": "count", "path": "clip.count", "type": "int" }
+				],
+				"component_id": "parts/clip"
+			},
+			"key": "gone",
+			"components": {
+				"parts/clip": {
+					"library_id": "parts",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "parts/play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "parts/play", "width": "parts/play", "count": "parts/holes" }
+						}
+					]
+				}
+			},
+			"want": { "clip.length": "parts/play" }
+		},
+		{
+			"name": "a hidden field shows no link, pinned or not",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "clip",
+				"path": "clip",
+				"type": "group",
+				"children": [
+					{ "name": "length", "path": "clip.length", "type": "float" },
+					{ "name": "width", "path": "clip.width", "type": "float", "hidden": true },
+					{ "name": "count", "path": "clip.count", "type": "int" }
+				],
+				"component_id": "parts/clip",
+				"pinned_params": { "width": 12 }
+			},
+			"key": "many",
+			"components": {
+				"parts/clip": {
+					"library_id": "parts",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "parts/play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "parts/play", "width": "parts/play", "count": "parts/holes" }
+						}
+					]
+				}
+			},
+			"want": { "clip.length": "parts/play", "clip.count": "parts/holes" }
+		},
+		{
+			"name": "a field that bind= sets has no link",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "clip",
+				"path": "clip",
+				"type": "group",
+				"children": [
+					{ "name": "length", "path": "clip.length", "type": "float" },
+					{ "name": "width", "path": "clip.width", "type": "float", "hidden": true },
+					{ "name": "count", "path": "clip.count", "type": "int" }
+				],
+				"component_id": "parts/clip",
+				"bind": { "width": "size" }
+			},
+			"key": "many",
+			"components": {
+				"parts/clip": {
+					"library_id": "parts",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "parts/play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "parts/play", "width": "parts/play", "count": "parts/holes" }
+						}
+					]
+				}
+			},
+			"want": { "clip.length": "parts/play", "clip.count": "parts/holes" }
+		},
+		{
+			"name": "links come from every level, each as the model sees it",
+			"library_id": "shop",
+			"variables": { "shop": { "play": 1, "holes": 3 }, "parts": { "play": 5, "holes": 7 } },
+			"field": {
+				"name": "arm",
+				"path": "arm",
+				"type": "group",
+				"children": [
+					{ "name": "reach", "path": "arm.reach", "type": "float" },
+					{
+						"name": "clip",
+						"path": "arm.clip",
+						"type": "group",
+						"children": [
+							{ "name": "length", "path": "arm.clip.length", "type": "float" },
+							{ "name": "width", "path": "arm.clip.width", "type": "float" },
+							{ "name": "count", "path": "arm.clip.count", "type": "int" }
+						],
+						"component_id": "parts/clip"
+					}
+				],
+				"component_id": "shop/arm"
+			},
+			"key": "long",
+			"components": {
+				"shop/arm": {
+					"library_id": "shop",
+					"defaults": { "reach": 50, "clip": { "length": 4, "width": 10, "count": 2 } },
+					"fields": [
+						{ "name": "reach", "path": "reach", "type": "float" },
+						{
+							"name": "clip",
+							"path": "clip",
+							"type": "group",
+							"children": [
+								{ "name": "length", "path": "clip.length", "type": "float" },
+								{ "name": "width", "path": "clip.width", "type": "float" },
+								{ "name": "count", "path": "clip.count", "type": "int" }
+							],
+							"component_id": "parts/clip"
+						}
+					],
+					"presets": [
+						{
+							"key": "long",
+							"links": { "reach": "play", "clip.width": "play" },
+							"resolved_links": { "reach": "play", "clip.length": "parts/play", "clip.width": "play" }
+						}
+					]
+				},
+				"parts/clip": {
+					"library_id": "parts",
+					"defaults": { "length": 4, "width": 10, "count": 2 },
+					"fields": [
+						{ "name": "length", "path": "length", "type": "float" },
+						{ "name": "width", "path": "width", "type": "float" },
+						{ "name": "count", "path": "count", "type": "int" }
+					],
+					"presets": [
+						{ "key": "base", "links": { "length": "play" }, "resolved_links": { "length": "parts/play" } },
+						{ "key": "fixed", "params": { "length": 6 }, "resolved_links": {} },
+						{
+							"key": "many",
+							"links": { "count": "holes", "width": "play" },
+							"resolved_links": { "length": "parts/play", "width": "parts/play", "count": "parts/holes" }
+						}
+					]
+				}
+			},
+			"want": { "arm.reach": "play", "arm.clip.length": "parts/play", "arm.clip.width": "play" }
 		}
 	]
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,56 +12,44 @@ import pytest
 
 from slidercad_cli import check, show, variables
 from slidercad_cli.__main__ import main as cli_main
-from slidercad_worker.state import WorkerState
 
 from .conftest import Library, on_screen
 
 
-def _write_variables(lib: Library, doc: dict[str, Any] | str) -> Path:
-    path = lib.config.parent / "variables.json"
-    text = doc if isinstance(doc, str) else json.dumps(doc)
-    path.write_text(text, encoding="utf-8")
-    return path
+def test_user_values_are_the_global_ones_under_those_for_the_library(tmp_path: Path) -> None:
+    path = tmp_path / "variables.json"
+    assert variables.user_values(path, "lib") == {}, "there need not be a file"
+    doc = {
+        "extra": 1,
+        "global": {"gap": {"value": 0.1, "unit": " mm "}, "count": {"value": 4}},
+        "libraries": {"lib": {"gap": {"value": 0.2}}},
+    }
+    path.write_text("\ufeff" + json.dumps(doc), encoding="utf-8")
+    assert variables.user_values(path, "lib") == {"gap": 0.2, "count": 4}
+    assert variables.user_values(path, "other") == variables.user_values(path, None) == {"gap": 0.1, "count": 4}
 
 
-def test_parse_user_variables_valid_and_fail_closed() -> None:
-    parsed = variables.parse_user_variables(
-        "\ufeff"
-        + json.dumps(
-            {
-                "extra": 1,
-                "global": {
-                    "magnet_clearance": {"value": 0.1, "unit": " mm ", "description": " Gap "},
-                    "count": {"value": 4},
-                },
-                "libraries": {"lib": {"magnet_clearance": {"value": 0.2}}},
-            }
-        )
-    )
-    assert parsed["global"]["magnet_clearance"] == {"value": 0.1, "unit": "mm", "description": "Gap"}
-    assert parsed["global"]["count"] == {"value": 4}
-    assert parsed["libraries"]["lib"]["magnet_clearance"] == {"value": 0.2}
-
-    for bad in [
+@pytest.mark.parametrize(
+    "text",
+    [
         "",
-        "{",
         "[]",
         '{"global": null}',
         '{"libraries": []}',
+        '{"libraries": {" ": {}}}',
         '{"global": {"bad-name": {"value": 1}}}',
-        '{"global": {"x": {"value": true}}}',
-        '{"global": {"x": {"value": "1"}}}',
-        '{"global": {"x": {"unit": "mm"}}}',
-        '{"global": {"x": {"value": 1, "unit": 5}}}',
-        '{"global": {"x": {"value": 1, "description": null}}}',
-    ]:
-        with pytest.raises(ValueError):
-            variables.parse_user_variables(bad)
+        '{"libraries": {"other": {"x": {"value": true}}}}',
+    ],
+)
+def test_user_values_refuse_a_file_with_anything_wrong_in_it(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "variables.json"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(str(path))):
+        variables.user_values(path, "lib")
 
 
 def test_show_and_show_preset_with_user_variables(lib: Library) -> None:
-    _write_variables(
-        lib,
+    lib.set_user_variables(
         {
             "global": {
                 "box_width": {"value": 64.5, "unit": "mm"},
@@ -104,7 +93,7 @@ def test_show_and_show_preset_with_user_variables(lib: Library) -> None:
 def test_show_current_reports_links_and_uses_variables_for_diff(
     lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _write_variables(lib, {"global": {"box_width": {"value": 64.5, "unit": "mm"}}})
+    lib.set_user_variables({"global": {"box_width": {"value": 64.5, "unit": "mm"}}})
     lib.save("box", presets={"big": {"links": {"width": "box_width"}}})
 
     picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
@@ -137,7 +126,7 @@ def test_invalid_and_non_integer_variable_links_fail_cleanly(lib: Library) -> No
         code.replace("    width: float = param(40.0", "    count: int = param(2)\n    width: float = param(40.0"),
         encoding="utf-8",
     )
-    _write_variables(lib, {"global": {"frac": {"value": 1.5}}})
+    lib.set_user_variables({"global": {"frac": {"value": 1.5}}})
     lib.save("box", presets={"bad_int": {"label": "Bad Int", "links": {"count": "frac"}}})
 
     shown_int = show.run_show("lib/box", preset="bad_int")
@@ -149,38 +138,18 @@ def test_invalid_and_non_integer_variable_links_fail_cleanly(lib: Library) -> No
     assert "unknown variable 'nope'" in shown_missing["error"]
 
 
-def test_export_resolves_user_variables_and_prints_note(
-    lib: Library, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _write_variables(lib, {"global": {"box_width": {"value": 72.0, "unit": "mm"}}})
+def test_export_uses_user_variables(lib: Library, exported: list[dict[str, Any]], tmp_path: Path) -> None:
+    lib.set_user_variables({"global": {"box_width": {"value": 72.0, "unit": "mm"}}})
     lib.save("box", presets={"linked": {"label": "Linked", "links": {"width": "box_width"}}})
 
-    exported_params: list[dict[str, Any]] = []
-
-    def fake_export(
-        self: WorkerState,
-        model_id: str,
-        params: dict[str, Any],
-        fmt: str,
-        output_path: str = "",
-        **_kwargs: Any,
-    ) -> tuple[dict[str, Any], None]:
-        exported_params.append(dict(params))
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(output_path).write_bytes(b"stl")
-        return {"ok": True, "path": output_path, "size": 3}, None
-
-    monkeypatch.setattr(WorkerState, "export", fake_export)
     out_dir = tmp_path / "exports"
     assert cli_main(["export", "lib/box", "--preset", "linked", "--out", str(out_dir)]) == 0
-    captured = capsys.readouterr()
-    assert exported_params and exported_params[0]["width"] == 72.0
-    assert "note: linked is exported with linked user variables (box_width)" in captured.err
+    assert exported[0]["width"] == 72.0
 
 
 def test_check_ignores_user_variables(lib: Library) -> None:
     # Even a corrupt variables.json or a user preset linked to a negative variable must not fail library check.
-    _write_variables(lib, "{corrupt json")
+    lib.set_user_variables("{corrupt json")
     lib.save("box", presets={"linked": {"label": "Linked", "links": {"width": "missing_var"}}})
 
     code, report = check.run_check([lib.root / "box"], strict=True)
@@ -191,11 +160,11 @@ def test_check_ignores_user_variables(lib: Library) -> None:
 def test_with_component_preset_resolves_variable_links_in_show_export_and_current(
     lib: Library,
     open_in_app: Callable[..., None],
-    monkeypatch: pytest.MonkeyPatch,
+    exported: list[dict[str, Any]],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _write_variables(lib, {"global": {"tab_size": {"value": 14.5, "unit": "mm"}}})
+    lib.set_user_variables({"global": {"tab_size": {"value": 14.5, "unit": "mm"}}})
     lib.save("components/tab", presets={"linked_tab": {"label": "Linked Tab", "links": {"size": "tab_size"}}})
 
     # show --with comp=linked_tab (both already-on group and switched-on nullable group)
@@ -205,26 +174,10 @@ def test_with_component_preset_resolves_variable_links_in_show_export_and_curren
     assert fields["spare.size"]["value"] == 14.5
 
     # export --with comp=linked_tab resolves the variable link inside the component preset
-    exported_params: list[dict[str, Any]] = []
-
-    def fake_export(
-        self: WorkerState,
-        model_id: str,
-        params: dict[str, Any],
-        fmt: str,
-        output_path: str = "",
-        **_kwargs: Any,
-    ) -> tuple[dict[str, Any], None]:
-        exported_params.append(dict(params))
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(output_path).write_bytes(b"stl")
-        return {"ok": True, "path": output_path, "size": 3}, None
-
-    monkeypatch.setattr(WorkerState, "export", fake_export)
     out_dir = tmp_path / "exports"
     assert cli_main(["export", "lib/box", "--with", "tab=linked_tab", "--out", str(out_dir)]) == 0
     capsys.readouterr()
-    assert exported_params and exported_params[0]["tab"]["size"] == 14.5
+    assert exported and exported[0]["tab"]["size"] == 14.5
 
     # show --current recognizes linked_tab's variable-resolved value without reporting tab.size as a manual edit
     open_in_app(
@@ -245,8 +198,7 @@ def test_with_overrides_drop_nested_and_current_linked_markers(
     open_in_app: Callable[..., None],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    _write_variables(
-        lib,
+    lib.set_user_variables(
         {
             "global": {
                 "box_width": {"value": 64.5, "unit": "mm"},

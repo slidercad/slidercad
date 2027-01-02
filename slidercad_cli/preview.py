@@ -16,7 +16,7 @@ from slidercad.layouts import LayoutSpec
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker import export as worker_export
 
-from . import current, evaluate, geometry, items, presets, render, workspace
+from . import current, evaluate, geometry, items, presets, render, variables, workspace
 
 if TYPE_CHECKING:
     import numpy as np
@@ -83,38 +83,6 @@ def _sample_shape_edges(shp: Any) -> list[np.ndarray]:
     return polylines
 
 
-def _mesh(shape: Any, tolerance: float) -> tuple[np.ndarray, np.ndarray, tuple[int, ...]]:
-    """The vertices and triangles of a shape, solid by solid and then its loose faces, as `MeshPart` wants them."""
-    np = render.require_numpy()
-    find_solids = getattr(shape, "solids", None)
-    solids = list(find_solids()) if callable(find_solids) else []
-    find_faces = getattr(shape, "faces", None)
-    if not solids and callable(find_faces) and not list(find_faces()):
-        # Only lines, as a sketched path or an axis is: there is no surface to tessellate.
-        return np.empty((0, 3), dtype=np.float64), np.empty((0, 3), dtype=np.int64), ()
-    pieces = [shape]
-    if solids:
-        inside = {face for solid in solids for face in solid.faces()}
-        pieces = [*solids, *(face for face in shape.faces() if face not in inside)]
-
-    all_vertices, all_triangles, counts, offset = [], [], [], 0
-    for index, piece in enumerate(pieces):
-        raw_vertices, raw_triangles = piece.tessellate(tolerance)
-        vertices = np.array([[v.X, v.Y, v.Z] for v in raw_vertices], dtype=np.float64).reshape(-1, 3)
-        triangles = np.array(raw_triangles, dtype=np.int64).reshape(-1, 3)
-        if index < len(solids):
-            # A solid that is inside out has its triangles facing in, which a section would take for empty.
-            if len(triangles):
-                corners = vertices[triangles] - vertices.mean(axis=0)
-                if np.einsum("ij,ij->", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])) < 0:
-                    triangles = triangles[:, ::-1]
-            counts.append(len(triangles))
-        all_vertices.append(vertices)
-        all_triangles.append(triangles + offset)
-        offset += len(vertices)
-    return np.concatenate(all_vertices), np.concatenate(all_triangles), tuple(counts)
-
-
 def tessellate_shapes(
     result: Any,
     root_name: str,
@@ -136,7 +104,7 @@ def tessellate_shapes(
 
     parts = []
     for _name, shape, hex_color, alpha, is_reference in [*printable, *reference]:
-        vertices, triangles, solids = _mesh(shape, tolerance)
+        vertices, triangles, solids = geometry.mesh(shape, tolerance)
         parts.append(
             render.MeshPart(
                 vertices=vertices,
@@ -284,6 +252,7 @@ class _Report:
     seconds: float
     preset_key: str
     preset_origin: str
+    variable_overrides: list[dict[str, Any]]
     is_current: bool = False
     layout: LayoutSpec | None = None  # None for the assembled parts
 
@@ -306,6 +275,7 @@ class _Report:
             "reference": {**self.reference[0].to_json(), "parts": self.reference[1]} if self.reference else None,
             "built_seconds": round(self.seconds, 3),
             "preset": {"key": self.preset_key, "origin": self.preset_origin or None},
+            "variable_overrides": self.variable_overrides,
             **({"layout": self.layout.key} if self.layout else {}),
         }
 
@@ -335,6 +305,8 @@ class _Report:
             yield f"preset: {self.preset_key}, {self.preset_origin}"
         elif self.is_current:
             yield f"preset: {self.preset_key}"
+        for text in variables.override_texts(self.variable_overrides):
+            yield f"user variable: {text}"
         if self.layout:
             yield f"layout: {self.layout.key} ({self.layout.label})"
 
@@ -409,18 +381,17 @@ def run(args: argparse.Namespace) -> int:
             if open_model is not None:
                 case, settings = current.resolve_case(state, meta, open_model, args.settings)
             else:
-                case, settings = evaluate.case_with(state, meta, args.preset, args.settings).case, args.settings
+                case, settings = evaluate.case_with(state, meta, args.preset, args.settings), args.settings
     except workspace.SetupError:  # a --with the model does not take
         raise
     except Exception as exc:
         workspace.print_failure(workspace.resolve_failure(state, exc, lib_root))
         return 1
-    case_key, params_dict, preset = case
     layout = current.resolve_layout(state, meta, open_model, args.layout)
 
     try:
         with workspace.model_output_to_stderr():
-            _, result, build_ms, raw_stem = state.build_shape(model_id, params_dict)
+            _, result, build_ms, raw_stem = state.build_shape(model_id, case.params)
             preview_result = None
             if layout:
                 result = state.apply_layout(model_id, layout.key, result, state.last_build.get("params_obj"))
@@ -428,7 +399,7 @@ def run(args: argparse.Namespace) -> int:
             elif not args.no_reference:
                 preview_result = state.build_preview(
                     model_id,
-                    params_dict,
+                    case.params,
                     params_obj=state.last_build.get("params_obj"),
                 )
             picture = write_picture(
@@ -436,7 +407,7 @@ def run(args: argparse.Namespace) -> int:
                 meta,
                 raw_stem,
                 reference=preview_result,
-                preset=case_key,
+                preset=case.key,
                 settings=settings,
                 out=args.out,
                 size=args.size,
@@ -450,7 +421,7 @@ def run(args: argparse.Namespace) -> int:
     except Exception as exc:
         if isinstance(exc, RuntimeError) and not cad_warmup.HAS_BUILD123D:
             raise workspace.SetupError(str(exc)) from exc
-        label = workspace.case_label(case_key, evaluate.with_note(settings), layout)
+        label = workspace.case_label(case.key, evaluate.with_note(settings), layout)
         workspace.print_failure(workspace.failure(state, exc, lib_root), label)
         return 1
 
@@ -467,8 +438,9 @@ def run(args: argparse.Namespace) -> int:
         problems=problems,
         reference=_reference(preview_result, picture.mesh_parts),
         seconds=build_ms / 1000.0,
-        preset_key=case_key,
-        preset_origin=presets.origin(preset),
+        preset_key=case.key,
+        preset_origin=case.origin,
+        variable_overrides=case.variable_overrides(),
         is_current=open_model is not None,
         layout=layout,
     )

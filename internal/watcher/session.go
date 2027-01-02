@@ -134,9 +134,9 @@ func (s *watchSession) handle(event fsnotify.Event) {
 	created := event.Has(fsnotify.Create)
 	gone := event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename)
 	switch {
-	case s.isUserVariablesFile(path):
+	case s.isVariablesFile(path):
 		if event.Op != fsnotify.Chmod {
-			s.variables.schedule(s.userVariablesPath)
+			s.variables.schedule(path)
 		}
 	case isInside(path, s.userPresetsDir):
 		// The user presets folder holds no models, so none of the rules for libraries apply to it.
@@ -156,8 +156,17 @@ func (s *watchSession) handle(event fsnotify.Event) {
 	}
 }
 
-func (s *watchSession) isUserVariablesFile(path string) bool {
-	return s.userVariablesPath != "" && fsutil.PathKey(path) == fsutil.PathKey(s.userVariablesPath)
+func (s *watchSession) isVariablesFile(path string) bool {
+	key := fsutil.PathKey(path)
+	if s.userVariablesPath != "" && key == fsutil.PathKey(s.userVariablesPath) {
+		return true
+	}
+	for _, root := range s.roots {
+		if key == fsutil.PathKey(filepath.Join(root, "variables.json")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *watchSession) isOtherConfigDirEvent(path string) bool {

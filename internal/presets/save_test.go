@@ -157,8 +157,8 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
 
-	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err != nil {
-		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
+	if err := SaveBase("lib/lid", dir, nil, nil, true); err != nil {
+		t.Fatalf("SaveBase failed: %v", err)
 	}
 	list = List("lib/lid", dir, defaults, false)
 	if list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
@@ -269,7 +269,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if got.UserLayer == nil || got.UserLayer.Params["height"] != 12.0 || len(got.UserLayer.Params) != 1 {
 		t.Fatalf("expected a layer holding only the changed height, got %#v", got.UserLayer)
 	}
-	if summary := LoadModelSummary("lib/lid", dir, false).Presets; len(summary) != 2 || !summary[1].UserLayer {
+	if summary := LoadModelSummary("lib/lid", dir, false, nil).Presets; len(summary) != 2 || !summary[1].UserLayer {
 		t.Fatalf("expected the summary to mark the user layer, got %#v", summary)
 	}
 
@@ -342,7 +342,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 	if base.Label != "Standard Lid" || base.UserLayer == nil || base.UserLayer.Params["height"] != 14.0 {
 		t.Fatalf("expected the base preset with the user's layer, got %#v", base)
 	}
-	if summary := LoadModelSummary("lib/lid", dir, false).Presets; !summary[0].UserLayer {
+	if summary := LoadModelSummary("lib/lid", dir, false, nil).Presets; !summary[0].UserLayer {
 		t.Fatalf("expected the base summary to mark the layer, got %#v", summary)
 	}
 	if err := SetVerification("lib/lid", dir, "base", "user", &Verification{Status: StatusUsable}); err != nil {
@@ -420,7 +420,7 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := MoveToLibrary("lib/clip", dir, "slim", nil); err != nil {
+	if err := MoveToLibrary("lib/clip", dir, "slim", Values{CurrentParams: map[string]any{"core": map[string]any{"thickness": 4.0}}, Baseline: defaults}, false); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 	list := List("lib/clip", dir, defaults, false)
@@ -442,10 +442,10 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "thin", nil); !errors.Is(err, ErrPresetExists) {
+	if err := MoveToLibrary("lib/clip", dir, "thin", Values{}, false); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("moving a user layer: err=%v, want ErrPresetExists", err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "missing", nil); !errors.Is(err, ErrPresetNotFound) {
+	if err := MoveToLibrary("lib/clip", dir, "missing", Values{}, false); !errors.Is(err, ErrPresetNotFound) {
 		t.Fatalf("moving a missing preset: err=%v, want ErrPresetNotFound", err)
 	}
 }
@@ -561,7 +561,7 @@ func TestMoveToLibraryPreservesVerificationForLinkedPreset(t *testing.T) {
 		t.Fatalf("SetVerification: %v", err)
 	}
 
-	if err := MoveToLibrary(modelID, dir, key, map[string]float64{"box_width": 60.0}); err != nil {
+	if err := MoveToLibrary(modelID, dir, key, Values{CurrentParams: map[string]any{"width": 60.0}, Baseline: map[string]any{"width": 40.0}, UserLinks: map[string]string{"width": "box_width"}}, false); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 
@@ -578,5 +578,64 @@ func TestMoveToLibraryPreservesVerificationForLinkedPreset(t *testing.T) {
 	}
 	if moved.Verification == nil || moved.Verification.Status != StatusVerified || moved.Verification.Note != "Printed cleanly in PETG" {
 		t.Fatalf("expected verification preserved after MoveToLibrary, got %#v", moved.Verification)
+	}
+}
+
+func TestClearingVerificationPrunesEmptyUserOverlay(t *testing.T) {
+	testutil.IsolateHome(t)
+	dir := makeCanonicalModelDir(t, "lid")
+	const modelID = "lib/lid"
+	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), `{
+		"presets": {
+			"wide": {"label": "Wide", "params": {"diameter": 180.0}}
+		}
+	}`)
+
+	if HasUserPresets(modelID) {
+		t.Fatal("expected HasUserPresets to start false")
+	}
+
+	// Verify the library preset in user scope without a user_layer (e.g. variable override).
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{
+		Status: StatusVerified,
+		Note:   "PETG override",
+	}); err != nil {
+		t.Fatalf("SetVerification(verified): %v", err)
+	}
+	if !HasUserPresets(modelID) {
+		t.Fatal("expected HasUserPresets true while user verification entry exists")
+	}
+
+	// Clearing verification back to unverified with an empty note removes the empty entry and file.
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{
+		Status: StatusUnverified,
+		Note:   "",
+	}); err != nil {
+		t.Fatalf("SetVerification(unverified): %v", err)
+	}
+	if HasUserPresets(modelID) {
+		t.Fatal("expected HasUserPresets false after clearing verification-only user overlay")
+	}
+	if _, err := os.Stat(mustUserPath(t, modelID)); !os.IsNotExist(err) {
+		t.Fatalf("expected empty user presets file to be removed, stat err = %v", err)
+	}
+
+	// Clearing verification on a library preset that DOES have a user layer keeps the layer.
+	defaults := map[string]any{"diameter": 150.0, "height": 10.0}
+	if err := Update(modelID, dir, "wide", "user", Values{
+		CurrentParams: map[string]any{"diameter": 180.0, "height": 14.0},
+		Baseline:      map[string]any{"diameter": 180.0, "height": 10.0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{Status: StatusVerified}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetVerification(modelID, dir, "wide", "user", &Verification{Status: StatusUnverified}); err != nil {
+		t.Fatal(err)
+	}
+	list := List(modelID, dir, defaults, false)
+	if !HasUserPresets(modelID) || list[1].UserLayer == nil || list[1].UserLayer.Params["height"] != 14.0 || list[1].Verification != nil {
+		t.Fatalf("expected user layer kept when clearing verification, got %#v", list[1])
 	}
 }

@@ -492,6 +492,9 @@ func (h *serverHandle) mustExport(t *testing.T, modelID string, options map[stri
 	return resp.Header, raw
 }
 
+// endlessBuildID is what startEndlessRender calls its build.
+const endlessBuildID = "endless"
+
 // startEndlessRender builds the infinite_loop fixture, which only ends when it is cancelled or its
 // worker dies. The function it returns fails the test unless the request then comes back.
 func (h *serverHandle) startEndlessRender(t *testing.T) (requireReturned func()) {
@@ -502,7 +505,7 @@ func (h *serverHandle) startEndlessRender(t *testing.T) (requireReturned func())
 		_, _, _ = h.do(request{
 			method: http.MethodPost,
 			path:   h.modelPath("mylib/infinite_loop", "/render"),
-			json:   map[string]any{"params": map[string]any{"loop": true}},
+			json:   map[string]any{"params": map[string]any{"loop": true}, "build_id": endlessBuildID},
 		})
 	}()
 	return func() {

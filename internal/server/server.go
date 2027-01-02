@@ -477,6 +477,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/variables/{name}", s.handleUpdateVariable)
 	s.mux.HandleFunc("PATCH /api/variables/{name}", s.handleRenameVariable)
 	s.mux.HandleFunc("DELETE /api/variables/{name}", s.handleDeleteVariable)
+	s.mux.HandleFunc("POST /api/variables/{name}/promote", s.handlePromoteVariable)
 
 	// Onboarding & Environment Setup
 	s.mux.HandleFunc("GET /api/setup/defaults", s.handleSetupDefaults)
@@ -535,6 +536,7 @@ func (s *Server) registerRoutes() {
 
 	// Render Cancellation, Scaffolding & Desktop Actions
 	s.mux.HandleFunc("POST /api/render/cancel", s.handleCancelRender)
+	s.mux.HandleFunc("GET /api/render/{id}/output", s.handleBuildOutput)
 	s.mux.HandleFunc("POST /api/models/scaffold", s.handleScaffoldModel)
 	s.mux.HandleFunc("POST /api/desktop/open-editor", s.handleDesktopOpenEditor)
 	s.mux.HandleFunc("POST /api/desktop/reveal-file", s.handleDesktopRevealFile)
@@ -782,13 +784,20 @@ func (s *Server) handleVariablesFileChanged(path string) {
 		return
 	}
 	log.Printf("Variables file changed (%s)", cmp.Or(path, "variables.json"))
-	if s.varsStore != nil {
+	if s.varsStore != nil && (path == "" || config.SamePath(path, s.varsStore.Path())) {
 		if err := s.varsStore.Reload(); err != nil {
 			log.Printf("Variables reload error: %v", err)
 		}
 	}
+	s.variablesChanged(path, false)
+}
+
+func (s *Server) variablesChanged(path string, presetsChanged bool) {
 	s.worker.InvalidateSchemas()
 	s.broadcastSSE("variables-changed", pathEvent{Path: path})
+	if presetsChanged {
+		s.broadcastSSE("presets-changed", pathEvent{Path: ""})
+	}
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { ParamField, ParamsRecord, Preset, VariableEntry } from './types';
+import type { ParamField, ParamsRecord, VariableEntry } from './types';
 import {
 	applyVariableValuesToParams,
 	collectBoundFieldPaths,
-	extractPresetLinks,
+	VariableCatalog,
+	formatLink,
+	splitLink,
 	findLiveIntConflicts,
 	formatVariableValue,
 	isLinkableField,
@@ -53,7 +55,7 @@ const FIELDS: ParamField[] = [
 ];
 
 function varEntry(name: string, value: number, unit?: string): VariableEntry {
-	return { name, value, unit, used_by: [] };
+	return { name, value, unit, scope: 'global', library_id: '', used_by: [] };
 }
 
 describe('validateVariableName', () => {
@@ -110,38 +112,6 @@ describe('collectBoundFieldPaths & isLinkableField', () => {
 	});
 });
 
-describe('extractPresetLinks', () => {
-	it('merges preset and user_layer links, clearing overridden params and disabled groups', () => {
-		const preset: Preset = {
-			key: 'std',
-			label: 'Standard',
-			description: '',
-			source: 'library',
-			params: {},
-			links: { clearance: 'gap_a', 'child.wall': 'wall_a', count: 'cnt' },
-			user_layer: {
-				params: { clearance: 0.3 },
-				links: { 'child.wall': 'wall_b' },
-			},
-			resolved_params: {
-				clearance: 0.3,
-				count: 4,
-				child: { gap: 0.3, wall: 3 },
-			},
-		};
-		expect(extractPresetLinks(preset, FIELDS)).toEqual({
-			'child.wall': 'wall_b',
-			count: 'cnt',
-		});
-
-		const disabledGroupPreset: Preset = {
-			...preset,
-			resolved_params: { clearance: 0.3, count: 4, child: null },
-		};
-		expect(extractPresetLinks(disabledGroupPreset, FIELDS)).toEqual({ count: 'cnt' });
-	});
-});
-
 describe('applyVariableValuesToParams', () => {
 	it('applies resolved values, runs bind=, and reports missing or incompatible variables', () => {
 		const params: ParamsRecord = {
@@ -191,4 +161,24 @@ describe('findLiveIntConflicts & formatVariableValue & removeLinksUnderPrefix', 
 			child_extra: 'c',
 		});
 	});
+});
+
+it('resolves a link in its library, even when the name is shared by every scope', () => {
+	const global = varEntry('gap', 2);
+	const local = { ...global, scope: 'user_library', library_id: 'shop', value: 3 };
+	const own = { ...global, scope: 'library', library_id: 'shop', value: 1 };
+	const other = { ...own, library_id: 'parts', value: 2 };
+	const foreign = { ...other, name: 'width' };
+	const catalog = new VariableCatalog([own, other, local, global, foreign]);
+	const view = catalog.forLibrary('shop');
+	expect(view.choices).toEqual([local]);
+	expect(view.get('gap')).toBe(local);
+	expect(view.own('gap')).toBe(own);
+	expect(view.overridden('gap')).toBe(own);
+	expect(view.get('parts/gap')).toBe(global);
+	expect(view.overridden('parts/gap')).toBeUndefined();
+	expect(view.get('parts/width')).toBe(foreign);
+	expect(splitLink('shop', 'parts/width')).toEqual({ libraryId: 'parts', name: 'width' });
+	expect(formatLink('shop', 'shop', 'gap')).toBe('gap');
+	expect(formatLink('shop', 'parts', 'gap')).toBe('parts/gap');
 });

@@ -437,8 +437,8 @@ class _Walk:
             self.value(value)
 
     def _factory(self, factory: Any) -> None:
-        """What makes a field's default. That of a group() or param_list() reads presets.json, which
-        WorkerState watches, and holds the class or the values that it uses."""
+        """What makes a field's default. That of a group() or param_list() reads presets.json and
+        variables.json, which WorkerState watches, and holds the class or the values that it uses."""
         if getattr(factory, "__module__", None) != "slidercad.params":
             self.value(factory)
             return

@@ -361,6 +361,9 @@ type ParamField struct {
 	ComponentRole   ModelRole       `json:"component_role,omitempty"`
 	ComponentPreset string          `json:"component_preset,omitempty"`
 	PinnedParams    map[string]any  `json:"pinned_params,omitempty"`
+	// SetParams lists the paths set by group(params=...), relative to this group.
+	// Their values do not follow links from the component's preset.
+	SetParams []string `json:"set_params,omitempty"`
 	// Bind maps a child field to the path of the value it copies, from group(bind=...).
 	Bind        map[string]string `json:"bind,omitempty"`
 	Hidden      bool              `json:"hidden,omitempty"`
@@ -461,6 +464,8 @@ type ExportOptions struct {
 	StemOverride string `json:"stem_override,omitempty"`
 }
 
+// DefaultChange describes a source literal or group setting edited by update-defaults.
+//
 //ts:export
 type DefaultChange struct {
 	Path       string `json:"path"`
@@ -471,6 +476,20 @@ type DefaultChange struct {
 	NewLiteral string `json:"new_literal"`
 }
 
+// DefaultLinkChange is one Base link added, changed or removed.
+// Before and After are variable names, with an empty string for no link.
+//
+//ts:export
+type DefaultLinkChange struct {
+	// Personal marks a change to the user's links, kept on this computer.
+	Personal bool   `json:"personal,omitempty"`
+	Path     string `json:"path"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
+
+// UnsupportedDefaultChange explains why a field cannot be edited in source.
+//
 //ts:export
 type UnsupportedDefaultChange struct {
 	Path          string `json:"path"`
@@ -482,14 +501,18 @@ type UnsupportedDefaultChange struct {
 	InLibrary     bool   `json:"in_library,omitempty"`
 }
 
+// UpdateDefaultsResponse reports the source and Base edits on preview and apply.
+//
 //ts:export
 type UpdateDefaultsResponse struct {
-	OK          bool                       `json:"ok"`
-	File        string                     `json:"file,omitempty"`
-	RelPath     string                     `json:"rel_path,omitempty"`
-	SHA256      string                     `json:"sha256,omitempty"`
-	Updated     int                        `json:"updated,omitempty"`
-	Changes     []DefaultChange            `json:"changes"`
+	OK      bool            `json:"ok"`
+	File    string          `json:"file,omitempty"`
+	RelPath string          `json:"rel_path,omitempty"`
+	SHA256  string          `json:"sha256,omitempty"`
+	Updated int             `json:"updated,omitempty"`
+	Changes []DefaultChange `json:"changes"`
+	// LinkChanges is filled in by the server even when no Python literal changes.
+	LinkChanges []DefaultLinkChange        `json:"link_changes"`
 	Unsupported []UnsupportedDefaultChange `json:"unsupported"`
 	Error       string                     `json:"error,omitempty"`
 	ErrorDetail
