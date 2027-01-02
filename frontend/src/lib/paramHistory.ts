@@ -1,11 +1,12 @@
 import { deepClone, paramsEqual } from './params';
 import type { ParamsRecord } from './types';
 
-/** What one undo step puts back: the values and which presets were chosen. */
+/** What one undo step puts back: the values, presets, and variable links. */
 export interface ParamSnapshot {
 	params: ParamsRecord;
 	selectedPresetKey: string;
 	selectedComponentPresets: Record<string, string>;
+	links: Record<string, string>;
 }
 
 /** Changes to the same thing this close together are one step: a slider drag, or quick nudges. */
@@ -17,6 +18,7 @@ function sameSnapshot(a: ParamSnapshot, b: ParamSnapshot): boolean {
 		a.selectedPresetKey === b.selectedPresetKey
 		&& paramsEqual(a.params, b.params)
 		&& paramsEqual(a.selectedComponentPresets, b.selectedComponentPresets)
+		&& paramsEqual(a.links, b.links)
 	);
 }
 
@@ -25,6 +27,7 @@ function copy(s: ParamSnapshot): ParamSnapshot {
 		params: deepClone(s.params),
 		selectedPresetKey: s.selectedPresetKey,
 		selectedComponentPresets: { ...s.selectedComponentPresets },
+		links: { ...s.links },
 	};
 }
 

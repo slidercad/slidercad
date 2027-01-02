@@ -11,7 +11,8 @@ import {
 	presetValues,
 	setParamByPath,
 } from './params';
-import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
+import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset, VariableEntry } from './types';
+import { extractPresetLinks } from './variables';
 
 export interface ParamDiffRow {
 	/** Parameter path (or `<group> (preset)` for a component preset pick). */
@@ -82,6 +83,21 @@ function resolveUnderlyingParams(
 	return { params, componentPicks };
 }
 
+/** Format a value cell with its variable link when linked (e.g. `=magnet_clearance (0.1)`). */
+function formatLinkedOrPlainValue(
+	value: unknown,
+	peer: unknown,
+	varName: string | undefined,
+	variablesByName?: ReadonlyMap<string, VariableEntry>,
+): string {
+	if (!varName) return formatParamValue(value, peer);
+	const resolved = variablesByName?.get(varName)?.value ?? value;
+	if (typeof resolved === 'number' && Number.isFinite(resolved)) {
+		return `=${varName} (${resolved})`;
+	}
+	return `=${varName}`;
+}
+
 /** Collect leaf diff rows across `keysSource` (or the union of keys in `before` and `after`). */
 function collectParamRows(
 	before: ParamsRecord,
@@ -91,6 +107,10 @@ function collectParamRows(
 	options: {
 		onlyKeysFrom?: ParamsRecord;
 		skipGroupPaths?: ReadonlySet<string>;
+		beforeLinks?: Record<string, string>;
+		afterLinks?: Record<string, string>;
+		variablesByName?: ReadonlyMap<string, VariableEntry>;
+		seenPaths?: Set<string>;
 	} = {},
 ): void {
 	const keys = options.onlyKeysFrom
@@ -110,14 +130,51 @@ function collectParamRows(
 			collectParamRows(beforeVal, afterVal, path, rows, {
 				onlyKeysFrom: subKeys,
 				skipGroupPaths: options.skipGroupPaths,
+				beforeLinks: options.beforeLinks,
+				afterLinks: options.afterLinks,
+				variablesByName: options.variablesByName,
+				seenPaths: options.seenPaths,
 			});
 			continue;
 		}
-		if (paramsEqual(beforeVal, afterVal)) continue;
+		const beforeLink = options.beforeLinks?.[path];
+		const afterLink = options.afterLinks?.[path];
+		if (paramsEqual(beforeVal, afterVal) && beforeLink === afterLink) continue;
+		options.seenPaths?.add(path);
 		rows.push({
 			path,
-			before: formatParamValue(beforeVal, afterVal),
-			after: formatParamValue(afterVal, beforeVal),
+			before: formatLinkedOrPlainValue(beforeVal, afterVal, beforeLink, options.variablesByName),
+			after: formatLinkedOrPlainValue(afterVal, beforeVal, afterLink, options.variablesByName),
+		});
+	}
+}
+
+/** Add diff rows for paths whose variable link changed even when their numeric value did not (or wasn't in `onlyKeysFrom`). */
+function appendRemainingLinkRows(
+	beforeParams: ParamsRecord,
+	afterParams: ParamsRecord,
+	beforeLinks: Record<string, string>,
+	afterLinks: Record<string, string>,
+	rows: ParamDiffRow[],
+	seenPaths: ReadonlySet<string>,
+	skipGroupPaths?: ReadonlySet<string>,
+	variablesByName?: ReadonlyMap<string, VariableEntry>,
+): void {
+	const allPaths = [...new Set([...Object.keys(beforeLinks), ...Object.keys(afterLinks)])];
+	for (const path of allPaths) {
+		if (seenPaths.has(path)) continue;
+		if (skipGroupPaths && [...skipGroupPaths].some((grp) => path === grp || path.startsWith(`${grp}.`))) {
+			continue;
+		}
+		const beforeLink = beforeLinks[path];
+		const afterLink = afterLinks[path];
+		if (beforeLink === afterLink) continue;
+		const beforeVal = getParamByPath(beforeParams, path);
+		const afterVal = getParamByPath(afterParams, path);
+		rows.push({
+			path,
+			before: formatLinkedOrPlainValue(beforeVal, afterVal, beforeLink, variablesByName),
+			after: formatLinkedOrPlainValue(afterVal, beforeVal, afterLink, variablesByName),
 		});
 	}
 }
@@ -132,6 +189,7 @@ export function revertPresetDiff(
 	defaults: ParamsRecord,
 	fields: ParamField[],
 	components: Record<string, ComponentPresetBundle>,
+	variablesByName?: ReadonlyMap<string, VariableEntry>,
 ): ParamDiffRow[] {
 	const layer = preset.user_layer;
 	if (!layer) return [];
@@ -147,6 +205,9 @@ export function revertPresetDiff(
 		? deepClone(preset.resolved_params)
 		: mergeWithDefaults(afterParams, layer.params ?? {}, fields);
 	const fieldByPath = new Map(collectComponentFields(fields).map((f) => [f.path, f]));
+	const beforeLinks = extractPresetLinks(preset, fields);
+	const afterLinks = extractPresetLinks({ ...preset, user_layer: undefined, resolved_params: afterParams }, fields);
+	const seenPaths = new Set<string>();
 
 	for (const [groupPath, beforeKey] of Object.entries(layer.component_presets ?? {})) {
 		const afterKey = afterPicks[groupPath] ?? 'base';
@@ -160,14 +221,30 @@ export function revertPresetDiff(
 	}
 
 	if (layer.params && isPlainObject(layer.params)) {
-		collectParamRows(beforeParams, afterParams, '', rows, { onlyKeysFrom: layer.params });
+		collectParamRows(beforeParams, afterParams, '', rows, {
+			onlyKeysFrom: layer.params,
+			beforeLinks,
+			afterLinks,
+			variablesByName,
+			seenPaths,
+		});
 	}
+	appendRemainingLinkRows(
+		beforeParams,
+		afterParams,
+		beforeLinks,
+		afterLinks,
+		rows,
+		seenPaths,
+		undefined,
+		variablesByName,
+	);
 
 	return rows;
 }
 
 /**
- * Before/after rows for updating `preset` with live `params` and `componentPresets`.
+ * Before/after rows for updating `preset` with live `params`, `componentPresets`, and `liveLinks`.
  * - For `scope === 'user'`, diffs against the preset as currently saved (including any existing `user_layer`).
  * - For `scope === 'library'`, diffs against the underlying library preset so any existing `user_layer`
  *   changes being merged into the library are visible alongside live edits.
@@ -180,10 +257,18 @@ export function updatePresetDiff(
 	defaults: ParamsRecord,
 	fields: ParamField[],
 	components: Record<string, ComponentPresetBundle>,
+	liveLinks: Record<string, string> = {},
+	variablesByName?: ReadonlyMap<string, VariableEntry>,
 ): ParamDiffRow[] {
 	const rows: ParamDiffRow[] = [];
 	const savedParams = presetValues(preset, defaults);
 	const savedPicks = extractComponentPresetSelections(preset, fields, components);
+	const beforeLinks =
+		scope === 'library'
+			? extractPresetLinks({ ...preset, user_layer: undefined }, fields)
+			: extractPresetLinks(preset, fields);
+	// User variables never live inside a library preset: library scope receives plain numeric values.
+	const afterLinks = scope === 'library' ? {} : liveLinks;
 
 	let beforeParams = savedParams;
 	let beforePicks = savedPicks;
@@ -210,6 +295,12 @@ export function updatePresetDiff(
 		if (preset.user_layer.params && isPlainObject(preset.user_layer.params)) {
 			restorePaths(preset.user_layer.params, '');
 		}
+		for (const path of Object.keys(preset.user_layer.links ?? {})) {
+			const underlyingVal = getParamByPath(underlying.params, path);
+			if (underlyingVal !== undefined) {
+				beforeParams = setParamByPath(beforeParams, path, deepClone(underlyingVal));
+			}
+		}
 		for (const groupPath of Object.keys(preset.user_layer.component_presets ?? {})) {
 			const underlyingGroup = getParamByPath(underlying.params, groupPath);
 			if (underlyingGroup !== undefined) {
@@ -220,6 +311,7 @@ export function updatePresetDiff(
 
 	const componentFields = collectComponentFields(fields);
 	const changedComponentGroups = new Set<string>();
+	const seenPaths = new Set<string>();
 	for (const field of componentFields) {
 		// Disabled or toggled groups are shown as On/Off by collectParamRows rather than as preset picks.
 		if (getParamByPath(beforeParams, field.path) === null || getParamByPath(liveParams, field.path) === null) {
@@ -238,10 +330,30 @@ export function updatePresetDiff(
 		const newPresetGroup = componentPresetValues(field, afterKey, components);
 		const liveGroup = getParamByPath(liveParams, field.path);
 		if (isPlainObject(liveGroup)) {
-			collectParamRows(newPresetGroup, liveGroup, field.path, rows);
+			collectParamRows(newPresetGroup, liveGroup, field.path, rows, {
+				afterLinks,
+				variablesByName,
+				seenPaths,
+			});
 		}
 	}
 
-	collectParamRows(beforeParams, liveParams, '', rows, { skipGroupPaths: changedComponentGroups });
+	collectParamRows(beforeParams, liveParams, '', rows, {
+		skipGroupPaths: changedComponentGroups,
+		beforeLinks,
+		afterLinks,
+		variablesByName,
+		seenPaths,
+	});
+	appendRemainingLinkRows(
+		beforeParams,
+		liveParams,
+		beforeLinks,
+		afterLinks,
+		rows,
+		seenPaths,
+		changedComponentGroups,
+		variablesByName,
+	);
 	return rows;
 }

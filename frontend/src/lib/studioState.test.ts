@@ -3721,3 +3721,174 @@ describe('StudioState rename, move and delete', () => {
 		expect(state.activeModelId).toBe(box.id);
 	});
 });
+
+describe('StudioState user variables', () => {
+	let state: StudioState;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		state = new StudioState();
+		state.config = {
+			libraries: [{ id: 'lib', name: 'Lib', path: '/lib' }],
+			python_path: '/usr/bin/python3',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/box' } });
+	});
+
+	afterEach(() => {
+		state?.destroy();
+	});
+
+	it('links, unlinks, breaks link on plain edit, and restores link with undo', async () => {
+		const box = makeModel('lib/box');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+
+		expect(state.linkVariable('width', 'missing')).toBe('Unknown variable "missing"');
+		expect(state.linkVariable('width', 'wall_w')).toBeNull();
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+		expect(state.params.width).toBe(42);
+		expect(state.paramsModified).toBe(true);
+		expect(state.openModelReport.links).toEqual({ width: 'wall_w' });
+
+		// Breaking the link by typing a plain value can be undone in one step.
+		state.updateParam('width', 60, 'immediate');
+		expect(state.paramLinks).toEqual({});
+		expect(state.params.width).toBe(60);
+
+		expect(state.undoParams()).toBe(true);
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+		expect(state.params.width).toBe(42);
+
+		// Unlink keeps numeric value and can be undone.
+		state.unlinkVariable('width');
+		expect(state.paramLinks).toEqual({});
+		expect(state.params.width).toBe(42);
+		expect(state.undoParams()).toBe(true);
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+	});
+
+	it('resets a field back to both preset value and preset link in one step', async () => {
+		const box = makeModel('lib/box');
+		const detail = makeDetail(box, 50);
+		detail.presets = [
+			{
+				key: 'base',
+				label: 'Base',
+				description: '',
+				source: 'base',
+				params: {},
+				links: { width: 'wall_w' },
+				resolved_params: { width: 42 },
+			},
+		];
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+		expect(state.paramsModified).toBe(false);
+
+		state.updateParam('width', 99, 'immediate');
+		expect(state.paramLinks).toEqual({});
+		expect(state.paramsModified).toBe(true);
+
+		state.resetField('width');
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+		expect(state.params.width).toBe(42);
+		expect(state.paramsModified).toBe(false);
+	});
+
+	it('updates live values on variable edit, renames live links, and unlinks on delete', async () => {
+		const box = makeModel('lib/box');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		mockApi.getPresets.mockResolvedValue({
+			ok: true,
+			presets: [{ key: 'base', label: 'Base', description: '', source: 'base', params: { width: 50 } }],
+			components: {},
+			preferred_key: '',
+		});
+		mockApi.createVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+		});
+		await state.selectModel('lib/box');
+		await state.createAndLinkVariable('width', 'gap', 12, 'mm');
+		expect(state.paramLinks).toEqual({ width: 'gap' });
+		expect(state.params.width).toBe(12);
+
+		// Live usage includes unsaved link without duplicating saved usages.
+		expect(state.liveVariableUsages('gap')).toEqual([
+			expect.objectContaining({ model_id: 'lib/box', field_path: 'width', unsaved: true }),
+		]);
+
+		// Updating variable value updates open model params and triggers render.
+		mockApi.renderModel.mockClear();
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await vi.waitFor(() => expect(state.params.width).toBe(18));
+		expect(mockApi.renderModel).toHaveBeenCalled();
+
+		// Renaming updates live paramLinks.
+		mockApi.renameVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'clearance', value: 18, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.rename('gap', 'clearance');
+		expect(state.paramLinks).toEqual({ width: 'clearance' });
+
+		// Deleting unlinks live paramLinks while keeping current numeric value.
+		mockApi.deleteVariable.mockResolvedValueOnce({ ok: true, variables: [] });
+		await state.variables.remove('clearance');
+		expect(state.paramLinks).toEqual({});
+		expect(state.params.width).toBe(18);
+	});
+
+	it('includes links in createPreset payload', async () => {
+		const box = makeModel('lib/box');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'wall_w', value: 42, unit: 'mm', used_by: [] }],
+		});
+		mockApi.createPreset.mockResolvedValueOnce({
+			ok: true,
+			presets: [
+				{
+					key: 'custom',
+					label: 'Custom',
+					description: '',
+					source: 'user',
+					params: {},
+					links: { width: 'wall_w' },
+					resolved_params: { width: 42 },
+				},
+			],
+			components: {},
+			preferred_key: '',
+			selected_key: 'custom',
+			preset_save_scope: 'user',
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+		state.linkVariable('width', 'wall_w');
+		await state.createPreset('Custom', '', 'user', []);
+		expect(mockApi.createPreset).toHaveBeenCalledWith(
+			'lib/box',
+			expect.objectContaining({ links: { width: 'wall_w' } }),
+		);
+	});
+});

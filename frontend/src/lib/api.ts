@@ -12,6 +12,7 @@ import type {
 	CreateFolderRequest,
 	CreateFolderResponse,
 	CreatePresetRequest,
+	CreateVariableRequest,
 	DeleteFolderRequest,
 	DeleteItemRequest,
 	DiagnosticsReport,
@@ -68,6 +69,7 @@ import type {
 	RenameModelResponse,
 	RenamePresetRequest,
 	RenamePresetResponse,
+	RenameVariableRequest,
 	RenderRequest,
 	RenderResponse,
 	ResolvedLibrarySource,
@@ -99,7 +101,9 @@ import type {
 	UpdateDefaultsResponse,
 	UpdateLibraryRequest,
 	UpdatePresetRequest,
+	UpdateVariableRequest,
 	UpgradePreviewRequest,
+	VariablesResponse,
 	WindowState,
 	WorkerErrorEvent,
 } from './types';
@@ -484,6 +488,34 @@ export function setModelTags(modelId: string, tags: string[], scope?: 'library' 
 	return request('PUT', modelUrl(modelId, '/tags'), { tags, scope } satisfies ModelTagsRequest);
 }
 
+// ---------------------------------------------------------------------------
+// Global user variables
+// ---------------------------------------------------------------------------
+
+function variableUrl(name: string): string {
+	return `/api/variables/${encodeURIComponent(name)}`;
+}
+
+export function getVariables(): Promise<VariablesResponse> {
+	return get('/api/variables');
+}
+
+export function createVariable(payload: CreateVariableRequest): Promise<VariablesResponse> {
+	return post('/api/variables', payload);
+}
+
+export function updateVariable(name: string, payload: UpdateVariableRequest): Promise<VariablesResponse> {
+	return request('PUT', variableUrl(name), payload);
+}
+
+export function renameVariable(name: string, payload: RenameVariableRequest): Promise<VariablesResponse> {
+	return request('PATCH', variableUrl(name), payload);
+}
+
+export function deleteVariable(name: string): Promise<VariablesResponse> {
+	return request('DELETE', variableUrl(name));
+}
+
 /** The libraries that are in a git repository, without their commits. Desktop only, as is all that runs git. */
 export function getGitOverview(): Promise<GitOverviewResponse> {
 	return get('/api/git/status');
@@ -523,6 +555,7 @@ export function syncLibraryGit(libraryId: string): Promise<GitActionResponse> {
 interface SSEHandlers {
 	onFileChanged: (path: string) => void;
 	onPresetsChanged: (path: string) => void;
+	onVariablesChanged?: (path: string) => void;
 	onWorkerError: (error: string) => void;
 	onReadOnlyLibraryChanged: (event: ReadOnlyLibraryChange) => void;
 	onReadmeChanged: () => void;
@@ -566,6 +599,7 @@ export function subscribeEvents(handlers: SSEHandlers): () => void {
 			source?.addEventListener(name, (evt: MessageEvent<string>) => handle(JSON.parse(evt.data) as T));
 		on<PathEvent>('file-changed', ({ path }) => handlers.onFileChanged(path));
 		on<PathEvent>('presets-changed', ({ path }) => handlers.onPresetsChanged(path));
+		on<PathEvent>('variables-changed', ({ path }) => handlers.onVariablesChanged?.(path));
 		on('readme-changed', handlers.onReadmeChanged);
 		on('folders-changed', handlers.onFoldersChanged);
 		on('readonly-library-changed', handlers.onReadOnlyLibraryChanged);

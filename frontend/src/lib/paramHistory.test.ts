@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { COALESCE_MS, ParamHistory, type ParamSnapshot } from './paramHistory';
 
-function snap(width: number, preset = 'base'): ParamSnapshot {
-	return { params: { width }, selectedPresetKey: preset, selectedComponentPresets: {} };
+function snap(width: number, preset = 'base', links: Record<string, string> = {}): ParamSnapshot {
+	return { params: { width }, selectedPresetKey: preset, selectedComponentPresets: {}, links };
 }
 
 function clock() {
@@ -68,9 +68,28 @@ describe('ParamHistory', () => {
 
 	it('keeps its own copies', () => {
 		const h = new ParamHistory(clock().now);
-		const before = snap(10);
+		const before = snap(10, 'base', { width: 'wall_t' });
 		h.record(before);
 		(before.params as { width: number }).width = 99;
-		expect(h.undo(snap(20))).toEqual(snap(10));
+		before.links.width = 'other';
+		expect(h.undo(snap(20))).toEqual(snap(10, 'base', { width: 'wall_t' }));
+	});
+
+	it('restores variable links on undo and redo after unlinking or editing', () => {
+		const c = clock();
+		const h = new ParamHistory(c.now);
+		const linked = snap(10, 'base', { width: 'wall_t' });
+		const unlinkedSameValue = snap(10, 'base', {});
+		const editedValue = snap(12, 'base', {});
+
+		// Unlinking while keeping the same numeric value is still a distinct undoable step.
+		h.record(linked, 'width');
+		c.advance(COALESCE_MS + 1);
+		h.record(unlinkedSameValue, 'width');
+
+		expect(h.undo(editedValue)).toEqual(unlinkedSameValue);
+		expect(h.undo(unlinkedSameValue)).toEqual(linked);
+		expect(h.redo(linked)).toEqual(unlinkedSameValue);
+		expect(h.redo(unlinkedSameValue)).toEqual(editedValue);
 	});
 });

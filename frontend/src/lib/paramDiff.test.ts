@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatParamValue, revertPresetDiff, updatePresetDiff } from './paramDiff';
-import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
+import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset, VariableEntry } from './types';
 
 const FIELDS: ParamField[] = [
 	{ name: 'width', path: 'width', label: 'Width', description: '', type: 'float', default: 20 },
@@ -140,6 +140,25 @@ describe('revertPresetDiff', () => {
 			{ path: 'fastener (preset)', before: 'M4 Insert', after: 'M3 Insert' },
 		]);
 	});
+
+	it('shows variable link changes when reverting a user_layer link', () => {
+		const vars = new Map<string, VariableEntry>([
+			['wall_w', { name: 'wall_w', value: 20, unit: 'mm', used_by: [] }],
+		]);
+		const preset: Preset = {
+			key: 'wide',
+			label: 'Wide',
+			description: '',
+			source: 'library',
+			params: { width: 20 },
+			user_layer: { links: { width: 'wall_w' } },
+			resolved_params: { ...DEFAULTS, width: 20 },
+		};
+
+		expect(revertPresetDiff(preset, DEFAULTS, FIELDS, COMPONENTS, vars)).toEqual([
+			{ path: 'width', before: '=wall_w (20)', after: '20' },
+		]);
+	});
 });
 
 describe('updatePresetDiff', () => {
@@ -199,5 +218,45 @@ describe('updatePresetDiff', () => {
 		expect(updatePresetDiff(preset, 'user', live, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS)).toEqual([
 			{ path: 'lip', before: 'Off', after: 'On' },
 		]);
+	});
+
+	it('shows variable link additions, removals, and re-links without duplicating rows', () => {
+		const vars = new Map<string, VariableEntry>([
+			['old_w', { name: 'old_w', value: 20, used_by: [] }],
+			['new_w', { name: 'new_w', value: 30, used_by: [] }],
+			['lid_t', { name: 'lid_t', value: 2, used_by: [] }],
+		]);
+		const preset: Preset = {
+			key: 'custom',
+			label: 'Custom',
+			description: '',
+			source: 'user',
+			params: {},
+			links: { width: 'old_w' },
+			resolved_params: DEFAULTS,
+		};
+		const live = { ...DEFAULTS, width: 30, lid: { thickness: 2, label: 'Box' } };
+
+		expect(
+			updatePresetDiff(
+				preset,
+				'user',
+				live,
+				{ fastener: 'm3' },
+				DEFAULTS,
+				FIELDS,
+				COMPONENTS,
+				{ width: 'new_w', 'lid.thickness': 'lid_t' },
+				vars,
+			),
+		).toEqual([
+			{ path: 'width', before: '=old_w (20)', after: '=new_w (30)' },
+			{ path: 'lid.thickness', before: '2', after: '=lid_t (2)' },
+		]);
+
+		// Unlinking width while keeping its numeric value shows =old_w (20) -> 20
+		expect(
+			updatePresetDiff(preset, 'user', DEFAULTS, { fastener: 'm3' }, DEFAULTS, FIELDS, COMPONENTS, {}, vars),
+		).toEqual([{ path: 'width', before: '=old_w (20)', after: '20' }]);
 	});
 });

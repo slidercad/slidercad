@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	ApiRequestError,
+	createVariable,
+	deleteVariable,
 	dismissSkillUpdate,
 	getSkillsStatus,
+	getVariables,
 	initLibraryContext,
 	installSkillCustom,
 	installSkills,
 	removeSkillCustom,
+	renameVariable,
 	skillDownloadUrl,
 	cancelRender,
 	cancelSetupTask,
@@ -19,6 +23,7 @@ import {
 	scaffoldModel,
 	subscribeEvents,
 	updateModelDefaults,
+	updateVariable,
 	windowClose,
 	windowMinimize,
 	windowToggleMaximize,
@@ -194,10 +199,12 @@ describe('api client', () => {
 
 		const onReconnect = vi.fn();
 		const onFileChanged = vi.fn();
+		const onVariablesChanged = vi.fn();
 
 		const unsub = subscribeEvents({
 			onFileChanged,
 			onPresetsChanged: vi.fn(),
+			onVariablesChanged,
 			onWorkerError: vi.fn(),
 			onReadOnlyLibraryChanged: vi.fn(),
 			onReadmeChanged: vi.fn(),
@@ -214,6 +221,9 @@ describe('api client', () => {
 
 		instances[0].emit('file-changed', { path: '/lib/box.py' });
 		expect(onFileChanged).toHaveBeenCalledWith('/lib/box.py');
+
+		instances[0].emit('variables-changed', { path: '/cfg/variables.json' });
+		expect(onVariablesChanged).toHaveBeenCalledWith('/cfg/variables.json');
 
 		// Simulate drop & reconnect
 		instances[0].onerror?.();
@@ -338,5 +348,36 @@ describe('agent skill & library context api', () => {
 		});
 		const [, init] = mock.mock.calls[0] as unknown as [string, RequestInit];
 		expect(JSON.parse(init.body as string)).toEqual({ params: {}, include_preview: false, layout: 'mill_back' });
+	});
+
+	it('calls the variables CRUD endpoints with expected methods and bodies', async () => {
+		const mock = jsonMock({ ok: true, variables: [] });
+		await getVariables();
+		await createVariable({ name: 'magnet_gap', value: 0.15, unit: 'mm', description: 'Press fit' });
+		await updateVariable('magnet_gap', { value: 0.2, unit: 'mm' });
+		await renameVariable('magnet_gap', { new_name: 'magnet_clearance' });
+		await deleteVariable('magnet_clearance');
+
+		expect(
+			mock.mock.calls.map((c) => [
+				(c as unknown as [string, RequestInit])[0],
+				(c as unknown as [string, RequestInit])[1].method,
+			]),
+		).toEqual([
+			['/api/variables', 'GET'],
+			['/api/variables', 'POST'],
+			['/api/variables/magnet_gap', 'PUT'],
+			['/api/variables/magnet_gap', 'PATCH'],
+			['/api/variables/magnet_clearance', 'DELETE'],
+		]);
+		expect(JSON.parse((mock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+			name: 'magnet_gap',
+			value: 0.15,
+			unit: 'mm',
+			description: 'Press fit',
+		});
+		expect(JSON.parse((mock.mock.calls[3] as unknown as [string, RequestInit])[1].body as string)).toEqual({
+			new_name: 'magnet_clearance',
+		});
 	});
 });

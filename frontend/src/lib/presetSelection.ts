@@ -49,7 +49,11 @@ export function userLayerChangeCount(layer: Preset['user_layer']): number {
 	if (!layer) return 0;
 	const countFields = (values: unknown): number =>
 		isPlainObject(values) ? Object.values(values).reduce<number>((n, v) => n + countFields(v), 0) : 1;
-	return (layer.params ? countFields(layer.params) : 0) + Object.keys(layer.component_presets ?? {}).length;
+	return (
+		(layer.params ? countFields(layer.params) : 0)
+		+ Object.keys(layer.component_presets ?? {}).length
+		+ Object.keys(layer.links ?? {}).length
+	);
 }
 
 /** "3 values", for messages about a user preset's changes. */
