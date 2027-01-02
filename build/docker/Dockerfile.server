@@ -71,6 +71,7 @@ RUN uv python install 3.12 \
         "ocp_tessellate>=3.0,<4.0"
 
 COPY --from=go-builder /out/slidercad-server /out/slidercad-cli /usr/local/bin/
+COPY --from=go-builder /src/LICENSE /src/LICENSE-EXCEPTIONS.md /src/THIRD_PARTY_NOTICES.txt /usr/share/doc/slidercad/
 
 RUN groupadd --system slidercad \
     && useradd --system --gid slidercad --create-home --home-dir /home/slidercad --shell /usr/sbin/nologin slidercad \

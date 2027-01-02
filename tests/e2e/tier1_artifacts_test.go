@@ -201,6 +201,9 @@ func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
 		}
 	}
 
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "font-src 'self' data:;") {
+		t.Errorf("GET / Content-Security-Policy = %q, want fonts from SliderCAD only", csp)
+	}
 	fontURL := "/assets/" + builtSymbolsFont(t)
 	fontResp, _ := srv.mustDo(t, request{method: http.MethodGet, path: fontURL})
 	if fontResp.StatusCode != http.StatusOK {
@@ -208,9 +211,6 @@ func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
 	}
 	if got := fontResp.Header.Get("Content-Type"); got != "font/woff2" {
 		t.Errorf("GET %s Content-Type = %q, want font/woff2", fontURL, got)
-	}
-	if csp := fontResp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "font-src 'self' data:;") {
-		t.Errorf("GET %s Content-Security-Policy = %q, want fonts from SliderCAD only", fontURL, csp)
 	}
 }
 

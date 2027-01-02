@@ -198,6 +198,9 @@
 		});
 		sizes.observe(host);
 		let mounted = true;
+		void document.fonts?.ready?.then(() => {
+			if (mounted && onScreen) fitTerminal();
+		});
 		document.fonts?.load?.(...SYMBOLS_FONT).then(
 			() => mounted && useLoadedFont(shown),
 			(err) => console.warn('Could not load the terminal symbols', err),

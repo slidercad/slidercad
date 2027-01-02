@@ -194,14 +194,34 @@ describe('AgentTerminal', () => {
 		};
 
 		it('loads with the terminal, which then measures its characters and draws again', async () => {
-			const { font, shown } = await mountLoading();
+			let symbolWidth = 8;
+			let symbolMeasurements = 0;
+			vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+				if (!this.classList.contains('xterm-char-measure-element')) return 0;
+				if (this.textContent?.startsWith('\ue0b0')) {
+					symbolMeasurements++;
+					return symbolWidth * 32;
+				}
+				return 7 * 32;
+			});
+
+			const { font } = await mountLoading();
 			expect(load).toHaveBeenCalledExactlyOnceWith('12px "Symbols Nerd Font Mono"', '\ue0b0');
-			const refresh = vi.spyOn(shown, 'refresh');
-			// What makes xterm forget the widths it has measured.
-			expect(shown.options.fontWeightBold).toBe('bold');
+
+			const symbolSpan = () =>
+				Array.from(document.querySelectorAll<HTMLSpanElement>('.xterm-rows span')).find((el) =>
+					el.textContent?.includes('\ue0b0'),
+				);
+			await print('\ue0b0');
+			expect(symbolMeasurements).toBeGreaterThan(0);
+			const beforeSpacing = symbolSpan()?.style.letterSpacing;
+			expect(beforeSpacing).toBeTruthy();
+
+			const measuredBefore = symbolMeasurements;
+			symbolWidth = 12;
 			font.resolve([]);
-			await vi.waitFor(() => expect(shown.options.fontWeightBold).toBe(700));
-			expect(refresh).toHaveBeenCalledWith(0, shown.rows - 1);
+			await vi.waitFor(() => expect(symbolMeasurements).toBeGreaterThan(measuredBefore));
+			await vi.waitFor(() => expect(symbolSpan()?.style.letterSpacing).not.toBe(beforeSpacing));
 		});
 
 		it('leaves a terminal alone that is gone by the time it has loaded', async () => {
