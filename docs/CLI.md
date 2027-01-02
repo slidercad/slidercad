@@ -1043,8 +1043,7 @@ slidercad-cli preset save --current desk
 - **The values** start from `--from PRESET`, or with `--current` from what is on
   screen. Otherwise they start from the preset itself when it is there, so a
   save changes only what `--with` names, and from the model's defaults when it
-  is new. `--from base` sets a preset back to Base. Put the key right after the
-  item.
+  is new. `--from base` sets a preset back to Base.
 - **`--with PATH=VALUE`** (repeatable) changes one of them, as
   [`show --with`](#show-id-or-file) takes it. `PATH=KEY` picks the preset of a
   component or spec group.

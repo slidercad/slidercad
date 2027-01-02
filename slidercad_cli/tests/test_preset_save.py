@@ -148,9 +148,38 @@ def test_refusals_ask_go_for_nothing(lib: Library, cli: Cli, store_requests: Req
 
     lib.configure(read_only=True)
     assert "--scope user" in cli.refused("preset", "save", "lib/box", "new", "--scope", "library")["error"]
+    assert (
+        "read-only"
+        in cli.refused("preset", "save", str(lib.root / "box" / "box.py"), "new", "--library", str(lib.root / "box"))[
+            "error"
+        ]
+    )
     _library_presets(lib).write_text('{"presets": []}', encoding="utf-8")
     assert "'presets' must be an object" in cli.refused("preset", "save", "lib/box", "new")["error"]
     assert store_requests == []
+
+
+def test_component_pick_checks_skip_disabled_groups_and_refuse_spec_base(
+    lib: Library, cli: Cli, store_requests: Requests
+) -> None:
+    _library_presets(lib).write_text(
+        json.dumps(
+            {
+                "presets": {
+                    "stale": {"label": "Stale", "component_presets": {"spare": "removed"}},
+                    "bad_spec": {"label": "Bad Spec", "component_presets": {"tab.screw": "base"}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Disabling a group with a deleted component preset repairs the preset instead of refusing it.
+    cli.ok("preset", "save", "lib/box", "stale", "--with", "spare=null")
+    assert "spare" not in store_requests[-1]["values"]["component_presets"]
+
+    # An active spec group cannot stay on "base".
+    assert "does not have" in cli.refused("preset", "save", "lib/box", "bad_spec")["error"]
 
 
 @pytest.mark.parametrize(

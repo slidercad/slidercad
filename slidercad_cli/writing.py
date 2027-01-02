@@ -109,9 +109,15 @@ def open_target(target: str, open_model: current.OpenModel | None, extra_librari
 
 
 def is_read_only(target: Target) -> bool:
-    """Whether the model's library is read-only, or one inside it that holds the file."""
-    innermost = workspace.find_owning_library(target.state, Path(target.item["path"]).resolve())
-    return bool(target.library["read_only"] or (innermost and innermost["read_only"]))
+    """Whether any library holding the file is read-only."""
+    path = Path(target.item["path"]).resolve()
+    return bool(
+        target.library["read_only"]
+        or any(
+            lib["read_only"] and library_isolation.path_is_within(path, [Path(lib["root"])])
+            for lib in target.state.libraries
+        )
+    )
 
 
 @contextlib.contextmanager
@@ -150,11 +156,27 @@ def draft(target: Target, listing: Sequence[Mapping[str, Any]], start: str | Non
     return Draft(values, {path: key for path, key in picks.items() if path in shown}, defaults, fields, bundles)
 
 
+def _group_is_off(values: Mapping[str, Any], path: str) -> bool:
+    """Whether `path`, or a group around it, is `None` in `values`."""
+    curr: Any = values
+    for part in path.split("."):
+        if not isinstance(curr, Mapping) or part not in curr:
+            return False
+        curr = curr[part]
+        if curr is None:
+            return True
+    return False
+
+
 def check_values(target: Target, draft: Draft, settings: Sequence[str]) -> None:
     """Raise Refusal for values that the model refuses, that are past a limit, or that it cannot judge."""
     state, (values, picks, _, fields, bundles) = target.state, draft
     for path, group in component_links(fields).items():
-        known = [presets.BASE, *(preset["key"] for preset in bundles[group["component_id"]]["presets"])]
+        if _group_is_off(values, path):
+            continue
+        known = [preset["key"] for preset in bundles[group["component_id"]]["presets"]]
+        if not evaluate.is_spec_group(group):
+            known.insert(0, presets.BASE)
         if picks[path] not in known:
             raise Refusal(f"{path} uses the preset {picks[path]!r}, which {group['component_id']} does not have")
 

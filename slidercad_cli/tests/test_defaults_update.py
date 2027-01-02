@@ -250,6 +250,16 @@ def test_files_outside_the_users_libraries_are_refused(lib: Library, tmp_path: P
     assert "param(2.0)" in outside.read_text(encoding="utf-8")
 
 
+def test_library_subfolder_does_not_bypass_read_only(lib: Library, cli: Cli) -> None:
+    lib.configure(read_only=True)
+    box = lib.root / "box" / "box.py"
+    before = box.read_bytes()
+
+    refusal = cli.refused("defaults", "update", str(box), "--with", "width=55", "--library", str(box.parent))
+    assert "read-only" in refusal["error"]
+    assert box.read_bytes() == before
+
+
 def _verify_base(lib: Library, status: str) -> Path:
     path = lib.root / "box" / "presets.json"
     doc: dict[str, Any] = {"base": {"label": "Standard", "verification": {"status": status, "note": "PLA"}}}
