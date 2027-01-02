@@ -209,8 +209,11 @@ func Revert(modelID, modelDir, key string) error {
 }
 
 // MoveToLibrary keeps the metadata and pins, using the same prepared values
-// as any other library save.
-func MoveToLibrary(modelID, modelDir, key string, values Values) error {
+// as any other library save. When overridden is true, the user verified the
+// preset under an overridden variable value: the library entry is downgraded
+// to unverified (keeping any note) and the user preset file keeps the user's
+// verification alongside any user-only links.
+func MoveToLibrary(modelID, modelDir, key string, values Values, overridden bool) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	if key == "base" {
@@ -231,9 +234,16 @@ func MoveToLibrary(modelID, modelDir, key string, values Values) error {
 	if lib.Presets.Has(key) {
 		return ErrPresetExists
 	}
+	userVerification := NormalizeVerification(entry.Verification)
+	if overridden {
+		entry.Verification = unverified(entry.Verification)
+	}
 	entry.ComponentPresets, entry.Params, entry.Links = values.stored()
 	lib.Presets.Set(key, entry)
-	return saveLibraryPreset(modelID, lib, key, values.UserLinks, entry.Verification)
+	if len(values.UserLinks) == 0 && !overridden {
+		userVerification = nil
+	}
+	return saveLibraryPreset(modelID, lib, key, values.UserLinks, userVerification)
 }
 
 func saveLibraryPreset(modelID string, lib *scopedFile, key string, links map[string]string, verification *Verification) error {
@@ -241,8 +251,10 @@ func saveLibraryPreset(modelID string, lib *scopedFile, key string, links map[st
 	if err != nil {
 		return err
 	}
-	if len(links) > 0 {
-		user.Presets.Set(key, PresetEntry{Links: normalizeLinks(links), Verification: verification})
+	links = normalizeLinks(links)
+	verification = NormalizeVerification(verification)
+	if len(links) > 0 || verification != nil {
+		user.Presets.Set(key, PresetEntry{Links: links, Verification: verification})
 	} else if user.Presets.Has(key) {
 		user.Presets.Delete(key)
 	} else {

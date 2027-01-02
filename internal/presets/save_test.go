@@ -420,7 +420,7 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := MoveToLibrary("lib/clip", dir, "slim", Values{CurrentParams: map[string]any{"core": map[string]any{"thickness": 4.0}}, Baseline: defaults}); err != nil {
+	if err := MoveToLibrary("lib/clip", dir, "slim", Values{CurrentParams: map[string]any{"core": map[string]any{"thickness": 4.0}}, Baseline: defaults}, false); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 	list := List("lib/clip", dir, defaults, false)
@@ -442,10 +442,10 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "thin", Values{}); !errors.Is(err, ErrPresetExists) {
+	if err := MoveToLibrary("lib/clip", dir, "thin", Values{}, false); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("moving a user layer: err=%v, want ErrPresetExists", err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "missing", Values{}); !errors.Is(err, ErrPresetNotFound) {
+	if err := MoveToLibrary("lib/clip", dir, "missing", Values{}, false); !errors.Is(err, ErrPresetNotFound) {
 		t.Fatalf("moving a missing preset: err=%v, want ErrPresetNotFound", err)
 	}
 }
@@ -561,7 +561,7 @@ func TestMoveToLibraryPreservesVerificationForLinkedPreset(t *testing.T) {
 		t.Fatalf("SetVerification: %v", err)
 	}
 
-	if err := MoveToLibrary(modelID, dir, key, Values{CurrentParams: map[string]any{"width": 60.0}, Baseline: map[string]any{"width": 40.0}, UserLinks: map[string]string{"width": "box_width"}}); err != nil {
+	if err := MoveToLibrary(modelID, dir, key, Values{CurrentParams: map[string]any{"width": 60.0}, Baseline: map[string]any{"width": 40.0}, UserLinks: map[string]string{"width": "box_width"}}, false); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 

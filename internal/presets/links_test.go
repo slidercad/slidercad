@@ -151,7 +151,7 @@ func TestLinksStoredStrippedFromParamsAndLibraryScopeBaking(t *testing.T) {
 	}
 
 	// 5. Move uses the worker's prepared library values.
-	if err := MoveToLibrary(modelID, dir, "my_linked", Values{Baseline: defaults, CurrentParams: map[string]any{"width": 50.0, "magnets": map[string]any{"clearance": 0.12}}, UserLinks: map[string]string{"magnets.clearance": "magnet_clearance"}}); err != nil {
+	if err := MoveToLibrary(modelID, dir, "my_linked", Values{Baseline: defaults, CurrentParams: map[string]any{"width": 50.0, "magnets": map[string]any{"clearance": 0.12}}, UserLinks: map[string]string{"magnets.clearance": "magnet_clearance"}}, false); err != nil {
 		t.Fatal(err)
 	}
 	libFile, _ = readLibraryFile(modelID, dir)

@@ -203,3 +203,141 @@ def create(params: BoxParams):
 		t.Fatalf("a fraction cannot be an integer's default: %+v", impact)
 	}
 }
+
+func TestUpdateDefaultsUnlinksInheritedComponentVariable(t *testing.T) {
+	s, root := variableLibrary(t, map[string]string{
+		"clip.py": `from dataclasses import dataclass
+__role__ = "component"
+@dataclass
+class ClipParams:
+    length: float = 4.0
+    width: float = 10.0
+def create(params: ClipParams):
+    return params
+`,
+		"clip.presets.json": `{"base":{"links":{"length":"play"}}}`,
+		"variables.json":    `{"variables":{"play":{"value":5.0}}}`,
+		"box.py": `from dataclasses import dataclass
+from slidercad import group
+from clip import ClipParams
+@dataclass
+class BoxParams:
+    clip: ClipParams = group(ClipParams)
+def create(params: BoxParams):
+    return params
+`,
+	})
+	presetsRoute := modelPath("lib/box", "/presets")
+	var before presetsResponse
+	decode(t, mustServe(t, s, "GET", presetsRoute, nil), &before)
+	if got := before.Presets[0].ResolvedLinks["clip.length"]; got != "play" {
+		t.Fatalf("expected inherited link play before unlink, got %+v", before.Presets[0].ResolvedLinks)
+	}
+
+	defaultsRoute := modelPath("lib/box", "/update-defaults")
+	body := map[string]any{
+		"dry_run": true,
+		"params":  map[string]any{"clip": map[string]any{"length": 5.0, "width": 10.0}},
+		"links":   map[string]string{},
+	}
+	var preview worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaultsRoute, body), &preview)
+	if !preview.OK || len(preview.Unsupported) != 0 || len(preview.Changes) != 1 || preview.Changes[0].Path != "clip.length" {
+		t.Fatalf("expected clip.length change in preview, got %+v", preview)
+	}
+
+	body["dry_run"] = false
+	body["expected_sha256"] = preview.SHA256
+	var applied worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaultsRoute, body), &applied)
+	if !applied.OK || applied.Updated != 1 {
+		t.Fatalf("expected updated=1 on apply, got %+v", applied)
+	}
+	src := readTestFile(t, filepath.Join(root, "box.py"))
+	if !strings.Contains(src, `"length": 5.0`) {
+		t.Fatalf("expected box.py to pin length=5.0, got:\n%s", src)
+	}
+
+	var after presetsResponse
+	decode(t, mustServe(t, s, "GET", presetsRoute, nil), &after)
+	if got := after.Presets[0].ResolvedLinks["clip.length"]; got != "" {
+		t.Fatalf("expected clip.length to stay unlinked after reload, got %+v", after.Presets[0].ResolvedLinks)
+	}
+	clipParams := after.Presets[0].ResolvedParams["clip"].(map[string]any)
+	if clipParams["length"] != 5.0 {
+		t.Fatalf("expected clip.length=5.0 after reload, got %+v", clipParams)
+	}
+}
+
+func TestUpdateDefaultsUnsupportedConflictsOnlyWithSavedLinks(t *testing.T) {
+	const boxSrc = `from dataclasses import dataclass
+from slidercad import group
+from clip import ClipParams
+BASE = 10.0
+@dataclass
+class BoxParams:
+    width: float = 40.0
+    computed: float = BASE * 2
+    clip: ClipParams = group(ClipParams)
+def create(params: BoxParams):
+    return params
+`
+	s, root := variableLibrary(t, map[string]string{
+		"clip.py": `from dataclasses import dataclass
+__role__ = "component"
+@dataclass
+class ClipParams:
+    length: float = 40.0
+def create(params: ClipParams):
+    return params
+`,
+		"clip.presets.json": `{"base":{"links":{"length":"gap"}}}`,
+		"box.py":            boxSrc,
+	})
+	defaultsRoute := modelPath("lib/box", "/update-defaults")
+
+	// Partial update succeeds when only an inherited component link is in req.Links
+	// and an unrelated computed field is unsupported.
+	partial := map[string]any{
+		"dry_run": true,
+		"params":  map[string]any{"width": 50.0, "computed": 25.0, "clip": map[string]any{"length": 40.0}},
+		"links":   map[string]string{"clip.length": "gap"},
+	}
+	var preview worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaultsRoute, partial), &preview)
+	if !preview.OK || len(preview.Changes) != 1 || preview.Changes[0].Path != "width" || len(preview.Unsupported) != 1 || preview.Unsupported[0].Path != "computed" {
+		t.Fatalf("expected partial preview to succeed, got %+v", preview)
+	}
+	partial["dry_run"] = false
+	partial["expected_sha256"] = preview.SHA256
+	var applied worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaultsRoute, partial), &applied)
+	if !applied.OK || applied.Updated != 1 {
+		t.Fatalf("expected partial apply to succeed, got %+v", applied)
+	}
+	updatedSrc := readTestFile(t, filepath.Join(root, "box.py"))
+	if !strings.Contains(updatedSrc, "width: float = 50.0") || !strings.Contains(updatedSrc, "computed: float = BASE * 2") {
+		t.Fatalf("unexpected box.py after partial apply:\n%s", updatedSrc)
+	}
+
+	// Saving a Base link on the unsupported field itself is still refused.
+	conflict := map[string]any{
+		"dry_run": true,
+		"params":  map[string]any{"width": 55.0, "computed": 40.0, "clip": map[string]any{"length": 40.0}},
+		"links":   map[string]string{"clip.length": "gap", "computed": "gap"},
+	}
+	var refusedPreview worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaultsRoute, conflict), &refusedPreview)
+	if refusedPreview.OK || !strings.Contains(refusedPreview.Error, "Cannot save links with unsupported default edits") {
+		t.Fatalf("expected preview refusal for linked unsupported field, got %+v", refusedPreview)
+	}
+	conflict["dry_run"] = false
+	conflict["expected_sha256"] = refusedPreview.SHA256
+	var refusedApply worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaultsRoute, conflict), &refusedApply)
+	if refusedApply.OK || !strings.Contains(refusedApply.Error, "Cannot save links with unsupported default edits") {
+		t.Fatalf("expected apply refusal for linked unsupported field, got %+v", refusedApply)
+	}
+	wantFileContent(t, filepath.Join(root, "box.py"), updatedSrc)
+	wantNotExist(t, filepath.Join(root, "box.presets.json"))
+}

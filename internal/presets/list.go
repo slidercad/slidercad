@@ -259,6 +259,19 @@ func ListStrict(modelID, modelDir string, defaults map[string]any, noBase bool) 
 	return buildPresetList(libFile, userFile, defaults, noBase), nil
 }
 
+// ListLibraryStrict returns the synthesized base preset followed by library presets,
+// or an error if the library preset file is malformed. It never reads the user preset file.
+func ListLibraryStrict(modelID, modelDir string, defaults map[string]any, noBase bool) ([]Preset, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+
+	libFile, err := readLibraryFile(modelID, modelDir)
+	if err != nil {
+		return nil, err
+	}
+	return buildPresetList(libFile, PresetFile{}, defaults, noBase), nil
+}
+
 // List is ListStrict for a caller that can do with part of the list: a malformed preset file is
 // logged and left out, and never touched on disk.
 func List(modelID, modelDir string, defaults map[string]any, noBase bool) []Preset {

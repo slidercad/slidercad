@@ -87,6 +87,11 @@ func listPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Prese
 	return presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
 }
 
+// listLibraryPresets lists only a model's library presets, ignoring its user preset file.
+func listLibraryPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Preset, error) {
+	return presets.ListLibraryStrict(modelID, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
+}
+
 // specLinks maps the path of each group that takes a spec to the ID of that spec.
 func specLinks(fields []worker.ParamField) map[string]string {
 	links := map[string]string{}
@@ -162,7 +167,7 @@ func flagSpecPresetRefs(
 	}
 }
 
-func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPresetBundle {
+func newComponentBundle(id string, schema *worker.SchemaResponse, libraryOnly bool) ComponentPresetBundle {
 	bundle := ComponentPresetBundle{
 		ID: id, LibraryID: modelLibrary(id),
 		Name:     schema.Model.Name,
@@ -173,6 +178,12 @@ func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPrese
 		bundle.Defaults = map[string]any{}
 	}
 	var err error
+	if libraryOnly {
+		if bundle.Presets, err = listLibraryPresets(id, schema); err != nil {
+			bundle.PresetsError = err.Error()
+		}
+		return bundle
+	}
 	if bundle.Presets, err = listPresets(id, schema); err != nil {
 		// A component with one unreadable presets file still offers the presets in the other.
 		bundle.PresetsError = err.Error()
@@ -187,6 +198,7 @@ func (s *Server) loadComponentBundles(
 	ctx context.Context,
 	rootModelID string,
 	fields []worker.ParamField,
+	libraryOnly bool,
 ) (map[string]ComponentPresetBundle, error) {
 	var problems []error
 	bundles := map[string]ComponentPresetBundle{}
@@ -201,7 +213,7 @@ func (s *Server) loadComponentBundles(
 			if id := strings.TrimSpace(f.ComponentID); id != "" && !visited[id] {
 				visited[id] = true
 				if schema, err := s.worker.CachedSchema(ctx, id); err == nil && schema.OK {
-					bundles[id] = newComponentBundle(id, schema)
+					bundles[id] = newComponentBundle(id, schema, libraryOnly)
 					if msg := bundles[id].PresetsError; msg != "" {
 						problems = append(problems, fmt.Errorf("%s: %s", id, msg))
 					}
@@ -292,7 +304,7 @@ func (s *Server) presetAnswer(
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return nil, false
 	}
-	bundles, _ := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
+	bundles, _ := s.loadComponentBundles(r.Context(), modelID, schema.Fields, false)
 	flagSpecPresetRefs(list, schema.Fields, bundles)
 	catalog := s.variableCatalog()
 	resolved, err := s.resolvePresets(r.Context(), modelID, schema, list, bundles, catalog, false)

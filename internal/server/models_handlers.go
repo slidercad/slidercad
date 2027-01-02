@@ -316,6 +316,26 @@ func defaultLinkChanges(before, after map[string]string, personal bool) []worker
 	return changes
 }
 
+func unsupportedConflictsWithLinks(unsupported []worker.UnsupportedDefaultChange, links, userLinks map[string]string) bool {
+	if len(unsupported) == 0 || (len(links) == 0 && len(userLinks) == 0) {
+		return false
+	}
+	for _, u := range unsupported {
+		prefix := u.Path + "."
+		for path := range links {
+			if u.Path == path || strings.HasPrefix(path, prefix) {
+				return true
+			}
+		}
+		for path := range userLinks {
+			if u.Path == path || strings.HasPrefix(path, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Request) {
 	s.libraryOpMu.Lock()
 	defer s.libraryOpMu.Unlock()
@@ -346,9 +366,10 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 	// prepare-save substitutes library values even for inherited links it omits.
 	// Those numbers must reach update-defaults too, or a user's override leaks into code.
 	params := save.values.CurrentParams
+	hasSavedLinks := len(save.values.Links) > 0 || len(save.values.UserLinks) > 0
 	update := func(ctx context.Context, dry bool) (*worker.UpdateDefaultsResponse, error) {
-		result, err := s.worker.UpdateDefaults(ctx, modelID, params, req.ComponentPresets, dry, strings.TrimSpace(req.ExpectedSHA256))
-		if err == nil && len(req.Links) > 0 && len(result.Unsupported) > 0 {
+		result, err := s.worker.UpdateDefaults(ctx, modelID, params, req.ComponentPresets, save.values.Keep, dry, strings.TrimSpace(req.ExpectedSHA256))
+		if err == nil && unsupportedConflictsWithLinks(result.Unsupported, save.values.Links, save.values.UserLinks) {
 			result.OK = false
 			result.Error = "Cannot save links with unsupported default edits"
 		}
@@ -356,7 +377,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 	}
 	var resp *worker.UpdateDefaultsResponse
 	var err error
-	if req.DryRun || len(req.Links) > 0 {
+	if req.DryRun || hasSavedLinks {
 		resp, err = update(r.Context(), true)
 	}
 	if !req.DryRun && err == nil && (resp == nil || resp.OK) {

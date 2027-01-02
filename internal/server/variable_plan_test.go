@@ -93,11 +93,13 @@ class Handler(StubHandler):
                     (user if shared and name not in own else links)[path]=name
                 target,_,leaf = path.rpartition(".")
                 (params[target] if target else params)[leaf] = own.get(name,vals[name]) if shared else vals[name]
-            return self.send_json(dict(ok=True,params=params,baseline=b["defaults"],links=links,
+            return self.send_json(dict(ok=True,params=params,baseline=b["defaults"],
+                component_presets=b.get("component_presets") or {},links=links,
                 user_links=user,keep=[p for p in b["base_links"] if p not in (b.get("links") or {})]))
         assert self.path=="/presets/resolve"
         params, links, overrides, components = {}, {}, {}, {}
         base = b["presets"][0].get("links",{})
+        comp_by_key = {cp["key"]: cp for cp in (component["presets"] if component else [])}
         foreign = component and component["presets"][0].get("links",{}).get("clearance")
         if foreign: components={"other/lid":{"base":{"clearance":"other/gap"}}}
         for p in b["presets"]:
@@ -107,6 +109,10 @@ class Handler(StubHandler):
             if k=="embedded": live["lid.clearance"]="gap"
             live.update(p.get("links",{}))
             if foreign: live["lid.clearance"]="other/gap"
+            picked_lid = (p.get("component_presets") or {}).get("lid")
+            if picked_lid and picked_lid in comp_by_key:
+                picked_link = (comp_by_key[picked_lid].get("links") or {}).get("clearance")
+                if picked_link: live["lid.clearance"] = "other/" + picked_link
             changed={path:n for path,n in live.items() if (n=="other/gap" and b["variables"]["other"].get("gap")!=b["library_variables"]["other"].get("gap")) or (n in own and own[n]!=vals[n])}
             layer=p.get("user_layer",{})
             values.update(layer.get("params",{}))
@@ -724,5 +730,162 @@ func TestPromoteUserLibraryBlockedByFractionalGlobalOnIntegerField(t *testing.T)
 				t.Fatalf("expected library variable not written after blocked promote, got %+v", c.Libraries)
 			}
 		})
+	}
+}
+
+func TestMoveToLibraryWithOverriddenVariablePreservesUserVerification(t *testing.T) {
+	s, root, _ := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"lib","name":"gap","value":60}`)
+
+	route := modelPath("lib/tray", "/presets")
+	mustServe(t, s, "POST", route, `{"scope":"user","label":"Mine","params":{"height":60},"links":{"height":"gap"}}`)
+	mustServe(t, s, "PUT", route+"/mine/verification", `{"scope":"user","status":"verified","note":"PETG at 60"}`)
+
+	var moved presetsResponse
+	decode(t, mustServe(t, s, "POST", route+"/mine/move-to-library", nil), &moved)
+
+	// Library file must downgrade verification to unverified while keeping the note.
+	libFile := readPresets(t, filepath.Join(root, "tray", "presets.json"))
+	libEntry, ok := libFile.Presets.Get("mine")
+	if !ok || libEntry.Links["height"] != "gap" {
+		t.Fatalf("expected mine in library presets linked to gap, got %+v", libEntry)
+	}
+	if libEntry.Verification == nil || libEntry.Verification.Status != presets.StatusUnverified || libEntry.Verification.Note != "PETG at 60" {
+		t.Fatalf("expected library preset verification downgraded to unverified with note, got %+v", libEntry.Verification)
+	}
+
+	// Reloading presets while the user override is active shows the user's own verification.
+	findMine := func() presets.Preset {
+		t.Helper()
+		var got presetsResponse
+		decode(t, mustServe(t, s, "GET", route, nil), &got)
+		for _, p := range got.Presets {
+			if p.Key == "mine" {
+				return p
+			}
+		}
+		t.Fatalf("mine preset missing: %+v", got.Presets)
+		return presets.Preset{}
+	}
+	withOverride := findMine()
+	if withOverride.Source != "library" || withOverride.VariableOverrides["height"] != "gap" {
+		t.Fatalf("expected library preset with overridden gap, got %+v", withOverride)
+	}
+	if withOverride.Verification == nil || withOverride.Verification.Status != presets.StatusVerified || withOverride.Verification.Note != "PETG at 60" {
+		t.Fatalf("expected user verification preserved on reload, got %+v", withOverride.Verification)
+	}
+
+	// Removing the user override reveals the library's unverified status for the untested 40 value.
+	mustServe(t, s, "DELETE", "/api/variables/gap?scope=user_library&library_id=lib", nil)
+	withoutOverride := findMine()
+	if len(withoutOverride.VariableOverrides) != 0 {
+		t.Fatalf("expected no variable overrides after delete, got %+v", withoutOverride)
+	}
+	if withoutOverride.Verification == nil || withoutOverride.Verification.Status != presets.StatusUnverified || withoutOverride.Verification.Note != "PETG at 60" {
+		t.Fatalf("expected library unverified status after removing override, got %+v", withoutOverride.Verification)
+	}
+}
+
+func TestVariablePlanCorruptUserPresetOnLinkedModel(t *testing.T) {
+	s, root, other := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, filepath.Join(other, "lid", "lid.py"), "40")
+	trayPresetsPath := filepath.Join(root, "tray", "presets.json")
+	writeTestFile(t, trayPresetsPath, `{
+		"base":{"links":{"width":"gap"},"verification":{"status":"verified","note":"base-note"}},
+		"presets":{
+			"embedded":{"verification":{"status":"usable","note":"emb-note"}},
+			"count":{"links":{"slots":"gap"}}
+		}
+	}`)
+
+	// Create user preset files for both the linked model and its component, then corrupt them.
+	mustServe(t, s, "POST", modelPath("lib/tray", "/presets"), `{"scope":"user","label":"Personal","params":{"height":9}}`)
+	mustServe(t, s, "POST", modelPath("other/lid", "/presets"), `{"scope":"user","label":"Snug","params":{"clearance":0.1}}`)
+	userRoot, err := presets.UserRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptFiles := func(glob string) string {
+		t.Helper()
+		matches, err := filepath.Glob(filepath.Join(userRoot, glob))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("expected one user preset file for %s, got %v (%v)", glob, matches, err)
+		}
+		writeTestFile(t, matches[0], "{")
+		return matches[0]
+	}
+	corruptTray := corruptFiles(filepath.Join("lib", "tray--*.json"))
+	corruptLid := corruptFiles(filepath.Join("other", "lid--*.json"))
+
+	// Integer check on lib/tray's library preset still blocks a fractional value.
+	const url = "/api/variables/gap"
+	frac := previewVariable(t, s, "PUT", url, map[string]any{"scope": "library", "library_id": "lib", "value": 2.5})
+	if len(frac.Problems) == 0 || !strings.Contains(strings.Join(frac.Problems, " "), "integer") {
+		t.Fatalf("expected integer field problem despite corrupt user presets, got %+v", frac)
+	}
+
+	// Valid integer edit plans cleanly, resets library preset verification, and records only corrupt user files in unchecked.
+	body := map[string]any{"scope": "library", "library_id": "lib", "value": 55}
+	impact := previewVariable(t, s, "PUT", url, body)
+	if len(impact.Problems) != 0 || len(impact.SourceChanges) != 1 || impact.SourceChanges[0].After != "55" {
+		t.Fatalf("expected clean plan with source change, got %+v", impact)
+	}
+	if len(impact.Presets) != 3 || !impact.Presets[0].ResetsVerification || !impact.Presets[1].ResetsVerification {
+		t.Fatalf("expected all 3 library presets with verification resets, got %+v", impact.Presets)
+	}
+	if len(impact.Unchecked) != 2 {
+		t.Fatalf("expected only the two corrupt user preset files in unchecked, got %+v", impact.Unchecked)
+	}
+	for _, u := range impact.Unchecked {
+		if u.ModelID != "" {
+			t.Fatalf("expected only user preset files (empty ModelID) in unchecked, got %+v", impact.Unchecked)
+		}
+	}
+
+	body["expected_plan"] = impact.Plan
+	mustServe(t, s, "PUT", url, body)
+	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "55")
+	saved := readPresets(t, trayPresetsPath)
+	embedded, _ := saved.Presets.Get("embedded")
+	if saved.Base.Verification.Status != presets.StatusUnverified || saved.Base.Verification.Note != "base-note" ||
+		embedded.Verification.Status != presets.StatusUnverified || embedded.Verification.Note != "emb-note" {
+		t.Fatalf("expected library verifications reset with notes preserved, got %+v", saved)
+	}
+	wantFileContent(t, corruptTray, "{")
+	wantFileContent(t, corruptLid, "{")
+}
+
+func TestVariablePlanResetsUserVerificationViaUserComponentPreset(t *testing.T) {
+	s, root, other := variableServer(t)
+	writeTestFile(t, filepath.Join(other, "lid", "lid.py"), "40")
+	writeTestFile(t, variables.LibraryPath(other), gapFile)
+	serveLibraries(t, s,
+		config.Library{ID: "lib", Name: "Library", Path: root},
+		config.Library{ID: "other", Name: "Other", ReadOnly: false, Path: other},
+	)
+
+	// No library presets.json references gap anywhere; only other/lid's user preset links to it.
+	mustServe(t, s, "POST", modelPath("other/lid", "/presets"), `{"scope":"user","label":"Tight","params":{"clearance":40},"links":{"clearance":"gap"}}`)
+
+	// A verified user model preset on lib/tray selects other/lid's user preset via component_presets.
+	trayRoute := modelPath("lib/tray", "/presets")
+	mustServe(t, s, "POST", trayRoute, `{"scope":"user","label":"Mine","params":{"height":9},"component_presets":{"lid":"tight"}}`)
+	mustServe(t, s, "PUT", trayRoute+"/mine/verification", `{"scope":"user","status":"verified","note":"fitted"}`)
+
+	// Changing other's library variable gap resets lib/tray's user preset verification.
+	confirmVariable(t, s, "PUT", "/api/variables/gap", map[string]any{"scope": "library", "library_id": "other", "value": 45})
+
+	var after presetsResponse
+	decode(t, mustServe(t, s, "GET", trayRoute, nil), &after)
+	var mine *presets.Preset
+	for i := range after.Presets {
+		if after.Presets[i].Key == "mine" {
+			mine = &after.Presets[i]
+		}
+	}
+	if mine == nil || mine.Verification == nil || mine.Verification.Status != presets.StatusUnverified || mine.Verification.Note != "fitted" {
+		t.Fatalf("expected user preset verification reset via user component preset, got %+v", mine)
 	}
 }

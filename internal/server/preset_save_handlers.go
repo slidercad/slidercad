@@ -64,6 +64,7 @@ type savePresetResponse struct {
 // library definitions. Nothing is persisted until the worker accepts the save.
 type presetSave struct {
 	values        presets.Values
+	catalog       variables.Catalog
 	root          string
 	base          bool
 	baseLinks     map[string]string
@@ -98,12 +99,13 @@ func (s *Server) preparePreset(w http.ResponseWriter, r *http.Request, modelID s
 		}
 		save.after = catalog.Libraries[id]
 	}
+	save.catalog = catalog
 	list, err := listPresets(modelID, schema)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return nil, false
 	}
-	bundles, err := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
+	bundles, err := s.loadComponentBundles(r.Context(), modelID, schema.Fields, false)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "preset_save_error", err.Error())
 		return nil, false
@@ -346,6 +348,24 @@ func (s *Server) handleRevertPreset(w http.ResponseWriter, r *http.Request) {
 	s.writePresetSaved(w, r, modelID, key, schema)
 }
 
+func movedPresetOverridden(selected *presets.Preset, save *presetSave, libID string) bool {
+	if len(selected.VariableOverrides) > 0 {
+		return true
+	}
+	for _, name := range save.values.Links {
+		if save.catalog.Overridden(libID, name) {
+			return true
+		}
+	}
+	for _, link := range selected.ResolvedLinks {
+		lib, name := variables.SplitLink(libID, link)
+		if save.catalog.Overridden(lib, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // handleMovePresetToLibrary moves a preset of the user's own into the library's presets file, so
 // it travels with the library. A read-only library takes no library presets.
 func (s *Server) handleMovePresetToLibrary(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +412,10 @@ func (s *Server) handleMovePresetToLibrary(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	err := s.commitPreset(save, func() error { return presets.MoveToLibrary(modelID, schema.Model.Dir, key, save.values) })
+	overridden := movedPresetOverridden(selected, save, modelLibrary(modelID))
+	err := s.commitPreset(save, func() error {
+		return presets.MoveToLibrary(modelID, schema.Model.Dir, key, save.values, overridden)
+	})
 	switch {
 	case errors.Is(err, presets.ErrPresetNotFound):
 		writeError(w, http.StatusNotFound, "preset_not_found", "No preset of your own has that key")

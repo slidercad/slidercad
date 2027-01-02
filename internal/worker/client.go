@@ -410,7 +410,7 @@ func (m *Manager) ExportName(ctx context.Context, modelID string, params map[str
 	return strings.TrimSpace(out.ExportFilename), strings.TrimSpace(out.LibraryID), nil
 }
 
-func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
+func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map[string]any, componentPresets map[string]string, keep []string, dryRun bool, expectedSHA256 string) (*UpdateDefaultsResponse, error) {
 	payload := map[string]any{
 		"params":          params,
 		"dry_run":         dryRun,
@@ -418,6 +418,9 @@ func (m *Manager) UpdateDefaults(ctx context.Context, modelID string, params map
 	}
 	if len(componentPresets) > 0 {
 		payload["component_presets"] = componentPresets
+	}
+	if len(keep) > 0 {
+		payload["keep"] = keep
 	}
 	out, err := fetch[UpdateDefaultsResponse](ctx, m, http.MethodPost, modelRoute(modelID, "update-defaults"), payload)
 	if !dryRun {

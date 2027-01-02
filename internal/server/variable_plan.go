@@ -228,10 +228,13 @@ func (s *Server) planLinks(ctx context.Context, p *variablePlan, roots map[strin
 	p.files = files
 	libraryFiles := map[string]*presets.LinkFile{}
 	linked := false
+	userLinked := false
 	for _, file := range files {
 		if file.Scope == "library" {
 			libraryFiles[file.ModelID] = file
 			linked = linked || file.Uses(p.Name, false)
+		} else if file.Scope == "user" && (p.LibraryID == "" || modelLibrary(file.ModelID) == p.LibraryID) {
+			userLinked = userLinked || file.Uses(p.Name, false)
 		}
 	}
 	// Even inherited library links start in one of these files. Without a
@@ -242,7 +245,7 @@ func (s *Server) planLinks(ctx context.Context, p *variablePlan, roots map[strin
 	for _, file := range files {
 		id := modelLibrary(file.ModelID)
 		if file.Scope == "user" {
-			s.planUserVerification(ctx, p, file, !p.shared() || linked)
+			s.planUserVerification(ctx, p, file, !p.shared() || linked || userLinked)
 		}
 		if p.LibraryID != "" && id != p.LibraryID {
 			continue
@@ -382,11 +385,11 @@ func (s *Server) planLibraryModel(ctx context.Context, p *variablePlan, m worker
 }
 
 func (s *Server) planLibraryPresets(ctx context.Context, p *variablePlan, m worker.ModelInfo, schema *worker.SchemaResponse, file *presets.LinkFile, value float64) error {
-	list, err := listPresets(m.ID, schema)
+	list, err := listLibraryPresets(m.ID, schema)
 	if err != nil {
 		return err
 	}
-	bundles, err := s.loadComponentBundles(ctx, m.ID, schema.Fields)
+	bundles, err := s.loadComponentBundles(ctx, m.ID, schema.Fields, true)
 	if err != nil {
 		return err
 	}
@@ -438,7 +441,7 @@ func (s *Server) planLibraryPresets(ctx context.Context, p *variablePlan, m work
 }
 
 func (s *Server) planLiterals(ctx context.Context, p *variablePlan, id string, params map[string]any) (bool, error) {
-	preview, err := s.worker.UpdateDefaults(ctx, id, params, nil, true, "")
+	preview, err := s.worker.UpdateDefaults(ctx, id, params, nil, nil, true, "")
 	if err != nil {
 		return false, err
 	}
@@ -524,7 +527,7 @@ func (s *Server) resolveUserPresets(ctx context.Context, id string, catalog vari
 	if err != nil {
 		return nil, err
 	}
-	bundles, err := s.loadComponentBundles(ctx, id, schema.Fields)
+	bundles, err := s.loadComponentBundles(ctx, id, schema.Fields, false)
 	if err != nil {
 		return nil, err
 	}
@@ -580,7 +583,7 @@ func (s *Server) applyVariable(ctx context.Context, p *variablePlan) (err error)
 			if err = undo.Capture(edit.File); err != nil {
 				return err
 			}
-			result, err := s.worker.UpdateDefaults(ctx, edit.ModelID, edit.Params, nil, false, edit.SHA256)
+			result, err := s.worker.UpdateDefaults(ctx, edit.ModelID, edit.Params, nil, nil, false, edit.SHA256)
 			if err != nil {
 				return err
 			}
