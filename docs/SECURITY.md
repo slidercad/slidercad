@@ -170,13 +170,13 @@ workstation:
       Push act on the whole branch, as git does, so a pull can change files
       elsewhere in that repository.
     - **Discard** takes the files of one model back to the last commit, after a
-      dialog that names each of them. What restored files hold is lost for good.
-      Files git has no copy of are never deleted: they go to the system's trash,
-      as in the Explorer. The server reads the repository again first and
-      touches nothing if any file is not as the user was shown it, was edited
-      since (by its size and modification time), has a conflict, or cannot be
-      restored without losing another file that is in the way. Other files and
-      what is staged of them stay as they are.
+      dialog that names each of them. Restoring a file discards its staged and
+      unstaged edits. New files go to the system trash, which keeps the copy on
+      disk only. Before acting, the server checks each file's size and
+      modification time and its versions in the index and last commit. It stops
+      if a file has changed since confirmation opened, has a conflict, or would
+      overwrite another file when restored. Other files and their staged changes
+      stay as they are.
     - To tell a model that was moved from a new one, git compares deleted and
       untracked files in a temporary copy of its index. The repository's own
       index and objects are not written to.

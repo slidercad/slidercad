@@ -247,6 +247,17 @@ func TestDiscardOfFilesEditedSinceTheyWereShown(t *testing.T) {
 	wantGit(t, root, "", "status", "--porcelain")
 }
 
+func TestDiscardRefusesAChangedIndexWithTheSameWorkingFile(t *testing.T) {
+	root := newRepo(t, map[string]string{"clip.py": "original\n"})
+	write(t, root, map[string]string{"clip.py": "staged\n"})
+	testutil.Git(t, root, "add", "clip.py")
+	write(t, root, map[string]string{"clip.py": "on disk\n"})
+	files := shown(t, statusOf(t, New(), root), "clip.py")
+	testutil.Git(t, root, "restore", "--staged", "clip.py")
+	wantRefusedDiscard(t, root, files, ErrFilesChanged.Error())
+	wantContent(t, root, map[string]string{"clip.py": "on disk\n"})
+}
+
 func TestDiscardOfAMoveWithoutGit(t *testing.T) {
 	code := strings.Repeat("line\n", 20)
 	root := newRepo(t, map[string]string{"old.py": code})

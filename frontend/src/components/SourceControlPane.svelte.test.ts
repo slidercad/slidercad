@@ -228,7 +228,7 @@ describe('SourceControlPane', () => {
 			expect(dialogText()).toContain('case.py (renamed to box/box.py)');
 			expect(dialogText()).toContain('box/box.py (renamed from case.py)');
 			expect(dialogText()).toContain('This cannot be undone.');
-			expect(dialogText()).toContain('You can bring them back from the Trash.');
+			expect(dialogText()).toContain('You can bring the files on disk back from the Trash.');
 			expect(mockApi.discardLibraryGit).not.toHaveBeenCalled();
 
 			mockApi.listModels.mockResolvedValue({ ok: true, models: studio.models });
@@ -245,6 +245,19 @@ describe('SourceControlPane', () => {
 				],
 			});
 			expect(dialog()).toBeNull();
+		});
+
+		it('warns about staged edits and unsaved values that the trash cannot restore', async () => {
+			await open({ changes: [{ ...makeGitChange('box/box.py', 'added'), staged: true }] });
+			const unsaved = vi.spyOn(studio, 'unsavedModelIds', 'get').mockReturnValue(new Set(['lib/box']));
+			try {
+				button(DISCARD)!.click();
+				flushSync();
+				expect(dialogText()).toContain('Any staged changes to these files will also be lost.');
+				expect(dialogText()).toContain('Unsaved slider values for this model will be lost.');
+			} finally {
+				unsaved.mockRestore();
+			}
 		});
 
 		it('shows the new list when the files have changed since', async () => {

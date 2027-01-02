@@ -72,7 +72,7 @@ func (s *Service) Discard(
 	}
 	// Once more, as git took a while and an editor or an agent may be at work.
 	for _, file := range files {
-		if repo.fingerprint(file.Path) != file.Fingerprint {
+		if repo.fingerprint(file.Path) != diskFingerprint(file.Fingerprint) {
 			return false, ErrFilesChanged
 		}
 	}

@@ -13,9 +13,7 @@
 	let asked = $derived(sourceControl.discardTarget);
 	let busy = $derived(sourceControl.busyAction === 'discard');
 	let conflicted = $derived(asked !== null && hasConflict(asked.group.changes));
-	let keepsValues = $derived(
-		asked !== null && !asked.modelGoes && studio.unsavedModelIds.has(asked.group.modelId ?? ''),
-	);
+	let unsaved = $derived(studio.unsavedModelIds.has(asked?.group.modelId ?? ''));
 	let trash = $derived(trashName(studio.os));
 	let cancelEl: HTMLButtonElement | undefined = $state();
 
@@ -54,7 +52,7 @@
 	{#if asked}
 		{@const { restored, trashed } = asked.outcome}
 		<div class="space-y-3 text-xs">
-			<p>This takes <strong>{asked.group.label}</strong> back to the last commit.</p>
+			<p>Discard all changes to <strong>{asked.group.label}</strong>?</p>
 
 			{#if restored.length > 0}
 				<div class="space-y-1">
@@ -67,11 +65,18 @@
 			{#if trashed.length > 0}
 				<div class="space-y-1">
 					{@render fileList(`To the ${trash}`, trashed)}
-					<p class="hint">Git has no copy of these files. You can bring them back from the {trash}.</p>
+					<p class="hint">You can bring the files on disk back from the {trash}.</p>
 				</div>
 			{/if}
-			{#if keepsValues}
-				<p class="hint">Slider values you have not saved stay as they are.</p>
+			{#if asked.group.changes.some((file) => file.staged)}
+				<Alert variant="warning" compact>Any staged changes to these files will also be lost.</Alert>
+			{/if}
+			{#if unsaved}
+				{#if asked.modelGoes}
+					<Alert variant="warning" compact>Unsaved slider values for this model will be lost.</Alert>
+				{:else}
+					<p class="hint">Slider values you have not saved stay as they are.</p>
+				{/if}
 			{/if}
 
 			{#if sourceControl.discardError}

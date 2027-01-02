@@ -47,7 +47,7 @@ type FileChange struct {
 	// Staged and Unstaged say where the change is. It can be in both.
 	Staged   bool `json:"staged"`
 	Unstaged bool `json:"unstaged"`
-	// Fingerprint changes when the file on disk does. It is empty when there is none.
+	// Fingerprint identifies the working file and the versions in HEAD and the index.
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
@@ -160,7 +160,8 @@ func (r *repository) status(ctx context.Context) (Status, error) {
 	}
 	st := r.parseStatus(out.stdout)
 	for i := range st.Changes {
-		st.Changes[i].Fingerprint = r.fingerprint(st.Changes[i].Path)
+		file := &st.Changes[i]
+		file.Fingerprint = r.fingerprint(file.Path) + ":" + file.Fingerprint
 	}
 	r.addMoves(ctx, &st)
 	return st, nil
@@ -173,6 +174,12 @@ func (r *repository) fingerprint(rel string) string {
 		return ""
 	}
 	return fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
+}
+
+// diskFingerprint is the part we can check again just before discard without another git command.
+func diskFingerprint(fingerprint string) string {
+	disk, _, _ := strings.Cut(fingerprint, ":")
+	return disk
 }
 
 // parseStatus reads git's porcelain v2 format with -z (see git-status(1)).
@@ -207,7 +214,7 @@ func (r *repository) parseStatus(text string) Status {
 			}
 		case "1": // XY sub mH mI mW hH hI path
 			if fields := strings.SplitN(rest, " ", 8); len(fields) == 8 {
-				r.addChange(&st, fields[0], fields[7], "")
+				r.addChange(&st, fields, "")
 			}
 		case "2": // XY sub mH mI mW hH hI score path, then the path it was
 			i++
@@ -216,11 +223,12 @@ func (r *repository) parseStatus(text string) Status {
 				if strings.HasPrefix(fields[7], "C") {
 					from = "" // A copy leaves the file it was made from alone.
 				}
-				r.addChange(&st, fields[0], fields[8], from)
+				r.addChange(&st, fields, from)
 			}
 		case "u": // XY sub m1 m2 m3 mW h1 h2 h3 path
 			if fields := strings.SplitN(rest, " ", 10); len(fields) == 10 {
-				r.addChange(&st, "UU", fields[9], "")
+				fields[0] = "UU" // Every unmerged state is a conflict.
+				r.addChange(&st, fields, "")
 			}
 		case "?":
 			if tracked < 0 {
@@ -252,12 +260,17 @@ func (r *repository) addUntracked(st *Status, name string, tracked int) {
 }
 
 // addChange adds a file whose state git gives as two letters: staged, then not staged.
-func (r *repository) addChange(st *Status, state, name, from string) {
-	rel, ok := r.inLibrary(name)
+func (r *repository) addChange(st *Status, fields []string, from string) {
+	state := fields[0]
+	rel, ok := r.inLibrary(fields[len(fields)-1])
 	if !ok || len(state) != 2 {
 		return
 	}
 	change := FileChange{Path: rel, Staged: state[0] != '.', Unstaged: state[1] != '.'}
+	if state != "UU" {
+		// The three file modes and two object IDs change even when only the index changed.
+		change.Fingerprint = strings.Join(fields[2:7], " ")
+	}
 	if orig, ok := r.inLibrary(from); ok {
 		change.OrigPath = orig
 	}

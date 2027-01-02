@@ -24,7 +24,7 @@ func (r *repository) addMoves(ctx context.Context, st *Status) {
 		switch {
 		case change.Status == Untracked:
 			fresh = append(fresh, change.Path)
-		case change.Status == Deleted && change.Unstaged && change.Fingerprint == "":
+		case change.Status == Deleted && change.Unstaged && diskFingerprint(change.Fingerprint) == "":
 			gone[change.Path] = true
 			if change.Staged { // It may have been added since the last commit.
 				unsure = append(unsure, change.Path)

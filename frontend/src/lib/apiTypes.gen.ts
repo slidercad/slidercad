@@ -539,7 +539,7 @@ export interface GitFileChange {
 	/** staged and Unstaged say where the change is. It can be in both. */
 	staged: boolean;
 	unstaged: boolean;
-	/** fingerprint changes when the file on disk does. It is empty when there is none. */
+	/** fingerprint identifies the working file and the versions in HEAD and the index. */
 	fingerprint?: string;
 }
 
