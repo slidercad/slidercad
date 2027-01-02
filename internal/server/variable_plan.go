@@ -216,7 +216,7 @@ func (s *Server) planLinks(ctx context.Context, p *variablePlan, roots map[strin
 			}
 		}
 	}
-	files, issues := presets.ScanLinks(selected, p.LibraryID)
+	files, issues := presets.ScanLinks(selected, "")
 	for _, issue := range issues {
 		if p.shared() && issue.Path != "" {
 			p.unchecked(worker.ModelInfo{ID: issue.ModelID, Name: issue.Name()}, issue.Err.Error())
@@ -244,16 +244,22 @@ func (s *Server) planLinks(ctx context.Context, p *variablePlan, roots map[strin
 		if file.Scope == "user" {
 			s.planUserVerification(ctx, p, file, !p.shared() || linked)
 		}
-		if !p.shared() {
+		if p.LibraryID != "" && id != p.LibraryID {
+			continue
+		}
+		if !p.shared() || (p.Action == "promote" && p.Scope == variables.UserLibrary) {
 			s.checkUserIntegers(ctx, p, file)
 		}
 		if p.Action != "rename" && p.Action != "delete" {
 			continue
 		}
 		if file.Scope == "library" {
-			if p.shared() && id == p.LibraryID {
+			if p.shared() {
 				file.Rewrite(p.Name, p.NewName, p.before.Libraries[id][p.Name].Value)
 			}
+			continue
+		}
+		if !file.Uses(p.Name, false) {
 			continue
 		}
 		v, owner := p.before.Resolve(id, p.Name)

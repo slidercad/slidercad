@@ -31,7 +31,9 @@ def model(name):
     return dict(id=name, name=leaf.title(), dir=str(folder), path=str(folder / (leaf + ".py")))
 
 def models():
-    return [model("lib/" + f.stem) for f in sorted(root.glob("*/*.py"))]
+    return [model("lib/" + f.stem) for f in sorted(root.glob("*/*.py"))] + [
+        model("other/" + f.stem) for f in sorted(other.glob("*/*.py"))
+    ]
 
 class Handler(StubHandler):
     def do_GET(self):
@@ -40,6 +42,10 @@ class Handler(StubHandler):
         if self.path == "/models": return self.send_json(dict(ok=True, models=models()))
         m = model(unquote(self.path.split("/")[2]))
         if m["name"] == "Broken": return self.send_json(dict(ok=False, error="bad schema"))
+        if m["name"] == "Lid":
+            return self.send_json(dict(ok=True, model=m,
+                fields=[dict(name="clearance",path="clearance",type="float")],
+                defaults=dict(clearance=0.2)))
         fields = [dict(name=k,path=k,type=t) for k,t in (("width","float"),("slots","int"),("height","float"))]
         if m["name"] == "Tray":
             fields.append(dict(name="lid", path="lid", type="group", component_id="other/lid",
@@ -56,18 +62,19 @@ class Handler(StubHandler):
             path = Path(model(unquote(self.path.split("/")[2]))["path"])
             old = path.read_text()
             sha = hashlib.sha256(path.read_bytes()).hexdigest()
-            new = str(b["params"]["width"])
-            change = dict(path="width",line=1,old_literal=old,new_literal=new)
+            field = "clearance" if "clearance" in b["params"] else "width"
+            new = str(b["params"][field])
+            change = dict(path=field,line=1,old_literal=old,new_literal=new)
             result = dict(ok=True,file=str(path),sha256=sha,changes=[change] if new != old else [])
-            if old=="computed": result.update(unsupported=[dict(path="width",reason="expression")])
+            if old=="computed": result.update(unsupported=[dict(path=field,reason="expression")])
             if not b["dry_run"]:
                 if b["expected_sha256"]!=sha: return self.send_json(dict(result,ok=False,error="wrong hash"))
                 path.write_text(new)
                 if old=="fail": return self.send_json(dict(ok=False,error="failed second write"))
                 result.update(updated=len(result["changes"]))
             return self.send_json(result)
-        assert b["library_id"]=="lib"
-        own, vals = b["library_variables"]["lib"], b["variables"]["lib"]
+        lib_id = b["library_id"]
+        own, vals = b["library_variables"][lib_id], b["variables"][lib_id]
         component = b["components"].get("other/lid")
         if component: assert component["library_id"]=="other"
         if self.path=="/presets/prepare-save":
@@ -100,7 +107,7 @@ class Handler(StubHandler):
             if k=="embedded": live["lid.clearance"]="gap"
             live.update(p.get("links",{}))
             if foreign: live["lid.clearance"]="other/gap"
-            changed={path:n for path,n in live.items() if n in own and own[n]!=vals[n]}
+            changed={path:n for path,n in live.items() if (n=="other/gap" and b["variables"]["other"].get("gap")!=b["library_variables"]["other"].get("gap")) or (n in own and own[n]!=vals[n])}
             layer=p.get("user_layer",{})
             values.update(layer.get("params",{}))
             live.update(layer.get("links",{}))
@@ -619,4 +626,103 @@ func TestVariablePlanSkipsUnreadableUserPresets(t *testing.T) {
 	}
 	wantFileContent(t, path, "{")
 	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "44")
+}
+
+func TestCrossLibraryVariableChangeResetsConsumerUserVerification(t *testing.T) {
+	s, root, other := variableServer(t)
+	writeTestFile(t, filepath.Join(other, "lid", "lid.py"), "40")
+	writeTestFile(t, variables.LibraryPath(other), gapFile)
+	writeTestFile(t, filepath.Join(other, "lid", "presets.json"), `{"base":{"links":{"clearance":"gap"}}}`)
+	serveLibraries(t, s,
+		config.Library{ID: "lib", Name: "Library", Path: root},
+		config.Library{ID: "other", Name: "Other", ReadOnly: false, Path: other},
+	)
+
+	route := modelPath("lib/tray", "/presets")
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"other","name":"gap","value":50}`)
+	mustServe(t, s, "PUT", route+"/base/verification", `{"scope":"library","status":"verified","note":"override fit"}`)
+
+	// Updating the provider library's user_library variable resets the consumer's user verification.
+	mustServe(t, s, "PUT", "/api/variables/gap", `{"scope":"user_library","library_id":"other","value":51}`)
+	var afterUser presetsResponse
+	decode(t, mustServe(t, s, "GET", route, nil), &afterUser)
+	if v := afterUser.Presets[0].Verification; v == nil || v.Status != presets.StatusUnverified || v.Note != "override fit" {
+		t.Fatalf("expected user_library edit in provider to reset consumer verification, got %+v", afterUser.Presets[0])
+	}
+
+	// Remove the override and verify a user preset on lib/tray against other's library variable.
+	mustServe(t, s, "DELETE", "/api/variables/gap?scope=user_library&library_id=other", nil)
+	mustServe(t, s, "POST", route, `{"scope":"user","label":"Mine","params":{"height":9}}`)
+	mustServe(t, s, "PUT", route+"/mine/verification", `{"scope":"user","status":"verified","note":"lib fit"}`)
+
+	// Updating the provider library's shared variable resets the consumer's user preset verification.
+	confirmVariable(t, s, "PUT", "/api/variables/gap", map[string]any{"scope": "library", "library_id": "other", "value": 45})
+	var afterLib presetsResponse
+	decode(t, mustServe(t, s, "GET", route, nil), &afterLib)
+	var mine *presets.Preset
+	for i := range afterLib.Presets {
+		if afterLib.Presets[i].Key == "mine" {
+			mine = &afterLib.Presets[i]
+		}
+	}
+	if mine == nil || mine.Verification == nil || mine.Verification.Status != presets.StatusUnverified || mine.Verification.Note != "lib fit" {
+		t.Fatalf("expected library edit in provider to reset consumer user preset verification, got %+v", mine)
+	}
+}
+
+func TestGlobalDeleteNotBlockedByUnrelatedCorruptLibraryVariables(t *testing.T) {
+	s, _, other := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(other), "{corrupt")
+	writeTestFile(t, filepath.Join(other, "lid", "lid.py"), "1")
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"unused_global","value":12}`)
+	// Save a user preset in the corrupt library that does not link to unused_global.
+	mustServe(t, s, "POST", modelPath("other/lid", "/presets"), `{"scope":"user","label":"Tight","params":{"clearance":0.1}}`)
+
+	mustServe(t, s, "DELETE", "/api/variables/unused_global?scope=global", nil)
+	if _, ok := s.variableCatalog().User.Global["unused_global"]; ok {
+		t.Fatal("expected unused_global to be deleted")
+	}
+}
+
+func TestPromoteUserLibraryBlockedByFractionalGlobalOnIntegerField(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, s *Server, root string)
+	}{
+		{
+			name: "library preset link",
+			setup: func(t *testing.T, _ *Server, root string) {
+				writeTestFile(t, filepath.Join(root, "tray", "presets.json"), `{"presets":{"count":{"links":{"slots":"n"}}}}`)
+			},
+		},
+		{
+			name: "user preset link",
+			setup: func(t *testing.T, s *Server, _ string) {
+				mustServe(t, s, "POST", modelPath("lib/tray", "/presets"), `{"scope":"user","label":"Count","params":{"slots":4},"links":{"slots":"n"}}`)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, root, _ := variableServer(t)
+			mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"n","value":2.5}`)
+			mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"lib","name":"n","value":4}`)
+			tc.setup(t, s, root)
+
+			body := map[string]any{"scope": "user_library", "library_id": "lib"}
+			impact := previewVariable(t, s, "POST", "/api/variables/n/promote", body)
+			if len(impact.Problems) == 0 || !strings.Contains(strings.Join(impact.Problems, " "), "integer") {
+				t.Fatalf("expected integer conflict problem on promote preview, got %+v", impact)
+			}
+			body["expected_plan"] = impact.Plan
+			serveJSON(t, s, "POST", "/api/variables/n/promote", body, 422)
+
+			c := s.variableCatalog()
+			if c.User.Libraries["lib"]["n"].Value != 4 {
+				t.Fatalf("expected user_library variable preserved after blocked promote, got %+v", c.User.Libraries)
+			}
+			if _, ok := c.Libraries["lib"]["n"]; ok {
+				t.Fatalf("expected library variable not written after blocked promote, got %+v", c.Libraries)
+			}
+		})
+	}
 }
