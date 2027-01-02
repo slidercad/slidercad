@@ -260,9 +260,7 @@ func (s *Server) handleRenameVariable(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteVariable(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	req := variableRequest{Scope: q.Get("scope"), LibraryID: q.Get("library_id"), DryRun: q.Get("dry_run") == "true", ExpectedPlan: q.Get("expected_plan")}
-	if decodeJSON(w, r, &req, true) {
-		s.changeVariable(w, r, req, variableEdit{Action: "delete", Name: r.PathValue("name")})
-	}
+	s.changeVariable(w, r, req, variableEdit{Action: "delete", Name: r.PathValue("name")})
 }
 
 func (s *Server) handlePromoteVariable(w http.ResponseWriter, r *http.Request) {

@@ -303,7 +303,14 @@ func TestVariableScopeOwnershipAndPromotion(t *testing.T) {
 	}
 	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"space","value":91}`)
 	writeTestFile(t, filepath.Join(root, "tray", "tray.py"), "2")
-	confirmVariable(t, s, "DELETE", "/api/variables/space", map[string]any{"scope": "library", "library_id": "lib"})
+	const remove = "/api/variables/space?scope=library&library_id=lib"
+	// A body cannot switch the target of the delete or override the query's preview.
+	var impact VariableImpact
+	decode(t, mustServe(t, s, "DELETE", remove+"&dry_run=true", `{"scope":"global","library_id":"","dry_run":false}`), &impact)
+	if len(impact.Problems) != 0 || len(impact.SourceChanges) != 1 || impact.Plan == "" {
+		t.Fatal(impact)
+	}
+	mustServe(t, s, "DELETE", remove+"&expected_plan="+impact.Plan, nil)
 	saved := readPresets(t, file)
 	wide, _ := saved.Presets.Get("wide")
 	if saved.Base != nil || len(wide.Links) != 0 || wide.Params["width"] != 60.0 || user().Links["height"] != "space" {
