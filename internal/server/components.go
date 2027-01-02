@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/variables"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
@@ -17,6 +19,7 @@ import (
 //
 //ts:export
 type ComponentPresetBundle struct {
+	LibraryID    string              `json:"library_id"`
 	ID           string              `json:"id"`
 	Name         string              `json:"name"`
 	Defaults     map[string]any      `json:"defaults"`
@@ -160,7 +163,7 @@ func flagSpecPresetRefs(
 
 func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPresetBundle {
 	bundle := ComponentPresetBundle{
-		ID:       id,
+		ID: id, LibraryID: modelLibrary(id),
 		Name:     schema.Model.Name,
 		Defaults: schema.Defaults,
 		Fields:   schema.Fields,
@@ -183,7 +186,8 @@ func (s *Server) loadComponentBundles(
 	ctx context.Context,
 	rootModelID string,
 	fields []worker.ParamField,
-) map[string]ComponentPresetBundle {
+) (map[string]ComponentPresetBundle, error) {
+	var problems []error
 	bundles := map[string]ComponentPresetBundle{}
 	visited := map[string]bool{rootModelID: true}
 
@@ -197,14 +201,94 @@ func (s *Server) loadComponentBundles(
 				visited[id] = true
 				if schema, err := s.worker.CachedSchema(ctx, id); err == nil && schema.OK {
 					bundles[id] = newComponentBundle(id, schema)
+					if msg := bundles[id].PresetsError; msg != "" {
+						problems = append(problems, fmt.Errorf("%s: %s", id, msg))
+					}
 					walk(schema.Fields)
+				} else if err != nil {
+					problems = append(problems, fmt.Errorf("%s: %w", id, err))
+				} else {
+					problems = append(problems, fmt.Errorf("%s: %s", id, schema.Error))
 				}
 			}
 			walk(f.Children)
 		}
 	}
 	walk(fields)
-	return bundles
+	return bundles, errors.Join(problems...)
+}
+
+func (s *Server) libraryRoots() map[string]string {
+	roots := map[string]string{}
+	for _, lib := range s.cfgStore.Get().Libraries {
+		if lib.Path != "" {
+			roots[lib.ID] = lib.Path
+		}
+	}
+	return roots
+}
+
+func (s *Server) variableCatalog() variables.Catalog { return s.varsStore.Catalog(s.libraryRoots()) }
+
+func modelLibrary(id string) string {
+	lib, _, _ := strings.Cut(id, "/")
+	return lib
+}
+
+// presetBody is shared by resolve and prepare-save. Library-only previews
+// exclude the user's layers, even on nested components.
+func presetBody(modelID string, schema *worker.SchemaResponse, bundles map[string]ComponentPresetBundle, catalog variables.Catalog) map[string]any {
+	effective, own := catalog.Values()
+	return map[string]any{
+		"defaults":          schema.Defaults,
+		"fields":            schema.Fields,
+		"components":        bundles,
+		"library_id":        modelLibrary(modelID),
+		"variables":         effective,
+		"library_variables": own,
+	}
+}
+
+func libraryPresets(list []presets.Preset) []presets.Preset {
+	out := make([]presets.Preset, 0, len(list))
+	for _, p := range list {
+		if p.Source != "user" {
+			p.UserLayer = nil
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (s *Server) resolvePresets(ctx context.Context, modelID string, schema *worker.SchemaResponse, list []presets.Preset, bundles map[string]ComponentPresetBundle, catalog variables.Catalog, libraryOnly bool) (*worker.ResolvedPresets, error) {
+	if libraryOnly {
+		list = libraryPresets(list)
+		bundles = maps.Clone(bundles)
+		for id, bundle := range bundles {
+			bundle.Presets = libraryPresets(bundle.Presets)
+			bundles[id] = bundle
+		}
+		catalog.User = variables.UserVariablesFile{}
+	}
+	body := presetBody(modelID, schema, bundles, catalog)
+	body["presets"] = list
+	return s.worker.ResolvePresets(ctx, body)
+}
+
+// Component links use the enclosing model's namespace. Only links inherited
+// from a library layer can count as user overrides.
+func componentOverrides(c variables.Catalog, lib string, p presets.Preset, links map[string]string) map[string]string {
+	overrides := map[string]string{}
+	for path, link := range links {
+		if (p.Source == "user" && p.Links[path] != "") || (p.UserLayer != nil && p.UserLayer.Links[path] != "") {
+			continue
+		}
+		id, name := variables.SplitLink(lib, link)
+		if c.Overridden(id, name) {
+			overrides[path] = link
+		}
+	}
+	return overrides
 }
 
 // presetAnswer starts the answer of every route that reports presets: the model's presets, its
@@ -223,21 +307,17 @@ func (s *Server) presetAnswer(
 		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 		return nil, false
 	}
-	bundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
+	bundles, _ := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
 	flagSpecPresetRefs(list, schema.Fields, bundles)
-	resolved, err := s.worker.ResolvePresets(r.Context(), map[string]any{
-		"defaults":   schema.Defaults,
-		"fields":     schema.Fields,
-		"presets":    list,
-		"components": bundles,
-		"variables":  s.globalVariableValues(),
-	})
+	catalog := s.variableCatalog()
+	resolved, err := s.resolvePresets(r.Context(), modelID, schema, list, bundles, catalog, false)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
 		return nil, false
 	}
 	for i := range list {
-		list[i].ResolvedParams = resolved.Presets[list[i].Key]
+		key := list[i].Key
+		list[i].Resolve(resolved.Presets[key], resolved.PresetLinks[key], resolved.VariableOverrides[key])
 		if linkErr := strings.TrimSpace(resolved.PresetErrors[list[i].Key]); linkErr != "" && !strings.Contains(list[i].Error, linkErr) {
 			list[i].Error = strings.TrimSpace(list[i].Error + " " + linkErr)
 		}
@@ -245,7 +325,9 @@ func (s *Server) presetAnswer(
 	for id, bundle := range bundles {
 		// bundle is a copy, but its Presets slice shares the map's backing array.
 		for i := range bundle.Presets {
-			bundle.Presets[i].ResolvedParams = resolved.Components[id][bundle.Presets[i].Key]
+			p := &bundle.Presets[i]
+			links := resolved.ComponentLinks[id][p.Key]
+			p.Resolve(resolved.Components[id][p.Key], links, componentOverrides(catalog, modelLibrary(modelID), *p, links))
 		}
 	}
 	return &presetsResponse{

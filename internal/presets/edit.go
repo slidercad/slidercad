@@ -26,7 +26,7 @@ func SetModelTags(modelID, modelDir, scope string, tags []string) (ModelSummary,
 	if err := file.save(); err != nil {
 		return ModelSummary{}, err
 	}
-	return loadModelSummaryLocked(modelID, modelDir, false), nil
+	return loadModelSummaryLocked(modelID, modelDir, false, nil), nil
 }
 
 // SetVerification updates verification metadata for a preset in its owning scope.
@@ -50,9 +50,6 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 	}
 
 	if key == "base" {
-		if scope == "user" && !file.Base.hasLayer() {
-			return ErrPresetNotFound
-		}
 		if file.Base == nil {
 			file.Base = &BaseSection{}
 		}
@@ -62,36 +59,17 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 
 	entry, ok := file.Presets.Get(key)
 	if !ok {
-		return errNotInScope
+		lib, err := readLibraryFile(modelID, modelDir)
+		if err != nil {
+			return err
+		}
+		if scope != "user" || !lib.Presets.Has(key) {
+			return errNotInScope
+		}
 	}
 	entry.Verification = NormalizeVerification(v)
 	file.Presets.Set(key, entry)
 	return file.save()
-}
-
-// DowngradeBaseVerificationForFile resets the canonical "base" preset's verification status
-// in the library preset file corresponding to pyPath (presets.json or <stem>.presets.json) to
-// "unverified", keeping any print note.
-func DowngradeBaseVerificationForFile(pyPath string) error {
-	storeMu.Lock()
-	defer storeMu.Unlock()
-
-	path := LibraryPresetPathForScript(pyPath)
-	if path == "" {
-		return nil
-	}
-	file, err := readPresetFile(path)
-	if err != nil {
-		return err
-	}
-	if file.Base == nil {
-		return nil
-	}
-	if v := NormalizeVerification(file.Base.Verification); v == nil || v.Status == StatusUnverified {
-		return nil
-	}
-	file.Base.Verification = unverified(file.Base.Verification)
-	return writePresetFile(path, file)
 }
 
 // Delete removes a preset key from either "library" or "user" storage.

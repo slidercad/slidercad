@@ -75,6 +75,8 @@ func (s *Server) handleGetPresets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
@@ -95,32 +97,49 @@ func (s *Server) handleSetPresetVerification(w http.ResponseWriter, r *http.Requ
 	if key == "base" && strings.TrimSpace(req.Scope) != "user" {
 		scope = "base"
 	}
-	// The base preset's verification is stored in the library's presets.json, unless it is
-	// the verification of the user's changes to it.
-	if scope != "user" && s.refuseReadOnly(w, modelID) {
+	// If an override is possible, resolve before deciding which file
+	// would be written. Otherwise reject a read-only write before starting Python.
+	if lib, ro := s.cfgStore.Get().LibraryReadOnly(modelID); ro && scope != "user" && !s.variableCatalog().HasOverrides() {
+		writeError(w, http.StatusForbidden, "library_read_only", readOnlyMessage(lib))
 		return
 	}
-
 	schema, ok := s.presetSchema(w, r, modelID)
 	if !ok {
 		return
 	}
 
-	err = presets.SetVerification(modelID, schema.Model.Dir, key, scope, &presets.Verification{
-		Status: status,
-		Note:   req.Note,
-	})
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "preset_verification_error", err.Error())
+	answer, ok := s.presetAnswer(w, r, modelID, schema)
+	if !ok {
 		return
 	}
-
-	if answer, ok := s.presetAnswer(w, r, modelID, schema); ok {
+	for i := range answer.Presets {
+		p := &answer.Presets[i]
+		if p.Key != key {
+			continue
+		}
+		if len(p.VariableOverrides) > 0 || p.UserLayer != nil {
+			scope = "user"
+		}
+		if scope != "user" && s.refuseReadOnly(w, modelID) {
+			return
+		}
+		if scope == "user" && p.Source != "user" && p.UserLayer == nil && len(p.VariableOverrides) == 0 {
+			break
+		}
+		p.Verification = presets.NormalizeVerification(&presets.Verification{Status: status, Note: req.Note})
+		if err := presets.SetVerification(modelID, schema.Model.Dir, key, scope, p.Verification); err != nil {
+			writeError(w, http.StatusBadRequest, "preset_verification_error", err.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, answer)
+		return
 	}
+	writeError(w, http.StatusBadRequest, "preset_verification_error", presets.ErrPresetNotFound.Error())
 }
 
 func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
@@ -158,6 +177,8 @@ func (s *Server) handleRenamePreset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
@@ -184,6 +205,8 @@ func (s *Server) handleDeletePreset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetPreferredPreset(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return

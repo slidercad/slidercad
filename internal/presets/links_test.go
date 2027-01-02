@@ -94,8 +94,8 @@ func TestLinksStoredStrippedFromParamsAndLibraryScopeBaking(t *testing.T) {
 					"depth":     2.0,
 				},
 			},
-			Baseline: defaults,
-			Links:    map[string]string{"magnets.clearance": "magnet_clearance"},
+			Baseline:  defaults,
+			UserLinks: map[string]string{"magnets.clearance": "magnet_clearance"},
 		},
 	})
 	if err != nil || libKey != "shared_box" {
@@ -133,8 +133,8 @@ func TestLinksStoredStrippedFromParamsAndLibraryScopeBaking(t *testing.T) {
 				"depth":     2.0,
 			},
 		},
-		Baseline: defaults,
-		Links:    map[string]string{"width": "box_width"},
+		Baseline:  defaults,
+		UserLinks: map[string]string{"width": "box_width"},
 	}); err != nil {
 		t.Fatalf("Update library with user links: %v", err)
 	}
@@ -149,12 +149,9 @@ func TestLinksStoredStrippedFromParamsAndLibraryScopeBaking(t *testing.T) {
 		t.Fatalf("expected updated user links layer, got %#v", userLayerEntry)
 	}
 
-	// 5. MoveToLibrary with links refuses missing variable and bakes + keeps user links when present.
-	if err := MoveToLibrary(modelID, dir, "my_linked", map[string]float64{}); err == nil {
-		t.Fatal("expected MoveToLibrary to fail when linked variable is missing")
-	}
-	if err := MoveToLibrary(modelID, dir, "my_linked", map[string]float64{"magnet_clearance": 0.12}); err != nil {
-		t.Fatalf("MoveToLibrary with varValues: %v", err)
+	// 5. Move uses the worker's prepared library values.
+	if err := MoveToLibrary(modelID, dir, "my_linked", Values{Baseline: defaults, CurrentParams: map[string]any{"width": 50.0, "magnets": map[string]any{"clearance": 0.12}}, UserLinks: map[string]string{"magnets.clearance": "magnet_clearance"}}); err != nil {
+		t.Fatal(err)
 	}
 	libFile, _ = readLibraryFile(modelID, dir)
 	movedLib, ok := libFile.Presets.Get("my_linked")

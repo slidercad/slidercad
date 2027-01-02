@@ -125,7 +125,7 @@ func TestReconcileUserPresetsAdoptsTagsOnlyFile(t *testing.T) {
 		t.Fatalf("Adopted = %+v, want lib/new/bracket <- lib/old/bracket", res.Adopted)
 	}
 
-	summary := LoadModelSummary("lib/new/bracket", "", false)
+	summary := LoadModelSummary("lib/new/bracket", "", false, nil)
 	if !slices.Equal(summary.UserTags, []string{"Desk", "Personal"}) {
 		t.Fatalf("adopted UserTags = %v, want [Desk Personal]", summary.UserTags)
 	}

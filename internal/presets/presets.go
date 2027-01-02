@@ -133,7 +133,25 @@ type Preset struct {
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
 	// Absent only when it would be empty.
-	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
+	ResolvedParams    map[string]any    `json:"resolved_params,omitempty"`
+	ResolvedLinks     map[string]string `json:"resolved_links,omitzero"`
+	VariableOverrides map[string]string `json:"variable_overrides,omitzero"`
+	userVerification  *Verification
+}
+
+// Resolve attaches the worker's answer. A verification-only user entry
+// applies only while a variable actually overrides a library value.
+func (p *Preset) Resolve(params map[string]any, links, overrides map[string]string) {
+	if links == nil {
+		links = map[string]string{}
+	}
+	if overrides == nil {
+		overrides = map[string]string{}
+	}
+	p.ResolvedParams, p.ResolvedLinks, p.VariableOverrides = params, links, overrides
+	if p.Source != "user" && len(overrides) > 0 {
+		p.Verification = p.userVerification
+	}
 }
 
 // PresetSummary is the lightweight preset metadata attached to ModelInfo listings.

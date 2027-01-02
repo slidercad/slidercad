@@ -10,6 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Link Base and library presets to variables.** Library saves keep shared links and use the library’s numbers. Links to personal values stay in your settings unless you add those variables to the library.
 - **Library variables reload automatically** when the library’s root `variables.json` changes, including when an editor replaces or removes it.
 - **Share named numeric values across models with user variables.** Create global variables (such as a printer clearance or fastener fit) in the **Manage Variables** dialog from the title bar or in the dockable **Variables** pane, then link any numeric parameter by typing `=var_name` or using the link menu beside the field. Changing a variable updates every open linked field and rebuilds the model, renaming updates all saved preset links across your libraries, and deleting bakes the variable's value into linked presets so no model breaks. `variables.json` is watched live for external edits, and `slidercad-cli` resolves linked presets automatically.
 - **A library can have variables of its own**, in a `variables.json` at its root, and its `presets.json` can link fields to them, those of Base included. `load_preset()` and `group(preset=...)` use them in scripts too, and a model takes the links of the components it embeds.

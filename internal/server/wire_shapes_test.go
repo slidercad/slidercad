@@ -41,7 +41,7 @@ func TestErrorWithoutTraceback(t *testing.T) {
 
 func TestModelSummaryListsFoldersEvenWithoutAny(t *testing.T) {
 	m := worker.ModelInfo{}
-	attachModelSummary(&m)
+	attachModelSummary(&m, newTestServer(t, nil).variableCatalog())
 	if m.Folders == nil || m.FolderLabels == nil {
 		t.Fatalf("folders = %v, labels = %v, want empty lists", m.Folders, m.FolderLabels)
 	}

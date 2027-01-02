@@ -11,8 +11,11 @@ import (
 	"sort"
 	"strings"
 
+	"errors"
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/variables"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
@@ -105,14 +108,19 @@ func extractModelID(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 // attachModelSummary adds what the worker does not know about a model: its tags, its presets and
 // whether it has a README.
-func attachModelSummary(m *worker.ModelInfo) {
+func attachModelSummary(m *worker.ModelInfo, c variables.Catalog) {
 	// The page takes both for lists, so neither may be null.
 	m.Folders = nonNil(m.Folders)
 	m.FolderLabels = nonNil(m.FolderLabels)
 	if m.Dir == "" {
 		return
 	}
-	summary := presets.LoadModelSummary(m.ID, m.Dir, m.Role == worker.RoleSpec)
+	id := modelLibrary(m.ID)
+	overrides := map[string]bool{}
+	for name := range c.Libraries[id] {
+		overrides[name] = c.Overridden(id, name)
+	}
+	summary := presets.LoadModelSummary(m.ID, m.Dir, m.Role == worker.RoleSpec, overrides)
 	m.Tags = summary.Tags
 	m.LibraryTags = summary.LibraryTags
 	m.UserTags = summary.UserTags
@@ -164,8 +172,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		libErrors = map[string]string{}
 	}
 	s.reconcileUserPresets(models, epoch)
+	catalog := s.variableCatalog()
 	for i := range models {
-		attachModelSummary(&models[i])
+		attachModelSummary(&models[i], catalog)
 	}
 	withReadme := librariesWithReadme(cfg.Libraries)
 	writeJSON(w, http.StatusOK, modelsResponse{
@@ -220,7 +229,7 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	attachModelSummary(&schema.Model)
+	attachModelSummary(&schema.Model, s.variableCatalog())
 	detail := modelDetailResponse{
 		presetsResponse: *answer,
 		Model:           schema.Model,
@@ -241,6 +250,8 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
@@ -292,6 +303,8 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Request) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
 	modelID, ok := extractModelID(w, r)
 	if !ok {
 		return
@@ -307,17 +320,58 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !s.requireWorker(w) {
+	schema, ok := s.presetSchema(w, r, modelID)
+	if !ok {
 		return
 	}
-
-	resp, err := s.worker.UpdateDefaults(r.Context(), modelID, req.Params, req.ComponentPresets, req.DryRun, strings.TrimSpace(req.ExpectedSHA256))
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
+	req.preview = req.DryRun
+	save, ok := s.preparePreset(w, r, modelID, schema, req.presetValuesRequest, "library", "base")
+	if !ok {
 		return
 	}
-	if !req.DryRun && resp.OK && resp.Updated > 0 && resp.File != "" {
-		_ = presets.DowngradeBaseVerificationForFile(resp.File)
+	// prepare-save substitutes library values even for inherited links it omits.
+	// Those numbers must reach update-defaults too, or a user's override leaks into code.
+	params := save.values.CurrentParams
+	update := func(ctx context.Context, dry bool) (*worker.UpdateDefaultsResponse, error) {
+		result, err := s.worker.UpdateDefaults(ctx, modelID, params, req.ComponentPresets, dry, strings.TrimSpace(req.ExpectedSHA256))
+		if err == nil && len(req.Links) > 0 && len(result.Unsupported) > 0 {
+			result.OK = false
+			result.Error = "Cannot save links with unsupported default edits"
+		}
+		return result, err
+	}
+	var resp *worker.UpdateDefaultsResponse
+	var err error
+	if req.DryRun || len(req.Links) > 0 {
+		resp, err = update(r.Context(), true)
+	}
+	if !req.DryRun && err == nil && (resp == nil || resp.OK) {
+		err = s.commitPreset(save, func() (err error) {
+			var undo fsutil.Rollback
+			defer undo.Finish(&err)
+			if err = undo.Capture(schema.Model.Path); err != nil {
+				return err
+			}
+			resp, err = update(context.WithoutCancel(r.Context()), false)
+			if err != nil {
+				return err
+			}
+			if !resp.OK {
+				return errors.New(resp.Error)
+			}
+			return presets.SaveBase(modelID, schema.Model.Dir, save.values.Links, save.values.UserLinks, resp.Updated > 0)
+		})
+		if err == nil {
+			s.worker.InvalidateSchemas()
+			s.broadcastSSE("presets-changed", pathEvent{Path: ""})
+			if resp.Updated > 0 {
+				s.broadcastSSE("file-changed", pathEvent{Path: resp.File})
+			}
+		}
+	}
+	if err != nil && (resp == nil || resp.OK) {
+		writeError(w, http.StatusBadGateway, "update_defaults_failed", err.Error())
+		return
 	}
 	if resp.Changes == nil {
 		resp.Changes = []worker.DefaultChange{}

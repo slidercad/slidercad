@@ -143,15 +143,15 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 		t.Fatalf("unexpected beta presets: %#v", betaList)
 	}
 
-	// base verification and DowngradeBaseVerificationForFile scope to alpha.presets.json only
+	// base verification and SaveBase scope to alpha.presets.json only
 	if err := SetVerification(alphaID, sharedDir, "base", "base", &Verification{Status: StatusVerified, Note: "Alpha print OK"}); err != nil {
 		t.Fatalf("SetVerification base alpha failed: %v", err)
 	}
 	if err := SetVerification(betaID, sharedDir, "base", "base", &Verification{Status: StatusVerified, Note: "Beta print OK"}); err != nil {
 		t.Fatalf("SetVerification base beta failed: %v", err)
 	}
-	if err := DowngradeBaseVerificationForFile(filepath.Join(sharedDir, "alpha.py")); err != nil {
-		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
+	if err := SaveBase(alphaID, sharedDir, nil, nil, true); err != nil {
+		t.Fatalf("SaveBase failed: %v", err)
 	}
 	alphaList, _ = ListStrict(alphaID, sharedDir, defaults, false)
 	betaList, _ = ListStrict(betaID, sharedDir, defaults, false)
@@ -187,8 +187,8 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	if _, err := Rename("lib/corrupt_model", dir, "x", "library", "Y", "", nil); err == nil {
 		t.Fatalf("expected Rename to error on malformed presets.json")
 	}
-	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err == nil {
-		t.Fatalf("expected DowngradeBaseVerificationForFile to error on malformed presets.json")
+	if err := SaveBase("lib/corrupt_model", dir, nil, nil, true); err == nil {
+		t.Fatalf("expected SaveBase to error on malformed presets.json")
 	}
 
 	afterMalformed, err := os.ReadFile(presetPath)

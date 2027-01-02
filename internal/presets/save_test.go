@@ -157,8 +157,8 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
 
-	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err != nil {
-		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
+	if err := SaveBase("lib/lid", dir, nil, nil, true); err != nil {
+		t.Fatalf("SaveBase failed: %v", err)
 	}
 	list = List("lib/lid", dir, defaults, false)
 	if list[0].Label != "Base Lid" || list[0].Description != "Canonical" || !slices.Equal(list[0].Tags, []string{"Kitchen", "Lid"}) || list[0].Verification == nil || list[0].Verification.Status != StatusUnverified || list[0].Verification.Note != "TPU 95A, 0.2mm layers" {
@@ -269,7 +269,7 @@ func TestUpdateKeepsTheKeyAndAUserLayerSitsOnTheLibraryPreset(t *testing.T) {
 	if got.UserLayer == nil || got.UserLayer.Params["height"] != 12.0 || len(got.UserLayer.Params) != 1 {
 		t.Fatalf("expected a layer holding only the changed height, got %#v", got.UserLayer)
 	}
-	if summary := LoadModelSummary("lib/lid", dir, false).Presets; len(summary) != 2 || !summary[1].UserLayer {
+	if summary := LoadModelSummary("lib/lid", dir, false, nil).Presets; len(summary) != 2 || !summary[1].UserLayer {
 		t.Fatalf("expected the summary to mark the user layer, got %#v", summary)
 	}
 
@@ -342,7 +342,7 @@ func TestTheUserCanLayerChangesOnTheBasePreset(t *testing.T) {
 	if base.Label != "Standard Lid" || base.UserLayer == nil || base.UserLayer.Params["height"] != 14.0 {
 		t.Fatalf("expected the base preset with the user's layer, got %#v", base)
 	}
-	if summary := LoadModelSummary("lib/lid", dir, false).Presets; !summary[0].UserLayer {
+	if summary := LoadModelSummary("lib/lid", dir, false, nil).Presets; !summary[0].UserLayer {
 		t.Fatalf("expected the base summary to mark the layer, got %#v", summary)
 	}
 	if err := SetVerification("lib/lid", dir, "base", "user", &Verification{Status: StatusUsable}); err != nil {
@@ -420,7 +420,7 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := MoveToLibrary("lib/clip", dir, "slim", nil); err != nil {
+	if err := MoveToLibrary("lib/clip", dir, "slim", Values{CurrentParams: map[string]any{"core": map[string]any{"thickness": 4.0}}, Baseline: defaults}); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 	list := List("lib/clip", dir, defaults, false)
@@ -442,10 +442,10 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "thin", nil); !errors.Is(err, ErrPresetExists) {
+	if err := MoveToLibrary("lib/clip", dir, "thin", Values{}); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("moving a user layer: err=%v, want ErrPresetExists", err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "missing", nil); !errors.Is(err, ErrPresetNotFound) {
+	if err := MoveToLibrary("lib/clip", dir, "missing", Values{}); !errors.Is(err, ErrPresetNotFound) {
 		t.Fatalf("moving a missing preset: err=%v, want ErrPresetNotFound", err)
 	}
 }
@@ -561,7 +561,7 @@ func TestMoveToLibraryPreservesVerificationForLinkedPreset(t *testing.T) {
 		t.Fatalf("SetVerification: %v", err)
 	}
 
-	if err := MoveToLibrary(modelID, dir, key, map[string]float64{"box_width": 60.0}); err != nil {
+	if err := MoveToLibrary(modelID, dir, key, Values{CurrentParams: map[string]any{"width": 60.0}, Baseline: map[string]any{"width": 40.0}, UserLinks: map[string]string{"width": "box_width"}}); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 

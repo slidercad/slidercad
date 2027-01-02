@@ -153,6 +153,7 @@ export interface CompleteSetupRequest {
  * for parent model preset resolution and inline component preset pickers.
  */
 export interface ComponentPresetBundle {
+	library_id: string;
 	id: string;
 	name: string;
 	defaults: Record<string, unknown>;
@@ -260,6 +261,7 @@ export interface CreateFolderResponse {
 
 /** CreatePresetRequest is the body that adds a preset. */
 export interface CreatePresetRequest {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
@@ -902,6 +904,10 @@ export interface ModelsResponse {
 	libraries_with_readme?: string[];
 }
 
+export interface MovePresetRequest {
+	add_variables?: string[];
+}
+
 /** MovedModel is a model whose ID or name a refactor changes. */
 export interface MovedModel {
 	old_id: string;
@@ -1046,6 +1052,8 @@ export interface Preset {
 	 * Absent only when it would be empty.
 	 */
 	resolved_params?: Record<string, unknown>;
+	resolved_links?: Record<string, string>;
+	variable_overrides?: Record<string, string>;
 }
 
 /**
@@ -1075,6 +1083,7 @@ export interface PresetSummary {
  * component preset picks, and variable links.
  */
 export interface PresetValuesPayload {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
@@ -1600,6 +1609,7 @@ export interface UnsupportedDefaultChange {
 
 /** UpdateDefaultsRequest asks to preview, or write, the current values as the model's defaults. */
 export interface UpdateDefaultsRequest {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
@@ -1634,6 +1644,7 @@ export interface UpdateLibraryRequest {
 
 /** UpdatePresetRequest is the body that saves the current values into a preset. */
 export interface UpdatePresetRequest {
+	add_variables?: string[];
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
 	links?: Record<string, string>;
