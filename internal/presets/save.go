@@ -312,7 +312,7 @@ func MoveToLibrary(modelID, modelDir, key string, varValues map[string]float64) 
 		return err
 	}
 	if len(links) > 0 {
-		userFile.Presets.Set(key, PresetEntry{Links: links})
+		userFile.Presets.Set(key, PresetEntry{Links: links, Verification: entry.Verification})
 		return userFile.save()
 	}
 	userFile.Presets.Delete(key)

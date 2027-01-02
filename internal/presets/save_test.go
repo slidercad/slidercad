@@ -535,3 +535,48 @@ func TestEmptyAndStaleOnlyUserLayersAreDropped(t *testing.T) {
 		t.Fatalf("expected stale-only library layer ignored and library verification kept, got %#v", list[1])
 	}
 }
+
+func TestMoveToLibraryPreservesVerificationForLinkedPreset(t *testing.T) {
+	testutil.IsolateHome(t)
+	dir := makeCanonicalModelDir(t, "case")
+	const modelID = "lib/case"
+	defaults := map[string]any{"width": 40.0}
+
+	key, err := Create(modelID, dir, CreateOptions{
+		Label: "Verified Linked",
+		Scope: "user",
+		Values: Values{
+			CurrentParams: map[string]any{"width": 60.0},
+			Baseline:      defaults,
+			Links:         map[string]string{"width": "box_width"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := SetVerification(modelID, dir, key, "user", &Verification{
+		Status: StatusVerified,
+		Note:   "Printed cleanly in PETG",
+	}); err != nil {
+		t.Fatalf("SetVerification: %v", err)
+	}
+
+	if err := MoveToLibrary(modelID, dir, key, map[string]float64{"box_width": 60.0}); err != nil {
+		t.Fatalf("MoveToLibrary: %v", err)
+	}
+
+	list, err := ListStrict(modelID, dir, defaults, false)
+	if err != nil {
+		t.Fatalf("ListStrict: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("expected 2 presets, got %#v", list)
+	}
+	moved := list[1]
+	if moved.Source != "library" || moved.UserLayer == nil || moved.UserLayer.Links["width"] != "box_width" {
+		t.Fatalf("expected moved library preset with user links layer, got %#v", moved)
+	}
+	if moved.Verification == nil || moved.Verification.Status != StatusVerified || moved.Verification.Note != "Printed cleanly in PETG" {
+		t.Fatalf("expected verification preserved after MoveToLibrary, got %#v", moved.Verification)
+	}
+}

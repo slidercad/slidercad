@@ -1,8 +1,10 @@
 package presets
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/testutil"
@@ -314,5 +316,66 @@ func TestRenameAndBakeFailClosedOnCorruptPresetFile(t *testing.T) {
 	}
 	if userFile.Base == nil || userFile.Base.Links["width"] != "magnet_clearance" {
 		t.Fatalf("expected valid user preset untouched after failed bake, got %#v", userFile.Base)
+	}
+}
+
+func TestRenameRollsBackWrittenFilesOnPartialWriteFailure(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory chmod 0o555 write-block test requires non-root unix")
+	}
+	testutil.IsolateHome(t)
+	libRoot := t.TempDir()
+	modelDir := filepath.Join(libRoot, "case")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	libPresetPath := filepath.Join(modelDir, "presets.json")
+	testutil.WriteFile(t, libPresetPath, `{
+  "presets": {
+    "tight": {"label": "Tight", "links": {"width": "magnet_clearance"}}
+  }
+}`)
+
+	// User preset file is visited and written before library preset files.
+	defaults := map[string]any{"width": 40.0}
+	if err := Update("lib/case", modelDir, "base", "user", Values{
+		CurrentParams: defaults,
+		Baseline:      defaults,
+		Links:         map[string]string{"width": "magnet_clearance"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	userPath := mustUserPath(t, "lib/case")
+	origUserBytes, err := os.ReadFile(userPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the library model directory read-only so writing the second preset file fails.
+	if err := os.Chmod(modelDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(modelDir, 0o755)
+	})
+
+	if err := RenameVariableLinks("magnet_clearance", "mag_gap", []string{libRoot}); err == nil {
+		t.Fatal("expected RenameVariableLinks to fail when second preset directory is read-only")
+	}
+
+	// First file must be rolled back to its original bytes and link name.
+	afterUserBytes, err := os.ReadFile(userPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(afterUserBytes, origUserBytes) {
+		t.Fatalf("expected user preset file rolled back to original bytes:\ngot:\n%s\nwant:\n%s", afterUserBytes, origUserBytes)
+	}
+	userFile, err := readUserFile("lib/case")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if userFile.Base == nil || userFile.Base.Links["width"] != "magnet_clearance" {
+		t.Fatalf("expected user preset link restored to magnet_clearance, got %#v", userFile.Base)
 	}
 }

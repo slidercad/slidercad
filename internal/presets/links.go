@@ -3,6 +3,7 @@ package presets
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"maps"
@@ -11,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/slidercad/slidercad/internal/fsutil"
 )
 
 // LinkUsage identifies one preset field linked to a variable.
@@ -264,8 +267,10 @@ func FindVariableUsages(libraryRoots map[string]string, readOnlyLibs map[string]
 
 func rewriteWritablePresetFiles(writableLibRoots []string, mutate func(file *PresetFile) bool) error {
 	type pendingWrite struct {
-		path string
-		file PresetFile
+		path     string
+		file     PresetFile
+		original []byte
+		perm     os.FileMode
 	}
 	var (
 		pending []pendingWrite
@@ -278,7 +283,21 @@ func rewriteWritablePresetFiles(writableLibRoots []string, mutate func(file *Pre
 			return
 		}
 		if mutate(&file) {
-			pending = append(pending, pendingWrite{path: filePath, file: file})
+			original, err := os.ReadFile(filePath)
+			if err != nil {
+				errs = append(errs, err)
+				return
+			}
+			perm := os.FileMode(0o644)
+			if info, statErr := os.Stat(filePath); statErr == nil && info.Mode().Perm() != 0 {
+				perm = info.Mode().Perm()
+			}
+			pending = append(pending, pendingWrite{
+				path:     filePath,
+				file:     file,
+				original: original,
+				perm:     perm,
+			})
 		}
 	}
 	if err := walkUserPresetFiles(inspect); err != nil {
@@ -290,12 +309,21 @@ func rewriteWritablePresetFiles(writableLibRoots []string, mutate func(file *Pre
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	var written []pendingWrite
 	for _, item := range pending {
 		if err := writePresetFile(item.path, item.file); err != nil {
-			errs = append(errs, err)
+			rollbackErrs := []error{err}
+			for i := len(written) - 1; i >= 0; i-- {
+				prev := written[i]
+				if rbErr := fsutil.WriteFileAtomic(prev.path, prev.original, prev.perm); rbErr != nil {
+					rollbackErrs = append(rollbackErrs, fmt.Errorf("rollback %s: %w", prev.path, rbErr))
+				}
+			}
+			return errors.Join(rollbackErrs...)
 		}
+		written = append(written, item)
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // RenameVariableLinks updates every link referencing oldName to newName across all writable preset
