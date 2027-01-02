@@ -762,3 +762,23 @@ def test_variable_links_resolve_before_bind_and_validate_types() -> None:
     )
     assert save_errs == []
     assert cleaned == {"width": "my_width"}
+
+
+def test_link_inside_optional_group_turns_group_on() -> None:
+    from slidercad.presets import effective_links, validate_preset_links
+
+    fields = [
+        _field("height", type="float"),
+        _group(
+            "magnets",
+            [_field("magnets.clearance", type="float")],
+            nullable=True,
+            group_defaults={"clearance": 0.2},
+        ),
+    ]
+    defaults = {"height": 45.0, "magnets": None}
+    preset = {"links": {"magnets.clearance": "gap"}}
+    resolved = resolve_preset(defaults, fields, preset, {}, variables={"gap": 0.15})
+    assert resolved == {"height": 45.0, "magnets": {"clearance": 0.15}}
+    assert effective_links(fields, preset, {}, resolved=resolved) == {"magnets.clearance": "gap"}
+    assert validate_preset_links(fields, preset, {}, {"gap": 0.15}, resolved_values=resolved) == []

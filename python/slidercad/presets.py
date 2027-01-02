@@ -474,6 +474,7 @@ def _apply_layer(
     variables: Variables | None = None,
 ) -> None:
     params = layer.get("params")
+    links = layer.get("links")
     _layer(
         target,
         fields,
@@ -482,8 +483,9 @@ def _apply_layer(
         components,
         visited,
         variables,
+        links if isinstance(links, Mapping) else {},
     )
-    _apply_links(target, fields, layer.get("links"), components, variables)
+    _apply_links(target, fields, links, components, variables)
 
 
 def _apply_links(
@@ -561,11 +563,13 @@ def _layer(
     components: Components,
     visited: frozenset[str],
     variables: Variables | None = None,
+    links: Mapping[str, Any] = {},
 ) -> None:
     """Apply one preset's ``component_presets`` and sparse ``overrides`` to ``target`` in place.
 
     ``overrides`` is None below a group the preset does not mention, where only component
-    presets can still apply. One picked inside a group that is off turns that group on.
+    presets or variable links can still apply. One named inside a group that is off turns
+    that group on.
     """
     for field in fields:
         name = field["name"]
@@ -588,17 +592,19 @@ def _layer(
             base = _component_values(
                 field["component_id"], key, components, fallback, field.get("pinned_params"), visited, variables
             )
-            _layer(base, children, component_presets, override_map, components, visited, variables)
+            _layer(base, children, component_presets, override_map, components, visited, variables, links)
             target[name] = base
-        elif override_map is not None or (current is None and _picks_inside(component_presets, field)):
+        elif override_map is not None or (
+            current is None and (_picks_inside(component_presets, field) or _links_inside(links, field))
+        ):
             if isinstance(current, Mapping):
                 base = copy.deepcopy(dict(current))
             else:
                 base = copy.deepcopy(dict(field.get("group_defaults") or {}))
-            _layer(base, children, component_presets, override_map, components, visited, variables)
+            _layer(base, children, component_presets, override_map, components, visited, variables, links)
             target[name] = base
         elif isinstance(current, dict):
-            _layer(current, children, component_presets, None, components, visited, variables)
+            _layer(current, children, component_presets, None, components, visited, variables, links)
 
 
 def _picks_inside(component_presets: Mapping[str, str], group: Mapping[str, Any]) -> bool:
@@ -607,6 +613,17 @@ def _picks_inside(component_presets: Mapping[str, str], group: Mapping[str, Any]
     return any(
         path.startswith(prefix) and isinstance(key, str) and key.strip() != ""
         for path, key in component_presets.items()
+    )
+
+
+def _links_inside(links: Mapping[str, Any], group: Mapping[str, Any]) -> bool:
+    """True if ``links`` links a field inside ``group``."""
+    if not links:
+        return False
+    prefix = f"{group.get('path', '')}."
+    return any(
+        str(path).strip().startswith(prefix) and isinstance(var, str) and var.strip() != ""
+        for path, var in links.items()
     )
 
 
