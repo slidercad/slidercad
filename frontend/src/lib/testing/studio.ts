@@ -65,6 +65,7 @@ export const mockApi = {
 	getLibraryGitStatus: vi.fn(),
 	getLibraryGitDiff: vi.fn(),
 	commitLibraryGit: vi.fn(),
+	discardLibraryGit: vi.fn(),
 	fetchLibraryGit: vi.fn(),
 	pullLibraryGit: vi.fn(),
 	pushLibraryGit: vi.fn(),

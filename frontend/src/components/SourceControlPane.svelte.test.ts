@@ -13,6 +13,7 @@ import { sourceControl } from '../lib/sourceControlState.svelte';
 import { studio } from '../lib/studioState.svelte';
 import { makeGitChange, makeGitStatus, makeModel, mockApi, supportDialogs } from '../lib/testing/studio';
 import { workspaceLayout } from '../lib/workspaceLayout.svelte';
+import DiscardChangesModal from './DiscardChangesModal.svelte';
 import GitDiffModal from './GitDiffModal.svelte';
 import SourceControlPane from './SourceControlPane.svelte';
 
@@ -43,7 +44,9 @@ describe('SourceControlPane', () => {
 		mockApi.getGitOverview.mockResolvedValue({ libraries: lib.is_git_repo ? [lib, ...others] : others });
 		mockApi.getLibraryGitStatus.mockResolvedValue(lib);
 		await sourceControl.refreshOverview();
-		mounted = [mount(SourceControlPane, { target: document.body }), mount(GitDiffModal, { target: document.body })];
+		mounted = [SourceControlPane, GitDiffModal, DiscardChangesModal].map((component) =>
+			mount(component, { target: document.body }),
+		);
 		flushSync();
 		await settle();
 	}
@@ -62,6 +65,7 @@ describe('SourceControlPane', () => {
 		mounted = [];
 		document.body.innerHTML = '';
 		sourceControl.closeDiff();
+		sourceControl.discardTarget = null;
 		sourceControl.actionError = null;
 		sourceControl.linkError = '';
 		sourceControl.commitMessage = '';
@@ -168,6 +172,72 @@ describe('SourceControlPane', () => {
 		expect(mockApi.getLibraryGitDiff).toHaveBeenCalledWith('lib', 'box/box.py');
 		expect(document.querySelector('dialog[open] .git-diff__line--del')!.textContent).toContain('-width = 1');
 		expect(document.querySelector('dialog[open] .git-diff__line--add')!.textContent).toContain('+width = 2');
+	});
+
+	describe('discarding the changes to a model', () => {
+		const DISCARD = 'Discard the changes to Box';
+		const dialog = () => document.querySelector('dialog[open]');
+		const dialogText = () => dialog()!.textContent!.replace(/\s+/g, ' ');
+		const confirm = () => dialog()!.querySelector<HTMLButtonElement>('.btn-error')!;
+
+		it('shows what becomes of each file, and sends what was shown', async () => {
+			const lid = { ...makeGitChange('box/lid.py', 'renamed'), orig_path: 'box/top.py' };
+			await open({ changes: [makeGitChange('box/box.py'), lid, makeGitChange('box/notes.md', 'untracked')] });
+			button(DISCARD)!.click();
+			flushSync();
+			const [restored, trashed] = [...dialog()!.querySelectorAll('ul')].map((list) =>
+				[...list.querySelectorAll('.font-mono')].map((path) => path.textContent),
+			);
+			expect(restored).toEqual(['box/box.py', 'box/top.py']);
+			expect(trashed).toEqual(['box/lid.py', 'box/notes.md']);
+			expect(dialogText()).toContain('This cannot be undone.');
+			expect(dialogText()).toContain('You can bring them back from the Trash.');
+			expect(mockApi.discardLibraryGit).not.toHaveBeenCalled();
+
+			mockApi.listModels.mockResolvedValue({ ok: true, models: studio.models });
+			mockApi.discardLibraryGit.mockResolvedValue({ ok: true, output: '', status: makeGitStatus() });
+			confirm().click();
+			await vi.waitFor(() => expect(text()).toContain('Discarded the changes to Box.'));
+			expect(mockApi.discardLibraryGit).toHaveBeenCalledWith('lib', {
+				model: 'lib/box',
+				files: [
+					{ path: 'box/box.py', orig_path: undefined, status: 'modified' },
+					{ path: 'box/lid.py', orig_path: 'box/top.py', status: 'renamed' },
+					{ path: 'box/notes.md', orig_path: undefined, status: 'untracked' },
+				],
+			});
+			expect(dialog()).toBeNull();
+		});
+
+		it('shows the new list when the files have changed since', async () => {
+			await open({ changes: [makeGitChange('box/box.py')] });
+			button(DISCARD)!.click();
+			flushSync();
+			mockApi.discardLibraryGit.mockRejectedValue(
+				new ApiRequestError('The files have changed. Check them again.', 409, 'files_changed'),
+			);
+			const changes = [makeGitChange('box/box.py'), makeGitChange('box/late.py', 'untracked')];
+			mockApi.getLibraryGitStatus.mockResolvedValue(makeGitStatus({ changes }));
+			confirm().click();
+			await vi.waitFor(() => expect(dialogText()).toContain('The files have changed. Check them again.'));
+			expect(dialogText()).toContain('box/late.py');
+			expect(confirm().disabled).toBe(false);
+		});
+
+		it('is offered for models of a writable library only', async () => {
+			await open({ changes: [makeGitChange('library.json')] });
+			expect(pane().querySelector('.row-action')).toBeNull();
+			sourceControl.detail = makeGitStatus({ read_only: true, changes: [makeGitChange('box/box.py')] });
+			flushSync();
+			expect(text()).toContain('Box');
+			expect(button(DISCARD)).toBeUndefined();
+		});
+
+		it('waits for a conflict to be resolved', async () => {
+			await open({ changes: [makeGitChange('box/box.py'), makeGitChange('box/lid.py', 'conflicted')] });
+			expect(button(DISCARD)!.disabled).toBe(true);
+			expect(button(DISCARD)!.title).toBe('Resolve the conflict in a terminal first');
+		});
 	});
 
 	it('says when git is missing, and tries again', async () => {

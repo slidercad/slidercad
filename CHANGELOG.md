@@ -14,6 +14,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Search the parameters** with the magnifier above them, or `Ctrl+F` / `⌘F`, to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
 - **Close a model** with the ✕ beside its name in the status bar, which also frees the memory it used. Values you have not saved are there when you open it again.
 - **`slidercad-cli benchmark`** times how long a model takes to open and to build again after edits (`--vary reach=30,35,40`), stage by stage, with what was reused and how much memory it takes.
+- **Discard the changes to a model** with the ↶ beside its name in Source Control, which takes its files back to the last commit. SliderCAD first lists what becomes of each file: edits are lost for good, and new files, which git has no copy of, go to the Trash. It does nothing if the files have changed since you were shown them, or while one of them has a conflict.
 - **Go from Source Control to GitHub.** For a library whose `origin` is on GitHub, **Pull Requests** opens the repository's pull requests in your browser, and a click on the branch's name opens the branch there, once it tracks one on `origin`.
 
 ### Changed

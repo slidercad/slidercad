@@ -56,7 +56,7 @@ func TestGitNeedsTheDesktopApp(t *testing.T) {
 	for _, target := range []string{"/api/git/status", "/api/libraries/mine/git/status", "/api/libraries/mine/git/diff?path=a.py"} {
 		wantRefusal(t, srv, http.MethodGet, target, nil, http.StatusBadRequest, "desktop_unavailable")
 	}
-	for _, action := range gitActions {
+	for _, action := range append([]string{"discard"}, gitActions...) {
 		wantRefusal(t, srv, http.MethodPost, "/api/libraries/mine/git/"+action, "{}", http.StatusBadRequest, "desktop_unavailable")
 	}
 }

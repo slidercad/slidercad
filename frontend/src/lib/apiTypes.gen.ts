@@ -494,11 +494,20 @@ export interface GitDiffResponse {
 	truncated: boolean;
 }
 
+/** GitDiscardRequest names a model and its changed files, as the user was shown them. */
+export interface GitDiscardRequest {
+	model: string;
+	files: GitShownFile[];
+}
+
 /** GitFileChange is a file of the library that differs from the last commit. */
 export interface GitFileChange {
 	/** path is relative to the library, with forward slashes. */
 	path: string;
-	/** orig_path is where a renamed file was. */
+	/**
+	 * orig_path is where a renamed file was, also when it was deleted after that. It is empty when that is
+	 * outside the library.
+	 */
 	orig_path?: string;
 	status: GitFileStatus;
 	/** staged and Unstaged say where the change is. It can be in both. */
@@ -554,6 +563,14 @@ export interface GitLibraryStatus {
 /** GitOverviewResponse lists the libraries that are in a git repository, without their commits. */
 export interface GitOverviewResponse {
 	libraries: GitLibraryStatus[];
+}
+
+/** GitShownFile is a changed file as the user was shown it. */
+export interface GitShownFile {
+	/** Both paths are as in FileChange. */
+	path: string;
+	orig_path?: string;
+	status: GitFileStatus;
 }
 
 /** HelperInfo is what discovery knows about a Python file that is not a model. */

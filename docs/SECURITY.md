@@ -169,13 +169,21 @@ workstation:
       user chose and leaves whatever else is staged as it was. Fetch, Pull and
       Push act on the whole branch, as git does, so a pull can change files
       elsewhere in that repository.
+    - **Discard** takes the files of one model back to the last commit, after a
+      dialog that names each of them. What restored files hold is lost for good.
+      Files git has no copy of are never deleted: they go to the system's trash,
+      as in the Explorer. The server reads the repository again first and
+      touches nothing if any file is not as the user was shown it, has a
+      conflict, or cannot be restored without losing another file that is in the
+      way. Other files and what is staged of them stay as they are.
     - For an `origin` on GitHub, the branch's name and **Pull Requests** link to
       its pages there. SliderCAD makes the addresses from the repository's own
       settings, without asking GitHub, and opens one only when the user clicks
       it.
     - A read-only library allows status, diffs, **Fetch** and a fast-forward
-      **Pull**. The server refuses **Commit**, **Push** and **Sync** for it.
-      `-tags server` builds refuse every source control request.
+      **Pull**. The server refuses **Commit**, **Discard**, **Push** and
+      **Sync** for it, and a library around it can neither commit nor discard
+      its files. `-tags server` builds refuse every source control request.
     - When `git` is not on SliderCAD's own `PATH`, the user's login shell is
       started to read its `PATH`, as for the panes above, at most once a minute
       while git is still missing.

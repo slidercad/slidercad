@@ -7,7 +7,7 @@ import { STATUS_BADGES } from './statusBadges';
 import { modelRole, type ExplorerRole } from './modelTree';
 import type { GitFileChange, GitFileStatus, GitLibraryStatus, ModelInfo } from './types';
 
-export type GitAction = 'fetch' | 'pull' | 'push' | 'sync' | 'commit';
+export type GitAction = 'fetch' | 'pull' | 'push' | 'sync' | 'commit' | 'discard';
 
 type StatusTone = 'warning' | 'success' | 'error' | 'info';
 
@@ -143,6 +143,38 @@ export function commitWarnings({
 	};
 }
 
+export const RESOLVE_CONFLICT_FIRST = 'Resolve the conflict in a terminal first';
+
+export function hasConflict(changes: GitFileChange[]): boolean {
+	return changes.some(({ status }) => status === 'conflicted');
+}
+
+export interface DiscardedFile {
+	path: string;
+	/** What is worth knowing of the file besides, such as its other name. */
+	note?: string;
+}
+
+export interface DiscardOutcome {
+	/** Files that are again as the last commit has them. What they hold now is lost. */
+	restored: DiscardedFile[];
+	/** New files, which git has no copy of. */
+	trashed: DiscardedFile[];
+}
+
+/** What discarding these changes does to each file. A renamed one comes back where it was. */
+export function discardOutcome(changes: GitFileChange[]): DiscardOutcome {
+	const outcome: DiscardOutcome = { restored: [], trashed: [] };
+	for (const { path, orig_path, status } of changes) {
+		if (orig_path) outcome.restored.push({ path: orig_path, note: `renamed to ${path}` });
+		if (status === 'renamed') outcome.trashed.push({ path, note: orig_path && `renamed from ${orig_path}` });
+		else if (status === 'untracked' || status === 'added') outcome.trashed.push({ path });
+		// One that was renamed and then deleted only comes back under its old name.
+		else if (!orig_path) outcome.restored.push({ path });
+	}
+	return outcome;
+}
+
 export interface DiffLine {
 	kind: 'meta' | 'hunk' | 'add' | 'del' | 'context';
 	/** The line as git has it, with its marker. */
@@ -237,11 +269,25 @@ export function statusBarSummary(status: GitLibraryStatus | undefined) {
 	};
 }
 
+/** What an action was about, as its confirmation names it. */
+export interface ActionSubject {
+	/** How many files were committed. */
+	committed?: number;
+	/** The model whose changes were discarded. */
+	model?: string;
+}
+
 /** The confirmation of an action that went well. `output` is what git printed, in English. */
-export function actionNotice(action: GitAction, output: string, committed = 0): string {
+export function actionNotice(
+	action: GitAction,
+	output: string,
+	{ committed = 0, model = '' }: ActionSubject = {},
+): string {
 	switch (action) {
 		case 'commit':
 			return `Committed ${countOf(committed, 'file')}.`;
+		case 'discard':
+			return `Discarded the changes to ${model}.`;
 		case 'fetch':
 			return 'Fetched.';
 		case 'pull':

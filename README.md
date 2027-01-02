@@ -116,9 +116,9 @@ Prefer to build it yourself? See [Quick Start](#quick-start) below.
   with optional `reference(params)` / `show_reference(...)` context geometry
   excluded from exports.
 - **AI Agent, Terminal & Source Control Panes (desktop)**: Run your own coding
-  agent or shell beside the model, and review, commit, pull and push the changes
-  in libraries kept in git, with your own `git` and only when you ask, or open
-  their branch and pull requests on GitHub.
+  agent or shell beside the model, and review, commit, discard, pull and push
+  the changes in libraries kept in git, with your own `git` and only when you
+  ask, or open their branch and pull requests on GitHub.
 - **Presets & Verification Notes**: Stores sparse-diff presets in `presets.json`
   (or `<stem>.presets.json` in shared folders) plus user-local overrides, with
   verification status badges (`unverified`, `unusable`, `usable`, `verified`)

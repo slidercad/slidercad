@@ -121,18 +121,26 @@ func attachModelSummary(m *worker.ModelInfo) {
 	m.HasReadme = modelReadmeDir(*m) != ""
 }
 
-// listModels asks the worker which models the libraries hold, or writes the error and reports false.
-func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
-	if !s.requireWorker(w) {
-		return nil, false
+// discoverModels asks the worker which models the libraries hold.
+func (s *Server) discoverModels(ctx context.Context) (*worker.ModelsResponse, error) {
+	if err := s.ensureWorkerRunning(); err != nil {
+		return nil, refuse(http.StatusServiceUnavailable, "worker_unavailable", "%v", err)
 	}
-	resp, err := s.worker.ListModels(r.Context())
+	resp, err := s.worker.ListModels(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return nil, false
+		return nil, refuse(http.StatusBadGateway, "worker_error", "%v", err)
 	}
 	if !resp.OK {
-		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+		return nil, refuse(http.StatusUnprocessableEntity, "worker_models_error", "%s", resp.Error)
+	}
+	return resp, nil
+}
+
+// listModels is discoverModels for a handler: it writes the error and reports false.
+func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
+	resp, err := s.discoverModels(r.Context())
+	if err != nil {
+		writeFailure(w, err, "worker_error")
 		return nil, false
 	}
 	return resp, true

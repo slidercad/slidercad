@@ -37,6 +37,9 @@ var (
 	ErrIndexLocked = errors.New("another program is using this git repository; try again in a moment")
 	// ErrInvalidPath: a path that is not one of a file inside the library.
 	ErrInvalidPath = errors.New("not a file in this library")
+	errNoFiles     = fmt.Errorf("choose at least one file: %w", ErrInvalidPath)
+	// ErrFilesChanged: the files are not as the user was shown them.
+	ErrFilesChanged = errors.New("The files have changed. Check them again.")
 	// ErrEmptyMessage: a commit needs a message.
 	ErrEmptyMessage = errors.New("enter a commit message")
 )

@@ -3062,7 +3062,7 @@ dialog.studio-dialog {
 	}
 
 	/*
-	 * Remove (✕) and delete (trash) buttons on list rows; always rendered by
+	 * Remove (✕), delete (trash) and discard (↶) buttons on list rows; always rendered by
 	 * RowActionButton. Self-contained rather than built on daisyUI's btn, whose
 	 * sizing sits in a later layer and would override any size set here.
 	 */

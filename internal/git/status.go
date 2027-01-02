@@ -36,7 +36,8 @@ const (
 type FileChange struct {
 	// Path is relative to the library, with forward slashes.
 	Path string `json:"path"`
-	// OrigPath is where a renamed file was.
+	// OrigPath is where a renamed file was, also when it was deleted after that. It is empty when that is
+	// outside the library.
 	OrigPath string     `json:"orig_path,omitempty"`
 	Status   FileStatus `json:"status"`
 	// Staged and Unstaged say where the change is. It can be in both.
@@ -233,6 +234,9 @@ func (r *repository) addChange(st *Status, state, name, from string) {
 		return
 	}
 	change := FileChange{Path: rel, Staged: state[0] != '.', Unstaged: state[1] != '.'}
+	if orig, ok := r.inLibrary(from); ok {
+		change.OrigPath = orig
+	}
 	switch {
 	case state == "UU":
 		change.Status, change.Staged = Conflicted, false
@@ -240,7 +244,6 @@ func (r *repository) addChange(st *Status, state, name, from string) {
 		change.Status = Deleted
 	case from != "":
 		change.Status = Renamed
-		change.OrigPath, _ = r.inLibrary(from)
 	case strings.ContainsAny(state, "AC"):
 		change.Status = Added
 	default:

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	actionNotice,
 	commitWarnings,
+	discardOutcome,
 	formatLastFetched,
 	formatRelativeTime,
 	groupGitChanges,
@@ -113,6 +114,30 @@ describe('commitWarnings', () => {
 	});
 });
 
+describe('discardOutcome', () => {
+	it('says which files go back to the last commit and which to the trash', () => {
+		const outcome = discardOutcome([
+			change('box/box.py'),
+			change('box/gone.py', 'deleted'),
+			change('box/new.py', 'untracked'),
+			change('box/added.py', 'added'),
+			{ ...change('box/lid.py', 'renamed'), orig_path: 'box/top.py' },
+			{ ...change('box/brief.py', 'deleted'), orig_path: 'box/long.py' },
+		]);
+		expect(outcome.restored).toEqual([
+			{ path: 'box/box.py' },
+			{ path: 'box/gone.py' },
+			{ path: 'box/top.py', note: 'renamed to box/lid.py' },
+			{ path: 'box/long.py', note: 'renamed to box/brief.py' },
+		]);
+		expect(outcome.trashed).toEqual([
+			{ path: 'box/new.py' },
+			{ path: 'box/added.py' },
+			{ path: 'box/lid.py', note: 'renamed from box/top.py' },
+		]);
+	});
+});
+
 describe('parseUnifiedDiff', () => {
 	it('numbers the lines of each hunk', () => {
 		const diff = [
@@ -205,7 +230,7 @@ it('gives every file status a letter', () => {
 });
 
 it('confirms what an action did', () => {
-	expect(actionNotice('commit', '', 1)).toBe('Committed 1 file.');
+	expect(actionNotice('commit', '', { committed: 1 })).toBe('Committed 1 file.');
 	expect(actionNotice('pull', 'Already up to date.')).toBe('Already up to date.');
 	expect(actionNotice('pull', 'Updating 1..2')).toBe('Pulled.');
 	expect(actionNotice('push', 'Everything up-to-date')).toBe('Nothing to push.');

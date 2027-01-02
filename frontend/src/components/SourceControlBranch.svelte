@@ -23,6 +23,7 @@
 		push: 'Pushing…',
 		sync: 'Syncing…',
 		commit: 'Committing…',
+		discard: 'Discarding…',
 	};
 
 	let busy = $derived(sourceControl.busyAction !== null);

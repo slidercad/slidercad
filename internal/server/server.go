@@ -475,6 +475,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/libraries/{id}/git/status", s.handleGitStatus)
 	s.mux.HandleFunc("GET /api/libraries/{id}/git/diff", s.handleGitDiff)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/commit", s.handleGitCommit)
+	s.mux.HandleFunc("POST /api/libraries/{id}/git/discard", s.handleGitDiscard)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/fetch", s.handleGitFetch)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/pull", s.handleGitPull)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/push", s.handleGitPush)

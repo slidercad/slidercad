@@ -3,8 +3,8 @@ import { ApiRequestError } from './api';
 import { errorMessage } from './errors';
 import { PANE_IDS } from './layout';
 import { RequestSequence } from './requestSequence';
-import { actionNotice, commitWarnings, groupGitChanges, modelGitBadge } from './sourceControl';
-import type { GitAction, ModelGitBadge } from './sourceControl';
+import { actionNotice, commitWarnings, discardOutcome, groupGitChanges, modelGitBadge } from './sourceControl';
+import type { ActionSubject, DiscardOutcome, GitAction, GitChangeGroup, ModelGitBadge } from './sourceControl';
 import { studio } from './studioState.svelte';
 import type { GitActionResponse, GitDiffResponse, GitFileChange, GitLibraryStatus } from './types';
 import { workspaceLayout } from './workspaceLayout.svelte';
@@ -14,7 +14,18 @@ const REFRESH_DELAY_MS = 300;
 /** How long the pane says that an action went well. What git refused stays until it is dismissed. */
 const NOTICE_MS = 6000;
 
+/** A model whose changes the user is asked about discarding, as they were when the list was last read. */
+interface DiscardTarget {
+	libraryId: string;
+	libraryName: string;
+	group: GitChangeGroup;
+	outcome: DiscardOutcome;
+	/** Set when the model itself is new, or at a new path, so that it goes too. */
+	modelGoes: boolean;
+}
+
 interface ActionError {
+	action: GitAction;
 	message: string;
 	code?: string;
 	stage?: string;
@@ -101,6 +112,10 @@ export class SourceControlState {
 	diffLoading = $state(false);
 	diffError = $state('');
 	diffOpen = $derived(this.diffTarget !== null);
+
+	discardTarget = $state.raw<DiscardTarget | null>(null);
+	/** Why the changes were not discarded, when the user has to look at them again. */
+	discardError = $state('');
 
 	private overviewSeq = new RequestSequence();
 	private detailSeq = new RequestSequence();
@@ -224,15 +239,57 @@ export class SourceControlState {
 				delete this.commitMessages[libraryId];
 				return resp;
 			},
-			paths.length,
+			{ committed: paths.length },
 		);
+	}
+
+	/** Asks before discarding a model's changes, showing what becomes of each file. */
+	askToDiscard(group: GitChangeGroup): void {
+		const { status } = this;
+		if (!status) return;
+		const outcome = discardOutcome(group.changes);
+		const model = studio.models.find(({ id }) => id === group.modelId);
+		this.discardError = '';
+		this.discardTarget = {
+			libraryId: status.library_id,
+			libraryName: status.library_name,
+			group,
+			outcome,
+			modelGoes: outcome.trashed.some(({ path }) => path === model?.rel_path),
+		};
+	}
+
+	/** Discards the changes the user was asked about, or shows them again when they are others by now. */
+	async discard(): Promise<void> {
+		const { discardTarget: target } = this;
+		if (!target?.group.modelId) return;
+		const { modelId, label, changes } = target.group;
+		const files = changes.map(({ path, orig_path, status }) => ({ path, orig_path, status }));
+		// The open model closes when it goes, and the pane would no longer know which library to show.
+		if (target.modelGoes) this.selectedLibraryId = target.libraryId;
+		await this.act(
+			'discard',
+			() =>
+				studio.deleteFiles(
+					target.modelGoes ? [modelId] : [],
+					() => api.discardLibraryGit(target.libraryId, { model: modelId, files }),
+					'Failed to discard the changes',
+				),
+			{ model: label },
+		);
+		this.discardTarget = null;
+		const group = this.groups.find((each) => each.modelId === modelId);
+		if (this.actionError?.code !== 'files_changed' || !group) return;
+		this.askToDiscard(group);
+		this.discardError = this.actionError.message;
+		this.actionError = null;
 	}
 
 	/** Runs one git command in the pane's library, and shows what became of it. */
 	private async act(
 		action: GitAction,
 		run: (libraryId: string) => Promise<GitActionResponse>,
-		committed?: number,
+		subject?: ActionSubject,
 	): Promise<void> {
 		const { libraryId } = this;
 		if (!libraryId || this.busyAction) return;
@@ -247,14 +304,14 @@ export class SourceControlState {
 				this.loadingDetail = false;
 				this.takeDetail(status);
 			}
-			const notice = { libraryId, text: actionNotice(action, output, committed) };
+			const notice = { libraryId, text: actionNotice(action, output, subject) };
 			this.notice = notice;
 			setTimeout(() => this.notice === notice && (this.notice = null), NOTICE_MS);
 		} catch (err) {
 			const refusal = err instanceof ApiRequestError ? { code: err.code, stage: err.stage } : {};
-			this.actionError = { message: errorMessage(err), ...refusal, libraryId };
+			this.actionError = { action, message: errorMessage(err), ...refusal, libraryId };
 			// It may have done part of its work, as a sync that pulled and then could not push.
-			if (libraryId === this.libraryId) void this.refreshDetail();
+			if (libraryId === this.libraryId) await this.refreshDetail();
 		} finally {
 			this.busyAction = null;
 			// Other libraries may be in the same repository.

@@ -32,6 +32,7 @@ import type {
 	GitActionResponse,
 	GitCommitRequest,
 	GitDiffResponse,
+	GitDiscardRequest,
 	GitLibraryStatus,
 	GitOverviewResponse,
 	InitContextRequest,
@@ -500,6 +501,11 @@ export function getLibraryGitDiff(libraryId: string, relPath: string): Promise<G
 
 export function commitLibraryGit(libraryId: string, req: GitCommitRequest): Promise<GitActionResponse> {
 	return post(libraryUrl(libraryId, '/git/commit'), req);
+}
+
+/** Takes a model's files back to the last commit, if they are still as the user was shown them. */
+export function discardLibraryGit(libraryId: string, req: GitDiscardRequest): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/discard'), req);
 }
 
 export function fetchLibraryGit(libraryId: string): Promise<GitActionResponse> {

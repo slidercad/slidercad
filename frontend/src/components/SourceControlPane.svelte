@@ -31,6 +31,13 @@
 	let readError = $derived(sourceControl.detailError || status?.error);
 	let now = $state(Date.now());
 
+	function actionErrorTitle({ action, stage }: NonNullable<typeof actionError>): string {
+		if (stage === 'push') return 'Pull succeeded, but Push failed.';
+		// The trash may have failed rather than git, and before or after some of the files.
+		if (action === 'discard') return 'Not everything was discarded.';
+		return 'Git could not finish this.';
+	}
+
 	$effect(() => {
 		const id = openLibraryId;
 		untrack(() => sourceControl.followModel(id));
@@ -91,9 +98,7 @@
 				<SourceControlBranch {status} {now} />
 				{#if actionError}
 					{@render gitError(
-						actionError.stage === 'push'
-							? 'Pull succeeded, but Push failed.'
-							: 'Git could not finish this.',
+						actionErrorTitle(actionError),
 						actionError.message,
 						() => (sourceControl.actionError = null),
 					)}

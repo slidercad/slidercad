@@ -338,6 +338,7 @@
 				<ToolbarButton label="Quiet" quiet />
 				<RowActionButton kind="remove" label="Remove library" onclick={noop} />
 				<RowActionButton kind="delete" label="Delete preset" onclick={noop} />
+				<RowActionButton kind="discard" label="Discard changes" onclick={noop} />
 				<button type="button" class="quiet-action btn btn-ghost btn-xs">quiet-action</button>
 			</div>
 		</div>

@@ -2684,21 +2684,24 @@ export class StudioState {
 	}
 
 	/** Has files deleted, among them those of `modelIds`, and forgets these models. */
-	private async deleteFiles(modelIds: string[], request: () => Promise<Result>, fallback: string): Promise<void> {
+	async deleteFiles<T extends Result>(modelIds: string[], request: () => Promise<T>, fallback: string): Promise<T> {
 		const open = modelIds.find((id) => id === this.activeModelId);
 		// Closed first, so that nothing reloads or saves a model whose file is going.
 		if (open) {
 			this.rememberUnsavedValues();
 			this.clearActiveModel();
 		}
+		let resp: T;
 		try {
-			throwIfRefused(await request(), fallback);
+			resp = await request();
+			throwIfRefused(resp, fallback);
 		} catch (err) {
 			if (open && !this.activeModelId) void this.selectModel(open);
 			throw err;
 		}
 		for (const id of modelIds) this.paramMemory.delete(id);
 		await this.refreshModels();
+		return resp;
 	}
 
 	/** Copies a model (with its folder or sidecar presets) or helper, then reveals and selects the copy. */
