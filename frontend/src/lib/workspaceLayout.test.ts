@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_ARRANGEMENT, PANE_IDS, type PaneId } from './layout';
+import { columnOf, DEFAULT_ARRANGEMENT, PANE_IDS, type PaneId } from './layout';
 import { TABBED_ARRANGEMENT } from './testing/arrangements';
 import { workspaceLayout } from './workspaceLayout.svelte';
 
@@ -45,7 +45,7 @@ describe('the width of a pane that is moved', () => {
 		resizeColumn('left', 70);
 		workspaceLayout.resetColumn('left', 0);
 		workspaceLayout.move(['explorer'], { place: 'column', side: 'right' });
-		expect(workspaceLayout.arrangement.right[1].width).toBe(280);
+		expect(columnOf(workspaceLayout.arrangement, 'explorer').width).toBe(280);
 	});
 });
 
@@ -82,13 +82,13 @@ describe('collapsing', () => {
 
 	it('takes a column off the screen, and opens all of it with the pane asked for in front', () => {
 		workspaceLayout.move(['explorer'], { place: 'above', pane: 'params' });
-		expect(PANE_IDS.map((pane) => workspaceLayout.isAtTop(pane))).toEqual([true, false, false]);
+		expect(PANE_IDS.map((pane) => workspaceLayout.isAtTop(pane))).toEqual([true, false, false, false]);
 		workspaceLayout.collapseColumn('explorer');
 		expect(widths()).toBeUndefined();
-		expect(collapsed()).toEqual(['explorer', 'params', 'readme']);
+		expect(collapsed()).toEqual(['explorer', 'params', 'readme', 'variables']);
 
 		workspaceLayout.show('readme');
-		expect(collapsed()).toEqual([]);
+		expect(collapsed()).toEqual(['variables']);
 		expect(PANE_IDS.filter((pane) => workspaceLayout.isOnScreen(pane))).toEqual(['explorer', 'readme']);
 	});
 
@@ -97,30 +97,30 @@ describe('collapsing', () => {
 		workspaceLayout.collapse(['readme']);
 		workspaceLayout.collapseColumn('params');
 		workspaceLayout.show('params');
-		expect(collapsed()).toEqual(['readme']);
+		expect(collapsed()).toEqual(['readme', 'variables']);
 	});
 
 	it('leaves the other column at the same side, unless a narrow window folds them into one', () => {
 		workspaceLayout.move(['readme'], { place: 'column', side: 'right' });
 		workspaceLayout.collapseColumn('readme');
-		expect(collapsed()).toEqual(['readme']);
+		expect(collapsed()).toEqual(['readme', 'variables']);
 		workspaceLayout.show('readme');
 		workspaceLayout.width = 1000;
 		workspaceLayout.collapseColumn('readme');
-		expect(collapsed()).toEqual(['params', 'readme']);
+		expect(collapsed()).toEqual(['params', 'readme', 'variables']);
 	});
 
 	it('takes every pane off the screen, and opens those that were on it', () => {
 		workspaceLayout.collapse(['readme']);
 		workspaceLayout.toggleAll();
-		expect(collapsed()).toEqual(['explorer', 'params', 'readme']);
+		expect(collapsed()).toEqual(['explorer', 'params', 'readme', 'variables']);
 		workspaceLayout.toggleAll();
-		expect(collapsed()).toEqual(['readme']);
+		expect(collapsed()).toEqual(['readme', 'variables']);
 
 		// From the dock, one column at a time.
 		workspaceLayout.toggleAll();
 		workspaceLayout.show('params');
-		expect(collapsed()).toEqual(['explorer', 'readme']);
+		expect(collapsed()).toEqual(['explorer', 'readme', 'variables']);
 	});
 
 	it('takes one tab off the screen and leaves the others at the size they had', () => {
@@ -128,7 +128,7 @@ describe('collapsing', () => {
 		workspaceLayout.show('readme');
 		workspaceLayout.collapse(['readme']);
 		expect(widths()).toEqual([280, 400]);
-		expect(collapsed()).toEqual(['readme']);
+		expect(collapsed()).toEqual(['readme', 'variables']);
 		expect(workspaceLayout.isOnScreen('params')).toBe(true);
 		expect(workspaceLayout.tabsWith('params')).toEqual(['params']);
 
@@ -155,7 +155,7 @@ describe('collapsing', () => {
 		workspaceLayout.collapse(['params', 'readme']);
 		workspaceLayout.move(['params'], { place: 'column', side: 'right' });
 		expect(workspaceLayout.isOnScreen('params')).toBe(true);
-		expect(collapsed()).toEqual(['readme']);
+		expect(collapsed()).toEqual(['readme', 'variables']);
 	});
 
 	it('gives a slot back the height it had, whatever was resized meanwhile', () => {
@@ -229,10 +229,10 @@ describe('the dock', () => {
 				expect(before.groups).toEqual(order.map((pane) => [pane]));
 
 				workspaceLayout.collapseColumn('params');
-				expect(collapsed()).toEqual(['params', 'readme']);
+				expect(collapsed()).toEqual(['params', 'readme', 'variables']);
 				expect(dock()).toEqual(before);
 				workspaceLayout.show(clicked);
-				expect(collapsed()).toEqual([]);
+				expect(collapsed()).toEqual(['variables']);
 				expect(dock()).toEqual(before);
 			},
 		);
@@ -247,7 +247,7 @@ describe('the dock', () => {
 			expect(collapsed()).toEqual(PANE_IDS);
 			expect(dock()).toEqual(before);
 			workspaceLayout.toggleAll();
-			expect(collapsed()).toEqual([]);
+			expect(collapsed()).toEqual(['variables']);
 			expect(dock()).toEqual(before);
 		});
 
@@ -266,7 +266,7 @@ describe('the dock', () => {
 				expect(collapsed()).toEqual(PANE_IDS);
 				expect(dock()).toEqual(before);
 				workspaceLayout.show('explorer');
-				expect(collapsed()).toEqual(first);
+				expect(collapsed()).toEqual([...first, 'variables']);
 				expect(dock()).toEqual(before);
 			},
 		);
@@ -283,10 +283,10 @@ describe('the dock', () => {
 		expect(workspaceLayout.dockIconGroups).toEqual(folded);
 
 		workspaceLayout.collapseColumn('params');
-		expect(collapsed()).toEqual(['params', 'readme']);
+		expect(collapsed()).toEqual(['params', 'readme', 'variables']);
 		expect(workspaceLayout.dockIconGroups).toEqual(apart);
 		workspaceLayout.show('readme');
-		expect(collapsed()).toEqual([]);
+		expect(collapsed()).toEqual(['variables']);
 		expect(workspaceLayout.dockIconGroups).toEqual(folded);
 	});
 

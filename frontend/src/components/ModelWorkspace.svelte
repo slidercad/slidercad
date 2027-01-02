@@ -104,8 +104,19 @@
 		externalComponentLibraries={crossLibraryComponents}
 		selectedComponentPresets={studio.selectedComponentPresets}
 		presetComponentPresets={studio.presetComponentPresets}
+		paramLinks={studio.paramLinks}
+		presetLinks={studio.presetLinks}
+		boundFieldPaths={studio.boundFieldPaths}
+		liveLinkErrors={studio.liveLinkErrors}
+		variables={studio.variables.variables}
 		dynamicState={studio.dynamicState}
 		onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
+		onResetField={(path) => studio.resetField(path)}
+		onLinkVariable={(path, varName) => studio.linkVariable(path, varName)}
+		onUnlinkVariable={(path) => studio.unlinkVariable(path)}
+		onCreateAndLinkVariable={(path, name, value, unit, desc) =>
+			studio.createAndLinkVariable(path, name, value, unit, desc)}
+		onOpenVariables={(focusName) => studio.variables.openModal(focusName)}
 		onPreviewCommit={() => studio.commitPreviewIfStale()}
 		onToggleNullableGroup={(path, f, enabled) => studio.toggleNullableGroup(path, f, enabled)}
 		onSelectComponentPreset={(path, presetKey) => studio.selectComponentPreset(path, presetKey)}

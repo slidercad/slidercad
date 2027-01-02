@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setParamByPath } from '../lib/params';
-import type { ParamField as Field, ParamsRecord, ParamUpdateMode } from '../lib/types';
+import type { ParamField as Field, ParamsRecord, ParamUpdateMode, VariableEntry } from '../lib/types';
 import ParamField from './ParamField.svelte';
 
 // Mounted through ParamField, which works out the limits and shows the notice about them.
@@ -288,5 +288,228 @@ describe('ParamField', () => {
 		field.state.params = { width: [150] };
 		flushSync();
 		expect(field.target.querySelector('.hint--warning')).toBeNull();
+	});
+});
+
+describe('ParamNumberField variable linking', () => {
+	const VARS: VariableEntry[] = [
+		{ name: 'magnet_gap', value: 0.15, unit: 'mm', description: 'Press fit', used_by: [] },
+		{ name: 'grid_units', value: 4, unit: 'U', used_by: [] },
+	];
+
+	function mountLinkable(
+		extra: Partial<Field> = {},
+		opts: {
+			value?: number | null;
+			inSpec?: boolean;
+			inList?: boolean;
+			boundPaths?: ReadonlySet<string>;
+			initialLinks?: Record<string, string>;
+			presetLinks?: Record<string, string>;
+			liveLinkErrors?: Record<string, string>;
+		} = {},
+	) {
+		const target = document.createElement('div');
+		document.body.appendChild(target);
+		const value = opts.value ?? 10;
+		const state = $state({
+			field: makeField(extra),
+			params: { width: value } as ParamsRecord,
+			links: { ...(opts.initialLinks ?? {}) } as Record<string, string>,
+			vars: [...VARS] as VariableEntry[],
+		});
+		const onUpdate = vi.fn((path: string, next: unknown, _mode?: ParamUpdateMode) => {
+			if (path in state.links) {
+				const copy = { ...state.links };
+				delete copy[path];
+				state.links = copy;
+			}
+			state.params = setParamByPath(state.params, path, next);
+		});
+		const onLinkVariable = vi.fn((path: string, varName: string) => {
+			const v = state.vars.find((item) => item.name === varName);
+			if (!v) return `Unknown variable "${varName}"`;
+			state.links = { ...state.links, [path]: varName };
+			state.params = setParamByPath(state.params, path, v.value);
+			return null;
+		});
+		const onUnlinkVariable = vi.fn((path: string) => {
+			const copy = { ...state.links };
+			delete copy[path];
+			state.links = copy;
+		});
+		const onCreateAndLinkVariable = vi.fn(async (path: string, name: string, val: number, unit?: string) => {
+			state.vars = [...state.vars, { name, value: val, unit, used_by: [] }];
+			state.links = { ...state.links, [path]: name };
+			state.params = setParamByPath(state.params, path, val);
+		});
+		const onOpenVariables = vi.fn();
+		const onResetField = vi.fn();
+
+		const instance = mount(ParamField, {
+			target,
+			props: {
+				get field() {
+					return state.field;
+				},
+				get rootParams() {
+					return state.params;
+				},
+				get groupParams() {
+					return state.params;
+				},
+				presetDefaults: { width: value },
+				inSpec: opts.inSpec ?? false,
+				inList: opts.inList ?? false,
+				boundFieldPaths: opts.boundPaths,
+				get paramLinks() {
+					return state.links;
+				},
+				presetLinks: opts.presetLinks ?? {},
+				liveLinkErrors: opts.liveLinkErrors ?? {},
+				get variables() {
+					return state.vars;
+				},
+				onUpdate,
+				onLinkVariable,
+				onUnlinkVariable,
+				onCreateAndLinkVariable,
+				onOpenVariables,
+				onResetField,
+			},
+		});
+		cleanup = () => {
+			void unmount(instance);
+			target.remove();
+		};
+		flushSync();
+
+		const input = target.querySelector<HTMLInputElement>('input[type="text"]')!;
+		const slider = () => target.querySelector<HTMLInputElement>('input[type="range"]')!;
+		return {
+			target,
+			state,
+			input,
+			slider,
+			onUpdate,
+			onLinkVariable,
+			onUnlinkVariable,
+			onCreateAndLinkVariable,
+			onOpenVariables,
+			onResetField,
+			type(text: string) {
+				input.focus();
+				input.value = text;
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+				flushSync();
+			},
+			press(key: string) {
+				input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+				flushSync();
+			},
+			error: () => target.querySelector('[role="alert"]')?.textContent ?? null,
+			linkMenuButton: () => target.querySelector<HTMLElement>('[aria-label="Variable link for Width"]'),
+		};
+	}
+
+	it('links by typing =var_name and displays both variable name and resolved value', () => {
+		const field = mountLinkable();
+		field.type('=magnet_gap');
+		field.press('Enter');
+		expect(field.onLinkVariable).toHaveBeenCalledWith('width', 'magnet_gap');
+		expect(field.input.value).toBe('0.15');
+		expect(field.target.textContent).toContain('=magnet_gap');
+		expect(field.error()).toBeNull();
+	});
+
+	it('rejects unknown variables and non-integer variables on int fields', () => {
+		const intField = mountLinkable({ type: 'int', step: 1 });
+		intField.type('=does_not_exist');
+		intField.press('Enter');
+		expect(intField.error()).toBe('Unknown variable "does_not_exist"');
+		expect(intField.onLinkVariable).not.toHaveBeenCalled();
+
+		intField.type('=magnet_gap');
+		intField.press('Enter');
+		expect(intField.error()).toContain('not a whole number');
+		expect(intField.onLinkVariable).not.toHaveBeenCalled();
+
+		intField.type('=grid_units');
+		intField.press('Enter');
+		expect(intField.onLinkVariable).toHaveBeenCalledWith('width', 'grid_units');
+		expect(intField.input.value).toBe('4');
+	});
+
+	it('picks, unlinks, and creates a variable from the field menu', async () => {
+		const field = mountLinkable({}, { value: 12.5 });
+		expect(field.linkMenuButton()).not.toBeNull();
+
+		// Pick existing variable from menu
+		const items = [...field.target.querySelectorAll<HTMLButtonElement>('.menu-list__item')];
+		const magnetBtn = items.find((b) => b.textContent?.includes('magnet_gap'))!;
+		magnetBtn.click();
+		flushSync();
+		expect(field.onLinkVariable).toHaveBeenCalledWith('width', 'magnet_gap');
+		expect(field.target.textContent).toContain('=magnet_gap');
+
+		// Unlink via menu
+		const unlinkBtn = [...field.target.querySelectorAll<HTMLButtonElement>('.menu-list__item')].find((b) =>
+			b.textContent?.includes('Unlink variable'),
+		)!;
+		unlinkBtn.click();
+		flushSync();
+		expect(field.onUnlinkVariable).toHaveBeenCalledWith('width');
+		expect(field.state.links).toEqual({});
+
+		// Create variable from current value via menu
+		const createItem = [...field.target.querySelectorAll<HTMLButtonElement>('.menu-list__item')].find((b) =>
+			b.textContent?.includes('Create variable from value'),
+		)!;
+		createItem.click();
+		flushSync();
+
+		const nameInput = field.target.querySelector<HTMLInputElement>('input[aria-label="Variable name"]')!;
+		nameInput.value = 'custom_w';
+		nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		const form = nameInput.closest('form')!;
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await vi.waitFor(() =>
+			expect(field.onCreateAndLinkVariable).toHaveBeenCalledWith('width', 'custom_w', 0.15, 'mm'),
+		);
+		flushSync();
+		expect(field.state.links).toEqual({ width: 'custom_w' });
+	});
+
+	it('breaks the link when typing a plain number or dragging the slider', () => {
+		const field = mountLinkable({}, { value: 0.15, initialLinks: { width: 'magnet_gap' } });
+		expect(field.target.textContent).toContain('=magnet_gap');
+
+		// Typing plain number (even same value) breaks link
+		field.type('0.15');
+		field.press('Enter');
+		expect(field.onUpdate).toHaveBeenCalledWith('width', 0.15, 'immediate');
+		expect(field.state.links).toEqual({});
+
+		// Re-link and drag slider -> breaks link
+		field.state.links = { width: 'magnet_gap' };
+		flushSync();
+		field.slider().value = '20';
+		field.slider().dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		expect(field.state.links).toEqual({});
+		expect(field.state.params.width).toBe(20);
+	});
+
+	it('excludes spec, list, and bound fields from variable linking', () => {
+		for (const opts of [{ inSpec: true }, { inList: true }, { boundPaths: new Set(['width']) }]) {
+			const field = mountLinkable({}, opts);
+			expect(field.linkMenuButton()).toBeNull();
+			field.type('=magnet_gap');
+			field.press('Enter');
+			expect(field.onLinkVariable).not.toHaveBeenCalled();
+			cleanup?.();
+			cleanup = null;
+		}
 	});
 });

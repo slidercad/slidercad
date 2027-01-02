@@ -37,6 +37,7 @@
 	});
 
 	const userScopedComponentWarnings = $derived(scope === 'library' ? studio.userComponentPresetWarnings : []);
+	const hasLiveVariableLinks = $derived(Object.keys(studio.paramLinks).length > 0);
 
 	const submitLabel = $derived(scope === 'library' ? 'Create Library Preset' : 'Create User Preset');
 	const scriptFile = $derived(pathBasename(studio.activeModel?.rel_path ?? ''));
@@ -192,6 +193,15 @@
 					{#each userScopedComponentWarnings as msg (msg)}
 						<p>{msg}</p>
 					{/each}
+				</Alert>
+			{/if}
+
+			{#if scope === 'library' && hasLiveVariableLinks}
+				<Alert variant="info" title="User variables stay local">
+					<p>
+						The library preset will receive the resolved numeric values. Your variable links stay in your
+						local user layer on this computer.
+					</p>
 				</Alert>
 			{/if}
 

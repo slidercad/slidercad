@@ -14,7 +14,12 @@ describe('pane shortcuts', () => {
 		vi.resetModules();
 		const desktop = await import('./paneHints');
 		const paneFor = (code: string) => desktop.paneForKey(new KeyboardEvent('keydown', { code, ctrlKey: true }));
-		expect([paneFor('Digit4'), paneFor('Digit5'), paneFor('Digit6')]).toEqual(['agent', 'terminal', 'git']);
+		expect([paneFor('Digit4'), paneFor('Digit5'), paneFor('Digit6'), paneFor('Digit7')]).toEqual([
+			'agent',
+			'terminal',
+			'git',
+			'variables',
+		]);
 		expect(desktop.withPaneShortcut('Show Terminal', 'terminal', { hasDesktop: true, os: 'darwin' })).toBe(
 			'Show Terminal (⌘5)',
 		);
@@ -23,7 +28,7 @@ describe('pane shortcuts', () => {
 	it('are Ctrl or ⌘ and a digit, with nothing else held', () => {
 		expect(press('Digit1', { ctrlKey: true })).toBe('explorer');
 		expect(press('Digit3', { metaKey: true })).toBe('readme');
-		expect(press('Digit4', { ctrlKey: true })).toBeUndefined();
+		expect(press('Digit4', { ctrlKey: true })).toBe('variables');
 		expect(press('Digit5', { ctrlKey: true })).toBeUndefined();
 		expect(press('Digit6', { ctrlKey: true })).toBeUndefined();
 		expect(press('Digit1', {})).toBeUndefined();

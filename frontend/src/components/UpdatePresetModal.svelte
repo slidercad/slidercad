@@ -29,6 +29,7 @@
 	const resetsVerification = $derived(getPresetVerification(preset).status !== 'unverified');
 
 	const submitLabel = $derived(scope === 'library' ? 'Update Library Preset' : 'Update User Preset');
+	const hasLiveVariableLinks = $derived(Object.keys(studio.paramLinks).length > 0);
 	const diffRows = $derived(
 		preset
 			? updatePresetDiff(
@@ -39,6 +40,8 @@
 					studio.defaults,
 					studio.fields,
 					studio.components,
+					studio.paramLinks,
+					studio.variables.byName,
 				)
 			: [],
 	);
@@ -137,6 +140,14 @@
 						{#each studio.userComponentPresetWarnings as msg (msg)}
 							<p>{msg}</p>
 						{/each}
+					</Alert>
+				{/if}
+				{#if hasLiveVariableLinks}
+					<Alert variant="info" title="User variables stay local">
+						<p>
+							The library preset will receive the resolved numeric values. Your variable links stay in
+							your local user layer on this computer.
+						</p>
 					</Alert>
 				{/if}
 			{:else if resetsVerification}

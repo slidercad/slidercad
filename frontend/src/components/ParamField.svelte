@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { DynamicState } from '../lib/dynamic';
 	import type { ReadmeLink } from '../lib/readmeParameters';
-	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode } from '../lib/types';
+	import type { ComponentPresetBundle, ParamField, ParamsRecord, ParamUpdateMode, VariableEntry } from '../lib/types';
 
 	export interface ParamFieldProps {
 		field: ParamField;
@@ -9,6 +9,8 @@
 		section?: boolean;
 		/** Inside a standalone spec editor, unset fields mean "Not set" (not "Auto") and required fields are marked. */
 		inSpec?: boolean;
+		/** Inside a list item: list items do not support global variable links. */
+		inList?: boolean;
 		rootParams: ParamsRecord;
 		groupParams: ParamsRecord;
 		presetDefaults: ParamsRecord;
@@ -16,9 +18,30 @@
 		externalComponentLibraries?: Record<string, string>;
 		selectedComponentPresets?: Record<string, string>;
 		presetComponentPresets?: Record<string, string>;
+		/** Live variable links for the active model, by dotted field path. */
+		paramLinks?: Record<string, string>;
+		/** Variable links saved in the selected preset, by dotted field path. */
+		presetLinks?: Record<string, string>;
+		/** Paths driven by `bind=`, which cannot be linked to user variables. */
+		boundFieldPaths?: ReadonlySet<string>;
+		/** Validation errors on currently linked fields, by dotted field path. */
+		liveLinkErrors?: Record<string, string>;
+		/** Available global user variables for linking. */
+		variables?: readonly VariableEntry[];
 		/** What the model's functions said about each field, by path: limits, visibility, fitting presets. */
 		dynamicState?: DynamicState;
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
+		onResetField?: (path: string) => void;
+		onLinkVariable?: (path: string, varName: string) => string | null | void;
+		onUnlinkVariable?: (path: string) => void;
+		onCreateAndLinkVariable?: (
+			path: string,
+			name: string,
+			value: number,
+			unit?: string,
+			description?: string,
+		) => Promise<void> | void;
+		onOpenVariables?: (focusName?: string) => void;
 		onPreviewCommit?: () => void;
 		onToggleNullableGroup?: (path: string, field: ParamField, enabled: boolean) => void;
 		onSelectComponentPreset?: (path: string, presetKey: string) => void;
@@ -37,6 +60,7 @@
 	import { dynamicErrorNotices, effectiveBounds, effectiveCallout, isFieldShown, limitNotice } from '../lib/dynamic';
 	import { deepClone, paramsEqual } from '../lib/params';
 	import { describeParamValue, fieldValue } from '../lib/paramValues';
+	import { isLinkableField } from '../lib/variables';
 	import ParamCallout from './ParamCallout.svelte';
 	import ParamGroupField from './ParamGroupField.svelte';
 	import ParamLabel from './ParamLabel.svelte';
@@ -50,11 +74,22 @@
 	let {
 		field,
 		inSpec = false,
+		inList = false,
 		rootParams,
 		groupParams,
 		presetDefaults,
+		paramLinks = {},
+		presetLinks = {},
+		boundFieldPaths,
+		liveLinkErrors = {},
+		variables = [],
 		dynamicState = {},
 		onUpdate,
+		onResetField,
+		onLinkVariable,
+		onUnlinkVariable,
+		onCreateAndLinkVariable,
+		onOpenVariables,
 		onPreviewCommit,
 		readmeLinks = {},
 		onOpenReadme,
@@ -77,10 +112,25 @@
 	/** Null when it is not set. */
 	let value = $derived(fieldValue(field, rootParams) ?? null);
 	let presetValue = $derived(fieldValue(field, presetDefaults));
+	let linkedVar = $derived(paramLinks[field.path]);
+	let presetLinkedVar = $derived(presetLinks[field.path]);
+	let linkError = $derived(liveLinkErrors[field.path]);
+	let linkable = $derived(isLinkableField(field, { inSpec, inList, boundPaths: boundFieldPaths }));
 	let isModified = $derived(
-		(presetValue !== undefined || Boolean(field.nullable))
-			&& !paramsEqual(fieldValue(field, rootParams), presetValue),
+		((presetValue !== undefined || Boolean(field.nullable))
+			&& !paramsEqual(fieldValue(field, rootParams), presetValue))
+			|| linkedVar !== presetLinkedVar,
 	);
+	let resetTargetLabel = $derived(
+		presetLinkedVar
+			? `=${presetLinkedVar} (${describeParamValue(presetValue, field, nullLabel)})`
+			: describeParamValue(presetValue, field, nullLabel),
+	);
+
+	function handleReset() {
+		if (onResetField) onResetField(field.path);
+		else onUpdate(field.path, deepClone(presetValue), 'immediate');
+	}
 
 	let number = $derived(field.type === 'int' || field.type === 'float' ? toNumber(value) : null);
 	// Values are never rewritten: one typed past a limit is kept with a notice, and the slider and
@@ -104,10 +154,7 @@
 	<ParamLabel label={field.label} unit={field.unit} description={field.description} {descriptionId} for={labelFor} />
 	{@render readmeLink()}
 	{#if isModified}
-		<ResetButton
-			label="Reset {field.label} to {describeParamValue(presetValue, field, nullLabel)}"
-			onclick={() => onUpdate(field.path, deepClone(presetValue), 'immediate')}
-		/>
+		<ResetButton label="Reset {field.label} to {resetTargetLabel}" onclick={handleReset} />
 	{/if}
 {/snippet}
 
@@ -152,8 +199,16 @@
 				{placeholder}
 				{describedBy}
 				{inSpec}
+				{linkable}
+				{linkedVar}
+				{linkError}
+				{variables}
 				heading={numberHeading}
 				{onUpdate}
+				{onLinkVariable}
+				{onUnlinkVariable}
+				{onCreateAndLinkVariable}
+				{onOpenVariables}
 				{onPreviewCommit}
 			/>
 		{:else if field.type === 'bool' && field.nullable}

@@ -11,6 +11,7 @@
 	import LucideArrowRight from '~icons/lucide/arrow-right';
 	import LucideMinus from '~icons/lucide/minus';
 	import LucidePalette from '~icons/lucide/palette';
+	import LucideVariable from '~icons/lucide/variable';
 	import MenuItem from './MenuItem.svelte';
 	import IconButton from './IconButton.svelte';
 	import { iconButtonClass } from '../lib/iconButton';
@@ -119,6 +120,14 @@
 	</div>
 
 	<div class="flex flex-none items-center gap-1" class:titlebar-no-drag={studio.hasDesktop}>
+		<IconButton
+			icon={LucideVariable}
+			label="Manage Variables"
+			title="Variables"
+			size="titlebar"
+			pressed={studio.variables.modalOpen}
+			onclick={() => studio.variables.openModal()}
+		/>
 		<LayoutMenu />
 
 		<!-- Theme Switcher Dropdown -->

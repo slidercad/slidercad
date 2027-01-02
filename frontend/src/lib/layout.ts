@@ -6,7 +6,7 @@
 
 import { inDesktopWindow } from './desktopWindow';
 
-export type PaneId = 'explorer' | 'params' | 'readme' | 'agent' | 'terminal' | 'git';
+export type PaneId = 'explorer' | 'params' | 'readme' | 'agent' | 'terminal' | 'git' | 'variables';
 
 export interface Slot {
 	/** Shown as tabs, in this order, when there are several. */
@@ -54,6 +54,7 @@ export const PANES: Readonly<Record<PaneId, PaneInfo>> = {
 	agent: { title: 'AI Agent', noun: 'AI agent', minWidth: 340, width: 420, headerButtons: 1 },
 	terminal: { title: 'Terminal', noun: 'terminal', minWidth: 340, width: 420, headerButtons: 1 },
 	git: { title: 'Source Control', noun: 'source control', minWidth: 260, width: 340, headerButtons: 2 },
+	variables: { title: 'Variables', noun: 'variables', minWidth: 240, width: 300, headerButtons: 1 },
 };
 
 /** Those that run programs, so only the desktop app has them, never a browser. */
@@ -78,6 +79,7 @@ const TABS_WIDTH: Record<number, { minWidth: number; width: number }> = {
 	4: { minWidth: 292, width: 320 },
 	5: { minWidth: 328, width: 328 },
 	6: { minWidth: 364, width: 364 },
+	7: { minWidth: 400, width: 400 },
 };
 
 /** What the button that hides a section takes in its header, which it has when its column has other slots. */

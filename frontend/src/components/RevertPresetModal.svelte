@@ -30,7 +30,13 @@
 		This cannot be undone.
 	{/snippet}
 	{#snippet extra(preset)}
-		{@const rows = revertPresetDiff(preset, studio.defaults, studio.fields, studio.components)}
+		{@const rows = revertPresetDiff(
+			preset,
+			studio.defaults,
+			studio.fields,
+			studio.components,
+			studio.variables.byName,
+		)}
 		{#if rows.length > 0}
 			<ParamDiffTable {rows} />
 		{/if}

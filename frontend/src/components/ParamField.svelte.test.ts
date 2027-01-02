@@ -1,5 +1,5 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DynamicState } from '../lib/dynamic';
 import type { ComponentPresetBundle, ParamCallout, ParamField as Field, ParamsRecord } from '../lib/types';
 import ParamField from './ParamField.svelte';
@@ -210,5 +210,49 @@ describe('ParamGroupField callouts', () => {
 		flushSync();
 		expect(callouts()).toEqual([]);
 		expect(document.querySelector('[aria-describedby]')).toBeNull();
+	});
+});
+
+describe('ParamField variable reset & list exclusion', () => {
+	it('shows ResetButton when variable link differs from preset even with the same value and calls onResetField', () => {
+		const onResetField = vi.fn();
+		instance = mount(ParamField, {
+			target: document.body,
+			props: {
+				field: makeField({ path: 'size', name: 'size', label: 'Size', type: 'float' }),
+				rootParams: { size: 3 },
+				groupParams: { size: 3 },
+				presetDefaults: { size: 3 },
+				paramLinks: { size: 'gap' },
+				presetLinks: {},
+				onUpdate: () => {},
+				onResetField,
+			},
+		});
+		flushSync();
+
+		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label^="Reset Size"]');
+		expect(resetBtn).not.toBeNull();
+		resetBtn!.click();
+		expect(onResetField).toHaveBeenCalledWith('size');
+	});
+
+	it('does not offer variable link menu on list items', () => {
+		const item = makeField({ name: 'item', path: 'item', label: 'Item', type: 'float' });
+		instance = mount(ParamField, {
+			target: document.body,
+			props: {
+				field: makeField({ type: 'list', item }),
+				rootParams: { size: [5] },
+				groupParams: { size: [5] },
+				presetDefaults: { size: [5] },
+				variables: [{ name: 'gap', value: 5, used_by: [] }],
+				onUpdate: () => {},
+				onLinkVariable: () => null,
+			},
+		});
+		flushSync();
+
+		expect(document.querySelector('[aria-label^="Variable link for"]')).toBeNull();
 	});
 });

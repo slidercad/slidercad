@@ -10,6 +10,7 @@
 	import ManageLayoutsModal from './components/ManageLayoutsModal.svelte';
 	import ManageLibrariesModal from './components/ManageLibrariesModal.svelte';
 	import ManagePresetsModal from './components/ManagePresetsModal.svelte';
+	import ManageVariablesModal from './components/ManageVariablesModal.svelte';
 	import ModelSidebar from './components/ModelSidebar.svelte';
 	import ModelWorkspace from './components/ModelWorkspace.svelte';
 	import OnboardingModal from './components/OnboardingModal.svelte';
@@ -29,6 +30,7 @@
 	import StatusBar from './components/StatusBar.svelte';
 	import TerminalPane from './components/TerminalPane.svelte';
 	import UpdateSourceModal from './components/UpdateSourceModal.svelte';
+	import VariablesPane from './components/VariablesPane.svelte';
 	import WindowResizeHandles from './components/WindowResizeHandles.svelte';
 	import { reportOpenModel } from './lib/api';
 	import { PANE_IDS, placementStyle } from './lib/layout';
@@ -52,6 +54,7 @@
 			|| studio.updatePresetModalOpen
 			|| studio.updateSourceModalOpen
 			|| studio.managePresetsModalOpen
+			|| studio.variables.modalOpen
 			|| studio.exportModalOpen
 			|| sourceControl.diffOpen
 			|| document.querySelector('dialog[open]') !== null
@@ -309,6 +312,7 @@
 			{#if PANE_IDS.includes('git')}
 				<SourceControlPane />
 			{/if}
+			<VariablesPane />
 			<div class="workspace-viewport" style={placementStyle(grid.viewport)}>
 				<CadViewport />
 			</div>
@@ -352,6 +356,7 @@
 <UpdatePresetModal />
 <UpdateSourceModal />
 <ManagePresetsModal />
+<ManageVariablesModal />
 <ExportModal />
 <GitDiffModal />
 <DiagnosticsModal />

@@ -283,6 +283,7 @@
 							{#each scopedChildren as child (child.path)}
 								<ParamField
 									field={child}
+									inList
 									{rootParams}
 									groupParams={itemObj}
 									{presetDefaults}
@@ -303,6 +304,7 @@
 					<div class="min-w-0 flex-1">
 						<ParamField
 							field={scalarField}
+							inList
 							{rootParams}
 							{groupParams}
 							{presetDefaults}

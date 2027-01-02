@@ -58,7 +58,7 @@ class WorkspaceLayout {
 	/** Every pane, in the order of their icons in the dock. It is no part of a layout, so that they stay put. */
 	dockOrder = $state.raw<PaneId[]>(loadDockOrder());
 	/** Every pane, the last one shown first. Of the panes in a slot, the earliest here is in front. */
-	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'agent', 'readme', 'terminal', 'git']);
+	private shown = $state.raw<PaneId[]>(['params', 'explorer', 'agent', 'readme', 'terminal', 'git', 'variables']);
 	width = $state(1200);
 	height = $state(760);
 

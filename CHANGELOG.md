@@ -10,6 +10,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 
 ### Added
 
+- **Share named numeric values across models with user variables.** Create global variables (such as a printer clearance or fastener fit) in the **Manage Variables** dialog from the title bar or in the dockable **Variables** pane, then link any numeric parameter by typing `=var_name` or using the link menu beside the field. Changing a variable updates every open linked field and rebuilds the model, renaming updates all saved preset links across your libraries, and deleting bakes the variable's value into linked presets so no model breaks. `variables.json` is watched live for external edits, and `slidercad-cli` resolves linked presets automatically.
 - **See where the time of a build went.** Click the build time in the status bar for how long the parts, the reference geometry, the meshes, worker overhead, transfer, decoding and the 3D view took, and how much was reused from the build before. What the model printed is there too, folded away, and with the error when a build fails.
 - **Search the parameters** with the magnifier above them, or `Ctrl+F` / `⌘F`, to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
 - **Close a model** with the ✕ beside its name in the status bar, which also frees the memory it used. Values you have not saved are there when you open it again.
