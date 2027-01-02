@@ -6,6 +6,7 @@ import * as api from './api';
 import { ApiRequestError } from './api';
 import { addTimings, timingsOf, type BuildTimings } from './buildTimings';
 import type { CadViewportController } from './cadViewer';
+import type { PickedTarget } from './viewportSelection';
 import { ExplorerState } from './explorerState.svelte';
 import { refactorSubject, type MovableItem, type MoveDestination, type MoveTarget } from './explorerDrag';
 import { isModelRenderable } from './modelTree';
@@ -99,6 +100,7 @@ import type {
 	ModelResult,
 	OpenModelReport,
 	ScreenError,
+	SelectedElement,
 	Result,
 	ParamField,
 	ParamsRecord,
@@ -259,6 +261,10 @@ export interface LayoutExportInfo {
 /** Where an update to a preset can go: its library's presets file (or code), or this device. */
 export type PresetScope = 'library' | 'user';
 
+/** What the Ask AI Agent modal is opened for: creating a new model or editing the open one. */
+export type AgentPromptTarget =
+	{ kind: 'new-model'; libraryId: string } | { kind: 'open-model'; modelId: string; libraryId: string };
+
 export class StudioState {
 	// Config & environment
 	config = $state<Config>({ libraries: [], python_path: '', export_dir: '', theme: DEFAULT_THEME });
@@ -317,8 +323,8 @@ export class StudioState {
 	hasMissingRequires = $derived(Object.values(this.libraryStatuses).some((s) => s.missing_requires.length > 0));
 	/** A library row Manage Libraries should scroll to when it opens. */
 	librariesFocusId = $state<string | null>(null);
-	/** The library the Ask AI Agent dialog asks for a new model in. Null when closed. */
-	agentPrompt = $state.raw<{ libraryId: string } | null>(null);
+	/** What the Ask AI Agent dialog is asking about. Null when closed. */
+	agentPrompt = $state.raw<AgentPromptTarget | null>(null);
 	/** The library whose own README is open in a dialog. */
 	readmeLibraryId = $state<string | null>(null);
 	settingsOpen = $state(false);
@@ -526,6 +532,13 @@ export class StudioState {
 		return { stage, message: error, summary, traceback };
 	});
 
+	/** The face or edge currently selected in the 3D viewport, or null when nothing is selected. */
+	selectedElement = $state.raw<SelectedElement | null>(null);
+	/** True while the worker is inspecting exact B-Rep geometry for the clicked face or edge. */
+	selectionLoading = $state(false);
+	private selectionSeq = new RequestSequence();
+	private selectionAbort: AbortController | null = null;
+
 	/**
 	 * What is on screen, for `slidercad-cli show --current`. While a model loads or cannot be read, only which
 	 * one it is and what failed: the values still belong to the model before it.
@@ -534,10 +547,12 @@ export class StudioState {
 		if (!this.activeModelId) return { model: '' };
 		const model = this.activeModelId;
 		const failed = this.screenError && { error: this.screenError };
-		if (!this.activeModelReady || this.activeModelIsScript) return { model, ...failed };
+		const selection = this.selectedElement ? { selection: [$state.snapshot(this.selectedElement)] } : {};
+		if (!this.activeModelReady || this.activeModelIsScript) return { model, ...failed, ...selection };
 		return {
 			model,
 			...failed,
+			...selection,
 			preset: this.selectedPresetKey,
 			params: $state.snapshot(this.params),
 			component_presets: $state.snapshot(this.selectedComponentPresets),
@@ -746,6 +761,9 @@ export class StudioState {
 
 	toggleShowReference(): void {
 		this.showReference = !this.showReference;
+		if (!this.showReference && this.selectedElement?.reference) {
+			this.clearSelection();
+		}
 		this.viewport?.setReferenceVisibility(this.referencePartIds, this.showReference);
 		const needsPreviewRender = this.rendering
 			? this.inFlightRenderWithPreview === false
@@ -1012,7 +1030,75 @@ export class StudioState {
 
 	/** Opens the Ask AI Agent dialog for a new model in a library. */
 	askForNewModel(libraryId: string): void {
-		this.agentPrompt = { libraryId };
+		this.agentPrompt = { kind: 'new-model', libraryId };
+	}
+
+	/** Opens the Ask AI Agent dialog for the currently open model. */
+	askAboutOpenModel(): void {
+		const model = this.activeModel;
+		if (!model) return;
+		const libraryId = this.readOnlyLibraryIds.has(model.library_id)
+			? (this.writableLibraries[0]?.id ?? model.library_id)
+			: model.library_id;
+		this.agentPrompt = { kind: 'open-model', modelId: model.id, libraryId };
+	}
+
+	/** Inspects the face or edge picked in the 3D viewport and updates `selectedElement`. */
+	async selectViewportElement(picked: PickedTarget | null): Promise<void> {
+		if (!picked) {
+			this.clearSelection(false);
+			return;
+		}
+		const modelId = this.activeModelId;
+		if (!modelId || !this.activeModelReady) return;
+
+		this.selectionAbort?.abort();
+		const abort = new AbortController();
+		this.selectionAbort = abort;
+		const ticket = this.selectionSeq.begin();
+		this.selectionLoading = true;
+
+		const params = deepClone(this.params);
+		const layout = this.activeLayout;
+		const includePreview = this.wantsPreview;
+
+		try {
+			const resp = await api.inspectModel(
+				modelId,
+				params,
+				{
+					part_id: picked.partId,
+					kind: picked.kind,
+					index: picked.index,
+					...(layout ? { layout } : {}),
+					...(includePreview ? {} : { include_preview: false }),
+				},
+				abort.signal,
+			);
+			if (!this.selectionSeq.isLatest(ticket) || !this.isCurrentModel(modelId)) return;
+			this.selectedElement = resp.ok && resp.element ? resp.element : null;
+		} catch (err) {
+			if (abort.signal.aborted || !this.selectionSeq.isLatest(ticket)) return;
+			void err;
+			this.selectedElement = null;
+		} finally {
+			if (this.selectionSeq.isLatest(ticket)) {
+				this.selectionLoading = false;
+				this.selectionAbort = null;
+			}
+		}
+	}
+
+	/** Clears the active viewport selection and cancels any in-flight B-Rep inspection. */
+	clearSelection(clearViewer = true): void {
+		this.selectionSeq.begin();
+		this.selectionAbort?.abort();
+		this.selectionAbort = null;
+		this.selectionLoading = false;
+		this.selectedElement = null;
+		if (clearViewer) {
+			this.viewport?.clearViewportSelection();
+		}
 	}
 
 	/** Opens a model with its README showing. */
@@ -1371,6 +1457,7 @@ export class StudioState {
 	}
 
 	clearActiveModel(): void {
+		this.clearSelection();
 		this.dynamic.reset();
 		this.abandonBuild();
 		this.clearHistory();
@@ -1391,6 +1478,7 @@ export class StudioState {
 
 	/** Leaves the open model without values or geometry, for when it closes or cannot be read. */
 	private clearModel(model: ModelInfo | null, failure?: Failure): void {
+		this.clearSelection();
 		this.closeModelModals();
 		this.activeModel = model;
 		this.fields = [];
@@ -1543,6 +1631,7 @@ export class StudioState {
 	}
 
 	private async loadModel(modelId: string, initialPresetKey?: string): Promise<void> {
+		this.clearSelection();
 		const isDifferentModel = this.activeModelId !== modelId;
 		if (isDifferentModel) {
 			this.rememberUnsavedValues();
@@ -1780,6 +1869,7 @@ export class StudioState {
 	/** Shows the parts as an export layout has them, or assembled (''). The values stay as they are. */
 	selectLayout(layoutKey: string): void {
 		if (!this.isLayout(layoutKey)) return;
+		this.clearSelection();
 		this.activeLayout = layoutKey;
 		this.resetExportFilename();
 		void this.triggerRender(false);
@@ -1908,6 +1998,7 @@ export class StudioState {
 		if (!modelId) return;
 
 		if (!this.activeModelRenderable) {
+			this.clearSelection();
 			this.abandonBuild();
 			this.buildFailed = false;
 			this.lastRendered = null;
@@ -1925,6 +2016,8 @@ export class StudioState {
 			this.abandonBuild();
 			return;
 		}
+
+		this.clearSelection();
 
 		// Always abort any superseded in-flight request and immediately send the latest
 		// params so the worker bumps _render_seq and skips tessellating stale builds.

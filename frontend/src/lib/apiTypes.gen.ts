@@ -584,6 +584,19 @@ export interface InitContextRequest {
 	library_ids: string[];
 }
 
+/** InspectRequest is the body of POST /api/models/{id}/inspect: the selected face or edge on a rendered model. */
+export interface InspectRequest {
+	params: Record<string, unknown>;
+	/** layout is the key of the export layout on screen; left out, the assembled parts are inspected. */
+	layout?: string;
+	/** include_preview also considers reference geometry; left out, it does. */
+	include_preview?: boolean;
+	/** part_id is the viewer path of the part that holds the selected face or edge. */
+	part_id: string;
+	kind: SelectedKind;
+	index: number;
+}
+
 export interface InstallEnvRequest {
 	library_roots: string[];
 	/**
@@ -905,6 +918,8 @@ export interface OpenModelReport {
 	component_presets?: Record<string, string>;
 	/** error is what the app says failed, absent when nothing has or a build is still running. */
 	error?: ScreenError;
+	/** selection holds the faces or edges selected in the 3D viewport, empty when nothing is selected. */
+	selection?: SelectedElement[];
 }
 
 /** OpenURLRequest is the link to open in the user's browser. */
@@ -1332,6 +1347,41 @@ export type ScreenErrorStage = 'load' | 'build' | 'layout' | 'reference';
 
 /** SectionStyle is how panes draw their sections: the Explorer's libraries and the parameter groups. */
 export type SectionStyle = 'full-width' | 'cards';
+
+/** SelectedBounds is the world-space axis-aligned bounding box of a selected element, in mm. */
+export interface SelectedBounds {
+	min: number[];
+	max: number[];
+	size: number[];
+}
+
+/** SelectedElement describes one face or edge selected in the 3D viewport, from exact B-Rep inspection. */
+export interface SelectedElement {
+	part: string;
+	part_id: string;
+	reference?: boolean;
+	kind: SelectedKind;
+	index: number;
+	geometry: string;
+	bounds?: SelectedBounds;
+	center?: number[];
+	normal?: number[];
+	axis?: number[];
+	direction?: number[];
+	start?: number[];
+	end?: number[];
+	area?: number;
+	length?: number;
+	radius?: number;
+	diameter?: number;
+	major_radius?: number;
+	minor_radius?: number;
+	arc_degrees?: number;
+	curvature?: string;
+}
+
+/** SelectedKind is the topology kind of a viewport selection. */
+export type SelectedKind = 'face' | 'edge';
 
 /** SetupDefaultsResponse holds OS-aware onboarding defaults and any auto-detected projects. */
 export interface SetupDefaultsResponse {

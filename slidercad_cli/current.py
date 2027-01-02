@@ -44,6 +44,7 @@ class OpenModel(NamedTuple):
     component_presets: dict[str, str]
     error: dict[str, str] | None  # what failed on screen: stage, message, and maybe summary and traceback
     layout: str = ""  # the export layout on screen, "" for the assembled parts
+    selection: tuple[dict[str, Any], ...] = ()  # selected viewport faces/edges, empty when none
 
 
 def read() -> OpenModel:
@@ -61,6 +62,10 @@ def read() -> OpenModel:
         raise NothingOpen("SliderCAD is not running.")
     if not state.get("model"):
         raise NothingOpen("No model is open in SliderCAD.")
+    raw_selection = state.get("selection")
+    selection = (
+        tuple(dict(item) for item in raw_selection if isinstance(item, dict)) if isinstance(raw_selection, list) else ()
+    )
     return OpenModel(
         str(state["model"]),
         str(state.get("preset") or ""),
@@ -68,6 +73,7 @@ def read() -> OpenModel:
         dict(state.get("component_presets") or {}),
         dict(state["error"]) if state.get("error") else None,
         str(state.get("layout") or ""),
+        selection,
     )
 
 
@@ -250,3 +256,126 @@ def _as_text(field: evaluate.Field, value: Any) -> str:
     if value is not None and field["type"] in ("str", "enum"):
         return str(value)
     return json.dumps(value, ensure_ascii=False)
+
+
+_FACE_GEOMETRY_NAMES = {
+    "plane": "planar face",
+    "cylinder": "cylindrical face",
+    "cone": "conical face",
+    "sphere": "spherical face",
+    "torus": "toroidal face",
+    "bezier": "bezier face",
+    "bspline": "B-spline face",
+    "revolution": "revolved face",
+    "extrusion": "extruded face",
+    "offset": "offset face",
+}
+
+_EDGE_GEOMETRY_NAMES = {
+    "line": "line edge",
+    "circle": "circular edge",
+    "ellipse": "elliptical edge",
+    "hyperbola": "hyperbolic edge",
+    "parabola": "parabolic edge",
+    "bezier": "bezier edge",
+    "bspline": "B-spline edge",
+    "offset": "offset edge",
+}
+
+
+def _fmt_num(value: Any, decimals: int = 2) -> str:
+    try:
+        num = round(float(value), decimals) + 0.0
+    except (TypeError, ValueError):
+        return str(value)
+    return f"{num:.{decimals}f}".rstrip("0").rstrip(".")
+
+
+def _fmt_vec(vec: Sequence[Any], decimals: int = 3) -> str:
+    return "(" + ", ".join(_fmt_num(v, decimals) for v in vec) + ")"
+
+
+def _is_num(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def selection_lines(selection: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Selected viewport faces or edges formatted for `show --current` text output."""
+    if not selection:
+        return []
+    lines = ["Selected in viewport:"]
+    for el in selection:
+        kind = str(el.get("kind") or "element")
+        index = el.get("index")
+        part = str(el.get("part") or "")
+        geom = str(el.get("geometry") or "")
+        ref_tag = " (reference)" if el.get("reference") else ""
+
+        if kind == "face":
+            geom_label = _FACE_GEOMETRY_NAMES.get(geom, f"{geom} face" if geom and geom != "other" else "face")
+        elif kind == "edge":
+            geom_label = _EDGE_GEOMETRY_NAMES.get(geom, f"{geom} edge" if geom and geom != "other" else "edge")
+        else:
+            geom_label = geom or kind
+        if curvature := el.get("curvature"):
+            geom_label = f"{curvature} {geom_label}"
+
+        metrics: list[str] = [geom_label]
+        diameter, radius = el.get("diameter"), el.get("radius")
+        major_radius, minor_radius = el.get("major_radius"), el.get("minor_radius")
+        if _is_num(major_radius) and _is_num(minor_radius):
+            metrics.append(f"major radius {_fmt_num(major_radius)} mm, minor radius {_fmt_num(minor_radius)} mm")
+        elif _is_num(major_radius) and _is_num(radius):
+            metrics.append(f"major radius {_fmt_num(major_radius)} mm, minor radius {_fmt_num(radius)} mm")
+        elif _is_num(diameter) and _is_num(radius):
+            metrics.append(f"diameter {_fmt_num(diameter)} mm (radius {_fmt_num(radius)} mm)")
+        elif _is_num(diameter):
+            metrics.append(f"diameter {_fmt_num(diameter)} mm")
+        elif _is_num(radius):
+            metrics.append(f"radius {_fmt_num(radius)} mm")
+
+        arc = el.get("arc_degrees")
+        if _is_num(arc) and (float(arc) < 359.5 or geom in ("cylinder", "circle")):
+            metrics.append(f"arc {_fmt_num(arc, 1)}°")
+        if _is_num(el.get("area")):
+            metrics.append(f"area {_fmt_num(el['area'])} mm²")
+        if _is_num(el.get("length")):
+            metrics.append(f"length {_fmt_num(el['length'])} mm")
+
+        idx_text = f" #{index}" if index is not None else ""
+        part_text = f' on "{part}"{ref_tag}' if part else ref_tag
+        lines.append(f"  {kind}{idx_text}{part_text} — {', '.join(metrics)}")
+
+        pose: list[str] = []
+        if isinstance(center := el.get("center"), Sequence) and len(center) == 3:
+            pose.append(f"center {_fmt_vec(center, 2)} mm")
+        if isinstance(normal := el.get("normal"), Sequence) and len(normal) == 3:
+            pose.append(f"normal {_fmt_vec(normal, 4)}")
+        if isinstance(axis := el.get("axis"), Sequence) and len(axis) == 3:
+            pose.append(f"axis {_fmt_vec(axis, 4)}")
+        if isinstance(direction := el.get("direction"), Sequence) and len(direction) == 3:
+            pose.append(f"direction {_fmt_vec(direction, 4)}")
+        if pose:
+            lines.append(f"    {', '.join(pose)}")
+
+        start, end = el.get("start"), el.get("end")
+        if isinstance(start, Sequence) and len(start) == 3 and isinstance(end, Sequence) and len(end) == 3:
+            lines.append(f"    start {_fmt_vec(start, 2)} to end {_fmt_vec(end, 2)} mm")
+
+        bounds = el.get("bounds")
+        if isinstance(bounds, Mapping):
+            bmin, bmax, bsize = bounds.get("min"), bounds.get("max"), bounds.get("size")
+            if (
+                isinstance(bmin, Sequence)
+                and len(bmin) == 3
+                and isinstance(bmax, Sequence)
+                and len(bmax) == 3
+                and isinstance(bsize, Sequence)
+                and len(bsize) == 3
+            ):
+                axes_text = ", ".join(
+                    f"{axis_name} {_fmt_num(bmin[i], 2)} to {_fmt_num(bmax[i], 2)} ({_fmt_num(bsize[i], 2)} mm)"
+                    for i, axis_name in enumerate(("X", "Y", "Z"))
+                )
+                lines.append(f"    bounds {axes_text}")
+    return lines

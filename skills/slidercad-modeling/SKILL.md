@@ -14,14 +14,22 @@ working in has its own `AGENTS.md`, its rules take priority.
 ## Which model the user means
 
 When a request does not say which model it is about ("make the walls thicker",
-"save this as a preset", "it's broken"), first run
+"save this as a preset", "it's broken", "add a chamfer here"), first run
 `slidercad-cli show --current`, again for each such request. It prints the model
 open in SliderCAD: its file, the selected preset, the values changed but not
-saved, any error on screen with the line of code that raised it, and then
+saved, any face or edge selected in the 3D viewport (`Selected in viewport:`)
+with its part, kind, geometry type, dimensions, center, normal/axis/direction,
+and bounds, any error on screen with the line of code that raised it, and then
 everything `show` prints. Do not run it when the request names a model. If it
 says that SliderCAD is not running or that no model is open, ask which model
 they mean; do not search the libraries or SliderCAD's own files for it. If the
 question was only what is open, answer from that output.
+
+When `Selected in viewport:` is present, use its exact coordinates, normal or
+axis, dimensions, and bounding box to identify the corresponding feature in the
+model's code. Keep selecting topology cleanly with `sort_by(...)` /
+`filter_by(...)` or geometric queries — never hardcode the reported face or edge
+index, which can shift when parameters change.
 
 Then look for what they ask among the parameters it lists. **If a parameter
 already does it, the code does not need to change.** Name the parameter and the

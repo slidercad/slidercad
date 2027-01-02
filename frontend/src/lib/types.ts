@@ -11,6 +11,7 @@ import type {
 	ExportResponse,
 	OkResponse,
 	ParamCallout,
+	SelectedElement,
 } from './apiTypes.gen';
 import type { BuildTimings } from './buildTimings';
 
@@ -61,6 +62,11 @@ export interface DynamicFieldState {
 /** POST /api/models/{id}/dynamic: the worker's answer, passed on as it came. */
 export interface DynamicResponse extends Result {
 	fields?: Record<string, DynamicFieldState>;
+}
+
+/** POST /api/models/{id}/inspect: exact B-Rep details for a selected face or edge. */
+export interface InspectResponse extends Result {
+	element?: SelectedElement;
 }
 
 interface BBox {

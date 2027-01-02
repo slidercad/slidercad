@@ -434,6 +434,36 @@ def _sanitize_viewer_node_name(raw: str, fallback: str = "Model") -> str:
     return cleaned or fallback
 
 
+def named_viewer_parts(
+    result: Any,
+    model_name: str,
+    *,
+    preview_result: Any = None,
+) -> tuple[str, list[tuple[str, str, Any, str, float, bool]]]:
+    """Flatten printable and optional reference results into stable viewer part IDs and shapes.
+
+    Returns ``(root_id, [(part_id, clean_name, shape, hex_color, alpha, is_ref), ...])``.
+    Both tessellation and B-Rep selection inspection use this so part IDs and clean names
+    always match identically.
+    """
+    root_name = _sanitize_viewer_node_name(model_name, "Model")
+    printable_parts = collect_named_parts(result, root_name, is_reference=False)
+    if not printable_parts:
+        raise ValueError("Model returned no geometry.")
+    preview_parts = (
+        collect_named_parts(preview_result, "Reference", is_reference=True) if preview_result is not None else []
+    )
+
+    root_id = f"/{root_name}"
+    named: list[tuple[str, str, Any, str, float, bool]] = []
+    taken: set[str] = set()
+    for name, shp, hex_color, alpha, is_ref in printable_parts + preview_parts:
+        clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
+        part_id = f"{root_id}/{clean_name}"
+        named.append((part_id, clean_name, shp, hex_color, alpha, is_ref))
+    return root_id, named
+
+
 def tessellate_result(
     result: Any,
     model_name: str,
@@ -450,27 +480,18 @@ def tessellate_result(
     `remember_shapes` is True; reference and layout shapes are forgotten as soon as tessellation returns.
     """
     meshes = MeshCache() if meshes is None else meshes
-    root_name = _sanitize_viewer_node_name(model_name, "Model")
-    printable_parts = collect_named_parts(result, root_name, is_reference=False)
-    if not printable_parts:
-        raise ValueError("Model returned no geometry.")
-    preview_parts = (
-        collect_named_parts(preview_result, "Reference", is_reference=True) if preview_result is not None else []
-    )
+    root_id, named_parts = named_viewer_parts(result, model_name, preview_result=preview_result)
+    root_name = root_id.lstrip("/")
 
-    root_id = f"/{root_name}"
     viewer_parts: list[dict[str, Any]] = []
     reference_part_ids: list[str] = []
     printable_boxes: list[Bounds] = []
     reference_boxes: list[Bounds] = []
     seen_ephemeral: dict[int, tuple[Any, str]] = {}
 
-    taken: set[str] = set()
-    for name, shp, hex_color, alpha, is_ref in printable_parts + preview_parts:
+    for part_id, clean_name, shp, hex_color, alpha, is_ref in named_parts:
         if cancelled is not None and cancelled():
             raise Cancelled()
-        clean_name = unique_name(_sanitize_viewer_node_name(name, "Part"), taken)
-        part_id = f"{root_id}/{clean_name}"
         mesh, place = _mesh_part(shp, meshes, remember=remember_shapes and not is_ref, seen=seen_ephemeral)
         (reference_boxes if is_ref else printable_boxes).append(place.bounds(mesh))
         if is_ref:

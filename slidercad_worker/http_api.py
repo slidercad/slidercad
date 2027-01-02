@@ -348,6 +348,21 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                 )
             elif action == "close":
                 self._send_json(state.close_model(model_id))
+            elif action == "inspect":
+                index_raw = body.get("index")
+                if isinstance(index_raw, bool) or not isinstance(index_raw, int):
+                    raise errors.HttpError(400, "index must be a non-negative integer")
+                self._send_json(
+                    state.inspect_selection(
+                        model_id,
+                        _params(body),
+                        part_id=_optional(body, "part_id", str) or "",
+                        kind=_optional(body, "kind", str) or "",
+                        index=index_raw,
+                        layout=_layout(body),
+                        include_preview=bool(body.get("include_preview", True)),
+                    )
+                )
             elif action == "dynamic":
                 self._send_json(state.evaluate_dynamic(model_id, _params(body), _spec_presets(body)))
             elif action == "export-name":

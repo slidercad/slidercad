@@ -22,7 +22,8 @@ func TestOpenModelIsPublishedUntilTheAppQuits(t *testing.T) {
 	}
 
 	report := `{"model":"lib/box","preset":"base","params":{"width":4},` +
-		`"error":{"stage":"build","message":"boom","traceback":"Traceback"}}`
+		`"error":{"stage":"build","message":"boom","traceback":"Traceback"},` +
+		`"selection":[{"part":"Box","part_id":"/Box/Box","kind":"face","index":2,"geometry":"plane","center":[0,0,5],"normal":[0,0,1],"area":100}]}`
 	if code := setOpenModel(srv, report); code != http.StatusNoContent {
 		t.Fatalf("status = %d", code)
 	}
@@ -32,7 +33,8 @@ func TestOpenModelIsPublishedUntilTheAppQuits(t *testing.T) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(data), `"model":"lib/box"`) ||
-		!strings.Contains(string(data), `"error":{"stage":"build","message":"boom"`) {
+		!strings.Contains(string(data), `"error":{"stage":"build","message":"boom"`) ||
+		!strings.Contains(string(data), `"selection":[{"part":"Box","part_id":"/Box/Box","kind":"face","index":2`) {
 		t.Fatalf("published %s (%v)", data, err)
 	}
 

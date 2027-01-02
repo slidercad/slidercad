@@ -3721,3 +3721,94 @@ describe('StudioState rename, move and delete', () => {
 		expect(state.activeModelId).toBe(box.id);
 	});
 });
+
+describe('viewport selection and open-model Ask', () => {
+	let state: StudioState;
+	let fakeViewport: CadViewportController;
+	const box = makeModel('lib/box');
+	const cup = makeModel('lib/cup');
+	const roBox = makeModel('ro/box', { library_id: 'ro', library_name: 'ReadOnly' });
+	const faceEl = {
+		part: 'Box',
+		part_id: '/Box/Box',
+		kind: 'face' as const,
+		index: 4,
+		geometry: 'plane',
+		area: 480,
+		center: [0, 12, 20],
+		normal: [0, 0, 1],
+	};
+
+	beforeEach(async () => {
+		vi.clearAllMocks();
+		state = new StudioState();
+		state.config = {
+			libraries: [
+				{ id: 'lib', name: 'Lib', path: '/lib' },
+				{ id: 'ro', name: 'ReadOnly', path: '/ro', read_only: true },
+			],
+			python_path: '/usr/bin/python3',
+			export_dir: '/exports',
+			theme: 'dark',
+		};
+		fakeViewport = makeViewport();
+		state.attachViewport(fakeViewport);
+		mockApi.getModel.mockImplementation(async (id: string) => ({
+			...makeDetail(id === cup.id ? cup : id === roBox.id ? roBox : box, 50),
+			layouts: [{ key: 'print_flat', label: '3D print', description: '', arrange: true }],
+		}));
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes: { id: '/Box', parts: [] } });
+		await state.selectModel(box.id);
+	});
+
+	afterEach(() => {
+		state.destroy();
+	});
+
+	it('inspects a picked face, publishes it in openModelReport, and clears it on clearSelection', async () => {
+		expect(state.openModelReport).not.toHaveProperty('selection');
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: true, element: faceEl });
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(mockApi.inspectModel).toHaveBeenCalledWith(
+			box.id,
+			{ width: 50 },
+			{ part_id: '/Box/Box', kind: 'face', index: 4 },
+			expect.any(AbortSignal),
+		);
+		expect(state.selectedElement).toEqual(faceEl);
+		expect(state.openModelReport.selection).toEqual([faceEl]);
+
+		state.clearSelection();
+		expect(state.selectedElement).toBeNull();
+		expect(state.openModelReport).not.toHaveProperty('selection');
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalled();
+	});
+
+	it('clears selection on rebuild, layout change, and model switch', async () => {
+		mockApi.inspectModel.mockResolvedValue({ ok: true, element: faceEl });
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toEqual(faceEl);
+		await state.rebuild();
+		expect(state.selectedElement).toBeNull();
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		state.selectLayout('print_flat');
+		await vi.waitFor(() => expect(state.rendering).toBe(false));
+		expect(state.selectedElement).toBeNull();
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		await state.selectModel(cup.id);
+		expect(state.selectedElement).toBeNull();
+	});
+
+	it('opens Ask for the open model, falling back to a writable library when read-only', async () => {
+		state.askAboutOpenModel();
+		expect(state.agentPrompt).toEqual({ kind: 'open-model', modelId: box.id, libraryId: 'lib' });
+
+		await state.selectModel(roBox.id);
+		state.askAboutOpenModel();
+		expect(state.agentPrompt).toEqual({ kind: 'open-model', modelId: roBox.id, libraryId: 'lib' });
+	});
+});

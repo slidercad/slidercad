@@ -35,6 +35,8 @@ import type {
 	GitLibraryStatus,
 	GitOverviewResponse,
 	InitContextRequest,
+	InspectRequest,
+	InspectResponse,
 	InstallEnvRequest,
 	InstallLibraryRequest,
 	InstallLibraryResponse,
@@ -379,6 +381,17 @@ export function evaluateDynamic(
 ): Promise<DynamicResponse> {
 	const request = { params, spec_presets: specPresets } satisfies DynamicRequest;
 	return post(modelUrl(modelId, '/dynamic'), request, signal);
+}
+
+/** Exact B-Rep details for a face or edge picked in the 3D viewport. */
+export function inspectModel(
+	modelId: string,
+	params: ParamsRecord,
+	req: Omit<InspectRequest, 'params'>,
+	signal?: AbortSignal,
+): Promise<InspectResponse> {
+	const payload = { params, ...req } satisfies InspectRequest;
+	return post(modelUrl(modelId, '/inspect'), payload, signal);
 }
 
 function parseContentDispositionFilename(header: string | null, fallback: string): string {

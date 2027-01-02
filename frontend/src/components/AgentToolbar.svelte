@@ -4,11 +4,13 @@
 	import { studio } from '../lib/studioState.svelte';
 	import LucideBot from '~icons/lucide/bot';
 	import LucideHistory from '~icons/lucide/history';
+	import LucideMessageSquare from '~icons/lucide/message-square';
 	import LucidePlus from '~icons/lucide/plus';
 	import LucideRefreshCw from '~icons/lucide/refresh-cw';
 	import AgentPicker from './AgentPicker.svelte';
 	import LibraryPicker from './LibraryPicker.svelte';
 	import MenuItem from './MenuItem.svelte';
+	import ToolbarButton from './ToolbarButton.svelte';
 
 	/**
 	 * The agent in the pane and the library it works in, each with a menu to start one in its place: another
@@ -33,6 +35,23 @@
 	);
 	/** The one in use is there even if it is read-only. */
 	let libraries = $derived(studio.config.libraries.filter((l) => !l.read_only || l.id === library?.id));
+	let canAskNew = $derived(Boolean(library && !studio.readOnlyLibraryIds.has(library.id)));
+	let canAsk = $derived(studio.activeModel !== null || canAskNew);
+	let askTitle = $derived(
+		studio.activeModel
+			? `Ask ${agent?.label ?? 'AI agent'} about ${studio.activeModel.name}`
+			: library
+				? `Ask ${agent?.label ?? 'AI agent'} for a new model in ${library.name || library.id}`
+				: undefined,
+	);
+
+	function handleAsk() {
+		if (studio.activeModel) {
+			studio.askAboutOpenModel();
+		} else if (library && canAskNew) {
+			studio.askForNewModel(library.id);
+		}
+	}
 
 	function pickAgent(id: string) {
 		if (session) change(id, session.library_id);
@@ -103,5 +122,14 @@
 				onPick={pickLibrary}
 			/>
 		{/if}
+		<div class="terminal-toolbar__end">
+			<ToolbarButton
+				label="Ask"
+				icon={LucideMessageSquare}
+				title={askTitle}
+				disabled={!canAsk}
+				onclick={handleAsk}
+			/>
+		</div>
 	</div>
 {/if}

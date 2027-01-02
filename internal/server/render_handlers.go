@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/openmodel"
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
@@ -140,6 +141,21 @@ type dynamicRequest struct {
 	SpecPresets map[string]any `json:"spec_presets"`
 }
 
+// inspectRequest is the body of POST /api/models/{id}/inspect: the selected face or edge on a rendered model.
+//
+//ts:export InspectRequest
+type inspectRequest struct {
+	Params map[string]any `json:"params"`
+	// Layout is the key of the export layout on screen; left out, the assembled parts are inspected.
+	Layout string `json:"layout,omitempty"`
+	// IncludePreview also considers reference geometry; left out, it does.
+	IncludePreview *bool `json:"include_preview,omitempty"`
+	// PartID is the viewer path of the part that holds the selected face or edge.
+	PartID string                 `json:"part_id"`
+	Kind   openmodel.SelectedKind `json:"kind"`
+	Index  int                    `json:"index"`
+}
+
 func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 	modelID, ok := extractModelID(w, r)
 	if !ok {
@@ -197,6 +213,37 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 
 	statusCode, raw, err := s.worker.DynamicRaw(r.Context(), modelID, req.Params, req.SpecPresets)
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_error", "dynamic evaluation")
+}
+
+// handleInspectModel relays exact B-Rep face/edge inspection to the Python worker.
+func (s *Server) handleInspectModel(w http.ResponseWriter, r *http.Request) {
+	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return
+	}
+	var req inspectRequest
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if req.Params == nil {
+		req.Params = map[string]any{}
+	}
+	includePreview := true
+	if req.IncludePreview != nil {
+		includePreview = *req.IncludePreview
+	}
+	if !s.requireWorker(w) {
+		return
+	}
+
+	statusCode, raw, err := s.worker.InspectRaw(r.Context(), modelID, req.Params, worker.InspectOptions{
+		Layout:         req.Layout,
+		IncludePreview: includePreview,
+		PartID:         req.PartID,
+		Kind:           string(req.Kind),
+		Index:          req.Index,
+	})
+	relayWorkerAnswer(w, r, statusCode, raw, err, "model_error", "inspect")
 }
 
 // relayWorkerAnswer passes a worker's 200 answer through unread and turns any other into the
