@@ -138,7 +138,7 @@ func previewVariable(t *testing.T, s *Server, method, path string, body map[stri
 	preview["dry_run"] = true
 	var impact VariableImpact
 	decode(t, mustServe(t, s, method, path, preview), &impact)
-	if impact.Plan == "" || impact.Problems == nil || impact.Presets == nil || impact.SourceChanges == nil {
+	if impact.Plan == "" || impact.Problems == nil || impact.Presets == nil || impact.SourceChanges == nil || impact.Unchecked == nil {
 		t.Fatalf("invalid impact: %+v", impact)
 	}
 	return impact
@@ -227,7 +227,10 @@ func TestVariablePlanBlocksFailuresAndRestoresSources(t *testing.T) {
 	const url = "/api/variables/gap"
 	body := map[string]any{"scope": "library", "library_id": "lib", "value": 2.5}
 	impact := previewVariable(t, s, "PUT", url, body)
-	for _, problem := range []string{"integer", "expression", "lib/broken"} {
+	if len(impact.Unchecked) != 1 || impact.Unchecked[0].ModelID != "lib/broken" {
+		t.Fatal(impact)
+	}
+	for _, problem := range []string{"integer", "expression"} {
 		if !strings.Contains(strings.Join(impact.Problems, " "), problem) {
 			t.Fatal(impact)
 		}
@@ -504,4 +507,114 @@ func TestUserVariableFallsBackAndCannotChangeSharedFiles(t *testing.T) {
 		}
 		wantFileContent(t, path, saved)
 	}
+}
+
+func TestVariablePlanWithoutLibraryLinksDoesNotStartWorker(t *testing.T) {
+	s := newTestServer(t, nil)
+	root := t.TempDir()
+	addTestLibraries(t, s, map[string]string{"lib": root})
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, filepath.Join(root, "broken.presets.json"), `{"base":{"links":{"width":"other"}}}`)
+	// A verified user entry must not force a schema load either.
+	if _, err := presets.Create("lib/broken", root, presets.CreateOptions{
+		Scope: "user", Label: "Mine", Values: presets.Values{CurrentParams: map[string]any{"width": 10}, Baseline: map[string]any{"width": 20}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := presets.SetVerification("lib/broken", root, "mine", "user", &presets.Verification{Status: "verified"}); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"scope": "library", "library_id": "lib", "value": 50}
+	impact := previewVariable(t, s, "PUT", "/api/variables/gap", body)
+	if len(impact.Problems)+len(impact.Unchecked)+len(impact.Presets)+len(impact.SourceChanges) != 0 {
+		t.Fatal(impact)
+	}
+	body["expected_plan"] = impact.Plan
+	mustServe(t, s, "PUT", "/api/variables/gap", body)
+	if running, _ := s.worker.Status(); running {
+		t.Fatal("started Python for an unreferenced variable")
+	}
+}
+
+func TestVariablePlanUncheckedModelsAndConfirmation(t *testing.T) {
+	s, root, _ := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, filepath.Join(root, "tray", "presets.json"), linkedPresets)
+	writeTestFile(t, filepath.Join(root, "missing", "presets.json"), `{"presets":{"wide":{"links":{"width":"gap"}}}}`)
+	const url = "/api/variables/gap"
+	body := map[string]any{"scope": "library", "library_id": "lib", "value": 62}
+	seen := previewVariable(t, s, "PUT", url, body)
+	if len(seen.Problems) > 0 || len(seen.Unchecked) != 1 || seen.Unchecked[0].ModelID != "lib/missing" {
+		t.Fatal(seen)
+	}
+	writeTestFile(t, filepath.Join(root, "broken", "broken.py"), "bad")
+	body["expected_plan"] = seen.Plan
+	var fresh VariableImpact
+	rec := serve(s, "PUT", url, body)
+	if rec.Code != 409 {
+		t.Fatalf("confirmation with the old list of unchecked models returned %d", rec.Code)
+	}
+	decode(t, rec, &fresh)
+	if len(fresh.Problems) > 0 || fresh.Plan == seen.Plan || len(fresh.Unchecked) != 2 ||
+		fresh.Unchecked[0] != (UncheckedModel{ModelID: "lib/broken", ModelName: "Broken", Reason: "bad schema"}) {
+		t.Fatalf("stale preview: %+v", fresh)
+	}
+	body["expected_plan"] = fresh.Plan
+	mustServe(t, s, "PUT", url, body)
+	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "62")
+
+	// A broken model's direct Base link needs a safe source edit. A rename
+	// only changes the link in the readable presets file.
+	path := filepath.Join(root, "broken", "presets.json")
+	writeTestFile(t, path, `{"base":{"links":{"width":"gap"}}}`)
+	body["value"] = 65
+	blocked := previewVariable(t, s, "PUT", url, body)
+	if len(blocked.Problems) != 1 || !strings.Contains(blocked.Problems[0], "lib/broken") {
+		t.Fatal(blocked)
+	}
+	body["expected_plan"] = blocked.Plan
+	serveJSON(t, s, "PUT", url, body, 422)
+	confirmVariable(t, s, "PATCH", url, map[string]any{"scope": "library", "library_id": "lib", "new_name": "fit"})
+	if readPresets(t, path).Base.Links["width"] != "fit" {
+		t.Fatal("rename skipped readable links")
+	}
+}
+
+func TestVariablePlanSkipsUnrelatedUnreadableModel(t *testing.T) {
+	s, root, _ := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, filepath.Join(root, "tray", "presets.json"), linkedPresets)
+	writeTestFile(t, filepath.Join(root, "old", "old.py"), "40")
+	path := filepath.Join(root, "old", "presets.json")
+	writeTestFile(t, path, "{")
+	body := map[string]any{"scope": "library", "library_id": "lib", "value": 44}
+	const url = "/api/variables/gap"
+	impact := previewVariable(t, s, "PUT", url, body)
+	if len(impact.Problems) != 0 || len(impact.Unchecked) != 1 || impact.Unchecked[0].ModelID != "lib/old" ||
+		!strings.Contains(impact.Unchecked[0].Reason, "invalid presets") {
+		t.Fatalf("preview: %+v", impact)
+	}
+	body["expected_plan"] = impact.Plan
+	mustServe(t, s, "PUT", url, body)
+	wantFileContent(t, path, "{")
+	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "44")
+}
+
+func TestVariablePlanSkipsUnreadableUserPresets(t *testing.T) {
+	s, root, _ := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, filepath.Join(root, "tray", "presets.json"), linkedPresets)
+	dir, err := presets.UserRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "lib", "old--12345678.json")
+	writeTestFile(t, path, "{")
+	confirmVariable(t, s, "PUT", "/api/variables/gap", map[string]any{"scope": "library", "library_id": "lib", "value": 44})
+	impact := previewVariable(t, s, "DELETE", "/api/variables/gap?scope=library&library_id=lib&dry_run=true", map[string]any{})
+	if len(impact.Problems) != 0 || len(impact.Unchecked) != 1 || impact.Unchecked[0].ModelName != "old" || impact.Unchecked[0].ModelID != "" {
+		t.Fatalf("preview: %+v", impact)
+	}
+	wantFileContent(t, path, "{")
+	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "44")
 }

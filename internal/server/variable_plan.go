@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/presets"
@@ -17,6 +18,9 @@ import (
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
+// VariablePresetImpact lists the fields that follow a variable, including hidden
+// component fields, and whether changing the value clears verification.
+//
 //ts:export
 type VariablePresetImpact struct {
 	ModelID            string   `json:"model_id"`
@@ -27,6 +31,8 @@ type VariablePresetImpact struct {
 	ResetsVerification bool     `json:"resets_verification"`
 }
 
+// VariableSourceChange is a Python literal edit for a direct library Base link.
+//
 //ts:export
 type VariableSourceChange struct {
 	File   string `json:"file"`
@@ -36,12 +42,27 @@ type VariableSourceChange struct {
 	After  string `json:"after"`
 }
 
+// UncheckedModel explains what could not be checked or updated in one model.
+//
+//ts:export
+type UncheckedModel struct {
+	// ModelID is empty when the user's own presets file for the model cannot be read.
+	ModelID   string `json:"model_id"`
+	ModelName string `json:"model_name"`
+	Reason    string `json:"reason"`
+}
+
+// VariableImpact previews a shared variable edit. Only Problems block the edit.
+//
 //ts:export
 type VariableImpact struct {
 	Presets       []VariablePresetImpact `json:"presets"`
 	SourceChanges []VariableSourceChange `json:"source_changes"`
-	Problems      []string               `json:"problems"`
-	Plan          string                 `json:"plan"`
+	// Unchecked lists incomplete checks and skipped edits for review before confirming.
+	Unchecked []UncheckedModel `json:"unchecked"`
+	Problems  []string         `json:"problems"`
+	// Plan is the hash to send back as expected_plan when confirming this preview.
+	Plan string `json:"plan"`
 }
 
 type variableEdit struct {
@@ -115,6 +136,12 @@ func (p *variablePlan) problem(format string, args ...any) {
 	p.impact.Problems = append(p.impact.Problems, fmt.Sprintf(format, args...))
 }
 
+func (p *variablePlan) unchecked(m worker.ModelInfo, reason string) {
+	p.impact.Unchecked = append(p.impact.Unchecked, UncheckedModel{
+		ModelID: m.ID, ModelName: cmp.Or(m.Name, fallbackModelName(m.ID)), Reason: reason,
+	})
+}
+
 func (p *variablePlan) libraryValueChanged() bool {
 	before, ok := p.before.Libraries[p.LibraryID][p.Name]
 	after, exists := p.after.Libraries[p.LibraryID][p.Name]
@@ -123,8 +150,13 @@ func (p *variablePlan) libraryValueChanged() bool {
 
 func (s *Server) planVariable(ctx context.Context, edit variableEdit, dry bool) (*variablePlan, error) {
 	roots := s.libraryRoots()
-	p := &variablePlan{variableEdit: edit, root: roots[edit.LibraryID], before: s.varsStore.Catalog(roots),
-		impact: VariableImpact{Presets: []VariablePresetImpact{}, SourceChanges: []VariableSourceChange{}, Problems: []string{}}}
+	p := &variablePlan{
+		variableEdit: edit, root: roots[edit.LibraryID], before: s.varsStore.Catalog(roots),
+		impact: VariableImpact{
+			Presets: []VariablePresetImpact{}, SourceChanges: []VariableSourceChange{},
+			Unchecked: []UncheckedModel{}, Problems: []string{},
+		},
+	}
 	if edit.shared() {
 		if err := p.before.Errors[p.LibraryID]; err != nil {
 			if !dry {
@@ -152,6 +184,12 @@ func (s *Server) planVariable(ctx context.Context, edit variableEdit, dry bool) 
 	}
 	slices.Sort(p.impact.Problems)
 	p.impact.Problems = slices.Compact(p.impact.Problems)
+	slices.SortFunc(p.impact.Unchecked, func(a, b UncheckedModel) int {
+		return cmp.Or(cmp.Compare(a.ModelID, b.ModelID), cmp.Compare(a.Reason, b.Reason))
+	})
+	p.impact.Unchecked = slices.CompactFunc(p.impact.Unchecked, func(a, b UncheckedModel) bool {
+		return a.ModelID == b.ModelID && a.Reason == b.Reason
+	})
 	// Bind confirmation to the requested edit, the input files (including
 	// verification and notes), and the worker's exact SHA-guarded edits.
 	raw, err := json.Marshal([]any{p.variableEdit, p.root, p.before.User, p.before.Libraries[p.LibraryID], p.files, p.sources, p.impact})
@@ -178,29 +216,33 @@ func (s *Server) planLinks(ctx context.Context, p *variablePlan, roots map[strin
 			}
 		}
 	}
-	files, err := presets.ScanLinks(selected, p.LibraryID)
-	if err != nil {
-		p.problem("%v", err)
+	files, issues := presets.ScanLinks(selected, p.LibraryID)
+	for _, issue := range issues {
+		if p.shared() && issue.Path != "" {
+			p.unchecked(worker.ModelInfo{ID: issue.ModelID, Name: issue.Name()}, issue.Err.Error())
+			continue
+		}
+		// A folder that cannot be listed may hide any number of links.
+		p.problem("%v", issue.Err)
 	}
 	p.files = files
 	libraryFiles := map[string]*presets.LinkFile{}
+	linked := false
 	for _, file := range files {
 		if file.Scope == "library" {
-			if p.shared() {
-				if err := s.ensureNotReadOnly(file.Path); err != nil {
-					p.problem("%s", err)
-				}
-			}
 			libraryFiles[file.ModelID] = file
+			linked = linked || file.Uses(p.Name, false)
 		}
 	}
-	if p.shared() && (p.Action != "promote" || p.libraryValueChanged()) {
+	// Even inherited library links start in one of these files. Without a
+	// single reference there is no need to launch Python or load a schema.
+	if p.shared() && linked && (p.Action != "promote" || p.libraryValueChanged()) {
 		s.planLibraryModels(ctx, p, libraryFiles)
 	}
 	for _, file := range files {
 		id := modelLibrary(file.ModelID)
 		if file.Scope == "user" {
-			s.planUserVerification(ctx, p, file)
+			s.planUserVerification(ctx, p, file, !p.shared() || linked)
 		}
 		if !p.shared() {
 			s.checkUserIntegers(ctx, p, file)
@@ -230,62 +272,110 @@ func (s *Server) planLinks(ctx context.Context, p *variablePlan, roots map[strin
 		}
 		file.Rewrite(p.Name, p.NewName, v.Value)
 	}
-}
-
-func (s *Server) planLibraryModels(ctx context.Context, p *variablePlan, files map[string]*presets.LinkFile) {
-	if err := s.ensureWorkerRunning(); err != nil {
-		p.problem("Cannot check %s: %v", p.LibraryID, err)
-		return
-	}
-	models, err := s.worker.ListModels(ctx)
-	if err != nil {
-		p.problem("Cannot check %s: %v", p.LibraryID, err)
-		return
-	}
-	if !models.OK || models.LibraryErrors[p.LibraryID] != "" {
-		p.problem("Cannot check %s: %s", p.LibraryID, cmp.Or(models.LibraryErrors[p.LibraryID], models.Error))
-	}
-	checked := map[string]bool{}
-	slices.SortFunc(models.Models, func(a, b worker.ModelInfo) int { return cmp.Compare(a.ID, b.ID) })
-	for _, m := range models.Models {
-		if modelLibrary(m.ID) != p.LibraryID {
-			continue
-		}
-		if m.ParseError != "" {
-			p.problem("%s: %s", m.ID, m.ParseError)
-			continue
-		}
-		if m.Parametric != nil && !*m.Parametric {
-			continue
-		}
-		checked[m.ID] = true
-		if err := s.planLibraryModel(ctx, p, m, files[m.ID]); err != nil {
-			p.problem("%s: %v", m.ID, err)
-		}
-	}
-	for id, f := range files {
-		if checked[id] {
-			continue
-		}
-		for _, entry := range f.Entries() {
-			for _, link := range entry.Links {
-				if link == p.Name {
-					p.problem("%s: model could not be checked", id)
-					break
-				}
+	for _, file := range files {
+		if file.Scope == "library" && file.Changed() {
+			if err := s.ensureNotReadOnly(file.Path); err != nil {
+				p.problem("%s", err)
 			}
 		}
 	}
 }
 
-func (s *Server) planLibraryModel(ctx context.Context, p *variablePlan, m worker.ModelInfo, file *presets.LinkFile) error {
-	schema, err := s.worker.GetSchema(ctx, m.ID)
+func (s *Server) planLibraryModels(ctx context.Context, p *variablePlan, files map[string]*presets.LinkFile) {
+	var listed *worker.ModelsResponse
+	err := s.ensureWorkerRunning()
+	if err == nil {
+		listed, err = s.worker.ListModels(ctx)
+	}
+	// Include models known only from a presets file. Discovery can miss a
+	// broken model entirely, even when its Base requires a source edit.
+	models := map[string]worker.ModelInfo{}
+	var listError string
 	if err != nil {
-		return err
+		listError = err.Error()
+	} else {
+		listError = listed.LibraryErrors[p.LibraryID]
+		if !listed.OK {
+			listError = cmp.Or(listError, listed.Error, "Cannot list models")
+		}
+		for _, m := range listed.Models {
+			if modelLibrary(m.ID) == p.LibraryID {
+				models[m.ID] = m
+			}
+		}
 	}
-	if !schema.OK {
-		return errors.New(cmp.Or(schema.Error, "schema unavailable"))
+	for id := range files {
+		if _, found := models[id]; !found {
+			models[id] = worker.ModelInfo{ID: id, ParseError: cmp.Or(listError, "Model was not listed")}
+		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(models)) {
+		m, file := models[id], files[id]
+		if m.ParseError == "" && m.Parametric != nil && !*m.Parametric {
+			if !file.Uses(p.Name, false) {
+				continue
+			}
+			m.ParseError = "Model has no parameter schema"
+		}
+		s.planLibraryModel(ctx, p, m, file)
+	}
+}
+
+func (s *Server) planLibraryModel(ctx context.Context, p *variablePlan, m worker.ModelInfo, file *presets.LinkFile) {
+	var schema *worker.SchemaResponse
+	reason := m.ParseError
+	if reason == "" {
+		var err error
+		schema, err = s.worker.GetSchema(ctx, m.ID)
+		if err != nil {
+			reason = err.Error()
+		} else if !schema.OK {
+			reason = cmp.Or(schema.Error, "Schema unavailable")
+		}
+	}
+	needsDefault := p.Action != "rename" && file.Uses(p.Name, true)
+	if reason != "" {
+		p.unchecked(m, reason)
+		if needsDefault {
+			p.problem("%s: cannot check linked Base defaults: %s", m.ID, reason)
+		}
+		return
+	}
+	m.Name = cmp.Or(m.Name, schema.Model.Name, fallbackModelName(m.ID))
+	value := p.before.Libraries[p.LibraryID][p.Name].Value
+	if p.libraryValueChanged() {
+		value = p.after.Libraries[p.LibraryID][p.Name].Value
+	}
+	// A direct Base link is known from disk even when a component cannot
+	// resolve. Check its literal separately from the effective preset links.
+	changesSource := false
+	if needsDefault {
+		params, skipped := file.LinkedDefaults(p.Name, value, schema.Defaults)
+		skipped = slices.DeleteFunc(skipped, func(path string) bool {
+			var literal float64
+			field := findFieldByPath(schema.Fields, path)
+			return field != nil && json.Unmarshal(field.Default, &literal) == nil && literal == value
+		})
+		if len(skipped) > 0 {
+			p.unchecked(m, fmt.Sprintf("Skipped source changes for %s because the group is off by default", strings.Join(skipped, ", ")))
+		}
+		if len(params) > 0 {
+			var err error
+			changesSource, err = s.planLiterals(ctx, p, m.ID, params)
+			if err != nil {
+				p.problem("%s: %s", m.ID, err)
+			}
+		}
+	}
+	if err := s.planLibraryPresets(ctx, p, m, schema, file, value); err != nil {
+		p.unchecked(m, err.Error())
+		if changesSource {
+			p.problem("%s: cannot verify linked Base edits: %s", m.ID, err)
+		}
+	}
+}
+
+func (s *Server) planLibraryPresets(ctx context.Context, p *variablePlan, m worker.ModelInfo, schema *worker.SchemaResponse, file *presets.LinkFile, value float64) error {
 	list, err := listPresets(m.ID, schema)
 	if err != nil {
 		return err
@@ -297,62 +387,54 @@ func (s *Server) planLibraryModel(ctx context.Context, p *variablePlan, m worker
 	// Resolve the library as distributed. A local layer or override must
 	// neither conceal an affected preset nor mark an unrelated one.
 	catalog := p.before
-	if p.libraryValueChanged() {
+	changed := p.libraryValueChanged()
+	if changed {
 		catalog = p.after
 	}
 	resolved, err := s.resolvePresets(ctx, m.ID, schema, list, bundles, catalog, true)
 	if err != nil {
 		return err
 	}
-	value := p.before.Libraries[p.LibraryID][p.Name].Value
-	if p.libraryValueChanged() {
-		value = p.after.Libraries[p.LibraryID][p.Name].Value
+	if resolved.PresetLinks == nil {
+		return errors.New("worker did not return resolved links")
 	}
-	var params map[string]any
+	// Only this variable's number changes, so the one error that can be new is a
+	// fraction in an integer field. With a fraction before, the field had it already.
+	before, existed := p.before.Libraries[p.LibraryID][p.Name]
+	canBreak := changed && !(existed && math.Trunc(before.Value) != before.Value)
 	for _, preset := range list {
 		if preset.Source == "user" {
 			continue
 		}
 		key := preset.Key
-		if resolved.PresetLinks == nil {
-			return errors.New("worker did not return resolved links")
-		}
-		if msg := resolved.PresetErrors[key]; msg != "" {
-			p.problem("%s (%s): %s", m.ID, key, msg)
-		}
-		paths := []string{}
+		var paths []string
 		for path, link := range resolved.AllLinks(key) {
 			if link != p.Name {
 				continue
 			}
 			paths = append(paths, path)
-			p.checkInteger(schema, m.ID, key, path, value)
-		}
-		if key == "base" && p.Action != "rename" {
-			params = preset.LinkedDefaults(p.Name, value)
+			// Base's own links also write their number in the source.
+			writesLiteral := key == "base" && p.Action != "rename" && preset.Links[path] == p.Name
+			if canBreak || writesLiteral {
+				p.checkInteger(schema, m.ID, key, path, value)
+			}
 		}
 		if len(paths) == 0 {
 			continue
 		}
 		slices.Sort(paths)
-		reset := p.libraryValueChanged() && file.ResetVerification(key)
 		p.impact.Presets = append(p.impact.Presets, VariablePresetImpact{
-			ModelID:   m.ID,
-			ModelName: cmp.Or(m.Name, schema.Model.Name, fallbackModelName(m.ID)),
-			PresetKey: key, PresetLabel: preset.Label,
-			FieldPaths: paths, ResetsVerification: reset,
+			ModelID: m.ID, ModelName: m.Name, PresetKey: key, PresetLabel: preset.Label,
+			FieldPaths: paths, ResetsVerification: changed && file.ResetVerification(key),
 		})
-	}
-	if len(params) > 0 {
-		return s.planLiterals(ctx, p, m.ID, params)
 	}
 	return nil
 }
 
-func (s *Server) planLiterals(ctx context.Context, p *variablePlan, id string, params map[string]any) error {
+func (s *Server) planLiterals(ctx context.Context, p *variablePlan, id string, params map[string]any) (bool, error) {
 	preview, err := s.worker.UpdateDefaults(ctx, id, params, nil, true, "")
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !preview.OK {
 		p.problem("%s: %s", id, cmp.Or(preview.Error, "cannot preview defaults"))
@@ -360,20 +442,23 @@ func (s *Server) planLiterals(ctx context.Context, p *variablePlan, id string, p
 	for _, u := range preview.Unsupported {
 		p.problem("%s (%s): %s", id, u.Path, u.Reason)
 	}
+	if len(preview.Changes) == 0 {
+		return false, nil
+	}
 	if preview.File == "" || preview.SHA256 == "" || !isPathInside(preview.File, p.root) {
-		return errors.New("missing or invalid source file or hash")
+		return false, errors.New("missing or invalid source file or hash")
 	}
 	if err := s.ensureNotReadOnly(preview.File); err != nil {
-		return err
+		return false, err
 	}
 	if err := ensureNoSymlinkTree(p.root, preview.File); err != nil {
-		return err
+		return false, err
 	}
 	for _, c := range preview.Changes {
 		p.impact.SourceChanges = append(p.impact.SourceChanges, VariableSourceChange{File: preview.File, Line: c.Line, Path: c.Path, Before: c.OldLiteral, After: c.NewLiteral})
 	}
 	p.sources = append(p.sources, sourceEdit{ModelID: id, File: preview.File, SHA256: preview.SHA256, Params: params})
-	return nil
+	return true, nil
 }
 
 func (p *variablePlan) checkInteger(schema *worker.SchemaResponse, id, key, path string, v float64) {
@@ -418,45 +503,51 @@ func (s *Server) checkUserIntegers(ctx context.Context, p *variablePlan, file *p
 	}
 }
 
-// A user's verification can be on a user preset, a layer, or a library
-// preset with only an override. Resolve the full stack for these entries.
-func (s *Server) planUserVerification(ctx context.Context, p *variablePlan, file *presets.LinkFile) {
-	verified := map[string]presets.PresetEntry{}
-	for key, e := range file.Entries() {
-		if v := presets.NormalizeVerification(e.Verification); v != nil && v.Status != presets.StatusUnverified {
-			verified[key] = e
-		}
-	}
-	if len(verified) == 0 {
-		return
-	}
-	id := file.ModelID
+func (s *Server) resolveUserPresets(ctx context.Context, id string, catalog variables.Catalog) (*worker.ResolvedPresets, error) {
 	if err := s.ensureWorkerRunning(); err != nil {
-		p.problem("%s: %v", id, err)
-		return
+		return nil, err
 	}
 	schema, err := s.worker.CachedSchema(ctx, id)
-	if err != nil || !schema.OK {
-		p.problem("%s: cannot check user verification", id)
-		return
+	if err != nil {
+		return nil, err
+	}
+	if !schema.OK {
+		return nil, errors.New(cmp.Or(schema.Error, "Schema unavailable"))
 	}
 	list, err := listPresets(id, schema)
 	if err != nil {
-		p.problem("%s: %v", id, err)
-		return
+		return nil, err
 	}
 	bundles, err := s.loadComponentBundles(ctx, id, schema.Fields)
 	if err != nil {
-		p.problem("%s: %v", id, err)
-		return
+		return nil, err
 	}
-	resolved, err := s.resolvePresets(ctx, id, schema, list, bundles, p.before, false)
-	if err != nil {
-		p.problem("%s: %v", id, err)
-		return
-	}
-	for key, entry := range verified {
-		for path, link := range resolved.AllLinks(key) {
+	return s.resolvePresets(ctx, id, schema, list, bundles, catalog, false)
+}
+
+// A user's verification can be on a user preset, a layer, or a library
+// preset with only an override. Resolve once if inheritance is possible.
+// Direct user links can be checked even without the model's schema.
+func (s *Server) planUserVerification(ctx context.Context, p *variablePlan, file *presets.LinkFile, resolve bool) {
+	id := file.ModelID
+	var resolved *worker.ResolvedPresets
+	for key, entry := range file.Entries() {
+		if v := presets.NormalizeVerification(entry.Verification); v == nil || v.Status == presets.StatusUnverified {
+			continue
+		}
+		if resolve {
+			resolve = false
+			var err error
+			resolved, err = s.resolveUserPresets(ctx, id, p.before)
+			if err != nil {
+				p.unchecked(worker.ModelInfo{ID: id}, err.Error())
+			}
+		}
+		links := entry.Links
+		if resolved != nil {
+			links = resolved.AllLinks(key)
+		}
+		for path, link := range links {
 			lib, name := variables.SplitLink(modelLibrary(id), link)
 			old, was := p.before.Resolve(lib, name)
 			// A direct user link follows its definition. An inherited library

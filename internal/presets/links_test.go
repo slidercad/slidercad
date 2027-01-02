@@ -214,11 +214,12 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
   "presets": {"p": {"label": "P", "links": {"w": "magnet_clearance"}}}
 }`)
 
-	usages, err := findUsages(map[string]string{"lib": libRoot, "ro": roRoot})
-	if err != nil {
-		t.Fatalf("FindVariableUsages: %v", err)
+	roots := map[string]string{"lib": libRoot, "ro": roRoot}
+	files, issues := ScanLinks(roots, "")
+	if len(issues) > 0 {
+		t.Fatal(issues)
 	}
-	mcUsages := usages["magnet_clearance"]
+	mcUsages := files.Usages()["magnet_clearance"]
 	if len(mcUsages) != 3 {
 		t.Fatalf("expected 3 active usages (excluding deleted model), got %#v", mcUsages)
 	}
@@ -238,10 +239,11 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
 	if err := rewriteLinks(libRoot, "magnet_clearance", "mag_gap", 0); err != nil {
 		t.Fatalf("RenameVariableLinks: %v", err)
 	}
-	usagesAfterRename, err := findUsages(map[string]string{"lib": libRoot, "ro": roRoot})
-	if err != nil {
-		t.Fatal(err)
+	files, issues = ScanLinks(roots, "")
+	if len(issues) > 0 {
+		t.Fatal(issues)
 	}
+	usagesAfterRename := files.Usages()
 	if len(usagesAfterRename["mag_gap"]) != 2 || len(usagesAfterRename["magnet_clearance"]) != 1 {
 		t.Fatalf("unexpected usages after rename: %#v", usagesAfterRename)
 	}
@@ -372,15 +374,10 @@ func TestRenameRollsBackWrittenFilesOnPartialWriteFailure(t *testing.T) {
 	}
 }
 
-func findUsages(roots map[string]string) (map[string][]LinkUsage, error) {
-	files, err := ScanLinks(roots, "")
-	return files.Usages(), err
-}
-
 func rewriteLinks(root, name, target string, value float64) (err error) {
-	files, err := ScanLinks(map[string]string{"lib": root}, "lib")
-	if err != nil {
-		return err
+	files, issues := ScanLinks(map[string]string{"lib": root}, "lib")
+	if len(issues) > 0 {
+		return issues[0].Err
 	}
 	for _, f := range files {
 		f.Rewrite(name, target, value)

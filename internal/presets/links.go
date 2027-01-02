@@ -3,7 +3,6 @@ package presets
 import (
 	"cmp"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"io/fs"
 	"iter"
@@ -150,22 +149,38 @@ type LinkFile struct {
 
 type LinkFiles []*LinkFile
 
+// LinkIssue is a presets file that could not be read, or with no Path a folder that could not be
+// listed. ModelID is empty for a user file, as only its contents name the model.
+type LinkIssue struct {
+	ModelID, Path string
+	Err           error
+}
+
+// Name is what to call the model of a user file: the readable part of the file's name.
+func (i LinkIssue) Name() string {
+	if i.ModelID != "" {
+		return ""
+	}
+	name, _, _ := strings.Cut(filepath.Base(i.Path), "--")
+	return name
+}
+
 // ScanLinks reads library files under roots and user files for userLibrary
-// (empty means all). A listing can use partial results, a write must fail closed.
-func ScanLinks(roots map[string]string, userLibrary string) (LinkFiles, error) {
+// (empty means all). Report each unreadable file separately from usable ones.
+func ScanLinks(roots map[string]string, userLibrary string) (LinkFiles, []LinkIssue) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 	var files LinkFiles
-	var problems []error
+	var problems []LinkIssue
 	read := func(path, id, scope string) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			problems = append(problems, err)
+			problems = append(problems, LinkIssue{id, path, err})
 			return
 		}
 		file, err := parsePresetFile(path, raw)
 		if err != nil {
-			problems = append(problems, err)
+			problems = append(problems, LinkIssue{id, path, err})
 			return
 		}
 		if scope == "user" {
@@ -179,15 +194,15 @@ func ScanLinks(roots map[string]string, userLibrary string) (LinkFiles, error) {
 		}
 	}
 	if err := walkUserPresetFiles(userLibrary, func(path string) { read(path, "", "user") }); err != nil {
-		problems = append(problems, err)
+		problems = append(problems, LinkIssue{Err: err})
 	}
 	for _, id := range slices.Sorted(maps.Keys(roots)) {
 		root := roots[id]
 		if err := walkLibraryPresetFiles(root, func(path string) { read(path, modelIDFromLibraryPreset(id, root, path), "library") }); err != nil {
-			problems = append(problems, err)
+			problems = append(problems, LinkIssue{Err: err})
 		}
 	}
-	return files, errors.Join(problems...)
+	return files, problems
 }
 
 func (f *LinkFile) Entries() iter.Seq2[string, PresetEntry] {
@@ -283,6 +298,9 @@ func (f *LinkFile) ResetVerification(key string) bool {
 	return false
 }
 
+// Changed reports whether applying the plan would write this file.
+func (f *LinkFile) Changed() bool { return f.changed }
+
 func (files LinkFiles) Apply(undo *fsutil.Rollback) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -307,16 +325,43 @@ func (files LinkFiles) Apply(undo *fsutil.Rollback) error {
 	return nil
 }
 
-// LinkedDefaults returns only the direct Base fields whose Python literals
-// follow name. Inherited links never create source edits in the parent.
-func (p Preset) LinkedDefaults(name string, value float64) map[string]any {
-	params := map[string]any{}
-	if p.Source == "base" {
-		for path, link := range p.Links {
-			if link == name {
-				setParamPath(params, path, value)
+// Uses reports whether the file names a variable, optionally in Base alone.
+func (f *LinkFile) Uses(name string, baseOnly bool) bool {
+	if f == nil {
+		return false
+	}
+	for key, entry := range f.Entries() {
+		if baseOnly && key != "base" {
+			break
+		}
+		for _, link := range entry.Links {
+			if strings.TrimSpace(link) == name {
+				return true
 			}
 		}
 	}
-	return params
+	return false
+}
+
+// LinkedDefaults returns the direct Base fields whose Python literals follow
+// name. Sending a nested value to update-defaults would switch on a disabled
+// group, so return those paths separately for the preview.
+func (f *LinkFile) LinkedDefaults(name string, value float64, defaults map[string]any) (map[string]any, []string) {
+	if f == nil || f.file.Base == nil {
+		return nil, nil
+	}
+	params := map[string]any{}
+	var skipped []string
+	for path, link := range normalizeLinks(f.file.Base.Links) {
+		if link != name {
+			continue
+		}
+		if dot := strings.LastIndexByte(path, '.'); dot >= 0 && mapAtPath(defaults, path[:dot]) == nil {
+			skipped = append(skipped, path)
+			continue
+		}
+		setParamPath(params, path, value)
+	}
+	slices.Sort(skipped)
+	return params, skipped
 }

@@ -1620,6 +1620,14 @@ export interface TransferFilesResponse {
 	files: string[];
 }
 
+/** UncheckedModel explains what could not be checked or updated in one model. */
+export interface UncheckedModel {
+	/** model_id is empty when the user's own presets file for the model cannot be read. */
+	model_id: string;
+	model_name: string;
+	reason: string;
+}
+
 export interface UnrewritableImport {
 	library_id: string;
 	library_name: string;
@@ -1716,10 +1724,14 @@ export interface VariableEntry {
 	used_by: VariableUsage[];
 }
 
+/** VariableImpact previews a shared variable edit. Only Problems block the edit. */
 export interface VariableImpact {
 	presets: VariablePresetImpact[];
 	source_changes: VariableSourceChange[];
+	/** unchecked lists incomplete checks and skipped edits for review before confirming. */
+	unchecked: UncheckedModel[];
 	problems: string[];
+	/** plan is the hash to send back as expected_plan when confirming this preview. */
 	plan: string;
 }
 
@@ -1730,6 +1742,10 @@ export interface VariableLibrary {
 	load_error?: string;
 }
 
+/**
+ * VariablePresetImpact lists the fields that follow a variable, including hidden
+ * component fields, and whether changing the value clears verification.
+ */
 export interface VariablePresetImpact {
 	model_id: string;
 	model_name: string;
@@ -1751,6 +1767,7 @@ export interface VariableRequest {
 	expected_plan?: string;
 }
 
+/** VariableSourceChange is a Python literal edit for a direct library Base link. */
 export interface VariableSourceChange {
 	file: string;
 	line: number;
