@@ -83,6 +83,10 @@ describe('formatSelectionChip', () => {
 		expect(formatSelectionChip(planarFace, false)).toBe('Planar face · 480 mm²');
 		expect(formatSelectionChip(planarFace, true)).toBe('Bracket · Planar face · 480 mm²');
 		expect(formatSelectionChip(holeFace, false)).toBe('Cylindrical face · Ø4.2 mm');
+		const { radius: _radius, diameter: _diameter, ...rest } = holeFace;
+		const sink = { ...rest, geometry: 'cone', min_diameter: 4, max_diameter: 8 };
+		expect(formatSelectionChip(sink, false)).toBe('Conical face · Ø4–8 mm');
+		expect(formatSelectionDetails(sink)).toContain('conical face, diameter 4 to 8 mm');
 		expect(formatSelectionChip(circleEdge, false)).toBe('Circular edge · Ø4.2 mm');
 		expect(formatSelectionChip(lineEdge, false)).toBe('Line edge · 40 mm');
 	});

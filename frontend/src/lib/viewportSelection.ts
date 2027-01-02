@@ -89,6 +89,8 @@ export function formatSelectionChip(el: SelectedElement, showPartName: boolean):
 
 	if (el.diameter !== undefined) {
 		parts.push(`Ø${fmtNum(el.diameter)} mm`);
+	} else if (el.min_diameter !== undefined && el.max_diameter !== undefined) {
+		parts.push(`Ø${fmtNum(el.min_diameter)}–${fmtNum(el.max_diameter)} mm`);
 	} else if (el.major_radius !== undefined && (el.minor_radius !== undefined || el.radius !== undefined)) {
 		parts.push(`R${fmtNum(el.major_radius)}/${fmtNum(el.minor_radius ?? el.radius!)} mm`);
 	} else if (el.radius !== undefined) {
@@ -111,6 +113,8 @@ export function formatSelectionDetails(el: SelectedElement): string {
 		metrics.push(
 			`major radius ${fmtNum(el.major_radius)} mm, minor radius ${fmtNum(el.minor_radius ?? el.radius!)} mm`,
 		);
+	} else if (el.min_diameter !== undefined && el.max_diameter !== undefined) {
+		metrics.push(`diameter ${fmtNum(el.min_diameter)} to ${fmtNum(el.max_diameter)} mm`);
 	} else if (el.diameter !== undefined && el.radius !== undefined) {
 		metrics.push(`diameter ${fmtNum(el.diameter)} mm (radius ${fmtNum(el.radius)} mm)`);
 	} else if (el.diameter !== undefined) {

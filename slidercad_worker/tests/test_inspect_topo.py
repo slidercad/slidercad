@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT, http_request, running_worker_server
-from slidercad_worker import cad_warmup, errors, inspect_topo, tessellate
-from slidercad_worker.state import MAX_DRAWN, WorkerState
+from slidercad_worker import cad_warmup, drawn, errors, inspect_topo, tessellate
+from slidercad_worker.drawn import MAX_DRAWN, DrawnCache
+from slidercad_worker.state import WorkerState
 
 
 def _decode_uint32(encoded: dict[str, str]) -> list[int]:
@@ -269,6 +270,13 @@ def print_flat(parts):
         patched.setattr(state, "_assembled", lambda *_: pytest.fail("built again"))
         assert state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)["element"]["part"] == "Rail"
 
+    # An export reads the code again, but leaves what is on screen
+    state.export("lib/bracket", {"width": 20.0}, fmt="stl")
+    with monkeypatch.context() as patched:
+        patched.setattr(state, "_assembled", lambda *_: pytest.fail("built again"))
+        assert state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)["element"]["part"] == "Rail"
+    state.render("lib/bracket", {"width": 20.0})
+
     # After many other renders they are built again, as the code is still what was drawn
     for width in range(31, 31 + MAX_DRAWN):
         state.render("lib/bracket", {"width": float(width)})
@@ -339,6 +347,37 @@ def print_flat(parts):
                 body=json.dumps(missing_body).encode("utf-8"),
             )
             assert status == 404
+
+
+def test_drawn_shapes_are_kept_within_a_number_of_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(drawn.reuse, "shape_size", len)
+    monkeypatch.setattr(drawn, "MAX_DRAWN_BYTES", 100)
+    cache = DrawnCache()
+
+    def put(model_id: str, size: int) -> None:
+        cache.put((model_id, "", ""), {"/part": ("part", "x" * size, False)})
+
+    put("a", 40)
+    put("b", 40)
+    assert (len(cache), cache.bytes) == (2, 80)
+    assert cache.get(("a", "", ""))
+    put("c", 40)
+    assert not cache.get(("b", "", "")), "the least recently used makes way"
+    put("big", 500)
+    assert (len(cache), cache.bytes) == (1, 500), "what is on screen stays, whatever its size"
+    cache.drop_model("big")
+    assert (len(cache), cache.bytes) == (0, 0)
+
+
+@pytest.mark.cad
+def test_inspect_cone_has_a_diameter_at_either_end() -> None:
+    b3d = pytest.importorskip("build123d")
+    sink = b3d.Box(20, 20, 4) - b3d.Cone(2, 4, 4)
+    faces = [inspect_topo.inspect_element(sink, part="p", part_id="/p", kind="face", index=i) for i in range(7)]
+    (cone,) = [face for face in faces if face["geometry"] == "cone"]
+    assert (cone["min_diameter"], cone["max_diameter"]) == (4.0, 8.0)
+    assert cone["curvature"] == "concave"
+    assert "diameter" not in cone
 
 
 @pytest.mark.cad

@@ -94,6 +94,15 @@ def test_show_current_cylindrical_concave_hole(
     assert "    center (10, 0, 5) mm, axis (0, 0, 1)" in text
 
 
+def test_show_current_cone_has_the_diameter_of_both_ends(
+    lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    cone = {"part": "Bracket", "part_id": "/Bracket/Bracket", "kind": "face", "index": 8, "geometry": "cone"}
+    sizes = {"min_diameter": 4.0, "max_diameter": 8.0, "area": 84.3}
+    text, _ = _show_current(open_in_app, capsys, selection=[cone | sizes])
+    assert 'face #8 on "Bracket" — conical face, diameter 4 to 8 mm, area 84.3 mm²' in text
+
+
 def test_show_current_circular_and_line_edges(
     lib: Library, open_in_app: Callable[..., None], capsys: pytest.CaptureFixture[str]
 ) -> None:

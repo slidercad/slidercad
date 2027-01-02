@@ -3839,6 +3839,19 @@ describe('viewport selection and open-model Ask', () => {
 		expect(state.selectedElement).toBeNull();
 	});
 
+	it('reports no selection while another pick is being measured', async () => {
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: true, element: faceEl });
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		const other = { ...faceEl, index: 5 };
+		let finish!: (v: { ok: true; element: typeof faceEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+		const pending = state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 5 });
+		expect(state.openModelReport).not.toHaveProperty('selection');
+		finish({ ok: true, element: other });
+		await pending;
+		expect(state.openModelReport.selection).toEqual([other]);
+	});
+
 	it('draws the model again when a pick finds its files edited', async () => {
 		mockApi.renderModel.mockClear();
 		mockApi.inspectModel.mockRejectedValueOnce(new ApiRequestError('changed', 409, 'view_outdated'));

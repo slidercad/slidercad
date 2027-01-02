@@ -1372,6 +1372,9 @@ export interface SelectedElement {
 	length?: number;
 	radius?: number;
 	diameter?: number;
+	/** min_diameter and MaxDiameter are those of a cone at its two ends, which has no single one. */
+	min_diameter?: number;
+	max_diameter?: number;
 	major_radius?: number;
 	minor_radius?: number;
 	arc_degrees?: number;

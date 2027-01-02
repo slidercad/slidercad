@@ -1066,6 +1066,8 @@ export class StudioState {
 		const abort = new AbortController();
 		this.selectionAbort = abort;
 		const ticket = this.selectionSeq.begin();
+		// The view highlights the new pick already.
+		this.selectedElement = null;
 
 		const params = deepClone(this.params);
 		const renderKey = this.makeRenderKey(modelId, params);

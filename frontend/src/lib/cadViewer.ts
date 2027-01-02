@@ -465,8 +465,11 @@ export class CadViewportController {
 		const hasToolSelection = (this.viewer?.cadTools?.selectObject?.selectedShapes.length ?? 0) > 0;
 		if (this.directSelectedId === null && !hasToolSelection) return;
 		if (document.querySelector('dialog[open]')) return;
-		const active = document.activeElement;
-		if (isTextEntry(active) || active?.closest('select')) return;
+		// A field may give up the focus with this very key, so what it was pressed in counts too.
+		const typing = [e.target, document.activeElement].some(
+			(el) => el instanceof Element && (isTextEntry(el) || el.closest('select') !== null),
+		);
+		if (typing) return;
 		this.clearViewportSelection();
 	};
 

@@ -968,6 +968,9 @@ describe('CadViewportController', () => {
 			input.focus();
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 			expect(onSelectionChange).toHaveBeenCalledTimes(1);
+			input.addEventListener('keydown', () => input.blur(), { once: true });
+			input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			expect(onSelectionChange).toHaveBeenCalledTimes(1);
 			input.remove();
 
 			// A menu that closes with Escape keeps the key for itself

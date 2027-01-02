@@ -323,10 +323,13 @@ def selection_lines(selection: Sequence[Mapping[str, Any]]) -> list[str]:
         metrics: list[str] = [geom_label]
         diameter, radius = el.get("diameter"), el.get("radius")
         major_radius, minor_radius = el.get("major_radius"), el.get("minor_radius")
+        min_diameter, max_diameter = el.get("min_diameter"), el.get("max_diameter")
         if _is_num(major_radius) and _is_num(minor_radius):
             metrics.append(f"major radius {_fmt_num(major_radius)} mm, minor radius {_fmt_num(minor_radius)} mm")
         elif _is_num(major_radius) and _is_num(radius):
             metrics.append(f"major radius {_fmt_num(major_radius)} mm, minor radius {_fmt_num(radius)} mm")
+        elif _is_num(min_diameter) and _is_num(max_diameter):
+            metrics.append(f"diameter {_fmt_num(min_diameter)} to {_fmt_num(max_diameter)} mm")
         elif _is_num(diameter) and _is_num(radius):
             metrics.append(f"diameter {_fmt_num(diameter)} mm (radius {_fmt_num(radius)} mm)")
         elif _is_num(diameter):

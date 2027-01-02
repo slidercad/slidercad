@@ -207,10 +207,10 @@ def _inspect_face(face: Any) -> dict[str, Any]:
             from_origin[1] - along * axis_raw[1],
             from_origin[2] - along * axis_raw[2],
         )
-        r_mid = math.hypot(*radial)
-        info["radius"] = _round4(r_mid)
-        info["diameter"] = _round4(2.0 * r_mid)
-        if unit_normal is not None and r_mid > 1e-12:
+        # Its size differs along the axis, so it has one diameter at either end.
+        ends = sorted(2.0 * abs(cone.RefRadius() + v * math.sin(cone.SemiAngle())) for v in (v0, v1))
+        info["min_diameter"], info["max_diameter"] = _round4(ends[0]), _round4(ends[1])
+        if unit_normal is not None and math.hypot(*radial) > 1e-12:
             info["curvature"] = "convex" if _dot(unit_normal, radial) > 0 else "concave"
     elif geometry == "sphere":
         sphere = adaptor.Sphere()
