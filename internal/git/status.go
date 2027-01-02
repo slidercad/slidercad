@@ -71,6 +71,8 @@ type Status struct {
 	Detached bool   `json:"detached"`
 	// Unborn is set until the branch has its first commit.
 	Unborn bool `json:"unborn"`
+	// Head is the last commit's SHA.
+	Head string `json:"head,omitempty"`
 	// Upstream is the remote branch this one tracks, such as "origin/main".
 	Upstream string `json:"upstream,omitempty"`
 	// Ahead and Behind count the whole branch's commits, not only the library's.
@@ -159,7 +161,6 @@ func (r *repository) parseStatus(text string) Status {
 		IsGitRepo: true, GitAvailable: true, NestedInRepo: r.scope != "",
 		Changes: []FileChange{}, Commits: []Commit{},
 	}
-	commit := ""
 	// tracked is how many changes come before the untracked files, which git lists last.
 	tracked := -1
 	entries := strings.Split(text, "\x00")
@@ -170,8 +171,11 @@ func (r *repository) parseStatus(text string) Status {
 			name, value, _ := strings.Cut(rest, " ")
 			switch name {
 			case "branch.oid":
-				commit = value
-				st.Unborn = value == "(initial)"
+				if value == "(initial)" {
+					st.Unborn = true
+				} else {
+					st.Head = value
+				}
 			case "branch.head":
 				st.Branch = value
 			case "branch.upstream":
@@ -207,7 +211,7 @@ func (r *repository) parseStatus(text string) Status {
 	}
 	if st.Branch == "(detached)" {
 		st.Detached = true
-		st.Branch = commit[:min(len(commit), 7)]
+		st.Branch = st.Head[:min(len(st.Head), 7)]
 	}
 	return st
 }

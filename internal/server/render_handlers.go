@@ -200,8 +200,7 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayWorkerAnswer passes a worker's 200 answer through unread and turns any other into the
-// server's error shape. A failure of the model itself (422, or 500 from an exception in its code)
-// becomes a 422 with modelErrorCode; what names the request in a message the worker left empty.
+// server's error shape. A failure of the model itself becomes a 422 with modelErrorCode; what names the request in a message the worker left empty.
 func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, raw []byte, err error, modelErrorCode, what string) {
 	if err != nil {
 		if r.Context().Err() != nil {
@@ -217,25 +216,37 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 		return
 	}
 
-	var errPayload struct {
+	msg, detail := readWorkerFailure(raw, statusCode, what)
+	switch {
+	case isModelFailure(statusCode):
+		writeWorkerError(w, http.StatusUnprocessableEntity, modelErrorCode, msg, detail)
+	case statusCode == http.StatusNotFound:
+		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, detail)
+	case statusCode == http.StatusBadRequest:
+		writeWorkerError(w, http.StatusBadRequest, "bad_request", msg, detail)
+	default:
+		writeWorkerError(w, http.StatusBadGateway, "worker_error", msg, detail)
+	}
+}
+
+// isModelFailure reports whether the worker's status says that the model itself failed: 422, or 500 from
+// an exception in its code.
+func isModelFailure(statusCode int) bool {
+	return statusCode == http.StatusUnprocessableEntity || statusCode == http.StatusInternalServerError
+}
+
+// readWorkerFailure reads a worker's answer that is not a 200. what names the request in a message the
+// worker left empty.
+func readWorkerFailure(raw []byte, statusCode int, what string) (message string, detail worker.ErrorDetail) {
+	var failure struct {
 		Error string `json:"error"`
 		worker.ErrorDetail
 	}
-	_ = json.Unmarshal(raw, &errPayload)
-	msg := errPayload.Error
-	if msg == "" {
-		msg = fmt.Sprintf("worker %s failed (HTTP %d)", what, statusCode)
+	_ = json.Unmarshal(raw, &failure)
+	if failure.Error == "" {
+		failure.Error = fmt.Sprintf("worker %s failed (HTTP %d)", what, statusCode)
 	}
-	switch statusCode {
-	case http.StatusNotFound:
-		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, errPayload.ErrorDetail)
-	case http.StatusBadRequest:
-		writeWorkerError(w, http.StatusBadRequest, "bad_request", msg, errPayload.ErrorDetail)
-	case http.StatusUnprocessableEntity, http.StatusInternalServerError:
-		writeWorkerError(w, http.StatusUnprocessableEntity, modelErrorCode, msg, errPayload.ErrorDetail)
-	default:
-		writeWorkerError(w, http.StatusBadGateway, "worker_error", msg, errPayload.ErrorDetail)
-	}
+	return failure.Error, failure.ErrorDetail
 }
 
 // exportRequest is the body of an export.

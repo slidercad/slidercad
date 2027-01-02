@@ -487,7 +487,7 @@ func (s *Server) handleLibraryUpdate(w http.ResponseWriter, r *http.Request) {
 			// whose Python lives in the library holds that open too.
 			s.watcher.Stop()
 			if s.workerPythonInside(root) {
-				s.worker.Stop()
+				s.stopWorkers()
 				workerStopped = true
 			}
 			return nil

@@ -221,7 +221,7 @@ func (s *Server) defaultEnvOps() envOps {
 	return envOps{
 		install:        setup.InstallEnvironment,
 		previewUpgrade: setup.PreviewUpgrade,
-		stopWorker:     s.worker.Stop,
+		stopWorker:     s.stopWorkers,
 		restartWorker: func(upgraded bool, venvDir string) {
 			if upgraded {
 				s.handleSourceFileChanged(venvDir)

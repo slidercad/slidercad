@@ -65,7 +65,7 @@ func (s *Server) presetValues(
 		"is_spec":           isSpec(schema),
 		"defaults":          schema.Defaults,
 		"fields":            schema.Fields,
-		"components":        s.loadComponentBundles(r.Context(), modelID, schema.Fields),
+		"components":        loadComponentBundles(r.Context(), s.worker, modelID, schema.Fields),
 		"params":            req.Params,
 		"component_presets": req.ComponentPresets,
 	}
@@ -98,8 +98,8 @@ func (s *Server) presetSchema(w http.ResponseWriter, r *http.Request, modelID st
 		return nil, false
 	}
 	schema, err := s.worker.CachedSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
+	if err := schemaError(schema, err); err != nil {
+		writeRequestError(w, err, "worker_error")
 		return nil, false
 	}
 	return schema, true
@@ -204,7 +204,7 @@ func (s *Server) handleUpdatePreset(w http.ResponseWriter, r *http.Request) {
 
 	var below *presets.Preset
 	if scope == "user" && key != "base" {
-		list, err := listPresets(modelID, schema)
+		list, err := listPresets(modelID, modelID, schema)
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
 			return

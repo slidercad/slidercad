@@ -40,6 +40,10 @@ var (
 	errNoFiles     = fmt.Errorf("choose at least one file: %w", ErrInvalidPath)
 	// ErrFilesChanged: the files are not as the user was shown them.
 	ErrFilesChanged = errors.New("The files have changed. Check them again.")
+	// ErrNoCommit: the branch has nothing to go back to or compare with.
+	ErrNoCommit = errors.New("there is no commit yet")
+	// ErrNotInLastCommit: the last commit does not have the file.
+	ErrNotInLastCommit = errors.New("the file is not in the last commit")
 	// ErrEmptyMessage: a commit needs a message.
 	ErrEmptyMessage = errors.New("enter a commit message")
 )
@@ -56,6 +60,8 @@ const (
 	remoteTimeout = 60 * time.Second
 	// commitTimeout leaves time for the repository's hooks, which may run its tests.
 	commitTimeout = 2 * time.Minute
+	// snapshotTimeout leaves time to write out a repository with large files.
+	snapshotTimeout = 2 * time.Minute
 	// loginPATHAge is how long the login shell's PATH is reused while git is missing, as asking for it
 	// starts the shell.
 	loginPATHAge = time.Minute
@@ -203,36 +209,10 @@ type repository struct {
 // open finds the library's repository and holds it, so that no other git command of SliderCAD's runs
 // there until release is called.
 func (s *Service) open(ctx context.Context, library string) (repo *repository, release func(), err error) {
-	// A library folder that is gone may still have a repository above it.
-	if info, err := os.Stat(library); err != nil || !info.IsDir() || libraries.FindGitRoot(library) == "" {
-		return nil, nil, ErrNotGitRepo
-	}
-	program, err := s.find(ctx)
+	repo, err = s.locate(ctx, library)
 	if err != nil {
 		return nil, nil, err
 	}
-	// Until its root is known, it stands for itself.
-	repo = &repository{service: s, program: program, library: library, root: library}
-	out, err := repo.run(ctx, command{
-		args: []string{"rev-parse", "--show-toplevel", "--git-dir", "--show-prefix"}, readsOnly: true,
-	})
-	if err != nil {
-		if strings.Contains(err.Error(), "not a git repository") {
-			return nil, nil, ErrNotGitRepo
-		}
-		return nil, nil, err
-	}
-	lines := strings.Split(strings.ReplaceAll(out.stdout, "\r\n", "\n"), "\n")
-	if len(lines) < 3 {
-		return nil, nil, &CommandError{Op: "rev-parse", Output: "git did not say where the repository is", Code: CodeGitError}
-	}
-	repo.root = filepath.FromSlash(lines[0])
-	repo.gitDir = filepath.FromSlash(lines[1])
-	if !filepath.IsAbs(repo.gitDir) {
-		repo.gitDir = filepath.Join(library, repo.gitDir)
-	}
-	repo.scope = strings.TrimSuffix(lines[2], "/")
-
 	s.mu.Lock()
 	lock := s.locks[repo.key()]
 	if lock == nil {
@@ -244,12 +224,50 @@ func (s *Service) open(ctx context.Context, library string) (repo *repository, r
 	return repo, lock.Unlock, nil
 }
 
+// locate finds the library's repository without holding it.
+func (s *Service) locate(ctx context.Context, library string) (*repository, error) {
+	// A library folder that is gone may still have a repository above it.
+	if info, err := os.Stat(library); err != nil || !info.IsDir() || libraries.FindGitRoot(library) == "" {
+		return nil, ErrNotGitRepo
+	}
+	program, err := s.find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Until its root is known, it stands for itself.
+	repo := &repository{service: s, program: program, library: library, root: library}
+	out, err := repo.run(ctx, command{
+		args: []string{"rev-parse", "--show-toplevel", "--git-dir", "--show-prefix"}, readsOnly: true,
+	})
+	if err != nil {
+		if strings.Contains(err.Error(), "not a git repository") {
+			return nil, ErrNotGitRepo
+		}
+		return nil, err
+	}
+	lines := strings.Split(strings.ReplaceAll(out.stdout, "\r\n", "\n"), "\n")
+	if len(lines) < 3 {
+		return nil, &CommandError{Op: "rev-parse", Output: "git did not say where the repository is", Code: CodeGitError}
+	}
+	repo.root = filepath.FromSlash(lines[0])
+	repo.gitDir = filepath.FromSlash(lines[1])
+	if !filepath.IsAbs(repo.gitDir) {
+		repo.gitDir = filepath.Join(library, repo.gitDir)
+	}
+	repo.scope = strings.TrimSuffix(lines[2], "/")
+	return repo, nil
+}
+
 func (r *repository) key() string { return fsutil.PathKey(r.root) }
 
-// pathspec names one file or folder of the library to git, "" being the library itself. A name is
-// taken as it is: without that, git would read "*" and "[1]" in it as patterns.
+// pathspec names one file or folder of the library to git, "" being the library itself.
 func (r *repository) pathspec(rel string) string {
-	name := path.Join(r.scope, rel)
+	return literalPathspec(path.Join(r.scope, rel))
+}
+
+// literalPathspec names a file or folder of the repository to git, "" being all of it. The name is
+// taken as it is: without that, git would read "*" and "[1]" in it as patterns.
+func literalPathspec(name string) string {
 	if name == "" {
 		return "."
 	}
@@ -287,6 +305,8 @@ func validatePath(rel string) error {
 type command struct {
 	args  []string
 	stdin string
+	// env is added to what git starts with.
+	env []string
 	// timeout is localTimeout when not set.
 	timeout time.Duration
 	// limit caps how much of the output is kept, when set.
@@ -334,7 +354,7 @@ func (r *repository) runOnce(ctx context.Context, c command) (output, error) {
 	}
 	cmd := exec.CommandContext(ctx, r.program, append(args, c.args...)...)
 	cmd.Dir = r.root
-	cmd.Env = r.service.environment()
+	cmd.Env = append(r.service.environment(), c.env...)
 	cmd.Stdin = strings.NewReader(c.stdin)
 	stdout := cappedBuffer{limit: c.limit}
 	var stderr bytes.Buffer

@@ -176,6 +176,14 @@ workstation:
       touches nothing if any file is not as the user was shown it, has a
       conflict, or cannot be restored without losing another file that is in the
       way. Other files and what is staged of them stay as they are.
+    - **Compare** writes the last commit's files of the model's library, and of
+      other libraries in the same repository, to a temporary folder only the
+      user can read. It does this without touching the working files, the index
+      or a branch, and without asking a remote for anything. A second worker,
+      with a token of its own, builds the model from there. The last commit's
+      code runs with the user's permissions, as the current code does. Worker
+      and folder go when the comparison ends, and at the latest when SliderCAD
+      closes.
     - For an `origin` on GitHub, the branch's name and **Pull Requests** link to
       its pages there. SliderCAD makes the addresses from the repository's own
       settings, without asking GitHub, and opens one only when the user clicks

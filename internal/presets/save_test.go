@@ -388,7 +388,7 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 				errCh <- fmt.Errorf("SetVerification(%d): %w", idx, err)
 				return
 			}
-			if _, err := ListStrict(modelID, dir, defaults, false); err != nil {
+			if _, err := ListStrict(modelID, modelID, dir, defaults, false); err != nil {
 				errCh <- fmt.Errorf("ListStrict(%d): %w", idx, err)
 				return
 			}
@@ -400,7 +400,7 @@ func TestConcurrentPresetMutationsUnderRace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalList, err := ListStrict(modelID, dir, defaults, false)
+	finalList, err := ListStrict(modelID, modelID, dir, defaults, false)
 	if err != nil {
 		t.Fatalf("final ListStrict failed: %v", err)
 	}

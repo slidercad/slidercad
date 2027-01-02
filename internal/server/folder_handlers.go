@@ -357,13 +357,13 @@ func (s *Server) removeFolder(
 	return removed, nil
 }
 
-// stopWorkerInside stops the worker when its Python lives in dir, which it holds open, and reports
+// stopWorkerInside stops the workers when their Python lives in dir, which they hold open, and reports
 // whether it did.
 func (s *Server) stopWorkerInside(dir string) bool {
 	if !s.workerPythonInside(dir) {
 		return false
 	}
-	s.worker.Stop()
+	s.stopWorkers()
 	return true
 }
 

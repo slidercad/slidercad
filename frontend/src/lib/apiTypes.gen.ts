@@ -124,6 +124,20 @@ export interface CliStatus {
 	can_install: boolean;
 }
 
+/** ComparisonRenderRequest asks for the last commit's version of a model with the given values. */
+export interface ComparisonRenderRequest {
+	params: Record<string, unknown>;
+	/** layout is the key of the export layout to draw; left out, the assembled parts are. */
+	layout?: string;
+}
+
+/** ComparisonResponse is a model as the last commit has it. */
+export interface ComparisonResponse {
+	ok: boolean;
+	commit: GitCommitName;
+	detail: ModelDetailResponse;
+}
+
 export interface CompleteSetupRequest {
 	libraries: LibraryInput[];
 	export_dir?: string;
@@ -477,6 +491,13 @@ export interface GitCommit {
 	unpushed: boolean;
 }
 
+/** GitCommitName is how the last commit is shown. */
+export interface GitCommitName {
+	sha: string;
+	short_sha: string;
+	subject: string;
+}
+
 /** GitCommitRequest names the changed files to commit, relative to the library. */
 export interface GitCommitRequest {
 	message: string;
@@ -534,6 +555,8 @@ export interface GitLibraryStatus {
 	detached: boolean;
 	/** unborn is set until the branch has its first commit. */
 	unborn: boolean;
+	/** head is the last commit's SHA. */
+	head?: string;
 	/** upstream is the remote branch this one tracks, such as "origin/main". */
 	upstream?: string;
 	/** ahead and Behind count the whole branch's commits, not only the library's. */

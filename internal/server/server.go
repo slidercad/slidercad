@@ -177,6 +177,10 @@ type Server struct {
 	reconcilePauses int
 	reconcileEpoch  int
 
+	// comparison is the model shown beside its last commit, one at a time. See comparison.go.
+	comparisonMu sync.Mutex
+	comparison   *comparison
+
 	version string
 
 	diag diagnosticsState
@@ -404,7 +408,7 @@ func (s *Server) CloseEventStreams() {
 	s.sseDoneOnce.Do(func() { close(s.sseDone) })
 }
 
-// Shutdown stops any in-flight setup task, the file watcher, and the Python worker cleanly.
+// Shutdown stops any in-flight setup task, the file watcher, and the Python workers cleanly.
 func (s *Server) Shutdown() {
 	s.shuttingDown.Store(true)
 	s.CloseEventStreams()
@@ -412,7 +416,7 @@ func (s *Server) Shutdown() {
 	s.openModel.close()
 	s.cancelSetupTask()
 	s.watcher.Stop()
-	s.worker.Stop()
+	s.stopWorkers()
 }
 
 // DesktopMiddleware adapts the Go ServeMux for Wails3 desktop AssetOptions.Middleware.
@@ -480,6 +484,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/pull", s.handleGitPull)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/push", s.handleGitPush)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/sync", s.handleGitSync)
+	s.mux.HandleFunc("POST /api/models/{id}/comparison", s.handleStartComparison)
+	s.mux.HandleFunc("POST /api/models/{id}/comparison/render", s.handleRenderComparison)
+	s.mux.HandleFunc("DELETE /api/models/{id}/comparison", s.handleStopComparison)
 
 	// Explorer folders
 	s.mux.HandleFunc("POST /api/libraries/{id}/folders", s.handleCreateFolder)
