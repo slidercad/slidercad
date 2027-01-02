@@ -176,8 +176,10 @@ built, so one that fails does not hide the next:
     steps above check the library as it ships, without anything of the user's.
 
 Problems in user presets are only warnings, and `--strict` does not count them,
-so what a user has saved never fails a library's check. With `--preset KEY`,
-that preset is what is being checked, and its problems count like any other.
+so what a user has saved never fails a library's check.
+`<config>/variables.json` is ignored by `check` for the same reason, so personal
+user variables never break or change a library check. With `--preset KEY`, that
+preset is what is being checked, and its problems count like any other.
 
 A mistake in `presets.json` stops the check before anything is built. With
 `--preset` or `--with`, only one that keeps the requested preset from being read
@@ -213,10 +215,10 @@ preset only the user has. A setting the model does not take exits `2`. `key` in
 **`check --current`** checks [the open model](#the-open-model---current) with
 the preset and values on screen, and any `--with`, instead of every preset. The
 import, the schema and the library's `presets.json` are checked as always. The
-user's presets count here, and their problems are errors and warnings like any
-other. For a spec, it checks the values of the open preset. `--sliders` starts
-from the values on screen. When they cannot be used, the error is
-`current-error`.
+user's presets and `<config>/variables.json` count here, and their problems are
+errors and warnings like any other. For a spec, it checks the values of the open
+preset. `--sliders` starts from the values on screen. When they cannot be used,
+the error is `current-error`.
 
 #### Checking and drawing at once
 
@@ -479,10 +481,11 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   parameters is noted as set by the model, and a spec group whose presets the
   model filters, or whose preset is Auto, is marked so); the presets, with any
   verification status, whose they are, the user's changes to them, and their
-  values: all of them for a spec, and otherwise one line of what the preset
-  changes, cut short with `+N more` when it is long; the export layouts, each
-  with its key, label and description, and `[not arranged]` for one with
-  `arrange=False`; and the components and specs it uses.
+  values (fields linked to a user variable appear as `field = =var_name`): all
+  of them for a spec, and otherwise one line of what the preset changes, cut
+  short with `+N more` when it is long; the export layouts, each with its key,
+  label and description, and `[not arranged]` for one with `arrange=False`; and
+  the components and specs it uses.
 - **Helpers**: the functions and classes they define, with their signatures.
 - **`Import`**, for a component or spec: the line that brings it into another
   file of its library, such as
@@ -501,11 +504,12 @@ Shows one item in full, by the ID that `list` gives it or by its file:
   exist yet), `entrypoint`, `params_class`, `has_preview`, `tags`, `parameters`,
   `presets`, `layouts` (each with `key`, `label`, `description` and `arrange`)
   and `links`, or for a helper `definitions`. A preset's `source` is `base`,
-  `library` or `user`, and `user_layer` holds the user's changes to it. A
-  parameter or link whose `min`, `max`, `when`, `compatible`, `preset` or
-  `callout` is a function lists those keywords in `dynamic` and omits the fixed
-  keys. A fixed `callout` is an object with `severity` (`info`, `warning` or
-  `critical`) and `text`.
+  `library` or `user`; when it links fields to user variables it adds `links`
+  (dotted field path to variable name), and `user_layer` holds the user's
+  changes to it (including any user-layer `links`). A parameter or link whose
+  `min`, `max`, `when`, `compatible`, `preset` or `callout` is a function lists
+  those keywords in `dynamic` and omits the fixed keys. A fixed `callout` is an
+  object with `severity` (`info`, `warning` or `critical`) and `text`.
     - A link has `group`, `id`, `kind`, `file`, `preset`, `bound_to`, `dynamic`
       and `presets` (every preset key, without `base`). `preset` is the preset
       it is on by default (which an outer component's preset or `bind=` can
@@ -538,9 +542,12 @@ fit, with their reasons.
 slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
 ```
 
-- Values start from the preset, or Base without `--preset`. Each `--with` is
-  then applied in order, as an edit in the app would be. Setting a value inside
-  an optional group that is off turns the group on.
+- Values start from the preset, or Base without `--preset`, with variable links
+  resolved from `<config>/variables.json` (including links inside component
+  presets chosen via `--with`). Each `--with` is then applied in order, as an
+  edit in the app would be. Setting a value inside an optional group that is off
+  turns the group on. In text output, linked fields show `[=var_name]` beside
+  their resolved value.
 - `VALUE` is a number, text, `true` or `false`, or a JSON list. A component or
   spec group takes a preset key, any other group takes `{}` to turn it on, and
   anything optional takes `null` (for an Auto spec, back to Auto). A component
@@ -548,11 +555,12 @@ slidercad-cli show my-lib/latch --preset wide --with ear.width=6 --with screw=m5
   preset it starts from, as when it is switched on in the app.
 - With `--json` the answers are in `evaluated`: `preset`, `with` and `fields`,
   an entry for each field and group with its `path`, `type` and `shown`. A
-  parameter adds `value`, `min`, `max` and, when it is outside them, `past`
-  (`min` or `max`). A group adds `on`. A spec adds `preset`, `auto` and
-  `incompatible` (reasons by preset key). Any of them adds `callout` when it has
-  one for these values, whether fixed or worked out by the model. A function
-  that failed is in `errors` by keyword.
+  parameter adds `value`, `min`, `max`, `linked_variable` (the user variable
+  name when the field is linked and not overridden by `--with`) and, when it is
+  outside its limits, `past` (`min` or `max`). A group adds `on`. A spec adds
+  `preset`, `auto` and `incompatible` (reasons by preset key). Any of them adds
+  `callout` when it has one for these values, whether fixed or worked out by the
+  model. A function that failed is in `errors` by keyword.
 
 **`--current`**, in place of an ID or file, shows the model that is open in the
 SliderCAD desktop app, with its preset and the values on screen applied as
@@ -565,10 +573,13 @@ Preset:         wide, "Wide", with user changes
 Changed values: height=30, tab=heavy
 ```
 
-- `Changed values` are those the user has changed from the preset and not saved,
-  each in the form `--with` takes. Any `--with` goes on top of them. Text that
-  is empty or holds a space, comma or double quote is shown as a JSON string,
-  such as `label="hello, world"`. `--json` never adds these quotes.
+- `Changed values` are those the user has changed from the preset (resolved with
+  `<config>/variables.json`) and not saved, each in the form `--with` takes. Any
+  `--with` goes on top of them. Text that is empty or holds a space, comma or
+  double quote is shown as a JSON string, such as `label="hello, world"`.
+  `--json` never adds these quotes.
+- When any field on screen is linked to a user variable, a `Linked fields:` line
+  lists each link and its resolved value (`width = box_width (64.5 mm)`).
 - For a model with export layouts, a `Layout` line names the one on screen, or
   `assembled`.
 - When the app shows a failure, it follows, with the lines of your libraries
@@ -586,12 +597,13 @@ Changed values: height=30, tab=heavy
     and are not yet built.
 
 - Every value on screen comes next, before the parameters and their defaults.
-- With `--json` they are in `current`: `preset`, `changed`, `layout` for a model
-  with export layouts (empty for the assembled parts) and, after a failure,
-  `error`. That has `stage` (`load`, `build`, `layout` or `reference`) and
-  `message`, with `summary` and `traceback` when the app has them, and `trace`,
-  as `check --json` has it, when the traceback names a place in one of your
-  libraries.
+- With `--json` they are in `current`: `preset`, `changed`, `links` (dotted
+  field path to user variable name, omitted when none are linked), `layout` for
+  a model with export layouts (empty for the assembled parts) and, after a
+  failure, `error`. That has `stage` (`load`, `build`, `layout` or `reference`)
+  and `message`, with `summary` and `traceback` when the app has them, and
+  `trace`, as `check --json` has it, when the traceback names a place in one of
+  your libraries.
 
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why; an error on screen alone is not one), or
@@ -644,8 +656,10 @@ slidercad-cli export my-lib/clamp --layout print_flat --part Jaw --separate --fo
 ```
 
 Prints each written file path to `stdout`, and a note to `stderr` for each
-preset exported with the user's changes to it. Exit codes: `0` on success, `1`
-on preset/build/layout/export error (specs and unknown presets fail), `2` on
+preset exported with the user's changes to it or with linked user variables
+resolved from `<config>/variables.json` (including links inside component
+presets selected via `--with`). Exit codes: `0` on success, `1` on
+preset/build/layout/export error (specs and unknown presets fail), `2` on
 invalid arguments, an unknown layout or missing `build123d`. An error raised by
 the model's code is followed on `stderr` by where it was raised, as in `check`.
 
