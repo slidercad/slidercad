@@ -545,7 +545,11 @@ export class StudioState {
 		if (!this.activeModelId) return { model: '' };
 		const model = this.activeModelId;
 		const failed = this.screenError && { error: this.screenError };
-		const selection = this.selectedElement ? { selection: [$state.snapshot(this.selectedElement)] } : {};
+		const selectionFresh =
+			this.selectedElement !== null
+			&& !this.rendering
+			&& (this.lastRendered === null || this.lastRendered.key === this.makeRenderKey(model, this.params));
+		const selection = selectionFresh ? { selection: [$state.snapshot(this.selectedElement!)] } : {};
 		if (!this.activeModelReady || this.activeModelIsScript) return { model, ...failed, ...selection };
 		return {
 			model,
@@ -1064,6 +1068,7 @@ export class StudioState {
 		const ticket = this.selectionSeq.begin();
 
 		const params = deepClone(this.params);
+		const renderKey = this.makeRenderKey(modelId, params);
 		const layout = this.activeLayout;
 		const includePreview = this.wantsPreview;
 
@@ -1081,14 +1086,17 @@ export class StudioState {
 				abort.signal,
 			);
 			if (!this.selectionSeq.isLatest(ticket) || !this.isCurrentModel(modelId)) return;
-			if (resp.ok && resp.element) {
+			const stale =
+				this.rendering
+				|| this.makeRenderKey(modelId, this.params) !== renderKey
+				|| (resp.element?.reference && !this.showReference);
+			if (!stale && resp.ok && resp.element) {
 				this.selectedElement = resp.element;
 			} else {
 				this.clearSelection(true);
 			}
-		} catch (err) {
-			if (abort.signal.aborted || !this.selectionSeq.isLatest(ticket)) return;
-			void err;
+		} catch {
+			if (!this.selectionSeq.isLatest(ticket)) return;
 			this.clearSelection(true);
 		} finally {
 			if (this.selectionSeq.isLatest(ticket)) {

@@ -604,12 +604,11 @@ Changed values: height=30, tab=heavy
 - Every value on screen comes next, before the parameters and their defaults.
 - With `--json` they are in `current`: `preset`, `changed`, `layout` for a model
   with export layouts (empty for the assembled parts), `selection` (a list of
-  selected face or edge objects — single selection in v1, stored as a list —
-  omitted when nothing is selected), and, after a failure, `error`. That has
-  `stage` (`load`, `build`, `layout` or `reference`) and `message`, with
-  `summary` and `traceback` when the app has them, and `trace`, as
-  `check --json` has it, when the traceback names a place in one of your
-  libraries.
+  selected faces or edges, which holds at most one for now and is left out when
+  nothing is selected), and, after a failure, `error`. That has `stage` (`load`,
+  `build`, `layout` or `reference`) and `message`, with `summary` and
+  `traceback` when the app has them, and `trace`, as `check --json` has it, when
+  the traceback names a place in one of your libraries.
 
 Exits `0`, `1` when the item could not be read in full or its values not
 evaluated (its `Error` line says why; an error on screen alone is not one), or

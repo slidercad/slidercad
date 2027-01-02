@@ -85,7 +85,7 @@
 	}
 
 	async function ask(): Promise<void> {
-		const libraryId = prompt?.libraryId ?? library?.id ?? openModel?.library_id;
+		const libraryId = prompt?.libraryId;
 		const text = request;
 		close();
 		await tick();

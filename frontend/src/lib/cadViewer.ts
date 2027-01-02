@@ -319,7 +319,6 @@ export class CadViewportController {
 	private canvasEl: Element | null = null;
 	private callbacks?: CadViewportCallbacks;
 	private directSelectedId: number | null = null;
-	private directSelectedTarget: PickedTarget | null = null;
 	private pointerDownInfo: { x: number; y: number; camPos: Vector3Tuple | null } | null = null;
 	private keyDownAttached = false;
 
@@ -394,7 +393,6 @@ export class CadViewportController {
 			this.getHighlight()?.setSelected(this.directSelectedId, false);
 			this.directSelectedId = null;
 		}
-		this.directSelectedTarget = null;
 		this.pointerDownInfo = null;
 	}
 
@@ -450,7 +448,6 @@ export class CadViewportController {
 		}
 		highlight?.setSelected(picked.componentId, true);
 		this.directSelectedId = picked.componentId;
-		this.directSelectedTarget = target;
 		this.viewer.update(true, false);
 		this.callbacks?.onSelectionChange?.(target);
 	};
@@ -506,7 +503,7 @@ export class CadViewportController {
 
 	/** Clears any active direct or Select-tool highlight and notifies `onSelectionChange(null)`. */
 	clearViewportSelection(): void {
-		const hadDirect = this.directSelectedId !== null || this.directSelectedTarget !== null;
+		const hadDirect = this.directSelectedId !== null;
 		this.resetDirectSelectionHighlight();
 		const hadTool = this.clearToolSelectionHighlight();
 		if (hadDirect || hadTool) {
@@ -574,7 +571,7 @@ export class CadViewportController {
 			this.scheduleSavePrefs();
 		}
 		if ('activeTool' in change) {
-			if (this.directSelectedId !== null || this.directSelectedTarget !== null) {
+			if (this.directSelectedId !== null) {
 				this.resetDirectSelectionHighlight();
 				this.viewer?.update(true, false);
 			}

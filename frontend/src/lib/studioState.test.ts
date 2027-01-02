@@ -3848,4 +3848,45 @@ describe('viewport selection and open-model Ask', () => {
 		await pending;
 		expect(state.selectedElement).toBeNull();
 	});
+
+	it('omits selection from openModelReport while params are ahead of the rendered mesh, and drops stale/hidden in-flight inspects', async () => {
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: true, element: faceEl });
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.openModelReport.selection).toEqual([faceEl]);
+
+		// A preview slider drag updates params before a rebuild starts: openModelReport must not pair old selection with new params.
+		state.params = { width: 65 };
+		expect(state.openModelReport).not.toHaveProperty('selection');
+
+		// Restore rendered params and verify a parameter change during an in-flight inspect drops the result.
+		state.params = { width: 50 };
+		let finishParamInspect!: (v: { ok: true; element: typeof faceEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishParamInspect = resolve;
+				}),
+		);
+		const paramPending = state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		state.params = { width: 70 };
+		finishParamInspect({ ok: true, element: faceEl });
+		await paramPending;
+		expect(state.selectedElement).toBeNull();
+
+		// Hiding reference geometry while a reference inspect is in flight drops the reference element.
+		state.params = { width: 50 };
+		const refEl = { ...faceEl, part: 'Rail', part_id: '/Box/Rail', reference: true };
+		let finishRefInspect!: (v: { ok: true; element: typeof refEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishRefInspect = resolve;
+				}),
+		);
+		const refPending = state.selectViewportElement({ partId: '/Box/Rail', part: 'Rail', kind: 'face', index: 0 });
+		state.toggleShowReference();
+		finishRefInspect({ ok: true, element: refEl });
+		await refPending;
+		expect(state.selectedElement).toBeNull();
+	});
 });

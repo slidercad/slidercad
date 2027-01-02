@@ -89,9 +89,29 @@ const mocks = vi.hoisted(() => {
 		};
 		updateMarker = true;
 		update = vi.fn();
+		studioActive = false;
+		lastObject: unknown = null;
+		pickingController = {
+			pickUnderCursor: vi.fn<() => unknown>(() => null),
+		};
+		cadTools = {
+			selectObject: {
+				contextEnabled: false,
+				selectedShapes: [] as Array<{
+					backendId: string;
+					topo: string;
+					fromSolid: boolean;
+					info?: { id: number; path: string; topo: string };
+					clearHighlights: ReturnType<typeof vi.fn>;
+				}>,
+			},
+		};
 		shapes: { id: string; parts?: { id: string; name: string }[] } | null = null;
 		rendered: {
 			nestedGroup: {
+				highlight: {
+					setSelected: ReturnType<typeof vi.fn>;
+				};
 				groups: Record<
 					string,
 					{
@@ -109,6 +129,9 @@ const mocks = vi.hoisted(() => {
 			};
 		} = {
 			nestedGroup: {
+				highlight: {
+					setSelected: vi.fn(),
+				},
 				groups: {
 					'/root/partB': {
 						alpha: 0.25,
@@ -797,5 +820,223 @@ describe('CadViewportController', () => {
 		show('settle');
 		expect(v.lastRenderArgs?.viewerOptions.position).toEqual(position);
 		ctrl.dispose();
+	});
+
+	describe('viewport face and edge selection', () => {
+		const clickCanvas = (
+			canvas: HTMLCanvasElement,
+			down: PointerEventInit = { button: 0, clientX: 100, clientY: 100 },
+			up: PointerEventInit = down,
+		) => {
+			canvas.dispatchEvent(new PointerEvent('pointerdown', down));
+			canvas.dispatchEvent(new PointerEvent('pointerup', up));
+		};
+
+		const facePick = (id: number, path: string) => ({
+			backendId: path,
+			topo: 'face',
+			fromSolid: false,
+			info: { id, path, topo: 'face' },
+		});
+
+		const edgePick = (id: number, path: string) => ({
+			backendId: path,
+			topo: 'edge',
+			fromSolid: false,
+			info: { id, path, topo: 'edge' },
+		});
+
+		it('selects faces and edges on left-click, swaps highlights, toggles off on re-click, and clears on empty click', () => {
+			const onSelectionChange = vi.fn();
+			const ctrl = new CadViewportController(container, 'dark', { onSelectionChange });
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
+			const v = mocks.state.lastViewerInstance!;
+			const setSelected = v.rendered.nestedGroup.highlight.setSelected;
+
+			// Click face via viewer.lastObject
+			v.lastObject = facePick(11, '/Box/Body/faces/faces_4');
+			clickCanvas(v.canvas);
+			expect(setSelected).toHaveBeenCalledWith(11, true);
+			expect(onSelectionChange).toHaveBeenLastCalledWith({
+				partId: '/Box/Body',
+				part: 'Body',
+				kind: 'face',
+				index: 4,
+			});
+
+			// Click another element via pickingController.pickUnderCursor fallback: swaps highlight
+			v.lastObject = null;
+			v.pickingController.pickUnderCursor.mockReturnValueOnce({
+				id: 22,
+				info: { id: 22, path: '/Box/Body/edges/edges_7', topo: 'edge' },
+			});
+			clickCanvas(v.canvas);
+			expect(setSelected).toHaveBeenCalledWith(11, false);
+			expect(setSelected).toHaveBeenCalledWith(22, true);
+			expect(onSelectionChange).toHaveBeenLastCalledWith({
+				partId: '/Box/Body',
+				part: 'Body',
+				kind: 'edge',
+				index: 7,
+			});
+
+			// Re-clicking the same element toggles it off
+			v.lastObject = edgePick(22, '/Box/Body/edges/edges_7');
+			clickCanvas(v.canvas);
+			expect(setSelected).toHaveBeenLastCalledWith(22, false);
+			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+
+			// Selecting again then clicking empty space clears selection
+			clickCanvas(v.canvas);
+			expect(onSelectionChange).toHaveBeenLastCalledWith({
+				partId: '/Box/Body',
+				part: 'Body',
+				kind: 'edge',
+				index: 7,
+			});
+			v.lastObject = null;
+			clickCanvas(v.canvas);
+			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+			ctrl.dispose();
+		});
+
+		it('suppresses clicks after drag, camera orbit, modifiers, active tools, studio mode, and non-face/edge picks', () => {
+			const onSelectionChange = vi.fn();
+			const ctrl = new CadViewportController(container, 'dark', { onSelectionChange });
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
+			const v = mocks.state.lastViewerInstance!;
+			v.lastObject = facePick(11, '/Box/Body/faces/faces_2');
+
+			// Pointer drag > 4px
+			clickCanvas(v.canvas, { button: 0, clientX: 100, clientY: 100 }, { button: 0, clientX: 110, clientY: 100 });
+			// Camera moved between pointerdown and pointerup
+			v.canvas.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 100, clientY: 100 }));
+			v.cameraSettings.position = [12, 20, 30];
+			v.canvas.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 100, clientY: 100 }));
+			// Modifier keys and right button
+			clickCanvas(v.canvas, { button: 0, clientX: 100, clientY: 100, shiftKey: true });
+			clickCanvas(v.canvas, { button: 0, clientX: 100, clientY: 100, metaKey: true });
+			clickCanvas(v.canvas, { button: 2, clientX: 100, clientY: 100 });
+			// Active viewer tool
+			v.stateMap.set('activeTool', 'distance');
+			clickCanvas(v.canvas);
+			v.stateMap.delete('activeTool');
+			// Studio mode
+			v.studioActive = true;
+			clickCanvas(v.canvas);
+			v.studioActive = false;
+			// Vertex pick and solid-filter pick
+			v.lastObject = {
+				backendId: '/Box/Body/vertices/vertices_0',
+				topo: 'vertex',
+				fromSolid: false,
+				info: { id: 33, path: '/Box/Body/vertices/vertices_0', topo: 'vertex' },
+			};
+			clickCanvas(v.canvas);
+			v.lastObject = { ...facePick(11, '/Box/Body/faces/faces_2'), fromSolid: true };
+			clickCanvas(v.canvas);
+
+			expect(onSelectionChange).not.toHaveBeenCalled();
+
+			// Double-click clears an active direct selection
+			v.lastObject = facePick(11, '/Box/Body/faces/faces_2');
+			clickCanvas(v.canvas);
+			expect(onSelectionChange).toHaveBeenCalledTimes(1);
+			v.canvas.dispatchEvent(new MouseEvent('dblclick'));
+			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+			ctrl.dispose();
+		});
+
+		it('clears direct and Select-tool selection on Escape unless a dialog or input has focus, and detaches on dispose', () => {
+			const onSelectionChange = vi.fn();
+			const ctrl = new CadViewportController(container, 'dark', { onSelectionChange });
+			ctrl.renderShapes('lib/box', { id: '/root' }, 'reset');
+			const v = mocks.state.lastViewerInstance!;
+
+			// Direct selection ignored while a dialog is open or an input is focused
+			v.lastObject = facePick(11, '/Box/Body/faces/faces_1');
+			clickCanvas(v.canvas);
+			const dialog = document.createElement('dialog');
+			dialog.setAttribute('open', '');
+			document.body.appendChild(dialog);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+			expect(onSelectionChange).toHaveBeenCalledTimes(1);
+			dialog.remove();
+
+			const input = document.createElement('input');
+			document.body.appendChild(input);
+			input.focus();
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+			expect(onSelectionChange).toHaveBeenCalledTimes(1);
+			input.remove();
+
+			// Escape clears direct selection when nothing blocks it
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+
+			// Escape also clears Select-tool selection
+			const toolClear = vi.fn();
+			v.cadTools.selectObject.contextEnabled = true;
+			v.cadTools.selectObject.selectedShapes = [
+				{ ...facePick(41, '/Box/Body/faces/faces_0'), clearHighlights: toolClear },
+			];
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+			expect(toolClear).toHaveBeenCalledTimes(1);
+			expect(v.cadTools.selectObject.selectedShapes).toEqual([]);
+			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+
+			// dispose() detaches the global keydown listener
+			v.cadTools.selectObject.selectedShapes = [
+				{ ...facePick(42, '/Box/Body/faces/faces_3'), clearHighlights: toolClear },
+			];
+			ctrl.dispose();
+			const callsBefore = onSelectionChange.mock.calls.length;
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+			expect(onSelectionChange).toHaveBeenCalledTimes(callsBefore);
+		});
+
+		it('coordinates activeTool changes, collapses Select-tool multi-selection to one item, and clears highlights on renderShapes and clear', () => {
+			const onSelectionChange = vi.fn();
+			const ctrl = new CadViewportController(container, 'dark', { onSelectionChange });
+			const { v, show } = renderUpdatable(ctrl);
+			const setSelected = v.rendered.nestedGroup.highlight.setSelected;
+
+			// Activating a tool clears direct selection and notifies null
+			v.lastObject = facePick(11, '/Box/Body/faces/faces_1');
+			clickCanvas(v.canvas);
+			v.notifyCallback?.({ activeTool: { old: null, new: 'SelectObjects' } });
+			expect(setSelected).toHaveBeenLastCalledWith(11, false);
+			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
+
+			// Select tool multi-selection collapses to the latest face/edge and clears earlier highlights
+			const firstClear = vi.fn();
+			const secondClear = vi.fn();
+			const first = { ...facePick(51, '/Box/Body/faces/faces_0'), clearHighlights: firstClear };
+			const second = { ...edgePick(52, '/Box/Body/edges/edges_3'), clearHighlights: secondClear };
+			v.cadTools.selectObject.contextEnabled = true;
+			v.cadTools.selectObject.selectedShapes = [first, second];
+			v.notifyCallback?.({ selected: { old: ['0'], new: ['0', '3'] } });
+			expect(firstClear).toHaveBeenCalledTimes(1);
+			expect(secondClear).not.toHaveBeenCalled();
+			expect(v.cadTools.selectObject.selectedShapes).toEqual([second]);
+			expect(onSelectionChange).toHaveBeenLastCalledWith({
+				partId: '/Box/Body',
+				part: 'Body',
+				kind: 'edge',
+				index: 3,
+			});
+
+			// Incremental renderShapes clears both direct and Select-tool highlights
+			show('keep');
+			expect(secondClear).toHaveBeenCalledTimes(1);
+			expect(v.cadTools.selectObject.selectedShapes).toEqual([]);
+
+			// clear() clears direct highlight too
+			v.lastObject = facePick(15, '/Box/Body/faces/faces_5');
+			clickCanvas(v.canvas);
+			ctrl.clear();
+			expect(setSelected).toHaveBeenCalledWith(15, false);
+			ctrl.dispose();
+		});
 	});
 });
