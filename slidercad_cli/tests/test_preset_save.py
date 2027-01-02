@@ -53,6 +53,11 @@ def test_what_go_is_asked_to_write(lib: Library, cli: Cli, store_requests: Reque
     assert values["baseline"]["lid"] is None
     assert values["schema_shape"]["lid"] == {"lip": 1.0}
 
+    # Options may appear between the model and the preset key as well.
+    cli.ok("preset", "save", "lib/box", "--with", "width=55", "after_flag")
+    assert store_requests[-1]["key"] == "after_flag"
+    assert store_requests[-1]["values"]["params"]["width"] == 55
+
 
 def test_the_values_a_save_starts_from(lib: Library, cli: Cli, store_requests: Requests) -> None:
     lib.save("box", base={"params": {"width": 44}}, presets={"big": {"params": {"style": "ribbed"}}})
@@ -151,8 +156,10 @@ def test_refusals_ask_go_for_nothing(lib: Library, cli: Cli, store_requests: Req
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
+        ([], "takes ID_OR_FILE KEY"),
+        (["--current"], "takes ID_OR_FILE KEY"),
         (["lib/box"], "takes ID_OR_FILE KEY"),
-        (["lib/box", "a", "b"], "takes ID_OR_FILE KEY"),
+        (["lib/box", "a", "b"], "unrecognized arguments"),
         (["--current", "lib/box", "a"], "takes ID_OR_FILE KEY"),
         (["--current", "a", "--from", "big"], "--current already has the preset"),
         (["--current", "a"], "SliderCAD is not running"),

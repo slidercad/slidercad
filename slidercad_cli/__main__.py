@@ -377,11 +377,12 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         usage="%(prog)s (ID_OR_FILE | --current) KEY [options]",
     )
     preset_save.add_argument(
-        "words",
-        nargs="+",
-        metavar="ID_OR_FILE KEY",
-        help="A model, component or spec, left out with --current, and the key of the preset",
+        "first",
+        nargs="?",
+        metavar="ID_OR_FILE",
+        help="A model, component or spec, left out with --current",
     )
+    preset_save.add_argument("second", nargs="?", metavar="KEY", help="The key of the preset")
     preset_save.add_argument("--label", default=None, metavar="TEXT", help="Its name (default: kept, or made from KEY)")
     preset_save.add_argument("--description", default=None, metavar="TEXT", help="What it is for (default: kept)")
     preset_save.add_argument(
