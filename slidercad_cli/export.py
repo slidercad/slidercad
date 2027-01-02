@@ -16,7 +16,7 @@ from slidercad_worker import errors as worker_errors
 from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, items, workspace
+from . import current, evaluate, items, variables, workspace
 
 
 def _normalize_formats(raw_formats: list[str] | None) -> list[str]:
@@ -84,7 +84,7 @@ def run(args: argparse.Namespace) -> int:
                 case, settings = current.resolve_case(state, meta, open_model, args.settings)
                 cases = [case]
             elif args.settings:
-                cases = [evaluate.case_with(state, meta, args.preset, args.settings).case]
+                cases = [evaluate.case_with(state, meta, args.preset, args.settings)]
             else:
                 cases = workspace.resolve_model_cases(
                     state,
@@ -107,13 +107,8 @@ def run(args: argparse.Namespace) -> int:
         for case in cases:
             if case.preset.get("user_layer"):
                 print(f"note: {case.key} is exported with the user's changes to it", file=sys.stderr)
-            linked_vars = set((case.preset.get("links") or {}).values())
-            linked_vars.update(((case.preset.get("user_layer") or {}).get("links") or {}).values())
-            if open_model is not None and open_model.links:
-                linked_vars.update(open_model.links.values())
-            if linked_vars:
-                names = ", ".join(sorted(linked_vars))
-                print(f"note: {case.key} is exported with linked user variables ({names})", file=sys.stderr)
+            for text in variables.override_texts(case.variable_overrides()):
+                print(f"note: {case.key} is exported with the user's variable {text}", file=sys.stderr)
             try:
                 _, _, _, raw_stem = state.build_shape(model_id, case.params)
                 stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)

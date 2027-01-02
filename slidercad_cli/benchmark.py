@@ -217,7 +217,7 @@ def run(args: argparse.Namespace) -> int:
             raise workspace.SetupError(f"build123d is not available in {sys.executable}")
         try:
             settings = [[*args.settings], *([*args.settings, varied] for varied in variations)]
-            cases = [evaluate.case_with(state, meta, args.preset, each).case for each in settings]
+            cases = [evaluate.case_with(state, meta, args.preset, each) for each in settings]
         except workspace.SetupError:
             raise
         except Exception as exc:

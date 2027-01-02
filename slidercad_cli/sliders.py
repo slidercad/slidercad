@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 from slidercad_worker.state import WorkerState
 
-from . import evaluate, geometry
+from . import evaluate, geometry, workspace
 from .try_builds import Builder, Built, Failed, Outcome, Progress, Values, ending_on_sigterm
 
 Field = Mapping[str, Any]
@@ -81,8 +81,7 @@ class Sweep:
         self._meta = meta
         self._only = only
         self._builder = Builder(state, meta, lib_root, timeout)
-        self._fields: Sequence[Field] = ()
-        self._components: Mapping[str, Mapping[str, Any]] = {}
+        self._engine: workspace.Engine  # given to `run`
         self._built: dict[str, Outcome] = {}
         self._reference: dict[str, tuple[geometry.Fingerprint, ...] | None] = {}
         self._preset_seconds: list[float] = []  # how long each preset took to build
@@ -98,13 +97,12 @@ class Sweep:
     def run(
         self,
         starts: Sequence[Start],
-        fields: Sequence[Field],
-        components: Mapping[str, Mapping[str, Any]],
+        engine: workspace.Engine,
         add: Callable[..., None],
     ) -> None:
         """Try every control from the first of `starts` that shows it, and report what goes wrong."""
         self._began = self._said_at = time.monotonic()
-        self._fields, self._components = fields, components
+        self._engine = engine
         with ending_on_sigterm(), contextlib.closing(self._builder):
             # Where a layout already fails, that has been reported, and moving a control says nothing more.
             if starts := [start for start in starts if not isinstance(self._build(start.params), Failed)]:
@@ -134,7 +132,7 @@ class Sweep:
         counts = f"{tried} control{'' if tried == 1 else 's'} tried, {self._builds} builds"
         message = f"sliders: {counts} in {time.monotonic() - self._began:.1f} s"
         details = [f"{path}: tried {spread} presets" for path, spread in self._spread.items() if self._is_wanted(path)]
-        untried = set(_control_paths(self._fields)) - {control.path for control in found}
+        untried = set(_control_paths(self._engine.fields)) - {control.path for control in found}
         if untried := sorted(filter(self._is_wanted, untried)):
             details.append(f"not reached from any preset, so not tried: {_some(untried)}")
         add("sliders", "ok", message, details=details)
@@ -205,9 +203,10 @@ class Sweep:
         neighbours = (other for other in beside if self._does_something(other, found, effective))
         for other in itertools.islice(neighbours, _MAX_NEIGHBOURS):
             moved = self._tries(other, found[other][0])[-1][0]
-            params, picks = self._changed(first.start, moved)
-            if isinstance(self._build(params), Failed):
+            changed = self._changed(first.start, moved)
+            if changed is None or isinstance(self._build(changed[0]), Failed):
                 continue
+            params, picks = changed
             there = first._replace(start=first.start._replace(params=params, picks=picks))
             if any(not self._same(params, after) for _, after in self._tries(control, there)):
                 return True
@@ -257,9 +256,10 @@ class Sweep:
         setting = self._switch_on(field)
         if setting is None:
             return None
-        params, picks = self._changed(start, setting)
-        if isinstance(self._build(params), Failed):
+        changed = self._changed(start, setting)
+        if changed is None or isinstance(self._build(changed[0]), Failed):
             return None
+        params, picks = changed
         return Start(start.key, params, picks, (*start.settings, setting))
 
     def _switch_on(self, field: Field) -> str | None:
@@ -269,7 +269,7 @@ class Sweep:
         component_id = field.get("component_id")
         if not component_id:
             return f"{path}={{}}"
-        keys = [str(p["key"]) for p in self._components[component_id]["presets"]]
+        keys = workspace.named_presets(self._engine.components[component_id])
         declared = field.get("component_preset")
         if evaluate.is_spec_group(field):
             key = declared or next(iter(keys), None)
@@ -287,9 +287,8 @@ class Sweep:
     ) -> None:
         """Add what `start` shows to `found`: everything, or only what is in the section `under`."""
         try:
-            answers = evaluate.field_answers(
-                self._state, self._meta, self._fields, start.params, self._components, start.picks
-            )
+            case = workspace.Case(start.key, start.key, {}, self._engine, start.params, start.picks)
+            answers = evaluate.field_answers(self._state, self._meta, case)
         except ValueError:  # the params class refuses these values, so building them says so
             return
         entries = {entry["path"]: entry for entry in answers}
@@ -329,7 +328,7 @@ class Sweep:
                     children = [child for child in children if child["path"] == enabled["path"]]
                 walk(children, value, field.get("bind") or {}, enabled["path"] if enabled else "")
 
-        walk(self._fields, start.params, {}, "")
+        walk(self._engine.fields, start.params, {}, "")
 
     def _tries(self, control: _Control, at: _At) -> list[tuple[str, Values]]:
         """Each `PATH=VALUE` to try on `at.start`, with the values it gives."""
@@ -341,7 +340,8 @@ class Sweep:
             for name in path.split("."):
                 off = off.get(name) if off is not None else None
             setting = self._switch_on(field) if off is None else f"{path}=null"
-            return [(setting, self._changed(at.start, setting)[0])] if setting else []
+            changed = self._changed(at.start, setting) if setting else None
+            return [(setting, changed[0])] if changed else []
         else:
             options = _values_to_try(field, entry)
 
@@ -349,26 +349,34 @@ class Sweep:
         tries = []
         for option in options:
             setting = f"{path}={option}"
-            params = self._changed(at.start, setting)[0]
-            if _cache_key(params) != start:
-                tries.append((setting, params))
+            changed = self._changed(at.start, setting)
+            if changed and _cache_key(changed[0]) != start:
+                tries.append((setting, changed[0]))
         if control.kind == "picker" and len(tries) > MAX_PICKS:
             self._spread[path] = f"{MAX_PICKS} of {len(tries)}"
             tries = [tries[round(i * (len(tries) - 1) / (MAX_PICKS - 1))] for i in range(MAX_PICKS)]
         return tries
 
     def _preset_options(self, field: Field, entry: Mapping[str, Any]) -> list[str]:
-        keys = [str(p["key"]) for p in self._components[field["component_id"]]["presets"]]
+        keys = workspace.named_presets(self._engine.components[field["component_id"]])
         if not evaluate.is_spec_group(field):
             return ["base", *keys]
         unfit = entry.get("incompatible") or {}
         keys = [key for key in keys if key not in unfit]
         return [*keys, "null"] if _is_auto(field) else keys
 
-    def _changed(self, start: Start, setting: str) -> tuple[Values, dict[str, str]]:
-        params, picks = copy.deepcopy(start.params), dict(start.picks)
-        evaluate.apply_settings(params, self._fields, self._components, picks, [setting])
-        return params, picks
+    def _changed(self, start: Start, setting: str) -> tuple[Values, dict[str, str]] | None:
+        """The values and picks after `setting`, or None when a link in them cannot be used.
+
+        Such a link is in the presets of a component, whose own check reports it.
+        """
+        params = copy.deepcopy(start.params)
+        case = workspace.Case(start.key, start.key, {}, self._engine, params, dict(start.picks))
+        try:
+            evaluate.apply_settings(case, [setting])
+        except ValueError:
+            return None
+        return case.params, case.picks
 
     def _build(self, params: Values) -> Outcome:
         self._build_ahead([params])

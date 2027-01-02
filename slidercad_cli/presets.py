@@ -112,10 +112,8 @@ def listing(library: Mapping[str, Any], user: Mapping[str, Any], *, is_spec: boo
     library_presets, user_presets = _entries(library), _entries(user)
     out: list[dict[str, Any]] = []
     if not is_spec:
-        # A library's Base has its values in the code, and its name is not the user's to change.
-        about = {
-            k: v for k, v in _mapping(library.get(BASE)).items() if k not in ("params", "component_presets", "links")
-        }
+        # A library's Base has its values in the code, besides its links, and its name is not the user's to change.
+        about = {k: v for k, v in _mapping(library.get(BASE)).items() if k not in ("params", "component_presets")}
         out.append(_preset(BASE, "base", about, _mapping(user.get(BASE)), renames=False))
     for key, entry in library_presets.items():
         out.append(_preset(key, "library", entry, user_presets.get(key)))
@@ -135,11 +133,20 @@ def opening_key(presets: list[dict[str, Any]], preferred: str) -> str:
     return preferred if preferred in keys else next(iter(keys), "")
 
 
-def origin(preset: Mapping[str, Any]) -> str:
-    """How a preset differs from what the library ships, or "" when it does not."""
+def origin(preset: Mapping[str, Any], *, has_overrides: bool = False) -> str:
+    """How a preset differs from what the library ships, or "" when it does not.
+
+    `has_overrides` is whether the user has given a variable of the library in it another value.
+    """
     if preset["source"] == "user":
         return "user preset"
-    return "with user changes" if preset.get("user_layer") else ""
+    return "with user changes" if preset.get("user_layer") or has_overrides else ""
+
+
+def verifications(user: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """The user's own verification of each preset in their file, without those that say nothing."""
+    entries = {**_entries(user), BASE: _mapping(user.get(BASE))}
+    return {key: found for key, entry in entries.items() if (found := _verification(entry.get("verification")))}
 
 
 def _preset(

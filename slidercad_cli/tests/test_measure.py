@@ -150,6 +150,7 @@ def _payload(**changes: Any) -> dict[str, Any]:
         "path": "/lib/box/box.py",
         "preset": "wide",
         "origin": "user preset",
+        "variable_overrides": [],
         "with": ["width=5"],
         "totals": {**on_bed, "solids": 2},
         "parts": [tray, lid],

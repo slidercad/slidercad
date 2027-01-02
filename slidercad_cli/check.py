@@ -9,12 +9,13 @@ import math
 import os
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from slidercad._variables import VARIABLES_FILE, VariablesError, library_values
 from slidercad.layouts import LayoutSpec
-from slidercad.presets import resolve_preset, validate_preset_values, validate_presets
+from slidercad.presets import LinkProblem, validate_preset_values, validate_presets
 
 from slidercad_worker import (
     cad_warmup,
@@ -28,7 +29,20 @@ from slidercad_worker import (
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, geometry, items, presets, preview, printing, readme, render, sliders, workspace
+from . import (
+    current,
+    evaluate,
+    geometry,
+    items,
+    presets,
+    preview,
+    printing,
+    readme,
+    render,
+    sliders,
+    variables,
+    workspace,
+)
 
 _AddCheck = Callable[..., None]
 
@@ -53,19 +67,10 @@ class _Options(NamedTuple):
         return self.preset or presets.BASE if self.preset is not None or self.settings else None
 
 
-class _Values(NamedTuple):
-    """One set of a model's values to check."""
-
-    key: str  # the preset they start from
-    label: str  # what messages call them: the key, and anything `--with` changed
-    params: dict[str, Any]
-    picks: dict[str, str]  # the preset each component or spec group is on, by its path
-
-
 class _Built(NamedTuple):
     """What building one set of values gave."""
 
-    case: _Values
+    case: workspace.Case
     result: Any
     file_stem: str
     seconds: float
@@ -73,7 +78,7 @@ class _Built(NamedTuple):
     laid_out: Mapping[str, Any]  # what each export layout made of it, by key, without those that failed
 
 
-def _starts(values: Sequence[_Values], settings: Sequence[str]) -> list[sliders.Start]:
+def _starts(values: Sequence[workspace.Case], settings: Sequence[str]) -> list[sliders.Start]:
     """Where `--sliders` moves each control from: these values, reached by `--with` when it was given."""
     return [sliders.Start(case.key, case.params, case.picks, tuple(settings)) for case in values]
 
@@ -92,6 +97,7 @@ def _check_item(
     details: Sequence[str] = (),
     trace: Sequence[Mapping[str, Any]] = (),
     settings: Sequence[str] = (),
+    overrides: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """One result. `details` are the lines that text output adds under the message."""
     item: dict[str, Any] = {
@@ -112,6 +118,8 @@ def _check_item(
         item["layout"] = layout
     if facts is not None:
         item["geometry"] = dict(facts)
+    if overrides:
+        item["variable_overrides"] = list(overrides)
     if details:
         item["details"] = list(details)
     if trace:
@@ -306,14 +314,14 @@ def _check_builds(
     state: WorkerState,
     model_id: str,
     meta: Mapping[str, Any],
-    cases: Sequence[_Values],
+    cases: Sequence[workspace.Case],
     has_preview: bool,
     lib_root: Path,
     add: _AddCheck,
     on_built: Callable[[_Built], None],
     *,
     print_checks: bool,
-) -> list[_Values]:
+) -> list[workspace.Case]:
     """Build every case, its export layouts, and its reference geometry when there is any.
 
     Returns the cases whose parts built.
@@ -347,7 +355,7 @@ def _check_layouts(
     state: WorkerState,
     meta: Mapping[str, Any],
     layouts: Sequence[LayoutSpec],
-    case: _Values,
+    case: workspace.Case,
     assembled: Any,
     lib_root: Path,
     add: _AddCheck,
@@ -386,7 +394,7 @@ def _check_preview(
     state: WorkerState,
     model_id: str,
     meta: Mapping[str, Any],
-    case: _Values,
+    case: workspace.Case,
     lib_root: Path,
     add: _AddCheck,
 ) -> Any:
@@ -413,7 +421,7 @@ def _check_export_filename(
     lib_root: Path,
     meta: Mapping[str, Any],
     module: Any,
-    cases: Sequence[_Values],
+    cases: Sequence[workspace.Case],
     add: _AddCheck,
 ) -> None:
     """Validate optional `export_filename(params)` returns a lowercase snake_case stem for every case."""
@@ -442,7 +450,7 @@ def _has_dynamic(fields: Sequence[Mapping[str, Any]]) -> bool:
     return any(f.get("dynamic") or _has_dynamic(f.get("children") or ()) for f in fields)
 
 
-def _check_dynamic(answer: Mapping[str, Any], case: _Values, inverted: set[str], add: _AddCheck) -> bool:
+def _check_dynamic(answer: Mapping[str, Any], case: workspace.Case, inverted: set[str], add: _AddCheck) -> bool:
     """Report the model's functions (`max=`, `callout=`, ...) that failed on a preset's values. Returns whether any did.
 
     A function that fails only costs the app that one answer, so each failure is a warning, not an error. Limits
@@ -464,9 +472,7 @@ def _check_dynamic(answer: Mapping[str, Any], case: _Values, inverted: set[str],
 
 def _check_limits(
     answer: Mapping[str, Any],
-    fields: Sequence[Mapping[str, Any]],
-    components: Mapping[str, Mapping[str, Any]],
-    case: _Values,
+    case: workspace.Case,
     settings: Sequence[str],
     add: _AddCheck,
 ) -> set[str]:
@@ -480,9 +486,9 @@ def _check_limits(
     inverted: set[str] = set()
     if answer.get("error"):  # the params class refuses these values, so building them says so
         return inverted
-    controls = set(evaluate.control_paths(fields, case.params))
+    controls = set(evaluate.control_paths(case.engine.fields, case.params))
     changed = {setting.partition("=")[0].strip() for setting in settings}
-    for entry in evaluate.describe_fields(fields, case.params, answer["fields"], components, case.picks):
+    for entry in evaluate.describe_fields(case, answer["fields"]):
         path = entry["path"]
         if path not in changed and not (entry["shown"] and path in controls):
             continue
@@ -530,9 +536,84 @@ _TYPE_CODES = frozenset(
 )
 
 
+def _link_diagnostics(
+    engine: workspace.Engine, presets_doc: Mapping[str, Any], mistyped: Container[str | None], *, is_spec: bool
+) -> Iterator[dict[str, Any]]:
+    """What is wrong with the links in presets.json, as `validate_presets` reports the rest of it."""
+    named = presets_doc.get("presets")
+    entries = {**(named if isinstance(named, Mapping) else {}), presets.BASE: presets_doc.get(presets.BASE)}
+    for key, entry in entries.items():
+        if key in mistyped or not isinstance(entry, Mapping):
+            continue
+        if is_spec:
+            reason = "cannot be linked: spec fields cannot be linked"
+            problems = [
+                LinkProblem("invalid-link", path, f"Field {path!r} {reason}") for path in entry.get("links") or ()
+            ]
+        else:
+            problems = engine.resolver.link_problems(engine.model, entry)
+        for problem in problems:
+            message = f"Preset {key!r}: {problem}"
+            yield {"code": problem.code, "severity": "error", "message": message, "key": key, "path": problem.path}
+
+
+def _check_base_numbers(
+    state: WorkerState, meta: Mapping[str, Any], engine: workspace.Engine, lib_root: Path, add: _AddCheck
+) -> None:
+    """Warn where the code has another number for a field that Base links than the library's variable.
+
+    SliderCAD goes by the variable, and a script that runs the model as plain Python by the code.
+    """
+    shipped = engine.resolver.variables.library[str(meta["library_id"])]
+    schema = state.get_schema(str(meta["id"]))
+    for path, name in engine.base_links.items():
+        if engine.resolver.link_problems(engine.model, {"links": {path: name}}):
+            continue  # that has been reported
+        number = int(shipped[name]) if engine.model.linkable[path] == "int" else shipped[name]
+        in_code = _number_in_code(schema, path)
+        if isinstance(in_code, (int, float)) and evaluate.is_noise(in_code, number):
+            continue
+        line = _default_line(state, str(meta["id"]), path, number)
+        where = f" ({workspace.display_path(Path(meta['path']), lib_root)}:{line})" if line else ""
+        message = (
+            f"{path} is {in_code} in the code{where}, but Base links it to {name}, which is {number}: "
+            f"write {number} in the code, or change {name} in {VARIABLES_FILE}"
+        )
+        add("default-mismatch", "warning", message, key=presets.BASE, path=path)
+
+
+def _number_in_code(schema: Mapping[str, Any], path: str) -> Any:
+    """The default of the field at `path`, which for one in a group that is off is what it has once it is on."""
+    *groups, name = path.split(".")
+    values, level = schema.get("defaults") or {}, schema.get("fields") or ()
+    for group_name in groups:
+        group = next(field for field in level if field["name"] == group_name)
+        values, level = values.get(group_name) or group.get("group_defaults") or {}, group.get("children") or ()
+    return values.get(name)
+
+
+def _default_line(state: WorkerState, model_id: str, path: str, number: float) -> int | None:
+    """The line of the model's file where the default at `path` would be changed, or None when it is not known."""
+    try:
+        plan = state.update_defaults(model_id, workspace.nested(path, number), dry_run=True)
+    except Exception:
+        return None
+    # A component's field is changed in the group that holds the component.
+    lines = {change["path"]: change["line"] for change in plan.get("changes") or ()}
+    return next((lines[at] for at in (path, *_groups_around(path)) if at in lines), None)
+
+
+def _groups_around(path: str) -> Iterator[str]:
+    """The groups that hold the field at `path`, innermost first."""
+    while path := path.rpartition(".")[0]:
+        yield path
+
+
+_LINK_CODES = frozenset({"invalid-link", "non-integer-variable", "unknown-variable"})
+
+
 def _check_presets_file(
-    fields: Sequence[Mapping[str, Any]],
-    components: Mapping[str, Mapping[str, Any]],
+    engine: workspace.Engine,
     presets_doc: Mapping[str, Any],
     wrong: Sequence[tuple[str | None, str]],
     requested: str | None,
@@ -546,7 +627,10 @@ def _check_presets_file(
     """
     mistyped = {key for key, _ in wrong}
     can_go_on, is_valid = True, not wrong
-    for diag in validate_presets(fields, presets_doc, components, is_spec=is_spec):
+    for diag in [
+        *validate_presets(engine.fields, presets_doc, engine.components, is_spec=is_spec),
+        *_link_diagnostics(engine, presets_doc, mistyped, is_spec=is_spec),
+    ]:
         code, severity, key = str(diag["code"]), str(diag["severity"]), diag.get("key")
         if code in _TYPE_CODES and key in mistyped:
             continue
@@ -565,7 +649,8 @@ def _is_in_the_way(code: str, key: str | None, requested: str) -> bool:
         return False
     if code in ("invalid-presets", "spec-no-presets"):
         return requested != presets.BASE
-    return key == requested
+    # The links of Base are under every preset.
+    return key == requested or (code in _LINK_CODES and key == presets.BASE)
 
 
 def _check_single_entry(
@@ -697,6 +782,12 @@ def _check_single_entry(
     if wrong and (requested is None or not has_requested or any(key == requested for key, _ in wrong)):
         return finish(**out_meta)
 
+    try:
+        library_values(Path(state.libraries.by_id[meta["library_id"]]["root"]))
+    except VariablesError as exc:
+        add("invalid-variables", "error", str(exc))
+        return finish(**out_meta)
+
     fields = schema_resp.get("fields") or []
     is_swept = options.sliders and role != "spec"
     if is_swept and options.only_paths:
@@ -705,15 +796,17 @@ def _check_single_entry(
             raise _unknown_only(unknown)
         unknown_only.intersection_update(unknown)
         is_swept = len(unknown) < len(options.only_paths)
-    defaults = schema_resp.get("defaults") or {}
+    library_presets = presets.listing(presets_doc, {}, is_spec=role == "spec")
     try:
-        components = workspace.collect_component_bundles(state, fields, with_user=False)
+        engine = workspace.engine(state, meta, library_presets, with_user=False)
     except Exception as exc:
         message = f"{type(exc).__name__}: {exc}"
         _add_failure(add, "component-error", workspace.failure(state, exc, lib_root, message))
         return finish(**out_meta)
 
-    if not _check_presets_file(fields, components, presets_doc, wrong, requested, is_spec=role == "spec", add=add):
+    can_go_on = _check_presets_file(engine, presets_doc, wrong, requested, is_spec=role == "spec", add=add)
+    _check_base_numbers(state, meta, engine, lib_root, add)
+    if not can_go_on:
         return finish(**out_meta)
 
     if (readme_source := readme.model_readme(py_path)) is not None:
@@ -729,7 +822,6 @@ def _check_single_entry(
             state,
             meta,
             module,
-            schema_resp,
             options.open_model,
             settings,
             lib_root,
@@ -752,12 +844,11 @@ def _check_single_entry(
         keep(built)
         draw(built.result, built.file_stem, built.reference, f"[{built.case.label}] ", built.case.key)
 
-    def check_user_presets(on_built: Callable[[_Built], None]) -> list[_Values]:
+    def check_user_presets(on_built: Callable[[_Built], None]) -> list[workspace.Case]:
         return _check_user_presets(
             state,
             meta,
             module,
-            schema_resp,
             user_presets,
             lib_root,
             no_build=no_build,
@@ -772,42 +863,51 @@ def _check_single_entry(
         check_user_presets(keep)
         return finish(**out_meta)
 
-    cases: list[tuple[str, Mapping[str, Any] | None]] = [("base", None), *preset_map.items()]
+    cases = library_presets
     if preset_filter is not None:
-        known = list(dict.fromkeys([key for key, _ in cases] + user_presets.keys))
+        known = list(dict.fromkeys([preset["key"] for preset in cases] + user_presets.keys))
         if preset_filter not in known:
             # It may well be in the user's file, which has been reported already.
             if not user_presets.unreadable:
                 message = f"Unknown preset {preset_filter!r} (available: {', '.join(known)})"
                 add("unknown-preset", "error", message, key=preset_filter)
             return finish(**out_meta)
-        cases = [case for case in cases if case[0] == preset_filter]
+        cases = [preset for preset in cases if preset["key"] == preset_filter]
+
+    def resolve(preset: Mapping[str, Any]) -> workspace.Case | None:
+        """Its values, or None after reporting a link that cannot be used.
+
+        That is one of a component: those of the model's own presets.json are fine, or it would not get here.
+        """
+        key = preset["key"]
+        try:
+            case = engine.case(preset)
+        except VariablesError as exc:
+            add("component-error", "error", f"[{key}] {exc}", key=key)
+            return None
+        for problem in case.problems:
+            add("component-error", "error", f"[{key}] {problem}", key=key, path=problem.path)
+        return None if case.problems else case
 
     if settings:
         # One set of values, on the preset as the library ships it unless only the user has it.
-        preset_entry = preset_map.get(requested) or {}
-        if requested not in (presets.BASE, *preset_map):
-            preset_entry = next(preset for preset in user_presets.presets if preset["key"] == requested)
-            try:
-                components = workspace.collect_component_bundles(state, fields)
-            except Exception as exc:
-                message = f"{type(exc).__name__}: {exc}"
-                _add_failure(user_presets.add, "component-error", workspace.failure(state, exc, lib_root, message))
-                return finish(**out_meta)
-        params = resolve_preset(defaults, fields, preset_entry, components)
-        picks = dict(preset_entry.get("component_presets") or {})
-        evaluate.apply_settings(params, fields, components, picks, settings)
-        values = [_Values(requested, requested + evaluate.with_note(settings), params, picks)]
+        preset_entry = next((preset for preset in library_presets if preset["key"] == requested), None)
+        if preset_entry is not None:
+            start = resolve(preset_entry)
+        else:
+            engine_of_user = user_presets.engine(lib_root)
+            start = next(iter(user_presets.resolve(engine_of_user)), None) if engine_of_user else None
+        if start is None:
+            return finish(**out_meta)
+        try:
+            evaluate.apply_settings(start, settings)
+        except ValueError as exc:
+            _add_failure(add, "component-error", workspace.failure(state, exc, lib_root, str(exc)), key=requested)
+            return finish(**out_meta)
+        start.label += evaluate.with_note(settings)
+        values = [start]
     else:
-        values = [
-            _Values(
-                key,
-                key,
-                resolve_preset(defaults, fields, entry, components),
-                dict((entry or {}).get("component_presets") or {}),
-            )
-            for key, entry in cases
-        ]
+        values = [found for preset in cases if (found := resolve(preset))]
     # A preset that is only the user's leaves nothing of the library's to build.
     built = values
     if values and not no_build:
@@ -815,14 +915,13 @@ def _check_single_entry(
             state, model_id, meta, values, has_preview, lib_root, add, keep_and_draw, print_checks=options.print_checks
         )
     if values:
-        _check_answers(state, meta, module, fields, components, values, built, lib_root, add, settings)
+        _check_answers(state, meta, module, values, built, lib_root, add, settings)
     user_values = [] if settings else check_user_presets(keep if cases else keep_and_draw)
     # The user's presets are only a starting point when one was asked for by name.
     if sweep and built:
-        sweep.run(_starts(built, settings), fields, components, add)
+        sweep.run(_starts(built, settings), built[0].engine, add)
     elif sweep and not cases and user_values:
-        bundles = workspace.collect_component_bundles(state, fields)
-        sweep.run(_starts(user_values, settings), fields, bundles, user_presets.add)
+        sweep.run(_starts(user_values, settings), user_values[0].engine, user_presets.add)
     return finish(**out_meta)
 
 
@@ -830,7 +929,6 @@ def _check_open_state(
     state: WorkerState,
     meta: Mapping[str, Any],
     module: Any,
-    schema_resp: Mapping[str, Any],
     open_model: current.OpenModel,
     settings: Sequence[str],
     lib_root: Path,
@@ -846,17 +944,15 @@ def _check_open_state(
     The user's presets count here, and their problems like any other: this is what was asked about.
     """
     model_id = str(meta["id"])
-    fields = schema_resp.get("fields") or []
     is_spec = meta.get("role") == "spec"
     try:
-        preset, changed = current.resolve_state(state, meta, open_model, schema=schema_resp)
-        components = workspace.collect_component_bundles(state, fields)
+        preset, changed = current.resolve_state(state, meta, open_model)
         if is_spec:
-            entry = next(p for p in workspace.model_presets(state, meta).listing if p["key"] == preset)
-            params = resolve_preset(schema_resp.get("defaults") or {}, fields, entry, components)
-            evaluate.apply_on_screen(params, fields, components, {}, changed)
+            listing = workspace.model_presets(state, meta).listing
+            case = workspace.engine(state, meta, listing).case(next(p for p in listing if p["key"] == preset))
+            evaluate.apply_on_screen(case, changed)
         else:
-            case, picks = evaluate.case_with(state, meta, preset, settings, on_screen=changed)
+            case = evaluate.case_with(state, meta, preset, settings, on_screen=changed, open_links=open_model.links)
     except workspace.SetupError:  # a --with the model does not take
         raise
     except Exception as exc:
@@ -864,12 +960,16 @@ def _check_open_state(
         return
 
     if is_spec:
-        only = {preset: {"params": params}}
+        only = {preset: {"params": case.params}}
         _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), only, preset, add, changed)
         return
 
     effective = [*changed, *settings]
-    values = [_Values(preset, preset + evaluate.with_note(effective), case.params, picks)]
+    case.label += evaluate.with_note(effective)
+    values = [case]
+    if overrides := case.variable_overrides():
+        text = "; ".join(variables.override_texts(overrides))
+        add("user-variables", "ok", f"[{case.label}] user variables: {text}", key=preset, overrides=overrides)
 
     def on_built(built: _Built) -> None:
         if sweep:
@@ -882,19 +982,17 @@ def _check_open_state(
         built = _check_builds(
             state, model_id, meta, values, has_preview, lib_root, add, on_built, print_checks=print_checks
         )
-    _check_answers(state, meta, module, fields, components, values, built, lib_root, add, effective)
+    _check_answers(state, meta, module, values, built, lib_root, add, effective)
     if sweep and built:
-        sweep.run(_starts(built, effective), fields, components, add)
+        sweep.run(_starts(built, effective), built[0].engine, add)
 
 
 def _check_answers(
     state: WorkerState,
     meta: Mapping[str, Any],
     module: Any,
-    fields: Sequence[Mapping[str, Any]],
-    components: Mapping[str, Mapping[str, Any]],
-    cases: Sequence[_Values],
-    built: Sequence[_Values],
+    cases: Sequence[workspace.Case],
+    built: Sequence[workspace.Case],
     lib_root: Path,
     add: _AddCheck,
     settings: Sequence[str] = (),
@@ -903,12 +1001,12 @@ def _check_answers(
 
     A preset that is not among those `built` only has its values held against its limits, which may be why.
     """
-    model_id = str(meta["id"])
-    has_dynamic, has_failed = _has_dynamic(fields), False
-    spec_presets = workspace.spec_candidates(fields, components)
+    model_id, engine = str(meta["id"]), cases[0].engine
+    has_dynamic, has_failed = _has_dynamic(engine.fields), False
+    spec_presets = workspace.spec_candidates(engine.fields, engine.components)
     for case in cases:
         answer = state.evaluate_dynamic(model_id, case.params, spec_presets) if has_dynamic else {"fields": {}}
-        inverted = _check_limits(answer, fields, components, case, settings, add)
+        inverted = _check_limits(answer, case, settings, add)
         if case in built:
             has_failed = _check_dynamic(answer, case, inverted, add) or has_failed
     if not built:
@@ -935,6 +1033,7 @@ class _UserPresets:
         only: str | None,
         add: _AddCheck,
     ) -> None:
+        self._state, self._meta = state, meta
         self._only = only
         self._add = add
         self.unreadable = False
@@ -948,8 +1047,8 @@ class _UserPresets:
             self.unreadable = True
             return
         is_spec = meta.get("role") == "spec"
-        listing = presets.listing(library_doc, doc, is_spec=is_spec)
-        self.presets = [p for p in listing if presets.origin(p) and only in (None, p["key"])]
+        self._listing = presets.listing(library_doc, doc, is_spec=is_spec)
+        self.presets = [p for p in self._listing if presets.origin(p) and only in (None, p["key"])]
         entries = {key: entry or {} for key, entry in (doc.get("presets") or {}).items()} | {"base": doc.get("base")}
         if "base" in (doc.get("presets") or {}) and only in (None, "base"):
             self.add("reserved-preset-key", "warning", "'base' under 'presets' is reserved and ignored", key="base")
@@ -961,6 +1060,32 @@ class _UserPresets:
     def keys(self) -> list[str]:
         return [preset["key"] for preset in self.presets]
 
+    def engine(self, lib_root: Path) -> workspace.Engine | None:
+        """What resolves them as the app does, with the user's component presets and variables."""
+        try:
+            return workspace.engine(self._state, self._meta, self._listing)
+        except VariablesError as exc:
+            self.add("invalid-variables", "error", str(exc))
+        except Exception as exc:
+            message = f"{type(exc).__name__}: {exc}"
+            _add_failure(self.add, "component-error", workspace.failure(self._state, exc, lib_root, message))
+        return None
+
+    def resolve(self, engine: workspace.Engine) -> list[workspace.Case]:
+        """The values of each, without those that have a link that cannot be used."""
+        found = []
+        for preset in self.presets:
+            try:
+                case = engine.case(preset)
+            except VariablesError as exc:
+                self.add("invalid-variables", "error", str(exc))
+                return []
+            for problem in case.problems:
+                self.add(problem.code, "error", f"[{case.key}] {problem}", key=case.key, path=problem.path)
+            if not case.problems:
+                found.append(case)
+        return found
+
     def add(self, code: str, severity: str, message: str, **where: Any) -> None:
         if severity == "error" and self._only is None:
             severity = "warning"
@@ -971,50 +1096,39 @@ def _check_user_presets(
     state: WorkerState,
     meta: Mapping[str, Any],
     module: Any,
-    schema_resp: Mapping[str, Any],
     user: _UserPresets,
     lib_root: Path,
     *,
     no_build: bool,
     print_checks: bool,
     on_built: Callable[[_Built], None],
-) -> list[_Values]:
+) -> list[workspace.Case]:
     """Check what the user has saved for the model as the app opens it: with their component presets too.
 
     Returns those presets that built.
     """
     if not user.entries:
         return []
-    fields = schema_resp.get("fields") or []
-    try:
-        components = workspace.collect_component_bundles(state, fields)
-    except Exception as exc:
-        message = f"{type(exc).__name__}: {exc}"
-        _add_failure(user.add, "component-error", workspace.failure(state, exc, lib_root, message))
+    engine = user.engine(lib_root)
+    if engine is None:
         return []
 
     is_spec = meta.get("role") == "spec"
     own = {preset["key"] for preset in user.presets if preset["source"] == "user"}
     problems = 0
     for key, entry in user.entries.items():
-        for diag in validate_preset_values(fields, key, entry, components, is_spec=is_spec and key in own):
+        for diag in validate_preset_values(
+            engine.fields, key, entry, engine.components, is_spec=is_spec and key in own
+        ):
             user.add(diag["code"], diag["severity"], diag["message"], key=diag.get("key"), path=diag.get("path"))
             problems += 1
     if not user.presets:
         return []
-    if not problems:
+    cases = user.resolve(engine)
+    if not problems and len(cases) == len(user.presets):
         user.add("schema", "ok", f"valid ({', '.join(user.keys)})")
-
-    defaults = schema_resp.get("defaults") or {}
-    cases = [
-        _Values(
-            preset["key"],
-            preset["key"],
-            resolve_preset(defaults, fields, preset, components),
-            dict(preset.get("component_presets") or {}),
-        )
-        for preset in user.presets
-    ]
+    if not cases:
+        return []
     if is_spec:
         specs = {case.key: {"params": case.params} for case in cases}
         _check_spec(state, lib_root, meta, module, str(meta["rel_path"]), specs, None, user.add)
@@ -1025,7 +1139,7 @@ def _check_user_presets(
         built = _check_builds(
             state, str(meta["id"]), meta, cases, has_preview, lib_root, user.add, on_built, print_checks=print_checks
         )
-    _check_answers(state, meta, module, fields, components, cases, built, lib_root, user.add)
+    _check_answers(state, meta, module, cases, built, lib_root, user.add)
     return built
 
 

@@ -17,7 +17,7 @@ from slidercad.layouts import LayoutSpec
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker.state import WorkerState
 
-from . import current, evaluate, geometry, items, presets, printing, workspace
+from . import current, evaluate, geometry, items, printing, variables, workspace
 
 # Shapes this close count as touching, in mm. Built geometry is no more exact than this.
 CONTACT_TOLERANCE = 1e-4
@@ -320,6 +320,7 @@ def format_text(payload: Mapping[str, Any]) -> str:
     """What was measured, then the totals, each part, each pair, the cylindrical faces and the warnings."""
     preset = ", ".join(filter(None, [payload["preset"] + evaluate.with_note(payload["with"]), payload["origin"]]))
     lines = [f"{payload['name']} ({payload['id']})", f"preset: {preset}"]
+    lines.extend(f"user variable: {text}" for text in variables.override_texts(payload["variable_overrides"]))
     if payload.get("layout"):
         lines.append(f"layout: {payload['layout']}")
 
@@ -426,7 +427,7 @@ def run(args: argparse.Namespace) -> int:
             if open_model is not None:
                 case, settings = current.resolve_case(state, meta, open_model, args.settings)
             else:
-                case, settings = evaluate.case_with(state, meta, args.preset, args.settings).case, args.settings
+                case, settings = evaluate.case_with(state, meta, args.preset, args.settings), args.settings
         except workspace.SetupError:  # a --with the model does not take
             raise
         except Exception as exc:
@@ -458,7 +459,8 @@ def run(args: argparse.Namespace) -> int:
         "name": str(meta["name"]),
         "path": str(meta["path"]),
         "preset": case.key,
-        "origin": presets.origin(case.preset),
+        "origin": case.origin,
+        "variable_overrides": case.variable_overrides(),
         "with": settings,
         **({"layout": layout.key} if layout else {}),
         **measured,

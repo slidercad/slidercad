@@ -16,7 +16,7 @@ from slidercad.layouts import LayoutSpec
 from slidercad_worker import cad_warmup, tessellate
 from slidercad_worker import export as worker_export
 
-from . import current, evaluate, geometry, items, presets, render, workspace
+from . import current, evaluate, geometry, items, presets, render, variables, workspace
 
 if TYPE_CHECKING:
     import numpy as np
@@ -252,6 +252,7 @@ class _Report:
     seconds: float
     preset_key: str
     preset_origin: str
+    variable_overrides: list[dict[str, Any]]
     is_current: bool = False
     layout: LayoutSpec | None = None  # None for the assembled parts
 
@@ -274,6 +275,7 @@ class _Report:
             "reference": {**self.reference[0].to_json(), "parts": self.reference[1]} if self.reference else None,
             "built_seconds": round(self.seconds, 3),
             "preset": {"key": self.preset_key, "origin": self.preset_origin or None},
+            "variable_overrides": self.variable_overrides,
             **({"layout": self.layout.key} if self.layout else {}),
         }
 
@@ -303,6 +305,8 @@ class _Report:
             yield f"preset: {self.preset_key}, {self.preset_origin}"
         elif self.is_current:
             yield f"preset: {self.preset_key}"
+        for text in variables.override_texts(self.variable_overrides):
+            yield f"user variable: {text}"
         if self.layout:
             yield f"layout: {self.layout.key} ({self.layout.label})"
 
@@ -377,7 +381,7 @@ def run(args: argparse.Namespace) -> int:
             if open_model is not None:
                 case, settings = current.resolve_case(state, meta, open_model, args.settings)
             else:
-                case, settings = evaluate.case_with(state, meta, args.preset, args.settings).case, args.settings
+                case, settings = evaluate.case_with(state, meta, args.preset, args.settings), args.settings
     except workspace.SetupError:  # a --with the model does not take
         raise
     except Exception as exc:
@@ -435,7 +439,8 @@ def run(args: argparse.Namespace) -> int:
         reference=_reference(preview_result, picture.mesh_parts),
         seconds=build_ms / 1000.0,
         preset_key=case.key,
-        preset_origin=presets.origin(case.preset),
+        preset_origin=case.origin,
+        variable_overrides=case.variable_overrides(),
         is_current=open_model is not None,
         layout=layout,
     )
