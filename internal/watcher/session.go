@@ -157,10 +157,16 @@ func (s *watchSession) handle(event fsnotify.Event) {
 }
 
 func (s *watchSession) isVariablesFile(path string) bool {
-	if s.userVariablesPath != "" && fsutil.PathKey(path) == fsutil.PathKey(s.userVariablesPath) {
+	key := fsutil.PathKey(path)
+	if s.userVariablesPath != "" && key == fsutil.PathKey(s.userVariablesPath) {
 		return true
 	}
-	return filepath.Base(path) == "variables.json" && slices.Contains(s.roots, filepath.Dir(path))
+	for _, root := range s.roots {
+		if key == fsutil.PathKey(filepath.Join(root, "variables.json")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *watchSession) isOtherConfigDirEvent(path string) bool {

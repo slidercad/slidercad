@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -725,5 +726,42 @@ func testVariablesWatch(t *testing.T, scope string) {
 	w.Stop()
 	if len(varEvents) != 0 {
 		t.Fatal("nested variables file triggered a variables event")
+	}
+}
+
+func TestIsVariablesFileUsesPathKey(t *testing.T) {
+	rootA := filepath.Join(t.TempDir(), "LibA")
+	rootB := filepath.Join(t.TempDir(), "LibB")
+	userVars := filepath.Join(t.TempDir(), "Config", "variables.json")
+	s := &watchSession{
+		roots:             []string{rootA + string(os.PathSeparator), rootB},
+		userVariablesPath: userVars,
+	}
+
+	rootAVars := filepath.Join(rootA, "variables.json")
+	rootBVars := filepath.Join(rootB, "variables.json")
+	upperRootAVars := filepath.Join(strings.ToUpper(rootA), "VARIABLES.JSON")
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"library root variables.json", rootAVars, true},
+		{"second root variables.json", rootBVars, true},
+		{"uncleaned library variables.json", filepath.Join(rootA, "sub", "..", "variables.json"), true},
+		{"dot segment library variables.json", rootB + string(os.PathSeparator) + "." + string(os.PathSeparator) + "variables.json", true},
+		{"user variables.json", userVars, true},
+		{"uncleaned user variables.json", filepath.Join(filepath.Dir(userVars), ".", "variables.json"), true},
+		{"nested variables.json", filepath.Join(rootA, "nested", "variables.json"), false},
+		{"sibling preset file", filepath.Join(rootA, "presets.json"), false},
+		{"unrelated variables.json", filepath.Join(t.TempDir(), "variables.json"), false},
+		{"case variant matches PathKey", upperRootAVars, fsutil.PathKey(upperRootAVars) == fsutil.PathKey(rootAVars)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.isVariablesFile(tc.path); got != tc.want {
+				t.Errorf("isVariablesFile(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
 	}
 }
