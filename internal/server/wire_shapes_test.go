@@ -30,7 +30,7 @@ func TestModelListWithNoLibraries(t *testing.T) {
 func TestVariablesListWhenEmpty(t *testing.T) {
 	srv := newTestServer(t, nil)
 	rec := mustServe(t, srv, http.MethodGet, "/api/variables", nil)
-	wantBody(t, rec.Body.String(), `{"ok":true,"variables":[]}`)
+	wantBody(t, rec.Body.String(), `{"ok":true,"variables":[],"libraries":[]}`)
 }
 
 func TestErrorWithoutTraceback(t *testing.T) {

@@ -140,14 +140,16 @@ func TestStoreCRUDPreservesLibrariesAndCorruptBackups(t *testing.T) {
 	}
 
 	// Create, duplicate check, update, rename, delete.
-	if err := store.CreateGlobal("magnet_clearance", Variable{Value: 0.1, Unit: " mm ", Description: " Gap "}); err != nil {
-		t.Fatalf("CreateGlobal: %v", err)
+	if err := store.Edit("", func(e Entries) error {
+		return e.Set("magnet_clearance", Variable{Value: 0.1, Unit: " mm ", Description: " Gap "}, true)
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
 	}
-	if err := store.CreateGlobal("magnet_clearance", Variable{Value: 0.2}); !errors.Is(err, ErrVariableExists) {
-		t.Fatalf("duplicate CreateGlobal = %v, want ErrVariableExists", err)
+	if err := store.Edit("", func(e Entries) error { return e.Set("magnet_clearance", Variable{Value: 0.2}, true) }); !errors.Is(err, ErrVariableExists) {
+		t.Fatalf("duplicate Create = %v, want ErrVariableExists", err)
 	}
-	if got := store.GlobalValues(); got["magnet_clearance"] != 0.1 {
-		t.Fatalf("GlobalValues = %v", got)
+	if got := store.Get().Global; got["magnet_clearance"].Value != 0.1 {
+		t.Fatalf("global = %v", got)
 	}
 
 	// Seed a libraries map externally and Reload to verify libraries are preserved across writes.
@@ -168,24 +170,26 @@ func TestStoreCRUDPreservesLibrariesAndCorruptBackups(t *testing.T) {
 		t.Fatalf("Reload: %v", err)
 	}
 
-	if err := store.UpdateGlobal("magnet_clearance", Variable{Value: 0.2, Unit: "mm", Description: "Updated"}); err != nil {
-		t.Fatalf("UpdateGlobal: %v", err)
+	if err := store.Edit("", func(e Entries) error {
+		return e.Set("magnet_clearance", Variable{Value: 0.2, Unit: "mm", Description: "Updated"}, false)
+	}); err != nil {
+		t.Fatalf("Update: %v", err)
 	}
-	if err := store.UpdateGlobal("missing", Variable{Value: 1}); !errors.Is(err, ErrVariableNotFound) {
-		t.Fatalf("UpdateGlobal missing = %v, want ErrVariableNotFound", err)
+	if err := store.Edit("", func(e Entries) error { return e.Set("missing", Variable{Value: 1}, false) }); !errors.Is(err, ErrVariableNotFound) {
+		t.Fatalf("Update missing = %v, want ErrVariableNotFound", err)
 	}
 
-	if err := store.RenameGlobal("magnet_clearance", "mag_gap"); err != nil {
-		t.Fatalf("RenameGlobal: %v", err)
+	if err := store.Edit("", func(e Entries) error { return e.Rename("magnet_clearance", "mag_gap") }); err != nil {
+		t.Fatalf("Rename: %v", err)
 	}
-	if err := store.RenameGlobal("missing", "other"); !errors.Is(err, ErrVariableNotFound) {
-		t.Fatalf("RenameGlobal missing = %v, want ErrVariableNotFound", err)
+	if err := store.Edit("", func(e Entries) error { return e.Rename("missing", "other") }); !errors.Is(err, ErrVariableNotFound) {
+		t.Fatalf("Rename missing = %v, want ErrVariableNotFound", err)
 	}
-	if err := store.CreateGlobal("other", Variable{Value: 2}); err != nil {
+	if err := store.Edit("", func(e Entries) error { return e.Set("other", Variable{Value: 2}, true) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RenameGlobal("mag_gap", "other"); !errors.Is(err, ErrVariableExists) {
-		t.Fatalf("RenameGlobal clash = %v, want ErrVariableExists", err)
+	if err := store.Edit("", func(e Entries) error { return e.Rename("mag_gap", "other") }); !errors.Is(err, ErrVariableExists) {
+		t.Fatalf("Rename clash = %v, want ErrVariableExists", err)
 	}
 
 	// Re-read from disk to confirm libraries were preserved cleanly.
@@ -204,15 +208,16 @@ func TestStoreCRUDPreservesLibrariesAndCorruptBackups(t *testing.T) {
 		t.Fatalf("libraries map was not preserved: %+v", reloaded.Libraries)
 	}
 
-	deleted, err := store.DeleteGlobal("mag_gap")
+	deleted := store.Get().Global["mag_gap"]
+	err = store.Edit("", func(e Entries) error { return e.Delete("mag_gap") })
 	if err != nil || deleted.Value != 0.2 {
-		t.Fatalf("DeleteGlobal = %+v, %v", deleted, err)
+		t.Fatalf("Delete = %+v, %v", deleted, err)
 	}
-	if _, err := store.DeleteGlobal("mag_gap"); !errors.Is(err, ErrVariableNotFound) {
-		t.Fatalf("second DeleteGlobal = %v, want ErrVariableNotFound", err)
+	if err := store.Edit("", func(e Entries) error { return e.Delete("mag_gap") }); !errors.Is(err, ErrVariableNotFound) {
+		t.Fatalf("second Delete = %v, want ErrVariableNotFound", err)
 	}
 	// Delete remaining global; file stays because libraries is still populated.
-	if _, err := store.DeleteGlobal("other"); err != nil {
+	if err := store.Edit("", func(e Entries) error { return e.Delete("other") }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -231,10 +236,10 @@ func TestStoreCRUDPreservesLibrariesAndCorruptBackups(t *testing.T) {
 	}
 
 	// Creating then deleting the sole global removes the empty file.
-	if err := store.CreateGlobal("temp", Variable{Value: 1}); err != nil {
+	if err := store.Edit("", func(e Entries) error { return e.Set("temp", Variable{Value: 1}, true) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DeleteGlobal("temp"); err != nil {
+	if err := store.Edit("", func(e Entries) error { return e.Delete("temp") }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -289,8 +294,8 @@ func TestStoreCorruptFileBackupAtLoadAndReload(t *testing.T) {
 	if store.LoadError() != nil || store.CorruptBackupPath() != "" {
 		t.Fatalf("expected errors cleared after valid reload: %v %q", store.LoadError(), store.CorruptBackupPath())
 	}
-	if store.GlobalValues()["x"] != 1.5 {
-		t.Fatalf("unexpected value after reload: %v", store.GlobalValues())
+	if store.Get().Global["x"].Value != 1.5 {
+		t.Fatalf("unexpected value after reload: %v", store.Get().Global)
 	}
 }
 
@@ -310,20 +315,20 @@ func TestFailedStoreUnreadableDirectoryRefusesWritesAndRecoversOnReload(t *testi
 	if store.LoadError() == nil || store.ReadError() == nil {
 		t.Fatalf("expected LoadError and ReadError set, got load=%v read=%v", store.LoadError(), store.ReadError())
 	}
-	if len(store.Get().Global) != 0 || len(store.GlobalValues()) != 0 {
+	if len(store.Get().Global) != 0 || len(store.Get().Libraries) != 0 {
 		t.Fatalf("expected empty state on failed store")
 	}
-	if err := store.CreateGlobal("gap", Variable{Value: 0.2}); err == nil {
-		t.Fatal("expected CreateGlobal to refuse writes while readFailed")
+	if err := store.Edit("", func(e Entries) error { return e.Set("gap", Variable{Value: 0.2}, true) }); err == nil {
+		t.Fatal("expected Create to refuse writes while readFailed")
 	}
-	if err := store.UpdateGlobal("gap", Variable{Value: 0.3}); err == nil {
-		t.Fatal("expected UpdateGlobal to refuse writes while readFailed")
+	if err := store.Edit("", func(e Entries) error { return e.Set("gap", Variable{Value: 0.3}, false) }); err == nil {
+		t.Fatal("expected Update to refuse writes while readFailed")
 	}
-	if err := store.RenameGlobal("gap", "gap2"); err == nil {
-		t.Fatal("expected RenameGlobal to refuse writes while readFailed")
+	if err := store.Edit("", func(e Entries) error { return e.Rename("gap", "gap2") }); err == nil {
+		t.Fatal("expected Rename to refuse writes while readFailed")
 	}
-	if _, err := store.DeleteGlobal("gap"); err == nil {
-		t.Fatal("expected DeleteGlobal to refuse writes while readFailed")
+	if err := store.Edit("", func(e Entries) error { return e.Delete("gap") }); err == nil {
+		t.Fatal("expected Delete to refuse writes while readFailed")
 	}
 
 	// Reload still fails while the directory is in place.
@@ -341,7 +346,7 @@ func TestFailedStoreUnreadableDirectoryRefusesWritesAndRecoversOnReload(t *testi
 	if store.LoadError() != nil || store.ReadError() != nil {
 		t.Fatalf("expected errors cleared after recovery, got load=%v read=%v", store.LoadError(), store.ReadError())
 	}
-	if err := store.CreateGlobal("gap", Variable{Value: 0.2}); err != nil {
-		t.Fatalf("CreateGlobal after recovery: %v", err)
+	if err := store.Edit("", func(e Entries) error { return e.Set("gap", Variable{Value: 0.2}, true) }); err != nil {
+		t.Fatalf("Create after recovery: %v", err)
 	}
 }

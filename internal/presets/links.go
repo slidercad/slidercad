@@ -2,10 +2,11 @@ package presets
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -23,8 +24,6 @@ type LinkUsage struct {
 	PresetLabel string
 	FieldPath   string
 	Scope       string // "user" or "library"
-	FilePath    string
-	ReadOnly    bool
 }
 
 var skipWalkDirs = map[string]bool{
@@ -80,14 +79,14 @@ func modelIDFromLibraryPreset(libID, libRoot, filePath string) string {
 	return libID + "/" + path.Join(relDir, stem)
 }
 
-func walkLibraryPresetFiles(libRoot string, visit func(filePath string)) {
+func walkLibraryPresetFiles(libRoot string, visit func(filePath string)) error {
 	if strings.TrimSpace(libRoot) == "" {
-		return
+		return nil
 	}
 	cleanRoot := filepath.Clean(libRoot)
-	_ = filepath.WalkDir(cleanRoot, func(p string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(cleanRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return err
 		}
 		if d.IsDir() {
 			if p == cleanRoot {
@@ -109,7 +108,7 @@ func walkLibraryPresetFiles(libRoot string, visit func(filePath string)) {
 	})
 }
 
-func walkUserPresetFiles(visit func(filePath string)) error {
+func walkUserPresetFiles(libID string, visit func(filePath string)) error {
 	root, err := UserRoot()
 	if err != nil {
 		return err
@@ -122,14 +121,13 @@ func walkUserPresetFiles(visit func(filePath string)) error {
 		return err
 	}
 	for _, libDir := range libDirs {
-		if !libDir.IsDir() {
+		if !libDir.IsDir() || (libID != "" && libDir.Name() != sanitizeSlugForFilename(libID, "_default")) {
 			continue
 		}
 		dir := filepath.Join(root, libDir.Name())
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			log.Printf("presets: skipping %s: %v", dir, err)
-			continue
+			return err
 		}
 		for _, entry := range entries {
 			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || strings.HasPrefix(entry.Name(), ".") {
@@ -141,278 +139,184 @@ func walkUserPresetFiles(visit func(filePath string)) error {
 	return nil
 }
 
-// FindVariableUsages scans all user preset files (skipping deleted models) and all configured
-// library preset files, returning every linked field grouped by variable name.
-func FindVariableUsages(libraryRoots map[string]string, readOnlyLibs map[string]bool) (map[string][]LinkUsage, error) {
-	storeMu.Lock()
-	defer storeMu.Unlock()
-
-	usages := map[string][]LinkUsage{}
-	// Record library preset labels while scanning libraries so user layers without a custom label
-	// inherit the library preset's label.
-	libLabels := map[string]map[string]string{}
-
-	for _, libID := range slices.Sorted(maps.Keys(libraryRoots)) {
-		root := libraryRoots[libID]
-		ro := readOnlyLibs[libID]
-		walkLibraryPresetFiles(root, func(filePath string) {
-			file, err := readPresetFile(filePath)
-			if err != nil {
-				return
-			}
-			modelID := modelIDFromLibraryPreset(libID, root, filePath)
-			if modelID == "" {
-				return
-			}
-			labels := map[string]string{}
-			if file.Base != nil {
-				if lbl := strings.TrimSpace(file.Base.Label); lbl != "" {
-					labels["base"] = lbl
-				}
-				for _, fieldPath := range slices.Sorted(maps.Keys(file.Base.Links)) {
-					varName := strings.TrimSpace(file.Base.Links[fieldPath])
-					fp := strings.TrimSpace(fieldPath)
-					if fp == "" || varName == "" {
-						continue
-					}
-					usages[varName] = append(usages[varName], LinkUsage{
-						ModelID:     modelID,
-						PresetKey:   "base",
-						PresetLabel: cmp.Or(labels["base"], defaultBaseLabel),
-						FieldPath:   fp,
-						Scope:       "library",
-						FilePath:    filePath,
-						ReadOnly:    ro,
-					})
-				}
-			}
-			for key, entry := range file.Presets.All() {
-				if key == "base" {
-					continue
-				}
-				lbl := cmp.Or(strings.TrimSpace(entry.Label), key)
-				labels[key] = lbl
-				for _, fieldPath := range slices.Sorted(maps.Keys(entry.Links)) {
-					varName := strings.TrimSpace(entry.Links[fieldPath])
-					fp := strings.TrimSpace(fieldPath)
-					if fp == "" || varName == "" {
-						continue
-					}
-					usages[varName] = append(usages[varName], LinkUsage{
-						ModelID:     modelID,
-						PresetKey:   key,
-						PresetLabel: lbl,
-						FieldPath:   fp,
-						Scope:       "library",
-						FilePath:    filePath,
-						ReadOnly:    ro,
-					})
-				}
-			}
-			if len(labels) > 0 {
-				libLabels[modelID] = labels
-			}
-		})
-	}
-
-	err := walkUserPresetFiles(func(filePath string) {
-		file, err := readPresetFile(filePath)
-		if err != nil || strings.TrimSpace(file.DeletedAt) != "" {
-			return
-		}
-		modelID := strings.TrimSpace(file.Model)
-		labels := libLabels[modelID]
-		if file.Base != nil {
-			baseLabel := cmp.Or(labels["base"], defaultBaseLabel)
-			for _, fieldPath := range slices.Sorted(maps.Keys(file.Base.Links)) {
-				varName := strings.TrimSpace(file.Base.Links[fieldPath])
-				fp := strings.TrimSpace(fieldPath)
-				if fp == "" || varName == "" {
-					continue
-				}
-				usages[varName] = append(usages[varName], LinkUsage{
-					ModelID:     modelID,
-					PresetKey:   "base",
-					PresetLabel: baseLabel,
-					FieldPath:   fp,
-					Scope:       "user",
-					FilePath:    filePath,
-				})
-			}
-		}
-		for key, entry := range file.Presets.All() {
-			if key == "base" {
-				continue
-			}
-			lbl := cmp.Or(strings.TrimSpace(entry.Label), labels[key], key)
-			for _, fieldPath := range slices.Sorted(maps.Keys(entry.Links)) {
-				varName := strings.TrimSpace(entry.Links[fieldPath])
-				fp := strings.TrimSpace(fieldPath)
-				if fp == "" || varName == "" {
-					continue
-				}
-				usages[varName] = append(usages[varName], LinkUsage{
-					ModelID:     modelID,
-					PresetKey:   key,
-					PresetLabel: lbl,
-					FieldPath:   fp,
-					Scope:       "user",
-					FilePath:    filePath,
-				})
-			}
-		}
-	})
-	return usages, err
+// LinkFile is a private copy for planning edits before changing any files.
+// Its digest guards the interval spent loading schemas and resolving presets.
+type LinkFile struct {
+	ModelID, Scope, Path string
+	Digest               [32]byte
+	file                 PresetFile
+	changed              bool
 }
 
-func rewriteWritablePresetFiles(writableLibRoots []string, mutate func(file *PresetFile) bool) error {
-	type pendingWrite struct {
-		path     string
-		file     PresetFile
-		original []byte
-		perm     os.FileMode
-	}
-	var (
-		pending []pendingWrite
-		errs    []error
-	)
-	inspect := func(filePath string) {
-		file, err := readPresetFile(filePath)
+type LinkFiles []*LinkFile
+
+// ScanLinks reads library files under roots and user files for userLibrary
+// (empty means all). A listing can use partial results, a write must fail closed.
+func ScanLinks(roots map[string]string, userLibrary string) (LinkFiles, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	var files LinkFiles
+	var problems []error
+	read := func(path, id, scope string) {
+		raw, err := os.ReadFile(path)
 		if err != nil {
-			errs = append(errs, err)
+			problems = append(problems, err)
 			return
 		}
-		if mutate(&file) {
-			original, err := os.ReadFile(filePath)
-			if err != nil {
-				errs = append(errs, err)
+		file, err := parsePresetFile(path, raw)
+		if err != nil {
+			problems = append(problems, err)
+			return
+		}
+		if scope == "user" {
+			id = strings.TrimSpace(file.Model)
+			if file.DeletedAt != "" || (userLibrary != "" && !strings.HasPrefix(id, userLibrary+"/")) {
 				return
 			}
-			perm := os.FileMode(0o644)
-			if info, statErr := os.Stat(filePath); statErr == nil && info.Mode().Perm() != 0 {
-				perm = info.Mode().Perm()
-			}
-			pending = append(pending, pendingWrite{
-				path:     filePath,
-				file:     file,
-				original: original,
-				perm:     perm,
-			})
+		}
+		if id != "" {
+			files = append(files, &LinkFile{ModelID: id, Scope: scope, Path: path, Digest: sha256.Sum256(raw), file: file})
 		}
 	}
-	if err := walkUserPresetFiles(inspect); err != nil {
-		errs = append(errs, err)
+	if err := walkUserPresetFiles(userLibrary, func(path string) { read(path, "", "user") }); err != nil {
+		problems = append(problems, err)
 	}
-	for _, root := range writableLibRoots {
-		walkLibraryPresetFiles(root, inspect)
+	for _, id := range slices.Sorted(maps.Keys(roots)) {
+		root := roots[id]
+		if err := walkLibraryPresetFiles(root, func(path string) { read(path, modelIDFromLibraryPreset(id, root, path), "library") }); err != nil {
+			problems = append(problems, err)
+		}
 	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
+	return files, errors.Join(problems...)
+}
+
+func (f *LinkFile) Entries() iter.Seq2[string, PresetEntry] {
+	return func(yield func(string, PresetEntry) bool) {
+		if b := f.file.Base; b != nil && !yield("base", PresetEntry(*b)) {
+			return
+		}
+		for key, entry := range f.file.Presets.All() {
+			if key != "base" && !yield(key, entry) {
+				return
+			}
+		}
 	}
-	var written []pendingWrite
-	for _, item := range pending {
-		if err := writePresetFile(item.path, item.file); err != nil {
-			rollbackErrs := []error{err}
-			for i := len(written) - 1; i >= 0; i-- {
-				prev := written[i]
-				if rbErr := fsutil.WriteFileAtomic(prev.path, prev.original, prev.perm); rbErr != nil {
-					rollbackErrs = append(rollbackErrs, fmt.Errorf("rollback %s: %w", prev.path, rbErr))
+}
+
+func (files LinkFiles) Usages() map[string][]LinkUsage {
+	labels := map[[2]string]string{}
+	for _, f := range files {
+		if f.Scope == "library" {
+			for key, e := range f.Entries() {
+				labels[[2]string{f.ModelID, key}] = strings.TrimSpace(e.Label)
+			}
+		}
+	}
+	out := map[string][]LinkUsage{}
+	for _, f := range files {
+		for key, e := range f.Entries() {
+			label := cmp.Or(strings.TrimSpace(e.Label), labels[[2]string{f.ModelID, key}])
+			if key == "base" {
+				label = cmp.Or(label, defaultBaseLabel)
+			}
+			for path, name := range normalizeLinks(e.Links) {
+				out[name] = append(out[name], LinkUsage{ModelID: f.ModelID, PresetKey: key, PresetLabel: cmp.Or(label, key), FieldPath: path, Scope: f.Scope})
+			}
+		}
+	}
+	return out
+}
+
+func (f *LinkFile) set(key string, e PresetEntry) {
+	if key == "base" {
+		b := BaseSection(e)
+		if f.Scope == "library" {
+			b.Params, b.ComponentPresets = nil, nil
+		}
+		f.file.Base = &b
+	} else {
+		f.file.Presets.Set(key, e)
+	}
+	f.changed = true
+}
+
+// Rewrite renames links in this file only. An empty target bakes the
+// number, except for a library Base whose literal belongs in source.
+func (f *LinkFile) Rewrite(name, target string, value float64) {
+	for key, e := range f.Entries() {
+		for path, link := range e.Links {
+			if strings.TrimSpace(link) != name {
+				continue
+			}
+			if target != "" {
+				e.Links[path] = target
+			} else {
+				delete(e.Links, path)
+				if f.Scope != "library" || key != "base" {
+					if e.Params == nil {
+						e.Params = map[string]any{}
+					}
+					setParamPath(e.Params, path, value)
 				}
 			}
-			return errors.Join(rollbackErrs...)
+			f.set(key, e)
 		}
-		written = append(written, item)
+	}
+}
+
+func (f *LinkFile) ResetVerification(key string) bool {
+	if f == nil {
+		return false
+	}
+	for k, e := range f.Entries() {
+		if k != key {
+			continue
+		}
+		v := NormalizeVerification(e.Verification)
+		if v == nil || v.Status == StatusUnverified {
+			return false
+		}
+		e.Verification = unverified(v)
+		f.set(key, e)
+		return true
+	}
+	return false
+}
+
+func (files LinkFiles) Apply(undo *fsutil.Rollback) error {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	for _, f := range files {
+		if !f.changed {
+			continue
+		}
+		raw, err := os.ReadFile(f.Path)
+		if err != nil {
+			return err
+		}
+		if sha256.Sum256(raw) != f.Digest {
+			return fmt.Errorf("%s changed while planning", f.Path)
+		}
+		if err := undo.Capture(f.Path); err != nil {
+			return err
+		}
+		if err := writePresetFile(f.Path, f.file); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// RenameVariableLinks updates every link referencing oldName to newName across all writable preset
-// files (all user preset files and all preset files under writableLibRoots).
-func RenameVariableLinks(oldName, newName string, writableLibRoots []string) error {
-	oldName = strings.TrimSpace(oldName)
-	newName = strings.TrimSpace(newName)
-	if oldName == "" || newName == "" || oldName == newName {
-		return nil
+// LinkedDefaults returns only the direct Base fields whose Python literals
+// follow name. Inherited links never create source edits in the parent.
+func (p Preset) LinkedDefaults(name string, value float64) map[string]any {
+	params := map[string]any{}
+	if p.Source == "base" {
+		for path, link := range p.Links {
+			if link == name {
+				setParamPath(params, path, value)
+			}
+		}
 	}
-	storeMu.Lock()
-	defer storeMu.Unlock()
-
-	renameInLinks := func(links map[string]string) bool {
-		changed := false
-		for k, v := range links {
-			if strings.TrimSpace(v) == oldName {
-				links[k] = newName
-				changed = true
-			}
-		}
-		return changed
-	}
-
-	return rewriteWritablePresetFiles(writableLibRoots, func(file *PresetFile) bool {
-		changed := false
-		if file.Base != nil && renameInLinks(file.Base.Links) {
-			changed = true
-		}
-		for key, entry := range file.Presets.All() {
-			if renameInLinks(entry.Links) {
-				file.Presets.Set(key, entry)
-				changed = true
-			}
-		}
-		return changed
-	})
-}
-
-// BakeDeletedVariableLinks replaces every link referencing varName with value in params across all
-// writable preset files, removing the link so presets keep working after varName is deleted.
-func BakeDeletedVariableLinks(varName string, value float64, writableLibRoots []string) error {
-	varName = strings.TrimSpace(varName)
-	if varName == "" {
-		return nil
-	}
-	storeMu.Lock()
-	defer storeMu.Unlock()
-
-	bakeIn := func(links *map[string]string, params *map[string]any) bool {
-		if len(*links) == 0 {
-			return false
-		}
-		var matched []string
-		for fieldPath, target := range *links {
-			if strings.TrimSpace(target) == varName {
-				matched = append(matched, fieldPath)
-			}
-		}
-		if len(matched) == 0 {
-			return false
-		}
-		slices.Sort(matched)
-		if *params == nil {
-			*params = map[string]any{}
-		}
-		for _, fieldPath := range matched {
-			delete(*links, fieldPath)
-			if fp := strings.TrimSpace(fieldPath); fp != "" {
-				setParamPath(*params, fp, value)
-			}
-		}
-		if len(*links) == 0 {
-			*links = nil
-		}
-		return true
-	}
-
-	return rewriteWritablePresetFiles(writableLibRoots, func(file *PresetFile) bool {
-		changed := false
-		if file.Base != nil && bakeIn(&file.Base.Links, &file.Base.Params) {
-			changed = true
-		}
-		for key, entry := range file.Presets.All() {
-			if bakeIn(&entry.Links, &entry.Params) {
-				file.Presets.Set(key, entry)
-				changed = true
-			}
-		}
-		return changed
-	})
+	return params
 }

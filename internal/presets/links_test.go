@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/testutil"
 )
 
@@ -182,7 +183,7 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
     "wide": {"label": "Wide Case", "params": {"width": 80}}
   }
 }`)
-	// Standalone library preset file with a link (e.g. future Stage 2 library link) in a read-only lib.
+	// Standalone library preset file with a link in a read-only lib.
 	testutil.WriteFile(t, filepath.Join(roRoot, "clip.presets.json"), `{
   "presets": {
     "tight": {"label": "Tight", "links": {"gap": "magnet_clearance"}}
@@ -213,10 +214,7 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
   "presets": {"p": {"label": "P", "links": {"w": "magnet_clearance"}}}
 }`)
 
-	usages, err := FindVariableUsages(
-		map[string]string{"lib": libRoot, "ro": roRoot},
-		map[string]bool{"ro": true},
-	)
+	usages, err := findUsages(map[string]string{"lib": libRoot, "ro": roRoot})
 	if err != nil {
 		t.Fatalf("FindVariableUsages: %v", err)
 	}
@@ -237,13 +235,10 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
 	}
 
 	// Rename updates writable user + writable library files, leaving read-only lib untouched.
-	if err := RenameVariableLinks("magnet_clearance", "mag_gap", []string{libRoot}); err != nil {
+	if err := rewriteLinks(libRoot, "magnet_clearance", "mag_gap", 0); err != nil {
 		t.Fatalf("RenameVariableLinks: %v", err)
 	}
-	usagesAfterRename, err := FindVariableUsages(
-		map[string]string{"lib": libRoot, "ro": roRoot},
-		map[string]bool{"ro": true},
-	)
+	usagesAfterRename, err := findUsages(map[string]string{"lib": libRoot, "ro": roRoot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +247,7 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
 	}
 
 	// Bake deletes links and writes the numeric value into params at the nested dotted path.
-	if err := BakeDeletedVariableLinks("mag_gap", 0.125, []string{libRoot}); err != nil {
+	if err := rewriteLinks(libRoot, "mag_gap", "", 0.125); err != nil {
 		t.Fatalf("BakeDeletedVariableLinks: %v", err)
 	}
 	userFile, err := readUserFile("lib/case")
@@ -292,7 +287,7 @@ func TestRenameAndBakeFailClosedOnCorruptPresetFile(t *testing.T) {
 	// Corrupt library preset file in the same writable library.
 	testutil.WriteFile(t, filepath.Join(badDir, "presets.json"), "{not valid json")
 
-	if err := RenameVariableLinks("magnet_clearance", "mag_gap", []string{libRoot}); err == nil {
+	if err := rewriteLinks(libRoot, "magnet_clearance", "mag_gap", 0); err == nil {
 		t.Fatal("expected RenameVariableLinks to fail on corrupt preset file")
 	}
 	// Valid user preset must remain untouched (no partial rewrite).
@@ -304,7 +299,7 @@ func TestRenameAndBakeFailClosedOnCorruptPresetFile(t *testing.T) {
 		t.Fatalf("expected valid user preset untouched after failed rename, got %#v", userFile.Base)
 	}
 
-	if err := BakeDeletedVariableLinks("magnet_clearance", 0.2, []string{libRoot}); err == nil {
+	if err := rewriteLinks(libRoot, "magnet_clearance", "", 0.2); err == nil {
 		t.Fatal("expected BakeDeletedVariableLinks to fail on corrupt preset file")
 	}
 	userFile, err = readUserFile("lib/good")
@@ -356,7 +351,7 @@ func TestRenameRollsBackWrittenFilesOnPartialWriteFailure(t *testing.T) {
 		_ = os.Chmod(modelDir, 0o755)
 	})
 
-	if err := RenameVariableLinks("magnet_clearance", "mag_gap", []string{libRoot}); err == nil {
+	if err := rewriteLinks(libRoot, "magnet_clearance", "mag_gap", 0); err == nil {
 		t.Fatal("expected RenameVariableLinks to fail when second preset directory is read-only")
 	}
 
@@ -375,4 +370,22 @@ func TestRenameRollsBackWrittenFilesOnPartialWriteFailure(t *testing.T) {
 	if userFile.Base == nil || userFile.Base.Links["width"] != "magnet_clearance" {
 		t.Fatalf("expected user preset link restored to magnet_clearance, got %#v", userFile.Base)
 	}
+}
+
+func findUsages(roots map[string]string) (map[string][]LinkUsage, error) {
+	files, err := ScanLinks(roots, "")
+	return files.Usages(), err
+}
+
+func rewriteLinks(root, name, target string, value float64) (err error) {
+	files, err := ScanLinks(map[string]string{"lib": root}, "lib")
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		f.Rewrite(name, target, value)
+	}
+	var undo fsutil.Rollback
+	defer undo.Finish(&err)
+	return files.Apply(&undo)
 }

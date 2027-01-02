@@ -271,12 +271,15 @@ export interface CreatePresetRequest {
 	tags?: string[];
 }
 
-/** CreateVariableRequest is the body of POST /api/variables. */
 export interface CreateVariableRequest {
-	name: string;
+	scope: string;
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
 	value: number;
 	unit?: string;
 	description?: string;
+	name: string;
 }
 
 export interface DefaultChange {
@@ -1287,8 +1290,11 @@ export interface RenamePresetResponse {
 	key: string;
 }
 
-/** RenameVariableRequest is the body of PATCH /api/variables/{name}. */
 export interface RenameVariableRequest {
+	scope: string;
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
 	new_name: string;
 }
 
@@ -1651,8 +1657,11 @@ export interface UpdatePresetRequest {
 	scope: string;
 }
 
-/** UpdateVariableRequest is the body of PUT /api/variables/{name}. */
 export interface UpdateVariableRequest {
+	scope: string;
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
 	value: number;
 	unit?: string;
 	description?: string;
@@ -1670,13 +1679,57 @@ export interface Variable {
 	description?: string;
 }
 
-/** VariableEntry is one user variable along with every model preset field linked to it. */
 export interface VariableEntry {
+	scope: string;
+	library_id: string;
 	name: string;
 	value: number;
 	unit?: string;
 	description?: string;
 	used_by: VariableUsage[];
+}
+
+export interface VariableImpact {
+	presets: VariablePresetImpact[];
+	source_changes: VariableSourceChange[];
+	problems: string[];
+	plan: string;
+}
+
+export interface VariableLibrary {
+	id: string;
+	name: string;
+	read_only: boolean;
+	load_error?: string;
+}
+
+export interface VariablePresetImpact {
+	model_id: string;
+	model_name: string;
+	preset_key: string;
+	preset_label: string;
+	field_paths: string[];
+	resets_verification: boolean;
+}
+
+/**
+ * VariableRequest selects global (empty library_id), user_library or library.
+ * Promotion names the user scope to copy and the destination library.
+ * Send dry_run first for shared edits and return the plan as expected_plan.
+ */
+export interface VariableRequest {
+	scope: string;
+	library_id: string;
+	dry_run?: boolean;
+	expected_plan?: string;
+}
+
+export interface VariableSourceChange {
+	file: string;
+	line: number;
+	path: string;
+	before: string;
+	after: string;
 }
 
 /** VariableUsage describes one preset field linked to a variable. */
@@ -1689,10 +1742,10 @@ export interface VariableUsage {
 	scope: string;
 }
 
-/** VariablesResponse answers every request that reads or changes user variables. */
 export interface VariablesResponse {
 	ok: boolean;
 	variables: VariableEntry[];
+	libraries: VariableLibrary[];
 	load_error?: string;
 	corrupt_backup_path?: string;
 }

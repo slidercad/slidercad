@@ -477,6 +477,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/variables/{name}", s.handleUpdateVariable)
 	s.mux.HandleFunc("PATCH /api/variables/{name}", s.handleRenameVariable)
 	s.mux.HandleFunc("DELETE /api/variables/{name}", s.handleDeleteVariable)
+	s.mux.HandleFunc("POST /api/variables/{name}/promote", s.handlePromoteVariable)
 
 	// Onboarding & Environment Setup
 	s.mux.HandleFunc("GET /api/setup/defaults", s.handleSetupDefaults)
