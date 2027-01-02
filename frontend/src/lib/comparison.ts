@@ -40,13 +40,9 @@ export function compareBlocked(model: ModelInfo | undefined, changes: GitFileCha
 /** The open model as the page has it, for working out what the last commit's version is built with. */
 export interface CurrentValues {
 	presetKey: string;
-	/** Whether that is one of the user's own, which no commit has. */
-	isUserPreset: boolean;
 	values: ModelValues;
 	/** What the preset gives. */
 	preset: ModelValues;
-	/** What the model gives without a preset. */
-	base: ModelValues;
 }
 
 /**
@@ -56,9 +52,7 @@ export interface CurrentValues {
  */
 export function valuesAtCommit(detail: ModelDetailResponse, current: CurrentValues): ParamsRecord {
 	const preset = detail.presets.find(({ key }) => key === current.presetKey) ?? null;
-	// A preset the user saved for themselves meanwhile is no change to the model, so its values are edits too.
-	const from = !preset && current.isUserPreset ? current.base : current.preset;
-	const { params } = withEdits(detail, preset, unsavedEdits(current.values, from));
+	const { params } = withEdits(detail, preset, unsavedEdits(current.values, current.preset));
 	return applyBindings(params, detail.fields);
 }
 

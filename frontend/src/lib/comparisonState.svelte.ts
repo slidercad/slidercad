@@ -1,8 +1,7 @@
 import * as api from './api';
 import { ApiRequestError } from './api';
-import { shapesToShow, isSameShape, valuesAtCommit, type ComparisonMode } from './comparison';
+import { isSameShape, shapesToShow, valuesAtCommit, type ComparisonMode } from './comparison';
 import { MeshStore } from './meshStore';
-import { extractComponentPresetSelections } from './params';
 import { RequestSequence } from './requestSequence';
 import { groupGitChanges } from './sourceControl';
 // The two import each other, which works because neither uses the other while it loads.
@@ -33,10 +32,17 @@ export class ComparisonState {
 	/** Why there is no last commit's version, or none with the values on screen. */
 	failure = $state.raw<Failure | null>(null);
 	private building = $state(false);
-	busy = $derived(this.building || (this.compared !== null && !this.compared.detail && !this.failure));
+	/** The last commit's model is read again, as the one it was worked out with is out of date. */
+	private reading = $state(false);
+	busy = $derived(
+		this.building || this.reading || (this.compared !== null && !this.compared.detail && !this.failure),
+	);
 	/** Whether the parts drawn last are as they were in the last commit. */
 	sameShape = $state(false);
 
+	private reads = new RequestSequence();
+	/** The presets have changed since the last commit's model was asked for, which has the user's own too. */
+	private outdated = false;
 	private builds = new RequestSequence();
 	private buildAbort: AbortController | null = null;
 	/** The values and layout that `before` was last asked for with. */
@@ -58,6 +64,7 @@ export class ComparisonState {
 			// The server would take the end of the last one for the end of this.
 			await this.ending;
 			if (this.compared !== target) return;
+			this.outdated = false;
 			const answer = api.startComparison(modelId);
 			this.starting = answer.catch(() => undefined);
 			const { commit, detail } = await answer;
@@ -87,6 +94,8 @@ export class ComparisonState {
 	private end(): void {
 		const { starting, modelId } = this;
 		this.forgetBuild();
+		this.reads.begin();
+		this.reading = false;
 		this.compared = null;
 		this.failure = null;
 		this.starting = null;
@@ -126,20 +135,45 @@ export class ComparisonState {
 		if (status.head !== commit.sha || !groups.some((group) => group.modelId === modelId)) this.close();
 	}
 
+	/** The open model's presets changed, maybe the user's own, which the last commit's version is built with too. */
+	presetsChanged(): void {
+		this.outdated = true;
+		this.valuesChanged();
+	}
+
+	/** Reads the last commit's model again, and goes on with the values it has then. */
+	private async read(target: Comparison): Promise<void> {
+		const ticket = this.reads.begin();
+		this.outdated = false;
+		this.reading = true;
+		try {
+			const { detail } = await api.readComparison(target.modelId);
+			if (!this.reads.isLatest(ticket)) return;
+			this.reading = false;
+			this.compared = { ...target, detail };
+			this.valuesChanged();
+		} catch (err) {
+			if (!this.reads.isLatest(ticket)) return;
+			this.reading = false;
+			// The next change tries again, and then builds even if the values come out the same.
+			this.outdated = true;
+			this.wanted = '';
+			this.fail(err);
+		}
+	}
+
 	/** Builds the last commit's version again, if what the open model has now gives it other values. */
 	valuesChanged(): void {
-		const { modelId, detail } = this.compared ?? {};
-		if (!modelId || !detail || modelId !== studio.activeModelId || !studio.activeModelReady) return;
+		const { compared } = this;
+		if (!compared?.detail || compared.modelId !== studio.activeModelId || !studio.activeModelReady) return;
+		if (this.outdated) void this.read(compared);
+		if (this.reading) return;
+		const { modelId, detail } = compared;
 		const layout = studio.activeLayout;
 		const params = valuesAtCommit(detail, {
 			presetKey: studio.selectedPresetKey,
-			isUserPreset: studio.selectedPreset?.source === 'user',
 			values: studio.currentValues,
 			preset: studio.currentPresetValues,
-			base: {
-				params: studio.defaults,
-				componentPresets: extractComponentPresetSelections(null, studio.fields, studio.components),
-			},
 		});
 		const wanted = JSON.stringify([layout, params]);
 		if (wanted === this.wanted) return;

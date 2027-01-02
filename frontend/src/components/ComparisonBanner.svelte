@@ -16,6 +16,8 @@
 	];
 
 	let { commit, failure } = $derived(comparison);
+	/** Nothing is drawn of a model that does not build, so there is nothing to put the last commit beside. */
+	let nothingNow = $derived(!studio.hasMesh && (studio.buildFailed || studio.modelFailure !== null));
 	/** What is on screen is of two different builds while either is on its way. */
 	let same = $derived(comparison.sameShape && !comparison.busy && !failure && !studio.rendering && studio.hasMesh);
 </script>
@@ -36,7 +38,7 @@
 						class="viewport-overlay__button viewport-overlay__button--choice"
 						aria-pressed={comparison.mode === mode}
 						{title}
-						disabled={!comparison.hasShape}
+						disabled={!comparison.hasShape || !studio.hasMesh}
 						onclick={() => comparison.setMode(mode)}
 					>
 						{label}
@@ -53,6 +55,8 @@
 					<LucideTriangleAlert class="comparison-banner__icon" aria-hidden="true" />
 					<span>{failure.summary ?? failure.error}</span>
 				</p>
+			{:else if nothingNow}
+				<span>The model does not build as it is now, so there is nothing to compare.</span>
 			{:else if comparison.busy}
 				<span class="loading loading-xs loading-spinner" aria-hidden="true"></span>
 				<span>{commit ? "Building the last commit's version…" : 'Getting the last commit ready…'}</span>

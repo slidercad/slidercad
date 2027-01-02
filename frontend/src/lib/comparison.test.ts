@@ -105,10 +105,8 @@ describe('valuesAtCommit', () => {
 	};
 	const current = (presetKey: string, gives: ParamsRecord, params: ParamsRecord): CurrentValues => ({
 		presetKey,
-		isUserPreset: false,
 		values: { params, componentPresets: {} },
 		preset: { params: gives, componentPresets: {} },
-		base: { params: { width: 15 }, componentPresets: {} },
 	});
 
 	it('keeps the values of that commit, so that a changed default or preset shows', () => {
@@ -123,11 +121,6 @@ describe('valuesAtCommit', () => {
 
 	it('takes the defaults for a preset the commit does not have', () => {
 		expect(valuesAtCommit(detail, current('huge', { width: 90 }, { width: 90 }))).toEqual({ width: 10 });
-	});
-
-	it('takes the values of a preset that the user saved for themselves meanwhile', () => {
-		const own = { ...current('mine', { width: 90 }, { width: 90 }), isUserPreset: true };
-		expect(valuesAtCommit(detail, own)).toEqual({ width: 90 });
 	});
 
 	it('applies the bindings that the model had then', () => {

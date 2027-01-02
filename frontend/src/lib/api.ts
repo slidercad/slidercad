@@ -1,11 +1,11 @@
 import type {
-	ComparisonRenderRequest,
-	ComparisonResponse,
 	AdoptLibraryRequest,
 	AppearanceUpdate,
 	AppUpdateStatus,
 	ApplyRefactorRequest,
 	CliStatus,
+	ComparisonRenderRequest,
+	ComparisonResponse,
 	CompleteSetupRequest,
 	ConfigResponse,
 	ConfigUpdate,
@@ -513,6 +513,11 @@ export function discardLibraryGit(libraryId: string, req: GitDiscardRequest): Pr
 /** Gets a model as the last commit has it ready to be built, in place of any other. It takes some seconds. */
 export function startComparison(modelId: string): Promise<ComparisonResponse> {
 	return post(modelUrl(modelId, '/comparison'));
+}
+
+/** Reads what startComparison answered with again, with the user's own presets as they are by now. */
+export function readComparison(modelId: string): Promise<ComparisonResponse> {
+	return get(modelUrl(modelId, '/comparison'));
 }
 
 /** Builds the last commit's version of the model that startComparison was for. */

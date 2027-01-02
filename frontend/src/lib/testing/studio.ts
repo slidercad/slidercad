@@ -72,6 +72,7 @@ export const mockApi = {
 	syncLibraryGit: vi.fn(),
 	openExternalUrl: vi.fn(),
 	startComparison: vi.fn(),
+	readComparison: vi.fn(),
 	renderComparison: vi.fn(),
 	stopComparison: vi.fn(async () => ({ ok: true })),
 };

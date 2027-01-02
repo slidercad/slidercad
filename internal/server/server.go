@@ -485,6 +485,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/push", s.handleGitPush)
 	s.mux.HandleFunc("POST /api/libraries/{id}/git/sync", s.handleGitSync)
 	s.mux.HandleFunc("POST /api/models/{id}/comparison", s.handleStartComparison)
+	s.mux.HandleFunc("GET /api/models/{id}/comparison", s.handleReadComparison)
 	s.mux.HandleFunc("POST /api/models/{id}/comparison/render", s.handleRenderComparison)
 	s.mux.HandleFunc("DELETE /api/models/{id}/comparison", s.handleStopComparison)
 

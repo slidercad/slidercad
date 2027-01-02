@@ -46,8 +46,9 @@ type comparison struct {
 	// cancel makes a start that is under way give up, and started closes once it is over.
 	cancel  context.CancelFunc
 	started chan struct{}
-	// folder holds the copy of the commit. The start sets it.
+	// folder holds the copy of the commit. The start sets it, and commit.
 	folder string
+	commit git.CommitName
 	// committedID is the model's ID in the copy, once it is ready. Guarded by Server.comparisonMu.
 	committedID string
 	stopOnce    sync.Once
@@ -174,6 +175,7 @@ func (s *Server) prepareComparison(ctx context.Context, c *comparison) (*compari
 			specs[i].Path = copied
 		}
 	}
+	c.commit = snapshot.Commit
 	if err := c.worker.Start(ctx, cfg.ResolvePython(), specs); err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "worker_unavailable", "%v", err)
 	}
@@ -181,11 +183,16 @@ func (s *Server) prepareComparison(ctx context.Context, c *comparison) (*compari
 	if err != nil {
 		return nil, err
 	}
+	return c.read(ctx, committedID)
+}
+
+// read reads the model as the last commit has it, with the presets the user has of their own by now.
+func (c *comparison) read(ctx context.Context, committedID string) (*comparisonResponse, error) {
 	detail, err := modelDetail(ctx, c.worker, committedID, c.modelID)
 	if err != nil {
 		return nil, asComparedModelError(err)
 	}
-	return &comparisonResponse{OK: true, Commit: snapshot.Commit, Detail: *detail}, nil
+	return &comparisonResponse{OK: true, Commit: c.commit, Detail: *detail}, nil
 }
 
 // findModel returns the ID that a model file has in the copy of the last commit. It may not be the one
@@ -225,6 +232,10 @@ func (s *Server) handleStartComparison(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer, err := s.startComparison(r.Context(), modelID)
+	writeComparison(w, answer, err)
+}
+
+func writeComparison(w http.ResponseWriter, answer *comparisonResponse, err error) {
 	var failed *worker.RequestError
 	switch {
 	case errors.As(err, &failed):
@@ -236,11 +247,37 @@ func (s *Server) handleStartComparison(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handleRenderComparison(w http.ResponseWriter, r *http.Request) {
+// readyComparison finds the comparison a request is about and the model's ID in it, or writes the error
+// and reports false.
+func (s *Server) readyComparison(w http.ResponseWriter, r *http.Request) (c *comparison, committedID string, ok bool) {
 	if !s.requireDesktop(w, msgSourceControlUnavailable) {
-		return
+		return nil, "", false
 	}
 	modelID, ok := extractModelID(w, r)
+	if !ok {
+		return nil, "", false
+	}
+	s.comparisonMu.Lock()
+	defer s.comparisonMu.Unlock()
+	if c = s.comparison; c == nil || c.modelID != modelID || c.committedID == "" {
+		writeError(w, http.StatusConflict, "comparison_ended", "This model is no longer compared with the last commit")
+		return nil, "", false
+	}
+	return c, c.committedID, true
+}
+
+// handleReadComparison answers as the start did, for when the user's own presets have changed since.
+func (s *Server) handleReadComparison(w http.ResponseWriter, r *http.Request) {
+	c, committedID, ok := s.readyComparison(w, r)
+	if !ok {
+		return
+	}
+	answer, err := c.read(r.Context(), committedID)
+	writeComparison(w, answer, err)
+}
+
+func (s *Server) handleRenderComparison(w http.ResponseWriter, r *http.Request) {
+	c, committedID, ok := s.readyComparison(w, r)
 	if !ok {
 		return
 	}
@@ -248,17 +285,6 @@ func (s *Server) handleRenderComparison(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSON(w, r, &req, false) {
 		return
 	}
-	s.comparisonMu.Lock()
-	c, committedID := s.comparison, ""
-	if c != nil && c.modelID == modelID {
-		committedID = c.committedID
-	}
-	s.comparisonMu.Unlock()
-	if committedID == "" {
-		writeError(w, http.StatusConflict, "comparison_ended", "This model is no longer compared with the last commit")
-		return
-	}
-
 	status, raw, err := c.worker.RenderRaw(r.Context(), committedID, req.Params, worker.RenderOptions{Layout: req.Layout})
 	if err == nil && isModelFailure(status) {
 		message, detail := readWorkerFailure(raw, status, "render")

@@ -200,7 +200,8 @@ func (s *Server) handleDynamicModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // relayWorkerAnswer passes a worker's 200 answer through unread and turns any other into the
-// server's error shape. A failure of the model itself becomes a 422 with modelErrorCode; what names the request in a message the worker left empty.
+// server's error shape. A failure of the model itself becomes a 422 with modelErrorCode; what names
+// the request in a message the worker left empty.
 func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, raw []byte, err error, modelErrorCode, what string) {
 	if err != nil {
 		if r.Context().Err() != nil {

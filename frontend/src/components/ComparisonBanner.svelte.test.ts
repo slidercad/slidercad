@@ -69,6 +69,25 @@ describe('ComparisonBanner', () => {
 		expect(text().trim()).toBe('');
 	});
 
+	it('has nothing to choose from while the model itself does not build, and says why', async () => {
+		const commit = { sha: 'abc', short_sha: 'abc1234', subject: 'Widen the lid' };
+		mockApi.startComparison.mockResolvedValue({ ok: true, commit, detail: makeDetail(box, 40) });
+		mockApi.renderModel.mockResolvedValue({ ok: false, error: 'ValueError: too thin' });
+		await studio.triggerRender(false, true);
+		await comparison.start('lib/box');
+		await settle();
+		expect(text()).toContain('The model does not build as it is now');
+		expect(['Before', 'Both', 'Now'].map((name) => button(name).disabled)).toEqual([true, true, true]);
+
+		mockApi.renderModel.mockResolvedValue({ ok: true, shapes });
+		await studio.triggerRender(false, true);
+		await settle();
+		expect(text()).not.toContain('does not build');
+		button('Before').click();
+		flushSync();
+		expect(pressed()).toEqual(['Before']);
+	});
+
 	it('says what went wrong, with the details folded away', async () => {
 		mockApi.startComparison.mockRejectedValue(
 			new ApiRequestError('It does not load: KeyError', 422, 'compared_model_error', 'Traceback (most recent)'),

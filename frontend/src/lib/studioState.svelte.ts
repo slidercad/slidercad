@@ -414,7 +414,18 @@ export class StudioState {
 		this.layoutExportInfo = new Map();
 		this.dynamic.request();
 	}
-	presets = $state<Preset[]>([]);
+
+	#presets = $state<Preset[]>([]);
+
+	/** The open model's presets. A change may be to the user's own, which a comparison goes by too. */
+	get presets(): Preset[] {
+		return this.#presets;
+	}
+
+	set presets(presets: Preset[]) {
+		this.#presets = presets;
+		comparison.presetsChanged();
+	}
 
 	/** The active model's export layouts, in the order it defines them. */
 	layouts = $state<LayoutInfo[]>([]);
@@ -662,7 +673,7 @@ export class StudioState {
 	);
 	status = $state<StatusState>({ kind: 'idle' });
 	/** Whether the latest build of the active model failed; kept separate from `status` so side-action errors cannot hide it. */
-	private buildFailed = $state(false);
+	buildFailed = $state(false);
 
 	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
 	modelFailure = $derived(

@@ -127,6 +127,30 @@ func TestComparisonOfARenamedModel(t *testing.T) {
 	}
 }
 
+func TestComparisonReadsTheUsersPresetsAgain(t *testing.T) {
+	srv, root := comparisonServer(t, map[string]string{
+		"clip.py": modelOfWidth("3"), "clip.presets.json": `{"presets": {"wide": {"label": "Wide", "params": {"width": 30}}}}`,
+	})
+	writeTestFile(t, filepath.Join(root, "clip.py"), modelOfWidth("5"))
+	startWorker(t, srv)
+	wantRefusal(t, srv, http.MethodGet, modelPath("lib/clip", "/comparison"), nil, http.StatusConflict, "comparison_ended")
+	started := compare(t, srv, "lib/clip")
+
+	// The user's own preset is part of the answer, and what the library file has by now is not.
+	saveUserPreset(t, srv, "lib/clip", "Mine")
+	writeTestFile(t, filepath.Join(root, "clip.presets.json"), `{"presets": {"wide": {"label": "Wide", "params": {"width": 50}}}}`)
+	var answer comparisonResponse
+	decode(t, mustServe(t, srv, http.MethodGet, modelPath("lib/clip", "/comparison"), nil), &answer)
+	widths := map[string]any{}
+	for _, preset := range answer.Detail.Presets {
+		widths[preset.Label] = preset.ResolvedParams["width"]
+	}
+	if answer.Commit != started.Commit || widths["Wide"] != 30.0 || widths["Mine"] != 2.0 || answer.Detail.Defaults["width"] != 3.0 {
+		t.Errorf("commit %+v, widths %v, defaults %v", answer.Commit, widths, answer.Detail.Defaults)
+	}
+	wantRefusal(t, srv, http.MethodGet, modelPath("lib/other", "/comparison"), nil, http.StatusConflict, "comparison_ended")
+}
+
 // Both libraries are in one repository, so the model is built with the sibling as that commit has it.
 func TestComparisonTakesSiblingLibrariesFromTheCommit(t *testing.T) {
 	const user = "from dataclasses import dataclass\nfrom shared.sizes import WIDTH\n\n" +
@@ -193,6 +217,7 @@ func TestComparisonNeedsTheDesktopApp(t *testing.T) {
 	srv := newTestServer(t, nil)
 	wantRefusal(t, srv, http.MethodPost, modelPath("lib/clip", "/comparison"), "{}", http.StatusBadRequest, "desktop_unavailable")
 	wantRefusal(t, srv, http.MethodPost, modelPath("lib/clip", "/comparison/render"), "{}", http.StatusBadRequest, "desktop_unavailable")
+	wantRefusal(t, srv, http.MethodGet, modelPath("lib/clip", "/comparison"), nil, http.StatusBadRequest, "desktop_unavailable")
 	wantRefusal(t, srv, http.MethodDelete, modelPath("lib/clip", "/comparison"), nil, http.StatusBadRequest, "desktop_unavailable")
 }
 
