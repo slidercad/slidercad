@@ -10,13 +10,14 @@ import (
 	"github.com/slidercad/slidercad/internal/worker"
 )
 
-// presetValuesRequest carries the values a preset save stores: the UI's current values and
-// component preset picks.
+// presetValuesRequest carries the values a preset save stores: the UI's current values,
+// component preset picks, and variable links.
 //
 //ts:export PresetValuesPayload
 type presetValuesRequest struct {
 	Params           map[string]any    `json:"params"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+	Links            map[string]string `json:"links,omitempty"`
 }
 
 // createPresetRequest is the body that adds a preset.
@@ -68,6 +69,10 @@ func (s *Server) presetValues(
 		"components":        s.loadComponentBundles(r.Context(), modelID, schema.Fields),
 		"params":            req.Params,
 		"component_presets": req.ComponentPresets,
+		"variables":         s.globalVariableValues(),
+	}
+	if len(req.Links) > 0 {
+		body["links"] = req.Links
 	}
 	if below != nil {
 		body["below"] = below
@@ -89,6 +94,7 @@ func (s *Server) presetValues(
 		Baseline:         prepared.Baseline,
 		SchemaShape:      buildSchemaShape(schema),
 		ComponentPresets: prepared.ComponentPresets,
+		Links:            prepared.Links,
 	}, true
 }
 
@@ -267,7 +273,7 @@ func (s *Server) handleMovePresetToLibrary(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	err := presets.MoveToLibrary(modelID, schema.Model.Dir, key)
+	err := presets.MoveToLibrary(modelID, schema.Model.Dir, key, s.globalVariableValues())
 	switch {
 	case errors.Is(err, presets.ErrPresetNotFound):
 		writeError(w, http.StatusNotFound, "preset_not_found", "No preset of your own has that key")

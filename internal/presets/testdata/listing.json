@@ -225,6 +225,51 @@
 				{ "key": "mine", "label": "mine", "source": "user" }
 			],
 			"preferred": ""
+		},
+		{
+			"name": "links in user presets, user layers, and user Base",
+			"library": {
+				"presets": {
+					"wide": { "label": "Wide", "params": { "width": 80 } }
+				}
+			},
+			"user": {
+				"model": "lib/tray",
+				"base": {
+					"links": { " height ": " tray_height ", "empty": "  " }
+				},
+				"presets": {
+					"wide": {
+						"links": { "tab.size": "tab_var" }
+					},
+					"linked": {
+						"label": "Linked",
+						"links": { "width": "my_width" }
+					}
+				}
+			},
+			"presets": [
+				{
+					"key": "base",
+					"label": "Base",
+					"source": "base",
+					"user_layer": { "links": { "height": "tray_height" } }
+				},
+				{
+					"key": "wide",
+					"label": "Wide",
+					"source": "library",
+					"params": { "width": 80 },
+					"user_layer": { "links": { "tab.size": "tab_var" } }
+				},
+				{
+					"key": "linked",
+					"label": "Linked",
+					"source": "user",
+					"links": { "width": "my_width" }
+				}
+			],
+			"preferred": ""
 		}
 	],
 	"refused": [
@@ -251,6 +296,9 @@
 			"wrong": "presets.wide.component_presets.tab",
 			"file": { "presets": { "wide": { "component_presets": { "tab": 3 } } } }
 		},
-		{ "wrong": "presets.wide.params", "file": { "presets": { "wide": { "params": [80] } } } }
+		{ "wrong": "presets.wide.params", "file": { "presets": { "wide": { "params": [80] } } } },
+		{ "wrong": "presets.wide.links", "file": { "presets": { "wide": { "links": ["width"] } } } },
+		{ "wrong": "presets.wide.links.width", "file": { "presets": { "wide": { "links": { "width": 42 } } } } },
+		{ "wrong": "base.links.width", "file": { "base": { "links": { "width": true } } } }
 	]
 }

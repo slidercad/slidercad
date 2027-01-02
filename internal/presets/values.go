@@ -16,27 +16,41 @@ type Values struct {
 	Baseline         map[string]any
 	SchemaShape      map[string]any
 	ComponentPresets map[string]string
+	Links            map[string]string
 }
 
-// stored returns the component presets and params a preset entry keeps.
-func (v Values) stored() (map[string]string, map[string]any) {
+func (v Values) withoutLinks() Values {
+	v.Links = nil
+	return v
+}
+
+// stored returns the component presets, params, and links a preset entry keeps.
+// Every path present in links is stripped from params so no layer stores both a link and a value
+// for the same field.
+func (v Values) stored() (map[string]string, map[string]any, map[string]string) {
 	shape := v.SchemaShape
 	if shape == nil {
 		shape = v.Baseline
 	}
 	compPresets := normalizeComponentPresets(v.ComponentPresets)
+	links := normalizeLinks(v.Links)
+	var params map[string]any
 	if !v.FullSnapshot {
-		return compPresets, sparseDiffWithShape(v.CurrentParams, v.Baseline, shape)
-	}
-	params := FilterParams(v.CurrentParams, shape)
-	// A group that names a component preset still stores only what differs from it.
-	for path := range compPresets {
-		current, baseline := mapAtPath(v.CurrentParams, path), mapAtPath(v.Baseline, path)
-		if current != nil && baseline != nil {
-			setMapAtPath(params, path, sparseDiffWithShape(current, baseline, mapAtPath(shape, path)))
+		params = sparseDiffWithShape(v.CurrentParams, v.Baseline, shape)
+	} else {
+		params = FilterParams(v.CurrentParams, shape)
+		// A group that names a component preset still stores only what differs from it.
+		for path := range compPresets {
+			current, baseline := mapAtPath(v.CurrentParams, path), mapAtPath(v.Baseline, path)
+			if current != nil && baseline != nil {
+				setMapAtPath(params, path, sparseDiffWithShape(current, baseline, mapAtPath(shape, path)))
+			}
 		}
 	}
-	return compPresets, params
+	for path := range links {
+		deleteParamPath(params, path)
+	}
+	return compPresets, params, links
 }
 
 // FilterParams removes keys not present in canonical defaults/shape (recursively for nested maps).
@@ -119,6 +133,58 @@ func setMapAtPath(root map[string]any, path string, val map[string]any) {
 	} else {
 		root[last] = val
 	}
+}
+
+// deleteParamPath removes the leaf at a dotted path from root, pruning any nested maps that
+// become empty as a result.
+func deleteParamPath(root map[string]any, path string) {
+	if len(root) == 0 || path == "" {
+		return
+	}
+	deleteParamSegments(root, strings.Split(path, "."))
+}
+
+func deleteParamSegments(curr map[string]any, parts []string) {
+	if len(parts) == 0 {
+		return
+	}
+	if len(parts) == 1 {
+		delete(curr, parts[0])
+		return
+	}
+	sub, ok := curr[parts[0]].(map[string]any)
+	if !ok {
+		return
+	}
+	deleteParamSegments(sub, parts[1:])
+	if len(sub) == 0 {
+		delete(curr, parts[0])
+	}
+}
+
+// setParamPath writes val at a dotted path inside root, creating intermediate maps as needed.
+// If an ancestor group is explicitly set to nil (disabled), it leaves that group untouched.
+func setParamPath(root map[string]any, path string, val any) {
+	parts := strings.Split(path, ".")
+	curr := root
+	for _, part := range parts[:len(parts)-1] {
+		existing, exists := curr[part]
+		if exists {
+			if existing == nil {
+				return
+			}
+			next, ok := existing.(map[string]any)
+			if !ok {
+				return
+			}
+			curr = next
+		} else {
+			next := map[string]any{}
+			curr[part] = next
+			curr = next
+		}
+	}
+	curr[parts[len(parts)-1]] = val
 }
 
 func valuesEqual(a, b any) bool {

@@ -11,20 +11,23 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/readme"
 )
 
 // watchSession is one watch over a fixed set of folders, from Watch until Stop or the next Watch.
 type watchSession struct {
-	watcher        *Watcher
-	roots          []string
-	userPresetsDir string
-	fsw            *fsnotify.Watcher
-	stopCh         chan struct{}
-	stopped        bool // guarded by Watcher.mu
-	rootLost       bool // guarded by Watcher.mu; set once one of roots was removed or renamed
-	loopWG         sync.WaitGroup
-	inFlight       sync.WaitGroup
+	watcher           *Watcher
+	roots             []string
+	userPresetsDir    string
+	userVariablesPath string
+	userVariablesDir  string
+	fsw               *fsnotify.Watcher
+	stopCh            chan struct{}
+	stopped           bool // guarded by Watcher.mu
+	rootLost          bool // guarded by Watcher.mu; set once one of roots was removed or renamed
+	loopWG            sync.WaitGroup
+	inFlight          sync.WaitGroup
 
 	// The rest is the event loop's own once it runs.
 
@@ -36,6 +39,7 @@ type watchSession struct {
 	exportDir func() string // may be nil
 	sources   debounced
 	presets   debounced
+	variables debounced
 	readmes   debounced
 	folders   debounced
 }
@@ -103,6 +107,7 @@ func (s *watchSession) loop() {
 	defer func() {
 		s.sources.cancel()
 		s.presets.cancel()
+		s.variables.cancel()
 		s.readmes.cancel()
 		s.folders.cancel()
 	}()
@@ -129,11 +134,19 @@ func (s *watchSession) handle(event fsnotify.Event) {
 	created := event.Has(fsnotify.Create)
 	gone := event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename)
 	switch {
+	case s.isUserVariablesFile(path):
+		if event.Op != fsnotify.Chmod {
+			s.variables.schedule(s.userVariablesPath)
+		}
 	case isInside(path, s.userPresetsDir):
 		// The user presets folder holds no models, so none of the rules for libraries apply to it.
 		if event.Op != fsnotify.Chmod {
 			s.handleUserPreset(path, created)
 		}
+	case s.isOtherConfigDirEvent(path):
+		// Watching the config directory for variables.json also surfaces events for sibling files
+		// such as config.json or atomic temp files; ignore them unless they lie inside a library root.
+		return
 	case created && isDir(path):
 		s.addFolder(path)
 	case gone && s.watchedDirs[path]:
@@ -141,6 +154,30 @@ func (s *watchSession) handle(event fsnotify.Event) {
 	case created || gone || event.Has(fsnotify.Write):
 		s.handleFile(path, gone)
 	}
+}
+
+func (s *watchSession) isUserVariablesFile(path string) bool {
+	return s.userVariablesPath != "" && fsutil.PathKey(path) == fsutil.PathKey(s.userVariablesPath)
+}
+
+func (s *watchSession) isOtherConfigDirEvent(path string) bool {
+	if s.userVariablesDir == "" {
+		return false
+	}
+	if fsutil.PathKey(filepath.Dir(path)) != fsutil.PathKey(s.userVariablesDir) {
+		return false
+	}
+	return !s.inAnyRoot(path)
+}
+
+func (s *watchSession) inAnyRoot(path string) bool {
+	key := fsutil.PathKey(path)
+	for _, root := range s.roots {
+		if key == fsutil.PathKey(root) || isInside(path, root) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *watchSession) handleUserPreset(path string, created bool) {

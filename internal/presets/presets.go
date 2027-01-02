@@ -38,6 +38,7 @@ type BaseSection struct {
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
+	Links            map[string]string `json:"links,omitempty"`
 }
 
 func (b *BaseSection) isEmpty() bool {
@@ -46,7 +47,7 @@ func (b *BaseSection) isEmpty() bool {
 
 // hasLayer reports whether a user-scope base section holds changes to the base preset's values.
 func (b *BaseSection) hasLayer() bool {
-	return b != nil && (len(b.Params) > 0 || len(b.ComponentPresets) > 0)
+	return b != nil && (len(b.Params) > 0 || len(b.ComponentPresets) > 0 || len(b.Links) > 0)
 }
 
 // isDescribed reports whether the base preset has a name, description or tags of its own.
@@ -58,7 +59,7 @@ func (b *BaseSection) isDescribed() bool {
 // clearLayer drops the user's changes to the base preset's values, and the verification that
 // described them.
 func (b *BaseSection) clearLayer() {
-	b.ComponentPresets, b.Params, b.Verification = nil, nil, nil
+	b.ComponentPresets, b.Params, b.Links, b.Verification = nil, nil, nil, nil
 }
 
 // Layer is a user's changes to a library preset or to the base preset, kept in the user-scope
@@ -69,6 +70,7 @@ func (b *BaseSection) clearLayer() {
 type Layer struct {
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
+	Links            map[string]string `json:"links,omitempty"`
 }
 
 // PresetEntry is the JSON schema stored for each named preset inside presets.json.
@@ -79,6 +81,7 @@ type PresetEntry struct {
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
+	Links            map[string]string `json:"links,omitempty"`
 }
 
 // PresetFile is the structure stored on disk in presets.json / <stem>.presets.json / user preset
@@ -119,6 +122,7 @@ type Preset struct {
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params"`
+	Links            map[string]string `json:"links,omitempty"`
 	// Error is set by the server, never stored: it says why this one preset cannot be applied
 	// as saved, so the rest of the model still opens.
 	Error string `json:"error,omitempty"`

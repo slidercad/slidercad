@@ -34,15 +34,17 @@ type FileChange struct {
 
 // Watcher monitors one or more library roots recursively for .py, presets.json, and *.presets.json changes.
 type Watcher struct {
-	mu             sync.Mutex
-	session        *watchSession
-	userPresetsDir string
-	onSourceChange func(path string)
-	onPresetChange func(path string)
-	onFileChange   func(FileChange)
-	onReadmeChange func(path string)
-	onFolderChange func(path string)
-	exportDir      func() string
+	mu                sync.Mutex
+	session           *watchSession
+	userPresetsDir    string
+	userVariablesPath string
+	onSourceChange    func(path string)
+	onPresetChange    func(path string)
+	onVariablesChange func(path string)
+	onFileChange      func(FileChange)
+	onReadmeChange    func(path string)
+	onFolderChange    func(path string)
+	exportDir         func() string
 }
 
 // New returns a Watcher that calls onSourceChange and onPresetChange with the path that changed, or "" for
@@ -96,6 +98,27 @@ func (w *Watcher) IncludeUserPresets(dir string) {
 	w.mu.Unlock()
 }
 
+// IncludeUserVariables also watches path (e.g. <config>/variables.json) by watching its parent
+// directory and filtering for events matching path, so atomic tmp+rename writes and creation
+// from scratch are detected. Call it before Watch.
+func (w *Watcher) IncludeUserVariables(path string) {
+	w.mu.Lock()
+	if strings.TrimSpace(path) == "" {
+		w.userVariablesPath = ""
+	} else {
+		w.userVariablesPath = filepath.Clean(path)
+	}
+	w.mu.Unlock()
+}
+
+// OnVariablesChange registers fn to hear, after a short quiet period, that the user variables
+// file was created, edited, replaced, or removed. Call it before Watch.
+func (w *Watcher) OnVariablesChange(fn func(path string)) {
+	w.mu.Lock()
+	w.onVariablesChange = fn
+	w.mu.Unlock()
+}
+
 func isSkippedDir(name string) bool {
 	return skipDirs[name] || strings.HasPrefix(name, ".")
 }
@@ -144,7 +167,7 @@ func (w *Watcher) Watch(roots []string) error {
 	roots = availableRoots(roots)
 
 	w.mu.Lock()
-	current, userPresetsDir := w.session, w.userPresetsDir
+	current, userPresetsDir, userVariablesPath := w.session, w.userPresetsDir, w.userVariablesPath
 	unchanged := current != nil && !current.stopped && !current.rootLost && slices.Equal(current.roots, roots)
 	w.mu.Unlock()
 	if unchanged {
@@ -161,14 +184,20 @@ func (w *Watcher) Watch(roots []string) error {
 		return err
 	}
 
+	userVariablesDir := ""
+	if userVariablesPath != "" {
+		userVariablesDir = filepath.Dir(userVariablesPath)
+	}
 	sess := &watchSession{
-		watcher:        w,
-		roots:          roots,
-		userPresetsDir: userPresetsDir,
-		fsw:            fsw,
-		stopCh:         make(chan struct{}),
-		watchedDirs:    make(map[string]bool),
-		known:          make(map[string]bool),
+		watcher:           w,
+		roots:             roots,
+		userPresetsDir:    userPresetsDir,
+		userVariablesPath: userVariablesPath,
+		userVariablesDir:  userVariablesDir,
+		fsw:               fsw,
+		stopCh:            make(chan struct{}),
+		watchedDirs:       make(map[string]bool),
+		known:             make(map[string]bool),
 	}
 	for _, root := range roots {
 		sess.watchTree(root, func(path string) {
@@ -180,11 +209,17 @@ func (w *Watcher) Watch(roots []string) error {
 	if userPresetsDir != "" {
 		sess.watchUserPresets(userPresetsDir)
 	}
+	if userVariablesDir != "" {
+		if err := sess.fsw.Add(userVariablesDir); err != nil {
+			log.Printf("Not watching user variables in %s: %v", userVariablesDir, err)
+		}
+	}
 
 	w.mu.Lock()
 	sess.onFile = w.onFileChange
 	sess.sources = sess.callback(w.onSourceChange)
 	sess.presets = sess.callback(w.onPresetChange)
+	sess.variables = sess.callback(w.onVariablesChange)
 	sess.readmes = sess.callback(w.onReadmeChange)
 	sess.folders = sess.callback(w.onFolderChange)
 	sess.exportDir = w.exportDir

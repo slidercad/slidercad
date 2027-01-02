@@ -247,6 +247,10 @@ type ResolvedPresets struct {
 	// Components holds each component's values by component ID, then preset key, without the
 	// pins of the group that holds it.
 	Components map[string]map[string]map[string]any `json:"components"`
+	// PresetLinks holds each preset's effective variable links by preset key.
+	PresetLinks map[string]map[string]string `json:"preset_links,omitempty"`
+	// PresetErrors holds link validation errors by preset key.
+	PresetErrors map[string]string `json:"preset_errors,omitempty"`
 }
 
 // ResolvePresets asks the worker what every preset in body gives. body carries the model's
@@ -272,6 +276,8 @@ type PreparedSave struct {
 	Baseline map[string]any `json:"baseline"`
 	// Params holds the current values without bind= fields, which a preset never stores.
 	Params map[string]any `json:"params"`
+	// Links holds the validated variable links to store.
+	Links map[string]string `json:"links,omitempty"`
 }
 
 // ErrInvalidPresetValues is returned when the worker rejects preset values before saving (HTTP 422).

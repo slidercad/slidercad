@@ -76,7 +76,7 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, noBa
 	if !noBase {
 		base := libraryBase(libFile)
 		if changes := userFile.Base; changes.hasLayer() {
-			base.UserLayer = userLayer(changes.ComponentPresets, changes.Params, defaults)
+			base.UserLayer = userLayer(changes.ComponentPresets, changes.Params, changes.Links, defaults)
 			if base.UserLayer != nil {
 				base.Verification = NormalizeVerification(changes.Verification)
 			}
@@ -94,9 +94,10 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, noBa
 			Verification:     verification,
 			ComponentPresets: normalizeComponentPresets(m.entry.ComponentPresets),
 			Params:           FilterParams(m.entry.Params, defaults),
+			Links:            normalizeLinks(m.entry.Links),
 		}
 		if m.layer != nil {
-			preset.UserLayer = userLayer(m.layer.ComponentPresets, m.layer.Params, defaults)
+			preset.UserLayer = userLayer(m.layer.ComponentPresets, m.layer.Params, m.layer.Links, defaults)
 			if preset.UserLayer == nil {
 				preset.Verification = NormalizeVerification(m.entry.Verification)
 			}
@@ -108,12 +109,13 @@ func buildPresetList(libFile, userFile PresetFile, defaults map[string]any, noBa
 
 // userLayer is the user's changes to a preset, or nil when none of them is to a field the model
 // still has.
-func userLayer(componentPresets map[string]string, params, defaults map[string]any) *Layer {
+func userLayer(componentPresets map[string]string, params map[string]any, links map[string]string, defaults map[string]any) *Layer {
 	layer := &Layer{
 		ComponentPresets: normalizeComponentPresets(componentPresets),
 		Params:           FilterParams(params, defaults),
+		Links:            normalizeLinks(links),
 	}
-	if len(layer.ComponentPresets) == 0 && len(layer.Params) == 0 {
+	if len(layer.ComponentPresets) == 0 && len(layer.Params) == 0 && len(layer.Links) == 0 {
 		return nil
 	}
 	return layer

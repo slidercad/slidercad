@@ -23,6 +23,7 @@ import (
 	"github.com/slidercad/slidercad/internal/presets"
 	"github.com/slidercad/slidercad/internal/setup"
 	"github.com/slidercad/slidercad/internal/updates"
+	"github.com/slidercad/slidercad/internal/variables"
 	"github.com/slidercad/slidercad/internal/watcher"
 	"github.com/slidercad/slidercad/internal/worker"
 )
@@ -119,11 +120,12 @@ func (c *sseClient) close() {
 
 // Server holds the standard net/http router and coordinates the worker, config, presets, and SSE hub.
 type Server struct {
-	mux      *http.ServeMux
-	cfgStore *config.Store
-	worker   *worker.Manager
-	watcher  *watcher.Watcher
-	dialogs  DesktopDialogs
+	mux       *http.ServeMux
+	cfgStore  *config.Store
+	varsStore *variables.Store
+	worker    *worker.Manager
+	watcher   *watcher.Watcher
+	dialogs   DesktopDialogs
 	// openModel is where slidercad-cli reads which model is open; see open_model.go.
 	openModel openModelPublisher
 	// readOnly reports files that appear or change inside read-only libraries.
@@ -286,9 +288,15 @@ func defaultDesktopRunner(name string, args ...string) error {
 
 // New creates a new HTTP server with all JSON API and SSE routes registered.
 func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialogs) *Server {
+	varsStore, err := variables.NewStore()
+	if err != nil {
+		log.Printf("Variables store initialization warning: %v", err)
+		varsStore, _ = variables.NewStoreAt("")
+	}
 	s := &Server{
 		mux:                 http.NewServeMux(),
 		cfgStore:            cfgStore,
+		varsStore:           varsStore,
 		worker:              workerMgr,
 		dialogs:             dialogs,
 		git:                 git.New(),
@@ -316,6 +324,7 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 	// A folder with nothing to reload in it only changes what the Explorer lists.
 	s.watcher.OnFolderChange(s.broadcastFoldersChanged)
 	s.watchUserPresets()
+	s.watchUserVariables()
 	// The page re-renders an open README, and refreshes which models have one.
 	s.watcher.OnReadmeChange(func(path string) {
 		s.broadcastSSE("readme-changed", pathEvent{Path: path})
@@ -383,6 +392,19 @@ func (s *Server) watchUserPresets() {
 	s.watcher.IncludeUserPresets(dir)
 }
 
+// watchUserVariables watches <config>/variables.json so edits made outside the app update live.
+func (s *Server) watchUserVariables() {
+	if s.varsStore == nil || s.varsStore.Path() == "" {
+		return
+	}
+	if _, err := config.ConfigDir(); err != nil {
+		log.Printf("Not watching user variables: %v", err)
+		return
+	}
+	s.watcher.IncludeUserVariables(s.varsStore.Path())
+	s.watcher.OnVariablesChange(s.handleVariablesFileChanged)
+}
+
 // syncCLIFiles refreshes slidercad-cli's Python folder so the command matches this app. It runs
 // before setup finishes too: the launcher reports a missing interpreter itself.
 func (s *Server) syncCLIFiles() {
@@ -447,6 +469,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/config", s.handleSaveConfig)
 	s.mux.HandleFunc("POST /api/config/appearance", s.handleSaveAppearance)
 	s.mux.HandleFunc("POST /api/config/layouts", s.handleSaveLayouts)
+
+	// Variables
+	s.mux.HandleFunc("GET /api/variables", s.handleGetVariables)
+	s.mux.HandleFunc("POST /api/variables", s.handleCreateVariable)
+	s.mux.HandleFunc("PUT /api/variables/{name}", s.handleUpdateVariable)
+	s.mux.HandleFunc("PATCH /api/variables/{name}", s.handleRenameVariable)
+	s.mux.HandleFunc("DELETE /api/variables/{name}", s.handleDeleteVariable)
 
 	// Onboarding & Environment Setup
 	s.mux.HandleFunc("GET /api/setup/defaults", s.handleSetupDefaults)
@@ -745,6 +774,20 @@ func (s *Server) handlePresetFileChanged(path string) {
 	// A model may take its defaults from them. The worker notices by itself.
 	s.worker.InvalidateSchemas()
 	s.broadcastSSE("presets-changed", pathEvent{Path: path})
+}
+
+func (s *Server) handleVariablesFileChanged(path string) {
+	if s.shuttingDown.Load() {
+		return
+	}
+	log.Printf("Variables file changed (%s)", cmp.Or(path, "variables.json"))
+	if s.varsStore != nil {
+		if err := s.varsStore.Reload(); err != nil {
+			log.Printf("Variables reload error: %v", err)
+		}
+	}
+	s.worker.InvalidateSchemas()
+	s.broadcastSSE("variables-changed", pathEvent{Path: path})
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {

@@ -47,11 +47,21 @@ func NormalizeVerification(v *Verification) *Verification {
 // normalizeComponentPresets trims group paths and preset keys and drops pairs missing either.
 // Returns nil when empty.
 func normalizeComponentPresets(raw map[string]string) map[string]string {
+	return normalizeStringMap(raw)
+}
+
+// normalizeLinks trims field paths and variable names and drops pairs missing either.
+// Returns nil when empty.
+func normalizeLinks(raw map[string]string) map[string]string {
+	return normalizeStringMap(raw)
+}
+
+func normalizeStringMap(raw map[string]string) map[string]string {
 	out := make(map[string]string, len(raw))
-	for path, key := range raw {
-		path, key = strings.TrimSpace(path), strings.TrimSpace(key)
-		if path != "" && key != "" {
-			out[path] = key
+	for k, v := range raw {
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if k != "" && v != "" {
+			out[k] = v
 		}
 	}
 	if len(out) == 0 {

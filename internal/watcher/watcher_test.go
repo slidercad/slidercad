@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/slidercad/slidercad/internal/fsutil"
 	"github.com/slidercad/slidercad/internal/testutil"
 )
 
@@ -648,4 +649,53 @@ func TestWatcherReportsFilesThatAModelMayRead(t *testing.T) {
 	code := filepath.Join(exports, "jig.py")
 	testutil.WriteFile(t, code, "x = 1\n")
 	expectEvent(t, events, code)
+}
+
+func TestWatcherReportsUserVariablesCreateEditAtomicRenameAndDelete(t *testing.T) {
+	library, cfgDir := t.TempDir(), t.TempDir()
+	varsPath := filepath.Join(cfgDir, "variables.json")
+
+	varEvents := make(chan string, 10)
+	pyEvents := make(chan string, 10)
+	presetEvents := make(chan string, 10)
+	w := New(func(p string) { pyEvents <- p }, func(p string) { presetEvents <- p })
+	w.IncludeUserVariables(varsPath)
+	w.OnVariablesChange(func(p string) { varEvents <- p })
+	if err := w.Watch([]string{library}); err != nil {
+		t.Fatal(err)
+	}
+	defer w.Stop()
+
+	// 1. Creation from scratch (file did not exist when Watch started).
+	testutil.WriteFile(t, varsPath, `{"global":{"gap":{"value":0.1}}}`+"\n")
+	expectEvent(t, varEvents, varsPath)
+
+	// 2. Direct edit.
+	testutil.WriteFile(t, varsPath, `{"global":{"gap":{"value":0.2}}}`+"\n")
+	expectEvent(t, varEvents, varsPath)
+
+	// 3. Atomic tmp + rename write.
+	if err := fsutil.WriteFileAtomic(varsPath, []byte(`{"global":{"gap":{"value":0.3}}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, varEvents, varsPath)
+
+	// 4. Deletion.
+	if err := os.Remove(varsPath); err != nil {
+		t.Fatal(err)
+	}
+	expectEvent(t, varEvents, varsPath)
+
+	// 5. Sibling files in config dir (config.json, temp files, backups) must not trigger any callback.
+	testutil.WriteFile(t, filepath.Join(cfgDir, "config.json"), `{"libraries":[]}`+"\n")
+	testutil.WriteFile(t, filepath.Join(cfgDir, "variables.json.corrupt.20260101T000000Z"), "{")
+	select {
+	case p := <-varEvents:
+		t.Fatalf("unexpected variables event for sibling file: %s", p)
+	case p := <-pyEvents:
+		t.Fatalf("config dir sibling file triggered source reload: %s", p)
+	case p := <-presetEvents:
+		t.Fatalf("config dir sibling file triggered preset reload: %s", p)
+	case <-time.After(450 * time.Millisecond):
+	}
 }

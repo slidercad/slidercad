@@ -27,6 +27,7 @@ _ENTRY = {
     "verification": {"status": str, "note": str},
     "component_presets": {_EACH: str},
     "params": {},
+    "links": {_EACH: str},
 }
 _FILE = {
     "model": str,
@@ -112,7 +113,9 @@ def listing(library: Mapping[str, Any], user: Mapping[str, Any], *, is_spec: boo
     out: list[dict[str, Any]] = []
     if not is_spec:
         # A library's Base has its values in the code, and its name is not the user's to change.
-        about = {k: v for k, v in _mapping(library.get(BASE)).items() if k not in ("params", "component_presets")}
+        about = {
+            k: v for k, v in _mapping(library.get(BASE)).items() if k not in ("params", "component_presets", "links")
+        }
         out.append(_preset(BASE, "base", about, _mapping(user.get(BASE)), renames=False))
     for key, entry in library_presets.items():
         out.append(_preset(key, "library", entry, user_presets.get(key)))
@@ -172,7 +175,7 @@ def _verification(raw: Any) -> dict[str, str]:
 
 
 def _values(entry: Mapping[str, Any]) -> dict[str, Any]:
-    """What an entry changes: its `params` and `component_presets`, without empty ones."""
+    """What an entry changes: its `params`, `component_presets`, and `links`, without empty ones."""
     out: dict[str, Any] = {}
     picks = {
         str(path).strip(): str(key).strip()
@@ -183,6 +186,13 @@ def _values(entry: Mapping[str, Any]) -> dict[str, Any]:
         out["component_presets"] = picks
     if params := _mapping(entry.get("params")):
         out["params"] = dict(params)
+    links = {
+        str(path).strip(): str(var).strip()
+        for path, var in _mapping(entry.get("links")).items()
+        if str(path).strip() and str(var).strip()
+    }
+    if links:
+        out["links"] = links
     return out
 
 

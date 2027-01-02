@@ -42,6 +42,8 @@ type State struct {
 	Params json.RawMessage `json:"params,omitempty"`
 	// ComponentPresets is the preset each linked component or spec group is on, by the group's path.
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
+	// Links maps dotted field paths to the user variable names currently linked on screen.
+	Links map[string]string `json:"links,omitempty"`
 	// Error is what the app says failed, absent when nothing has or a build is still running.
 	Error *ScreenError `json:"error,omitempty"`
 }

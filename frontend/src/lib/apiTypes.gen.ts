@@ -244,10 +244,19 @@ export interface CreateFolderResponse {
 export interface CreatePresetRequest {
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
+	links?: Record<string, string>;
 	label: string;
 	description: string;
 	scope: string;
 	tags?: string[];
+}
+
+/** CreateVariableRequest is the body of POST /api/variables. */
+export interface CreateVariableRequest {
+	name: string;
+	value: number;
+	unit?: string;
+	description?: string;
 }
 
 export interface DefaultChange {
@@ -903,6 +912,8 @@ export interface OpenModelReport {
 	params?: unknown;
 	/** component_presets is the preset each linked component or spec group is on, by the group's path. */
 	component_presets?: Record<string, string>;
+	/** links maps dotted field paths to the user variable names currently linked on screen. */
+	links?: Record<string, string>;
 	/** error is what the app says failed, absent when nothing has or a build is still running. */
 	error?: ScreenError;
 }
@@ -999,6 +1010,7 @@ export interface Preset {
 	verification?: PresetVerification;
 	component_presets?: Record<string, string>;
 	params: Record<string, unknown>;
+	links?: Record<string, string>;
 	/**
 	 * error is set by the server, never stored: it says why this one preset cannot be applied
 	 * as saved, so the rest of the model still opens.
@@ -1026,6 +1038,7 @@ export interface Preset {
 export interface PresetLayer {
 	component_presets?: Record<string, string>;
 	params?: Record<string, unknown>;
+	links?: Record<string, string>;
 }
 
 /** PresetSummary is the lightweight preset metadata attached to ModelInfo listings. */
@@ -1040,12 +1053,13 @@ export interface PresetSummary {
 }
 
 /**
- * PresetValuesPayload carries the values a preset save stores: the UI's current values and
- * component preset picks.
+ * PresetValuesPayload carries the values a preset save stores: the UI's current values,
+ * component preset picks, and variable links.
  */
 export interface PresetValuesPayload {
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
+	links?: Record<string, string>;
 }
 
 /** PresetVerification tracks physical print-testing status and free-text notes for a preset. */
@@ -1244,6 +1258,11 @@ export interface RenamePresetResponse {
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	key: string;
+}
+
+/** RenameVariableRequest is the body of PATCH /api/variables/{name}. */
+export interface RenameVariableRequest {
+	new_name: string;
 }
 
 /** RenderRequest is the body of a render: the current values. */
@@ -1563,6 +1582,7 @@ export interface UnsupportedDefaultChange {
 export interface UpdateDefaultsRequest {
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
+	links?: Record<string, string>;
 	dry_run: boolean;
 	/** expected_sha256 is the file's hash from the preview; writing requires it. */
 	expected_sha256?: string;
@@ -1596,12 +1616,54 @@ export interface UpdateLibraryRequest {
 export interface UpdatePresetRequest {
 	params: Record<string, unknown>;
 	component_presets?: Record<string, string>;
+	links?: Record<string, string>;
 	scope: string;
+}
+
+/** UpdateVariableRequest is the body of PUT /api/variables/{name}. */
+export interface UpdateVariableRequest {
+	value: number;
+	unit?: string;
+	description?: string;
 }
 
 /** UpgradePreviewRequest names the libraries whose requirements an upgrade takes into account. */
 export interface UpgradePreviewRequest {
 	library_roots: string[];
+}
+
+/** Variable is one named numeric value. */
+export interface Variable {
+	value: number;
+	unit?: string;
+	description?: string;
+}
+
+/** VariableEntry is one user variable along with every model preset field linked to it. */
+export interface VariableEntry {
+	name: string;
+	value: number;
+	unit?: string;
+	description?: string;
+	used_by: VariableUsage[];
+}
+
+/** VariableUsage describes one preset field linked to a variable. */
+export interface VariableUsage {
+	model_id: string;
+	model_name: string;
+	preset_key: string;
+	preset_label: string;
+	field_path: string;
+	scope: string;
+}
+
+/** VariablesResponse answers every request that reads or changes user variables. */
+export interface VariablesResponse {
+	ok: boolean;
+	variables: VariableEntry[];
+	load_error?: string;
+	corrupt_backup_path?: string;
 }
 
 /** VerificationStatus describes the print-testing state of a preset. */

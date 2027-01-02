@@ -230,6 +230,7 @@ func (s *Server) presetAnswer(
 		"fields":     schema.Fields,
 		"presets":    list,
 		"components": bundles,
+		"variables":  s.globalVariableValues(),
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
@@ -237,6 +238,9 @@ func (s *Server) presetAnswer(
 	}
 	for i := range list {
 		list[i].ResolvedParams = resolved.Presets[list[i].Key]
+		if linkErr := strings.TrimSpace(resolved.PresetErrors[list[i].Key]); linkErr != "" && !strings.Contains(list[i].Error, linkErr) {
+			list[i].Error = strings.TrimSpace(list[i].Error + " " + linkErr)
+		}
 	}
 	for id, bundle := range bundles {
 		// bundle is a copy, but its Presets slice shares the map's backing array.

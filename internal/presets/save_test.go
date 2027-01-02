@@ -420,7 +420,7 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := MoveToLibrary("lib/clip", dir, "slim"); err != nil {
+	if err := MoveToLibrary("lib/clip", dir, "slim", nil); err != nil {
 		t.Fatalf("MoveToLibrary: %v", err)
 	}
 	list := List("lib/clip", dir, defaults, false)
@@ -442,10 +442,10 @@ func TestMoveToProjectKeepsThePresetAndItsPin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "thin"); !errors.Is(err, ErrPresetExists) {
+	if err := MoveToLibrary("lib/clip", dir, "thin", nil); !errors.Is(err, ErrPresetExists) {
 		t.Fatalf("moving a user layer: err=%v, want ErrPresetExists", err)
 	}
-	if err := MoveToLibrary("lib/clip", dir, "missing"); !errors.Is(err, ErrPresetNotFound) {
+	if err := MoveToLibrary("lib/clip", dir, "missing", nil); !errors.Is(err, ErrPresetNotFound) {
 		t.Fatalf("moving a missing preset: err=%v, want ErrPresetNotFound", err)
 	}
 }

@@ -71,6 +71,15 @@ func FilePath() (string, error) {
 	return filepath.Join(dir, "config.json"), nil
 }
 
+// VariablesFilePath returns the path of variables.json beside config.json without creating anything.
+func VariablesFilePath() (string, error) {
+	dir, err := configDirPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "variables.json"), nil
+}
+
 // dataDir returns the space-free folder SliderCAD keeps its own files in, on the given system:
 // - darwin: ~/Library/Caches/slidercad
 // - windows: %LOCALAPPDATA%\slidercad
