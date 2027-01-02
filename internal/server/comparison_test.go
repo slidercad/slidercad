@@ -170,9 +170,8 @@ func TestComparisonTakesSiblingLibrariesFromTheCommit(t *testing.T) {
 	}
 }
 
-func TestComparisonRendersWithEditsOutsideTheCommit(t *testing.T) {
-	// Report the imported value before tessellation so the test runs without CAD dependencies.
-	const model = "from shared.sizes import WIDTH\n\ndef create(): raise ValueError(f'width={WIDTH}')\n"
+func TestComparisonReadsEditsOutsideTheCommit(t *testing.T) {
+	const model = "from shared.sizes import WIDTH\n\ndef create(width: int = WIDTH): return None\n"
 	shared := t.TempDir()
 	code := filepath.Join(shared, "sizes.py")
 	data := filepath.Join(shared, "width.txt")
@@ -182,22 +181,22 @@ func TestComparisonRendersWithEditsOutsideTheCommit(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "clip.py"), model+"# edited\n")
 	startWorker(t, srv)
 	compare(t, srv, "lib/clip")
-	check := func(width string) {
+	check := func(width float64) {
 		t.Helper()
-		answer := wantRefusal(t, srv, http.MethodPost, modelPath("lib/clip", "/comparison/render"),
-			"{}", http.StatusUnprocessableEntity, codeComparedModel)
-		if !strings.Contains(answer["error"].(string), "width="+width) {
-			t.Fatalf("render = %v, want width %s", answer, width)
+		var answer comparisonResponse
+		decode(t, mustServe(t, srv, http.MethodGet, modelPath("lib/clip", "/comparison"), nil), &answer)
+		if got := answer.Detail.Defaults["width"]; got != width {
+			t.Fatalf("width = %v, want %v", got, width)
 		}
 	}
-	check("3")
+	check(3)
 	// The worker detects loaded Python files itself, even before a watcher notification.
 	writeTestFile(t, data, "5")
 	writeTestFile(t, code, "from pathlib import Path\nWIDTH = int(Path(__file__).with_name('width.txt').read_text())\n")
-	check("5")
+	check(5)
 	writeTestFile(t, data, "7")
 	srv.handleSourceFileChanged(data)
-	check("7")
+	check(7)
 }
 
 func TestComparisonRefusals(t *testing.T) {
