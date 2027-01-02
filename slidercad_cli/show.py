@@ -409,16 +409,20 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(map(_changed_text, changed)) or 'none'}")
     if current_links := payload["current"].get("links"):
-        by_path = {f["path"]: f for f in (payload.get("evaluated") or {}).get("fields") or ()}
+        evaluated = payload.get("evaluated")
+        by_path = {f["path"]: f for f in (evaluated or {}).get("fields") or ()}
         parts = []
         for field_path, var_name in current_links.items():
             info = by_path.get(field_path)
+            if evaluated is not None and (info is None or not info.get("linked_variable")):
+                continue
             if info and info.get("value") is not None:
                 unit = f" {info['unit']}" if info.get("unit") else ""
                 parts.append(f"{field_path} = {var_name} ({info['value']}{unit})")
             else:
                 parts.append(f"{field_path} = {var_name}")
-        lines.append(f"Linked fields:  {', '.join(parts)}")
+        if parts:
+            lines.append(f"Linked fields:  {', '.join(parts)}")
     if (key := payload["current"].get("layout")) is not None:
         label = next((layout["label"] for layout in payload["layouts"] if layout["key"] == key), "")
         lines.append(f"Layout:         {key or ASSEMBLED}" + (f', "{label}"' if label else ""))

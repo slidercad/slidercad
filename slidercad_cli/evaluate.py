@@ -211,6 +211,9 @@ def evaluate(
     for setting in settings:
         overridden = setting.partition("=")[0].strip()
         active_links.pop(overridden, None)
+        prefix = f"{overridden}."
+        for linked_path in [k for k in active_links if k.startswith(prefix)]:
+            active_links.pop(linked_path, None)
     return {
         "preset": preset_key,
         "with": [*on_screen, *settings],

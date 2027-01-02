@@ -238,3 +238,51 @@ def test_with_component_preset_resolves_variable_links_in_show_export_and_curren
     assert payload["current"]["changed"] == ["tab=linked_tab"]
     cur_fields = {f["path"]: f for f in payload["evaluated"]["fields"]}
     assert cur_fields["tab.size"]["value"] == 14.5
+
+
+def test_with_overrides_drop_nested_and_current_linked_markers(
+    lib: Library,
+    open_in_app: Callable[..., None],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _write_variables(
+        lib,
+        {
+            "global": {
+                "box_width": {"value": 64.5, "unit": "mm"},
+                "tab_size": {"value": 8.0, "unit": "mm"},
+            }
+        },
+    )
+    lib.save(
+        "box",
+        base={"links": {"tab.size": "tab_size"}},
+        presets={"big": {"links": {"width": "box_width"}}},
+    )
+
+    # --with tab=wide replaces the tab group, dropping the nested tab.size link marker.
+    overridden_group = show.run_show("lib/box", preset="base", settings=["tab=wide"])
+    group_fields = {f["path"]: f for f in overridden_group["evaluated"]["fields"]}
+    assert group_fields["tab.size"]["value"] == 9.0
+    assert "linked_variable" not in group_fields["tab.size"]
+    assert "[=tab_size]" not in show.format_text(overridden_group)
+
+    # --current --with width=90 omits width from Linked fields and from evaluated.fields[].linked_variable.
+    picks = {"tab": "base", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"}
+    open_in_app(
+        model="lib/box",
+        preset="big",
+        params=on_screen(width=64.5),
+        component_presets=picks,
+        links={"width": "box_width"},
+    )
+    assert cli_main(["show", "--current", "--with", "width=90"]) == 0
+    text = capsys.readouterr().out
+    assert "Linked fields:" not in text
+    assert "[=box_width]" not in text
+
+    assert cli_main(["show", "--current", "--with", "width=90", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    cur_fields = {f["path"]: f for f in payload["evaluated"]["fields"]}
+    assert cur_fields["width"]["value"] == 90
+    assert "linked_variable" not in cur_fields["width"]
