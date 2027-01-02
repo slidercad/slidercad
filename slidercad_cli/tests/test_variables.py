@@ -230,7 +230,7 @@ def test_with_component_preset_resolves_variable_links_in_show_export_and_curren
     open_in_app(
         model="lib/box",
         preset="base",
-        params=on_screen(tab={"size": 14.5, "screw": {"d": 3.0}}),
+        params=on_screen(width=40.0, tab={"size": 14.5, "screw": {"d": 3.0}}),
         component_presets={"tab": "linked_tab", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"},
     )
     assert cli_main(["show", "--current", "--json"]) == 0
