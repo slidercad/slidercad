@@ -75,6 +75,13 @@ Rules:
     `presets.json`, so here it holds only the values the user changed, with no
     label. `base` does the same for the model's defaults.
 
+- **A field linked to a variable** (`width = =box_width`) takes its number from
+  there. To give a preset a number of its own, put it in `params` and remove the
+  field's link from the same entry. To save a field that `show --current` lists
+  under `Linked fields:` as it is, leave it out if the preset links it already,
+  and else put the variable's name in `links`. In `presets.json`, link only to
+  the [library's own variables](references/components.md#library-variables).
+  Never change a variable to change one model: others use it too.
 - **Never give a new preset a key the other file has.** It would become a change
   to that preset.
 - **When you change a preset's values, remove the `status` of its
@@ -283,6 +290,9 @@ Once it is what you meant to build:
     - _below / above its set min / max_, _min above its max_, _compatible= rules
       out_: the preset holds a value past a set limit or on an unsuitable spec
       preset. Fix the preset or the limit.
+    - _Base links it to_: the code and the library's `variables.json` have
+      different numbers. Write the variable's in the code, unless the code is
+      the one that is right.
     - `user presets:` lines are about what the user saved. If you renamed or
       removed a parameter that one sets, carry its value over in their file.
 6. **`slidercad-cli check <model> --sliders`**, when the model is otherwise
