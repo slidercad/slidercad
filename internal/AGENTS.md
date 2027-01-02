@@ -46,7 +46,8 @@
   app. It only resolves the interpreter through `internal/config`, finds the
   running app's open model, and runs `python -m slidercad_cli` from
   `config.CLIDir()`, which the app fills on startup; every check lives in
-  Python.
+  Python. Python calls it back (`--internal-preset-store`) to write presets
+  through `internal/presets`.
 
 ## Conventions & Safety
 

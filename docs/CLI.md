@@ -22,6 +22,10 @@ slidercad-cli preview --current [--with PATH=VALUE]... [--section AXIS[=MM]]... 
 slidercad-cli measure <id or file> [--preset KEY] [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
 slidercad-cli measure --current [--with PATH=VALUE]... [--holes] [--json] [--library DIR]...
 slidercad-cli benchmark <id or file> [--preset KEY] [--with PATH=VALUE]... [--vary PATH=VALUES]... [--no-reuse] [--json] [--library DIR]...
+slidercad-cli preset save <id or file> <key> [--label TEXT] [--description TEXT] [--from PRESET] [--with PATH=VALUE]... [--scope library|user] [--json] [--library DIR]...
+slidercad-cli preset save --current <key> [--label TEXT] [--description TEXT] [--with PATH=VALUE]... [--scope library|user] [--json] [--library DIR]...
+slidercad-cli defaults update <id or file> [--from PRESET] [--with PATH=VALUE]... [--dry-run] [--json] [--library DIR]...
+slidercad-cli defaults update --current [--with PATH=VALUE]... [--dry-run] [--json] [--library DIR]...
 slidercad-cli doc <symbol> [--json]
 slidercad-cli --version
 ```
@@ -47,7 +51,9 @@ From a `slidercad` repository checkout (development, or CI with the checkout on
 `PYTHONPATH`), run the same commands as `python -m slidercad_cli ...`.
 
 Only the launcher can tell whether SliderCAD is running, so `--current` needs
-it.
+it. It also writes the preset files for `preset save`, with the app's own code.
+In a repository checkout, `python -m slidercad_cli preset save` uses Go for that
+instead, and exits `2` without it.
 
 Either way, the CLI sets `sys.dont_write_bytecode = True` and puts the bundled
 `slidercad` package first on `sys.path` via
@@ -89,19 +95,20 @@ folder for the model.
 
 #### The open model: `--current`
 
-`show`, `check`, `export`, `preview` and `measure` take `--current` in place of
-an item, for the model that is open in the SliderCAD desktop app. They use what
-is on screen: the open preset, with the user's own presets and changes, and the
-values changed but not saved. Any `--with` goes on top. It cannot go with
-`--preset` or `--all-presets`.
+`show`, `check`, `export`, `preview`, `measure`, `preset save` and
+`defaults update` take `--current` in place of an item, for the model that is
+open in the SliderCAD desktop app. They use what is on screen: the open preset,
+with the user's own presets and changes, and the values changed but not saved.
+Any `--with` goes on top. It cannot go with `--preset`, `--from` or
+`--all-presets`.
 
 - When several SliderCAD windows are open, it is the one whose model or values
   changed last.
 - It prints _SliderCAD is not running._ or _No model is open in SliderCAD._ to
   `stderr` and exits `2` when there is nothing open.
-- `check`, `export`, `preview` and `measure` exit `1` when what is on screen
-  cannot be used: the app has not loaded the model's values yet, the open preset
-  is gone, or the model no longer takes one of the values.
+- Every command but `show` exits `1` when what is on screen cannot be used: the
+  app has not loaded the model's values yet, the open preset is gone, or the
+  model no longer takes one of the values.
 
 ### `check <id or path>...`
 
@@ -1092,6 +1099,142 @@ worker counts it against its limits. A build that failed has only its `edit` and
 
 Exit codes: `0` on success; `1` when the preset or one of the builds fails; `2`
 on invalid arguments or missing `build123d`.
+
+---
+
+### `preset save <id or file> <key>`
+
+Saves values as the preset `<key>` of a model, component or spec: a new one, or
+one that is there. It writes the file as the app does, so SliderCAD shows the
+preset at once.
+
+```bash
+slidercad-cli preset save my-lib/box desk --with width=55 --with tab=heavy
+slidercad-cli preset save my-lib/box desk --with height=35
+slidercad-cli preset save my-lib/box desk --label "My Desk"
+slidercad-cli preset save --current desk
+```
+
+- **The values** start from `--from PRESET`, or with `--current` from what is on
+  screen. Otherwise they start from the preset itself when it is there, so a
+  save changes only what `--with` names, and from the model's defaults when it
+  is new. `--from base` sets a preset back to Base.
+- **`--with PATH=VALUE`** (repeatable) changes one of them, as
+  [`show --with`](#show-id-or-file) takes it. `PATH=KEY` picks the preset of a
+  component or spec group.
+- **`--label TEXT`** and **`--description TEXT`** are kept when left out. The
+  label of a new preset is made from its key: `my_desk` is _My Desk_.
+- **`--scope library|user`** saves in the library's presets file, or with the
+  user's own presets. By default a preset stays with the user's when they have
+  it or changes to it, and any other goes where SliderCAD puts new ones (the
+  `New presets:` of `show`): that is the user's for a read-only library, and the
+  library's for a `--library` folder, which has no user presets.
+
+In the user's presets, a key that the library has holds the user's changes to
+that library preset, and `base` their changes to the model's defaults. Changes
+that no longer change anything are dropped. Saving a library preset with
+`--scope library` takes in the user's changes to it. To change the defaults
+themselves, use [`defaults update`](#defaults-update-id-or-file).
+
+Only values that differ are stored, except in a spec, whose own presets have to
+set every required field. When the values change, the preset's verification goes
+back to `unverified` and keeps its note. Keys that SliderCAD does not know are
+left in the file.
+
+```text
+Created preset desk, "Desk", of my-lib/box
+  File:        /home/me/.config/slidercad/presets/my-lib/box--1f0c2a3b.json (your own presets)
+  Values:      tab = heavy, width = 55
+```
+
+#### What is not saved
+
+`preset save` and `defaults update` write nothing at all when:
+
+- A parameter the app shows, or one that `--with` names, is past its limits, or
+  its `min` is above its `max`. Limits that the model works out count too.
+- A spec group is on a preset that the model's `compatible=` rules out.
+- The model's own code refuses the values, or a function for a limit,
+  `compatible=` or `preset=` fails.
+- The file is not in one of the user's libraries: those in SliderCAD, and
+  `--library` folders. A link to a file elsewhere does not count.
+- The library is read-only, unless the preset goes with the user's own.
+- It is a helper, a plain script or a file with a syntax error.
+- The presets file cannot be read. It is left as it is.
+- For a new preset, another one has its key or label.
+
+#### `preset save --json`
+
+```json
+{
+	"version": 1,
+	"ok": true,
+	"id": "my-lib/box",
+	"action": "created",
+	"key": "desk",
+	"scope": "user",
+	"path": "/home/me/.config/slidercad/presets/my-lib/box--1f0c2a3b.json",
+	"label": "Desk",
+	"description": "",
+	"component_presets": { "tab": "heavy" },
+	"params": { "width": 55 },
+	"verification_reset": false
+}
+```
+
+`action` is `created`, `updated`, `cleared` (the user's changes were dropped) or
+`unchanged`. `component_presets` and `params` are what is stored. A refusal that
+exits `1` has `"ok": false` and an `error`. For values that do not suit the
+model it also has `violations`, each with a `path`, a `code` (`past-limit`,
+`inverted-limits`, `incompatible-spec-preset` or `dynamic-error`) and a
+`message`, and the `value` and its `min` or `max` where there are any. An error
+in the model's code has a `trace`, as in `check --json`.
+
+Exit codes: `0` on success, also when nothing had to change; `1` when the save
+is refused; `2` on invalid arguments, an item, preset or `--with` that does not
+exist, a file outside the user's libraries, `--current` with nothing open, or
+when there is nothing to write presets with.
+
+---
+
+### `defaults update <id or file>`
+
+Makes values the defaults of a model or component, by editing its Params class
+as **Update Defaults** does in the app
+([`MODEL_CONTRACT.md`](MODEL_CONTRACT.md#7-safe-source-default-updates-update-defaults)).
+
+```bash
+slidercad-cli defaults update my-lib/box --with width=55 --dry-run
+slidercad-cli defaults update my-lib/box --from desk
+```
+
+- **The values** are the model's defaults with those of `--from PRESET` and each
+  `--with PATH=VALUE` on top, or with `--current` those on screen. One of the
+  three is needed.
+- **`--dry-run`** shows what would change, and writes nothing.
+
+```text
+Updated the defaults of my-lib/box in /home/me/my-lib/box/box.py
+  width: 40.0 -> 55.0
+```
+
+Values that cannot be edited safely, such as a default that is an expression,
+are listed with the reason, and the rest are written. When none can be, it exits
+`1`. Values are [checked](#what-is-not-saved) as for `preset save`. A spec has
+no defaults, and a read-only library is never written to. Base's verification
+goes back to `unverified` and keeps its note. If its presets file cannot be
+changed, the defaults stay updated, with a warning on `stderr`.
+
+`--json` has `version`, `ok`, `id`, `file` (in its library), `path`, `dry_run`,
+`updated` (how many values were written), the `sha256` of the file,
+`verification_reset`, and two lists: `changes`, each with `path`, `line`,
+`old_value`, `new_value`, `old_literal` and `new_literal`, and `unsupported`,
+each with `path`, `reason` and `reason_code`. Refusals are as for `preset save`,
+and have these too once the file was looked at.
+
+Exit codes: `0` on success, with `--dry-run` and when nothing had to change; `1`
+when the update is refused; `2` on invalid arguments, as for `preset save`, or
+without any new values.
 
 ---
 

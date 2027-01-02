@@ -1093,11 +1093,12 @@ Three terms keep the preset vocabulary unambiguous:
   That is why `update-defaults` writes field defaults into source.
 
 Library presets are plain JSON with no version envelope. Readers take the keys
-they know and ignore the rest, so adding a field is always safe; during the
-`0.y.z` alpha an incompatible change is allowed to break rather than being
-negotiated through a version number. A known key has to hold the type shown
-below, or `null` for a value that is not set: SliderCAD does not read a file in
-which one holds anything else, such as a word where `tags` takes a list.
+they know and ignore the rest, which SliderCAD leaves in the file when it saves
+to it, so adding a field is always safe; during the `0.y.z` alpha an
+incompatible change is allowed to break rather than being negotiated through a
+version number. A known key has to hold the type shown below, or `null` for a
+value that is not set: SliderCAD does not read a file in which one holds
+anything else, such as a word where `tags` takes a list.
 
 ```json
 {
@@ -1193,7 +1194,9 @@ which one holds anything else, such as a word where `tags` takes a list.
       additionally carry `"model": "<library_id>/<rel_local_id>"`, recording the
       model they belong to; library-scope files sit beside their model and so
       never carry it. SliderCAD watches these files, so one edited outside it,
-      by an AI agent say, shows at once, and `slidercad-cli` reads them.
+      by an AI agent say, shows at once. `slidercad-cli` reads them, and
+      [`slidercad-cli preset save`](CLI.md#preset-save-id-or-file-key) writes
+      them.
 - **Moving a model**: library presets travel with the file. A user-scope file is
   keyed by a path, so when discovery no longer reports the ID it records, it is
   adopted by a discovered model in the same library with the same file stem and

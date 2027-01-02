@@ -35,6 +35,21 @@ def _add_layout_argument(parser: argparse.ArgumentParser, help: str) -> None:
     parser.add_argument("--layout", default=None, metavar="KEY", help=help)
 
 
+def _add_write_arguments(parser: argparse.ArgumentParser) -> None:
+    """What the commands that save values take alike."""
+    _add_current_argument(parser, "Save what is on screen in SliderCAD: the open model's preset and unsaved values")
+    parser.add_argument("--from", dest="preset", default=None, metavar="PRESET", help="Start from this preset's values")
+    _add_with_argument(parser, "Save with this value changed, on top of what it starts from (repeatable)")
+    parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
+    parser.add_argument(
+        "--library",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="Additional library directory, whose models can be written to (repeatable)",
+    )
+
+
 def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slidercad-cli",
@@ -351,6 +366,39 @@ def _build_parser(kinds: Sequence[str]) -> argparse.ArgumentParser:
         help="Additional library directory for cross-library imports (repeatable)",
     )
 
+    defaults_parser = subparsers.add_parser("defaults", help="Change a model's defaults, in its code")
+    defaults_actions = defaults_parser.add_subparsers(dest="action", required=True)
+    defaults_update = defaults_actions.add_parser(
+        "update", help="Make these values the model's defaults, by editing its Params class"
+    )
+    defaults_update.add_argument("target", nargs="?", metavar="ID_OR_FILE", help="A model or component")
+    defaults_update.add_argument("--dry-run", action="store_true", help="Show what would change, and write nothing")
+    _add_write_arguments(defaults_update)
+
+    preset_parser = subparsers.add_parser("preset", help="Add or change a preset")
+    preset_actions = preset_parser.add_subparsers(dest="action", required=True)
+    preset_save = preset_actions.add_parser(
+        "save",
+        help="Save values as a preset, a new one or one that is there",
+        usage="%(prog)s (ID_OR_FILE | --current) KEY [options]",
+    )
+    preset_save.add_argument(
+        "first",
+        nargs="?",
+        metavar="ID_OR_FILE",
+        help="A model, component or spec, left out with --current",
+    )
+    preset_save.add_argument("second", nargs="?", metavar="KEY", help="The key of the preset")
+    preset_save.add_argument("--label", default=None, metavar="TEXT", help="Its name (default: kept, or made from KEY)")
+    preset_save.add_argument("--description", default=None, metavar="TEXT", help="What it is for (default: kept)")
+    preset_save.add_argument(
+        "--scope",
+        choices=["library", "user"],
+        default=None,
+        help="Save in the library's presets or your own (default: where it is, else where SliderCAD puts new ones)",
+    )
+    _add_write_arguments(preset_save)
+
     doc_parser = subparsers.add_parser(
         "doc",
         help="Show the signature and docstring of a build123d or slidercad name, as installed",
@@ -370,7 +418,21 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import slidercad
 
-    from . import benchmark, check, current, doc, export, items, listing, measure, preview, show, workspace
+    from . import (
+        benchmark,
+        check,
+        current,
+        defaults,
+        doc,
+        export,
+        items,
+        listing,
+        measure,
+        preset_save,
+        preview,
+        show,
+        workspace,
+    )
 
     parser = _build_parser([kind.plural for kind in items.KINDS])
     args = parser.parse_args(list(argv) if argv is not None else None)
@@ -383,6 +445,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.command:
         parser.print_help(sys.stderr)
         return 2
+
+    if action := getattr(args, "action", None):
+        args.command = f"{args.command} {action}"
 
     try:
         if args.command == "check":
@@ -399,6 +464,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return benchmark.run(args)
         if args.command == "preview":
             return preview.run(args)
+        if args.command == "defaults update":
+            return defaults.run(args)
+        if args.command == "preset save":
+            return preset_save.run(args)
         if args.command == "doc":
             return doc.run(args)
     except workspace.SetupError as exc:

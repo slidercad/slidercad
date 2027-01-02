@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
@@ -15,7 +17,7 @@ for _p in (PYTHON_PKG_DIR, REPO_ROOT):
 
 import pytest
 
-from slidercad_cli import presets
+from slidercad_cli import preset_store, presets
 from slidercad_worker import cad_warmup, library_isolation
 
 
@@ -28,6 +30,7 @@ def isolated_slidercad_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I
     monkeypatch.setenv("SLIDERCAD_CONFIG_PATH", str(tmp_path / "nonexistent-config.json"))
     monkeypatch.delenv("SLIDERCAD_LIBRARIES_JSON", raising=False)
     monkeypatch.delenv("SLIDERCAD_SDK_DIR", raising=False)
+    monkeypatch.delenv("SLIDERCAD_CLI_BIN", raising=False)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     monkeypatch.setattr(sys, "path", list(sys.path))
     yield
@@ -173,6 +176,85 @@ def open_in_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
         monkeypatch.setenv("SLIDERCAD_OPEN_MODEL_FILE", str(path))
 
     return report
+
+
+@pytest.fixture(scope="session")
+def built_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The slidercad-cli launcher, which writes presets for the CLI."""
+    go = shutil.which("go")
+    if go is None:
+        pytest.skip("writing presets for real needs Go")
+    path = tmp_path_factory.mktemp("bin") / "slidercad-cli.exe"
+    subprocess.run([go, "build", "-o", str(path), "./cmd/slidercad-cli"], cwd=REPO_ROOT, check=True)
+    return path
+
+
+@pytest.fixture
+def real_store(built_store: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Write presets as the slidercad-cli command does."""
+    monkeypatch.setenv("SLIDERCAD_CLI_BIN", str(built_store))
+
+
+@pytest.fixture
+def store_requests(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """What the CLI asks Go to write, which is not written: for tests that need no Go."""
+    requests: list[dict[str, Any]] = []
+
+    def ask(request: dict[str, Any]) -> dict[str, Any]:
+        requests.append(json.loads(json.dumps(request)))
+        saved = {"action": "updated", "key": request.get("key"), "scope": request.get("scope"), "path": "presets.json"}
+        names = {"label": request.get("label") or "", "description": request.get("description") or ""}
+        return {"ok": True, "verification_reset": True, "result": {**saved, **names, "verification_reset": False}}
+
+    monkeypatch.setattr(preset_store, "_ask", ask)
+    return requests
+
+
+class Cli:
+    """Runs one command in this process, with --json."""
+
+    def __init__(self, capsys: pytest.CaptureFixture[str]) -> None:
+        self.capsys = capsys
+
+    def ok(self, *args: str) -> dict[str, Any]:
+        code, out, err = self.run(*args, "--json")
+        assert code == 0, out + err
+        answer = json.loads(out)
+        assert (answer["version"], answer["ok"]) == (1, True)
+        return answer
+
+    def refused(self, *args: str) -> dict[str, Any]:
+        """A refusal with exit code 1, whose message text output has too."""
+        code, out, err = self.run(*args, "--json")
+        assert code == 1, out + err
+        answer = json.loads(out)
+        assert (answer["version"], answer["ok"]) == (1, False)
+        code, out, err = self.run(*args)
+        assert (code, out) == (1, "")
+        assert f"error: {answer['error']}" in err
+        return answer
+
+    def misused(self, *args: str) -> str:
+        """What is on stderr for invalid arguments, which exit 2 and print nothing else."""
+        code, out, err = self.run(*args)
+        assert (code, out) == (2, "")
+        return err
+
+    def run(self, *args: str) -> tuple[int, str, str]:
+        from slidercad_cli.__main__ import main
+
+        self.capsys.readouterr()
+        try:
+            code = main(args)
+        except SystemExit as exc:
+            code = int(exc.code or 0)
+        out, err = self.capsys.readouterr()
+        return code, out, err
+
+
+@pytest.fixture
+def cli(capsys: pytest.CaptureFixture[str]) -> Cli:
+    return Cli(capsys)
 
 
 def on_screen(**changes: Any) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from typing import Any, NamedTuple
 
 from slidercad.presets import bind_values, resolve_component_preset
 
+from slidercad_worker import dynamic
 from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
 
@@ -142,6 +143,57 @@ def describe_fields(
     return list(_field_answers(fields, values, values, answers, bundles, picks))
 
 
+class Problem(NamedTuple):
+    """A value that does not suit its model, in `message`, which names the parameter first."""
+
+    code: str
+    path: str
+    message: str
+    about: dict[str, Any]  # the value, and the limit or preset it is about
+
+
+def value_problems(
+    fields: Sequence[Field], values: Values, entries: Sequence[Mapping[str, Any]], settings: Sequence[str]
+) -> Iterator[Problem]:
+    """What is wrong with `values` by their `field_answers`: past a limit, crossed limits, or a spec that does not fit.
+
+    Only what the app shows counts, and what `settings`, each a `PATH=VALUE`, changed.
+    """
+    for entry in checked_entries(fields, values, entries, settings):
+        path, preset, unfit = entry["path"], entry.get("preset"), entry.get("incompatible") or {}
+        if crossed := _crossed_limits(entry):
+            limits = {end: entry[end] for end in ("min", "max") if end in entry}
+            yield Problem("inverted-limits", path, f"{path}: {crossed}", limits)
+        elif end := entry.get("past"):
+            direction = "below" if end == "min" else "above"
+            message = f"{path} = {entry['value']} is {direction} its set {end} of {entry[end]}"
+            yield Problem("past-limit", path, message, {"value": entry["value"], end: entry[end]})
+        elif preset and preset in unfit:
+            reason = f": {unfit[preset]}" if unfit[preset] else ""
+            message = f"{path} is on {preset!r}, which its compatible= rules out{reason}"
+            yield Problem("incompatible-spec-preset", path, message, {"value": preset})
+
+
+def checked_entries(
+    fields: Sequence[Field], values: Values, entries: Sequence[Mapping[str, Any]], settings: Sequence[str]
+) -> list[Mapping[str, Any]]:
+    """Those of `entries` that the app shows a control for, or that one of `settings` changed."""
+    controls = set(control_paths(fields, values))
+    changed = {setting.partition("=")[0].strip() for setting in settings}
+    return [e for e in entries if e["path"] in changed or (e["shown"] and e["path"] in controls)]
+
+
+def _crossed_limits(entry: Mapping[str, Any]) -> str:
+    """What is wrong when a field's min is above its max, or "" when it is not."""
+    low, high = entry.get("min"), entry.get("max")
+    if low is not None and high is not None and low > high:
+        return f"its min of {low} is above its max of {high}"
+    for keyword, error in (entry.get("errors") or {}).items():
+        if keyword in ("min", "max") and dynamic.is_crossed_limit(error):
+            return f"its min is above its max ({keyword}= {error})"
+    return ""
+
+
 def with_note(settings: Sequence[str]) -> str:
     """What follows a preset's key in a label when `--with` changed its values."""
     return f" with {', '.join(settings)}" if settings else ""
@@ -177,9 +229,9 @@ def evaluate(
     Raises SetupError for a preset or setting it does not take, and ValueError when one of `on_screen` is not one it
     takes, or the params class refuses the values.
     """
-    known = [str(entry["key"]) for entry in workspace.model_presets(state, meta).listing]
-    if preset is not None and preset not in known:
-        raise workspace.SetupError(f"Unknown preset {preset!r} (available: {', '.join(known)})")
+    listing = workspace.model_presets(state, meta).listing
+    if preset is not None:
+        workspace.find_preset(listing, preset)
     (preset_key, values, _), picks = case_with(state, meta, preset, settings, on_screen)
     bundles = workspace.collect_component_bundles(state, fields)
     return {

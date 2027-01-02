@@ -101,6 +101,12 @@ func Slugify(label string) string {
 	return s
 }
 
+// isTested reports whether there is a verification that says something about a preset's values.
+func (v *Verification) isTested() bool {
+	v = NormalizeVerification(v)
+	return v != nil && v.Status != StatusUnverified
+}
+
 // unverified resets a preset's verification after its values change, keeping the note.
 func unverified(v *Verification) *Verification {
 	if v == nil {

@@ -41,47 +41,38 @@ they come from:
   exist yet: the user's own presets and their changes to library presets.
   SliderCAD saves here unless told not to.
 
-Rules:
+Save values with these commands, never by editing either file or the defaults in
+the code by hand. They check the values against the model's limits, store only
+what differs and put each thing in the right file:
 
-- **Add a preset** to the file that `New presets:` names, unless the user says
-  where. It follows their choice in SliderCAD, and never names a read-only
-  library.
-- **"Update this preset"** changes the preset's entry, never the model's code. A
-  preset marked `user preset` or `with user changes` is updated in the user
-  presets file, and so is `base`, whose own values are the model's code. Any
-  other goes where new ones go. If that is the user presets file, add their
-  changes to it there and leave the library's entry alone.
-- **To save what is on screen**, write the `Changed values:` of
-  `show --current`. A component or spec group with a preset's key (`tab=heavy`)
-  goes in `component_presets`, and everything else in `params`, nested by group.
-  A value in double quotes (`label="hello, world"`) is text written as a JSON
-  string.
-- **Edit the user presets file like `presets.json`**, creating it and its folder
-  if there is none. It takes one more key, `model`, with the model's ID. Keep
-  every other key it has.
+```bash
+slidercad-cli preset save <model> <key> --with width=80 --with tab=heavy
+slidercad-cli preset save --current <key>
+slidercad-cli defaults update <model> --with width=80
+```
 
-    ```json
-    {
-    	"model": "my-models/cable_tray",
-    	"base": { "params": { "wall": 2.4 } },
-    	"presets": {
-    		"my_desk": { "label": "My Desk", "params": { "width": 80 } },
-    		"wide": { "params": { "height": 30 } }
-    	}
-    }
-    ```
+- **A new preset** starts from the model's defaults, or from `--from <preset>`.
+  Give it a `--label`, and a `--description` if the label does not say it all.
+  It goes where `New presets:` says, unless the user says where: then add
+  `--scope library` or `--scope user`.
+- **"Update this preset"** is `preset save` with the key it has. That keeps
+  every value you do not name, and puts the change with the user's own presets
+  when they have changed the preset before. It never means the model's code: for
+  `base`, it saves the user's changes to Base.
+- **To save what is on screen**, use `--current` in place of the model, with the
+  key of the open preset or a new one. Any `--with` goes on top.
+- **"Change the default"** is `defaults update`, which also takes
+  `--from <preset>` and `--current`. Add `--dry-run` to see what it would edit.
+  Edit the code yourself only for what it lists as not updated.
+- **When it refuses, nothing was saved.** Tell the user which limit or rule the
+  values break and what would fit. Do not widen a limit to get a value through
+  unless they ask for that.
+- **If it says that a verification was reset**, tell the user: it was about the
+  old values.
 
-    `my_desk` is the user's own preset. `wide` is also a key in the library's
-    `presets.json`, so here it holds only the values the user changed, with no
-    label. `base` does the same for the model's defaults.
-
-- **Never give a new preset a key the other file has.** It would become a change
-  to that preset.
-- **When you change a preset's values, remove the `status` of its
-  `verification`** and keep the `note`: it was about the old values. Tell the
-  user.
-
-SliderCAD shows the change as soon as you save the file. Check it with
+Edit `presets.json` yourself only for what the commands do not cover, such as
+tags, the name of `base`, `preferred`, or the presets of a model you are
+writing. SliderCAD shows a change at once. Check it with
 `slidercad-cli check <model> --preset <key>`.
 
 ## Before you write a model

@@ -21,10 +21,15 @@ type scopedFile struct {
 
 // openScope reads the model's preset file in scope: "library", or the user's own for any other.
 func openScope(modelID, modelDir, scope string) (*scopedFile, error) {
+	return openScopeIn("", modelID, modelDir, scope)
+}
+
+// openScopeIn is openScope with the user's files in another folder than UserRoot, unless root is empty.
+func openScopeIn(root, modelID, modelDir, scope string) (*scopedFile, error) {
 	if scope == "library" {
 		return openLibraryFile(modelID, modelDir)
 	}
-	return openUserFile(modelID)
+	return openUserFileIn(root, modelID)
 }
 
 func openLibraryFile(modelID, modelDir string) (*scopedFile, error) {
@@ -40,7 +45,11 @@ func openLibraryFile(modelID, modelDir string) (*scopedFile, error) {
 }
 
 func openUserFile(modelID string) (*scopedFile, error) {
-	path, err := userPresetPath(modelID)
+	return openUserFileIn("", modelID)
+}
+
+func openUserFileIn(root, modelID string) (*scopedFile, error) {
+	path, err := userPresetPathIn(root, modelID)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +68,37 @@ func (f *scopedFile) save() error {
 	return writePresetFile(f.path, f.PresetFile)
 }
 
+// contents is the file as JSON, to tell whether an edit changed anything.
+func (f *scopedFile) contents() string {
+	data, _ := json.Marshal(f.PresetFile)
+	return string(data)
+}
+
+// entry returns what the file has under key, which for "base" is its base section.
+func (f *scopedFile) entry(key string) (PresetEntry, bool) {
+	if key != "base" {
+		return f.Presets.Get(key)
+	}
+	if f.Base == nil {
+		return PresetEntry{}, false
+	}
+	return PresetEntry(*f.Base), true
+}
+
+// setEntry stores entry under key. The user's changes to a preset (isLayer) are dropped once they are empty.
+func (f *scopedFile) setEntry(key string, entry PresetEntry, isLayer bool) {
+	switch isDropped := isLayer && entry.isEmpty(); {
+	case key == "base" && isDropped:
+		f.Base = nil
+	case key == "base":
+		f.Base = (*BaseSection)(&entry)
+	case isDropped:
+		f.Presets.Delete(key)
+	default:
+		f.Presets.Set(key, entry)
+	}
+}
+
 // readLibraryFile reads a model's library-scope preset file. It is empty when there is none or when
 // it cannot be read, so a caller that can do without it may ignore the error.
 func readLibraryFile(modelID, modelDir string) (PresetFile, error) {
@@ -71,7 +111,11 @@ func readLibraryFile(modelID, modelDir string) (PresetFile, error) {
 
 // readUserFile is readLibraryFile for the user-scope file.
 func readUserFile(modelID string) (PresetFile, error) {
-	path, err := userPresetPath(modelID)
+	return readUserFileIn("", modelID)
+}
+
+func readUserFileIn(root, modelID string) (PresetFile, error) {
+	path, err := userPresetPathIn(root, modelID)
 	if err != nil {
 		return PresetFile{}, nil
 	}

@@ -480,41 +480,15 @@ def _check_limits(
     inverted: set[str] = set()
     if answer.get("error"):  # the params class refuses these values, so building them says so
         return inverted
-    controls = set(evaluate.control_paths(fields, case.params))
-    changed = {setting.partition("=")[0].strip() for setting in settings}
-    for entry in evaluate.describe_fields(fields, case.params, answer["fields"], components, case.picks):
-        path = entry["path"]
-        if path not in changed and not (entry["shown"] and path in controls):
-            continue
-        preset, unfit = entry.get("preset"), entry.get("incompatible") or {}
-        if crossed := _crossed_limits(entry):
-            inverted.add(path)
-            code, message = "inverted-limits", f"{path}: {crossed}"
-        elif end := entry.get("past"):
-            code = "past-limit"
-            direction = "below" if end == "min" else "above"
-            message = (
-                f"{path} = {entry['value']} is {direction} its set {end} of {entry[end]} "
-                "— set limits exceeded and the model may not work as expected"
-            )
-        elif preset and preset in unfit:
-            code, reason = "incompatible-spec-preset", f": {unfit[preset]}" if unfit[preset] else ""
-            message = f"{path} is on {preset!r}, which its compatible= rules out{reason}"
-        else:
-            continue
-        add(code, "warning", f"[{case.label}] {message}", key=case.key, path=path)
+    entries = evaluate.describe_fields(fields, case.params, answer["fields"], components, case.picks)
+    for problem in evaluate.value_problems(fields, case.params, entries, settings):
+        message = problem.message
+        if problem.code == "inverted-limits":
+            inverted.add(problem.path)
+        elif problem.code == "past-limit":
+            message += " — set limits exceeded and the model may not work as expected"
+        add(problem.code, "warning", f"[{case.label}] {message}", key=case.key, path=problem.path)
     return inverted
-
-
-def _crossed_limits(entry: Mapping[str, Any]) -> str:
-    """What is wrong when a field's min is above its max, or "" when it is not."""
-    low, high = entry.get("min"), entry.get("max")
-    if low is not None and high is not None and low > high:
-        return f"its min of {low} is above its max of {high}"
-    for keyword, error in (entry.get("errors") or {}).items():
-        if keyword in ("min", "max") and dynamic.is_crossed_limit(error):
-            return f"its min is above its max ({keyword}= {error})"
-    return ""
 
 
 # What `presets.wrong_types` has said already when it finds the same value.
