@@ -589,8 +589,6 @@ export interface InspectRequest {
 	params: Record<string, unknown>;
 	/** layout is the key of the export layout on screen; left out, the assembled parts are inspected. */
 	layout?: string;
-	/** include_preview also considers reference geometry; left out, it does. */
-	include_preview?: boolean;
 	/** part_id is the viewer path of the part that holds the selected face or edge. */
 	part_id: string;
 	kind: SelectedKind;

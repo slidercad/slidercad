@@ -363,11 +363,10 @@ func (m *Manager) DynamicRaw(ctx context.Context, modelID string, params map[str
 
 // InspectOptions identifies a face or edge of a rendered model to inspect.
 type InspectOptions struct {
-	Layout         string
-	IncludePreview bool
-	PartID         string
-	Kind           string
-	Index          int
+	Layout string
+	PartID string
+	Kind   string
+	Index  int
 }
 
 // InspectRaw asks the worker for exact B-Rep details of a selected face or edge and returns the
@@ -378,9 +377,6 @@ func (m *Manager) InspectRaw(ctx context.Context, modelID string, params map[str
 		"part_id": opts.PartID,
 		"kind":    opts.Kind,
 		"index":   opts.Index,
-	}
-	if !opts.IncludePreview {
-		payload["include_preview"] = false
 	}
 	if opts.Layout != "" {
 		payload["layout"] = opts.Layout

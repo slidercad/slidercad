@@ -25,6 +25,7 @@ import {
 import { partSignatures, planPartUpdate } from './partUpdates';
 import { followPointer } from './pointerDrag';
 import { readStored, writeStored } from './storage';
+import { isTextEntry } from './textEntry';
 import { LIGHT_THEMES } from './themes';
 import type { CameraChange, DrawResult, RenderedPart, RenderedShapes } from './types';
 import { updateParts } from './viewerParts';
@@ -459,19 +460,13 @@ export class CadViewportController {
 	};
 
 	private onWindowKeyDown = (e: KeyboardEvent): void => {
-		if (e.key !== 'Escape') return;
+		// An open menu has already used the key.
+		if (e.key !== 'Escape' || e.defaultPrevented) return;
 		const hasToolSelection = (this.viewer?.cadTools?.selectObject?.selectedShapes.length ?? 0) > 0;
 		if (this.directSelectedId === null && !hasToolSelection) return;
 		if (document.querySelector('dialog[open]')) return;
 		const active = document.activeElement;
-		if (
-			active instanceof HTMLInputElement
-			|| active instanceof HTMLTextAreaElement
-			|| active instanceof HTMLSelectElement
-			|| (active instanceof HTMLElement && active.isContentEditable)
-		) {
-			return;
-		}
+		if (isTextEntry(active) || active?.closest('select')) return;
 		this.clearViewportSelection();
 	};
 

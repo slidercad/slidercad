@@ -16,13 +16,16 @@
 			if (e.target instanceof Node && !menuEl?.contains(e.target)) open = false;
 		};
 		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key === 'Escape') open = false;
+			if (e.key !== 'Escape') return;
+			open = false;
+			e.preventDefault();
 		};
 		window.addEventListener('pointerdown', onPointerDown);
-		window.addEventListener('keydown', onKeyDown);
+		// Before the 3D view, which clears its selection with the same key.
+		window.addEventListener('keydown', onKeyDown, true);
 		return () => {
 			window.removeEventListener('pointerdown', onPointerDown);
-			window.removeEventListener('keydown', onKeyDown);
+			window.removeEventListener('keydown', onKeyDown, true);
 		};
 	});
 </script>

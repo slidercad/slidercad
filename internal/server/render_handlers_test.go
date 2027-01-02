@@ -216,6 +216,8 @@ class Handler(StubHandler):
             })
         if self.path == "/models/lib%2Fbad/inspect":
             return self.send_json({"ok": False, "error": "kind must be 'face' or 'edge'"}, 400)
+        if self.path == "/models/lib%2Fedited/inspect":
+            return self.send_json({"ok": False, "error": "changed", "code": "view_outdated"}, 409)
         if self.path == "/models/lib%2Fbroken/inspect":
             return self.send_json({"ok": False, "error": "parse error"}, 422)
         self.send_json({"ok": False, "error": "Unknown part"}, 404)
@@ -236,7 +238,7 @@ class Handler(StubHandler):
 		return serve(srv, http.MethodPost, modelPath(id, "/inspect"), body)
 	}
 
-	rec := post("lib/echo", `{"params":{"w":10},"layout":"flat","include_preview":false,"part_id":"/Box/Box","kind":"face","index":3}`)
+	rec := post("lib/echo", `{"params":{"w":10},"layout":"flat","part_id":"/Box/Box","kind":"face","index":3}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("200 relay status = %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -248,19 +250,18 @@ class Handler(StubHandler):
 			Index  int    `json:"index"`
 		} `json:"element"`
 		Echo struct {
-			Params         map[string]any `json:"params"`
-			Layout         string         `json:"layout"`
-			IncludePreview *bool          `json:"include_preview"`
-			PartID         string         `json:"part_id"`
-			Kind           string         `json:"kind"`
-			Index          int            `json:"index"`
+			Params map[string]any `json:"params"`
+			Layout string         `json:"layout"`
+			PartID string         `json:"part_id"`
+			Kind   string         `json:"kind"`
+			Index  int            `json:"index"`
 		} `json:"echo"`
 	}
 	decode(t, rec, &ok)
 	if ok.Element.Part != "Box" || ok.Element.PartID != "/Box/Box" || ok.Element.Kind != "face" || ok.Element.Index != 3 {
 		t.Fatalf("unexpected element: %+v", ok.Element)
 	}
-	if ok.Echo.Layout != "flat" || ok.Echo.IncludePreview == nil || *ok.Echo.IncludePreview != false {
+	if ok.Echo.Layout != "flat" {
 		t.Fatalf("unexpected forwarded options: %+v", ok.Echo)
 	}
 
@@ -277,6 +278,7 @@ class Handler(StubHandler):
 	}{
 		{"lib/bad", http.StatusBadRequest, "bad_request"},
 		{"lib/missing", http.StatusNotFound, "model_not_found"},
+		{"lib/edited", http.StatusConflict, "view_outdated"},
 		{"lib/broken", http.StatusUnprocessableEntity, "model_error"},
 	} {
 		rec = post(tc.id, `{"params":{},"part_id":"/Box/Box","kind":"face","index":0}`)

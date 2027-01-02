@@ -148,8 +148,6 @@ type inspectRequest struct {
 	Params map[string]any `json:"params"`
 	// Layout is the key of the export layout on screen; left out, the assembled parts are inspected.
 	Layout string `json:"layout,omitempty"`
-	// IncludePreview also considers reference geometry; left out, it does.
-	IncludePreview *bool `json:"include_preview,omitempty"`
 	// PartID is the viewer path of the part that holds the selected face or edge.
 	PartID string                 `json:"part_id"`
 	Kind   openmodel.SelectedKind `json:"kind"`
@@ -228,20 +226,15 @@ func (s *Server) handleInspectModel(w http.ResponseWriter, r *http.Request) {
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
-	includePreview := true
-	if req.IncludePreview != nil {
-		includePreview = *req.IncludePreview
-	}
 	if !s.requireWorker(w) {
 		return
 	}
 
 	statusCode, raw, err := s.worker.InspectRaw(r.Context(), modelID, req.Params, worker.InspectOptions{
-		Layout:         req.Layout,
-		IncludePreview: includePreview,
-		PartID:         req.PartID,
-		Kind:           string(req.Kind),
-		Index:          req.Index,
+		Layout: req.Layout,
+		PartID: req.PartID,
+		Kind:   string(req.Kind),
+		Index:  req.Index,
 	})
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_error", "inspect")
 }
@@ -266,6 +259,7 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 
 	var errPayload struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
 		worker.ErrorDetail
 	}
 	_ = json.Unmarshal(raw, &errPayload)
@@ -278,6 +272,8 @@ func relayWorkerAnswer(w http.ResponseWriter, r *http.Request, statusCode int, r
 		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, errPayload.ErrorDetail)
 	case http.StatusBadRequest:
 		writeWorkerError(w, http.StatusBadRequest, "bad_request", msg, errPayload.ErrorDetail)
+	case http.StatusConflict:
+		writeWorkerError(w, http.StatusConflict, errPayload.Code, msg, errPayload.ErrorDetail)
 	case http.StatusUnprocessableEntity, http.StatusInternalServerError:
 		writeWorkerError(w, http.StatusUnprocessableEntity, modelErrorCode, msg, errPayload.ErrorDetail)
 	default:

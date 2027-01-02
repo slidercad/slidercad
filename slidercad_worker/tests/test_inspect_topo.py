@@ -13,7 +13,7 @@ import pytest
 
 from conftest import REPO_ROOT, http_request, running_worker_server
 from slidercad_worker import cad_warmup, errors, inspect_topo, tessellate
-from slidercad_worker.state import WorkerState
+from slidercad_worker.state import MAX_DRAWN, WorkerState
 
 
 def _decode_uint32(encoded: dict[str, str]) -> list[int]:
@@ -195,7 +195,9 @@ def test_index_parity_with_ocp_tessellate() -> None:
 
 
 @pytest.mark.cad
-def test_worker_state_inspect_multipart_reference_layout_cache_and_http(tmp_path: Path) -> None:
+def test_worker_state_inspect_multipart_reference_layout_cache_and_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("build123d")
     pytest.importorskip("ocp_tessellate")
     cad_warmup.wait()
@@ -227,7 +229,6 @@ def print_flat(parts):
 
     rendered = state.render("lib/bracket", {"width": 20.0})
     assert rendered["ok"] is True
-    assert state._rendered_parts["key"] == ("lib/bracket", '{"width": 20.0}', "")
 
     # Immediate inspect on printable part
     resp = state.inspect_selection("lib/bracket", {"width": 20.0}, part_id="/Bracket/Base", kind="face", index=0)
@@ -242,17 +243,10 @@ def print_flat(parts):
     assert ref_resp["element"]["part"] == "Rail"
     assert ref_resp["element"]["reference"] is True
 
-    # include_preview=False excludes cached reference parts instead of returning them
-    with pytest.raises(errors.HttpError) as exc_info:
-        state.inspect_selection(
-            "lib/bracket",
-            {"width": 20.0},
-            part_id="/Bracket/Rail",
-            kind="face",
-            index=0,
-            include_preview=False,
-        )
-    assert exc_info.value.status == 404
+    # Drawing the parts alone keeps the reference geometry that was drawn for the same values
+    state.render("lib/bracket", {"width": 20.0}, include_preview=False)
+    rail = {"part_id": "/Bracket/Rail", "kind": "face", "index": 0}
+    assert state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)["element"]["reference"] is True
 
     # Layout inspect returns rotated world-space bounds/normals
     layout_render = state.render("lib/bracket", {"width": 20.0}, layout="print_flat")
@@ -268,33 +262,40 @@ def print_flat(parts):
     z_min = min(f["bounds"]["min"][2] for f in layout_faces)
     assert z_max - z_min == pytest.approx(10.0, abs=1e-3)
 
-    # Clear caches / reload / close_model clear _rendered_parts, yet inspect still rebuilds cleanly
-    state.clear_caches()
-    assert state._rendered_parts == {}
-    after_clear = state.inspect_selection("lib/bracket", {"width": 20.0}, part_id="/Bracket/Rail", kind="face", index=0)
-    assert after_clear["element"]["reference"] is True
+    # Going back to earlier values measures what was drawn for them, without another build
+    state.render("lib/bracket", {"width": 30.0})
+    assert state.render("lib/bracket", {"width": 20.0})["cached"] is True
+    with monkeypatch.context() as patched:
+        patched.setattr(state, "_assembled", lambda *_: pytest.fail("built again"))
+        assert state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)["element"]["part"] == "Rail"
 
-    # Render cache hit followed by inspect (even if _rendered_parts was emptied)
-    state.render("lib/bracket", {"width": 20.0})
-    cached = state.render("lib/bracket", {"width": 20.0})
-    assert cached["cached"] is True
-    state._rendered_parts = {}
-    after_cache = state.inspect_selection("lib/bracket", {"width": 20.0}, part_id="Base", kind="face", index=0)
-    assert after_cache["element"]["part"] == "Base"
+    # After many other renders they are built again, as the code is still what was drawn
+    for width in range(31, 31 + MAX_DRAWN):
+        state.render("lib/bracket", {"width": float(width)})
+    assert state.render("lib/bracket", {"width": 20.0})["cached"] is True
+    assert state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)["element"]["reference"] is True
 
-    state.reload_project()
-    assert state._rendered_parts == {}
+    # An index into what was drawn says nothing about code edited since, nor about what was never drawn
+    def assert_outdated() -> None:
+        with pytest.raises(errors.HttpError) as exc_info:
+            state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)
+        assert (exc_info.value.status, exc_info.value.extra["code"]) == (409, "view_outdated")
+
+    (tmp_path / "bracket.py").write_text(model_src.replace("Box(30, 6, 4", "Box(32, 6, 4"), encoding="utf-8")
+    assert_outdated()
     state.render("lib/bracket", {"width": 20.0})
-    assert state._rendered_parts != {}
+    assert state.inspect_selection("lib/bracket", {"width": 20.0}, **rail)["ok"] is True
     state.close_model("lib/bracket")
-    assert state._rendered_parts == {}
+    assert_outdated()
 
     # HTTP API route POST /models/{id}/inspect
     with running_worker_server(auth_token="tok", libraries=[{"id": "lib", "name": "Lib", "path": str(tmp_path)}]) as (
-        _srv_state,
+        server_state,
         token,
         port,
     ):
+        for params in ({"width": 20.0}, {}):
+            server_state.render("lib/bracket", params)
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         status, _, raw = http_request(
             port,

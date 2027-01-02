@@ -1105,6 +1105,8 @@ dialog.studio-dialog {
 		--reference-menu-button-pad-x: calc(var(--spacing) * 1.5);
 		--reference-menu-button-gap: var(--spacing);
 		--viewport-selection-badge-pad-x: calc(var(--spacing) * 2);
+		/* Less in a narrow 3D view, to leave room for the other controls. */
+		--viewport-selection-badge-label-max-width: min(calc(var(--spacing) * 64), 35cqw);
 		--viewport-selection-badge-gap: calc(var(--spacing) * 1.5);
 		--viewport-selection-badge-button-pad-x: calc(var(--spacing) * 2);
 		--viewport-selection-badge-clear-pad-x: calc(var(--spacing) * 1.25);
@@ -3086,6 +3088,7 @@ dialog.studio-dialog {
 		align-items: center;
 		gap: var(--viewport-selection-badge-gap);
 		min-width: 0;
+		max-width: var(--viewport-selection-badge-label-max-width);
 		padding-inline: var(--viewport-selection-badge-pad-x);
 		font-size: var(--viewport-overlay-font-size);
 		white-space: nowrap;

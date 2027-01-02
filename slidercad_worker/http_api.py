@@ -360,7 +360,6 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                         kind=_optional(body, "kind", str) or "",
                         index=index_raw,
                         layout=_layout(body),
-                        include_preview=bool(body.get("include_preview", True)),
                     )
                 )
             elif action == "dynamic":

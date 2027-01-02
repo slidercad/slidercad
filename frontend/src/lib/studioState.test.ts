@@ -3825,6 +3825,28 @@ describe('viewport selection and open-model Ask', () => {
 		expect(fakeViewport.clearViewportSelection).toHaveBeenCalledTimes(2);
 	});
 
+	it('ignores picks on the mesh left on screen by a cancelled build', async () => {
+		mockApi.inspectModel.mockClear();
+		mockApi.cancelRender.mockResolvedValue({ ok: true });
+		mockApi.renderModel.mockImplementationOnce(() => new Promise(() => {}));
+		void state.selectModel(cup.id);
+		await vi.waitFor(() => expect(state.rendering).toBe(true));
+		await state.cancelActiveBuild();
+		expect(state.rendering).toBe(false);
+
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(mockApi.inspectModel).not.toHaveBeenCalled();
+		expect(state.selectedElement).toBeNull();
+	});
+
+	it('draws the model again when a pick finds its files edited', async () => {
+		mockApi.renderModel.mockClear();
+		mockApi.inspectModel.mockRejectedValueOnce(new ApiRequestError('changed', 409, 'view_outdated'));
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toBeNull();
+		expect(mockApi.renderModel).toHaveBeenCalledTimes(1);
+	});
+
 	it('skips stale picks during a render or slider debounce and drops in-flight inspect when a new mesh lands', async () => {
 		// Stale slider edit pending debounce: lastRendered does not match current params.
 		state.params = { width: 80 };

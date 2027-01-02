@@ -548,7 +548,7 @@ export class StudioState {
 		const selectionFresh =
 			this.selectedElement !== null
 			&& !this.rendering
-			&& (this.lastRendered === null || this.lastRendered.key === this.makeRenderKey(model, this.params));
+			&& this.lastRendered?.key === this.makeRenderKey(model, this.params);
 		const selection = selectionFresh ? { selection: [$state.snapshot(this.selectedElement!)] } : {};
 		if (!this.activeModelReady || this.activeModelIsScript) return { model, ...failed, ...selection };
 		return {
@@ -1056,7 +1056,7 @@ export class StudioState {
 			!modelId
 			|| !this.activeModelReady
 			|| this.rendering
-			|| (this.lastRendered !== null && this.lastRendered.key !== this.makeRenderKey(modelId, this.params))
+			|| this.lastRendered?.key !== this.makeRenderKey(modelId, this.params)
 		) {
 			this.clearSelection(true);
 			return;
@@ -1070,8 +1070,6 @@ export class StudioState {
 		const params = deepClone(this.params);
 		const renderKey = this.makeRenderKey(modelId, params);
 		const layout = this.activeLayout;
-		const includePreview = this.wantsPreview;
-
 		try {
 			const resp = await api.inspectModel(
 				modelId,
@@ -1081,7 +1079,6 @@ export class StudioState {
 					kind: picked.kind,
 					index: picked.index,
 					...(layout ? { layout } : {}),
-					...(includePreview ? {} : { include_preview: false }),
 				},
 				abort.signal,
 			);
@@ -1095,9 +1092,11 @@ export class StudioState {
 			} else {
 				this.clearSelection(true);
 			}
-		} catch {
+		} catch (err) {
 			if (!this.selectionSeq.isLatest(ticket)) return;
 			this.clearSelection(true);
+			// The files were edited, which the app is not told everywhere.
+			if (err instanceof ApiRequestError && err.code === 'view_outdated') await this.reloadActiveModel(modelId);
 		} finally {
 			if (this.selectionSeq.isLatest(ticket)) {
 				this.selectionAbort = null;

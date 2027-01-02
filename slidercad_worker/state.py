@@ -50,6 +50,10 @@ MAX_RENDER_CACHE = 24
 
 MAX_RENDER_CACHE_BYTES = 128 * 1024 * 1024
 
+# Of how many renders the shapes are kept, to measure a face or edge that is picked on screen. Going back and
+# forth between a few presets or values then needs no new build.
+MAX_DRAWN = 4
+
 # How many builds it is remembered of what the app was shown.
 MAX_SHOWN = 64
 
@@ -63,6 +67,11 @@ _T = TypeVar("_T")
 
 
 RenderKey = tuple[str, str, bool, str]
+
+# What is on screen: the model id, the params JSON and the layout.
+DrawnKey = tuple[str, str, str]
+# The name and shape of each part by its id in the viewer, and whether it is reference geometry.
+DrawnParts = dict[str, tuple[str, Any, bool]]
 
 # The name and the measure of each part: see tessellate.
 Measures = list[tuple[str, list[float]]]
@@ -242,8 +251,8 @@ class WorkerState:
         self._dynamic_plans: dict[str, list[dynamic.DynamicEntry]] = {}
         # The most recent build, so an export straight after a render reuses its geometry.
         self.last_build: dict[str, Any] = {}
-        # The single latest rendered view's world-space parts for B-Rep selection inspection.
-        self._rendered_parts: dict[str, Any] = {}
+        # The shapes of the latest renders of the code as it is now, least recently used first.
+        self._drawn: OrderedDict[DrawnKey, DrawnParts] = OrderedDict()
         # The model of the latest render, also when that came from the render cache and left last_build alone.
         self._last_rendered = ""
         # Builds so far, which paces memory.reclaim_after_build().
@@ -307,7 +316,7 @@ class WorkerState:
         Meshes may be kept, as each is found by the very geometry it was made from.
         """
         self.last_build = {}
-        self._rendered_parts = {}
+        self._drawn.clear()
         self.components.clear()
         if keep_meshes:
             self.meshes.forget_shapes()
@@ -334,8 +343,8 @@ class WorkerState:
             self._render_cache.drop_model(model_id)
             for shown in [key for key in self._shown if key[0] == model_id]:
                 del self._shown[shown]
-            if self._rendered_parts.get("key", (None,))[0] == model_id:
-                self._rendered_parts = {}
+            for drawn in [key for key in self._drawn if key[0] == model_id]:
+                del self._drawn[drawn]
             if self._last_rendered == model_id:
                 self._drop_geometry()
             memory.reclaim_full()
@@ -984,7 +993,6 @@ class WorkerState:
             self._notice_changed_source()
             meta, module = self.load_model_module(model_id)
             self.meshes.forget_shapes()
-            self._rendered_parts = {}
             try:
                 params_obj: Any = None
                 parts_output = ""
@@ -1133,6 +1141,8 @@ class WorkerState:
 
             cached = self._render_cache.get(cache_key)
             if cached is not None:
+                if (drawn_key := (model_id, params_key, layout)) in self._drawn:
+                    self._drawn.move_to_end(drawn_key)
                 nothing_done = {"cached": True, "build_time_ms": 0.0, "tessellate_time_ms": 0.0}
                 payload = {name: value for name, value in cached.items() if name not in ("stages", "reuse")}
                 return answer({**payload, **nothing_done})
@@ -1186,7 +1196,6 @@ class WorkerState:
                     return superseded
 
             started = time.perf_counter()
-            rendered_preview = preview_result
             try:
                 shapes, bbox, reference_part_ids = tessellate.tessellate_result(
                     result,
@@ -1205,7 +1214,7 @@ class WorkerState:
                     return superseded
                 preview_warning = f"Preview tessellation failed: {exc}"
                 preview_traceback = traceback.format_exc()
-                rendered_preview = None
+                preview_result = None
                 try:
                     shapes, bbox, reference_part_ids = tessellate.tessellate_result(
                         result,
@@ -1219,13 +1228,8 @@ class WorkerState:
             if is_superseded():
                 return superseded
             tess_ms = (time.perf_counter() - started) * 1000.0
-            _, named_parts = tessellate.named_viewer_parts(result, meta["name"], preview_result=rendered_preview)
-            self._rendered_parts = {
-                "key": (model_id, params_key, layout),
-                "parts": {part_id: (clean_name, shp, is_ref) for part_id, clean_name, shp, _, _, is_ref in named_parts},
-            }
-            preview_result = None  # drawn; _rendered_parts keeps the single latest render's shapes for /inspect
-            rendered_preview = None
+            self._note_drawn((model_id, params_key, layout), result, meta["name"], preview_result)
+            preview_result = None  # _drawn has what is still needed of it
             payload: dict[str, Any] = {
                 "ok": True,
                 "cached": False,
@@ -1269,6 +1273,15 @@ class WorkerState:
                 self._render_cache.put(cache_key, payload)
             return answer(payload)
 
+    def _note_drawn(self, key: DrawnKey, result: Any, model_name: str, preview_result: Any) -> DrawnParts:
+        """Keep the shapes of what was drawn for `key`, along with any reference geometry drawn for it earlier."""
+        _, named = tessellate.named_viewer_parts(result, model_name, preview_result=preview_result)
+        drawn = {part_id: (name, shape, is_ref) for part_id, name, shape, _, _, is_ref in named}
+        self._drawn[key] = {**self._drawn.pop(key, {}), **drawn}
+        while len(self._drawn) > MAX_DRAWN:
+            self._drawn.popitem(last=False)
+        return self._drawn[key]
+
     def inspect_selection(
         self,
         model_id: str,
@@ -1278,84 +1291,49 @@ class WorkerState:
         kind: str,
         index: int,
         layout: str = "",
-        include_preview: bool = True,
     ) -> dict[str, Any]:
-        """Inspect exact B-Rep geometry of a selected face or edge on a rendered part."""
-        _validate_model_id(model_id)
-        if not isinstance(part_id, str) or not part_id.strip():
-            raise errors.HttpError(400, "part_id must be a non-empty string")
-        if kind not in ("face", "edge"):
-            raise errors.HttpError(400, f"Invalid selection kind: {kind!r} (expected 'face' or 'edge')")
-        if isinstance(index, bool) or not isinstance(index, int) or index < 0:
-            raise errors.HttpError(400, "index must be a non-negative integer")
+        """The exact geometry of a face or edge of a part on screen.
 
+        Its index only means something in what was drawn, so once the code has changed since, this refuses
+        with the code `view_outdated` instead of measuring whatever has that index now.
+        """
+        _validate_model_id(model_id)
+        if not part_id:
+            raise errors.HttpError(400, "part_id must be a non-empty string")
         layout = "" if layout == ASSEMBLED else layout
         params_key = json.dumps(params_dict, sort_keys=True)
-        cache_key = (model_id, params_key, layout)
-
-        def lookup_part(parts_map: dict[str, tuple[str, Any, bool]]) -> tuple[str, str, Any, bool] | None:
-            if (direct := parts_map.get(part_id)) is not None:
-                if include_preview or not direct[2]:
-                    return part_id, direct[0], direct[1], direct[2]
-                return None
-            matches = [
-                (pid, cname, shp, is_ref)
-                for pid, (cname, shp, is_ref) in parts_map.items()
-                if cname == part_id and (include_preview or not is_ref)
-            ]
-            return matches[0] if len(matches) == 1 else None
+        key = (model_id, params_key, layout)
 
         with self.lock:
             self._notice_changed_source()
-            meta = self.get_model_meta(model_id)
-            if meta.get("parse_error"):
-                raise errors.HttpError(422, meta["parse_error"])
-            if meta.get("role") == "spec":
-                raise errors.HttpError(400, "A spec holds values only and has no 3D geometry.")
-
-            found: tuple[str, str, Any, bool] | None = None
-            if self._rendered_parts.get("key") == cache_key:
-                found = lookup_part(self._rendered_parts.get("parts") or {})
-
-            if found is None:
-                if layout:
-                    self.find_layout(model_id, layout)
-                result, _, _ = self._assembled(model_id, params_dict)
-                params_obj = self.last_build.get("params_obj")
-                if layout:
-                    result = self.apply_layout(model_id, layout, result, params_obj)
-                _, named = tessellate.named_viewer_parts(result, meta["name"])
-                parts_map = {pid: (cname, shp, is_ref) for pid, cname, shp, _, _, is_ref in named}
-                found = lookup_part(parts_map)
-
-                want_preview = (
-                    found is None
-                    and bool(include_preview)
-                    and not layout
-                    and (bool(meta.get("has_preview")) or meta.get("parametric") is False)
-                )
-                if want_preview:
-                    preview_result, _ = self._build_preview_with_output(model_id, params_dict, params_obj=params_obj)
-                    if preview_result is not None:
-                        _, named = tessellate.named_viewer_parts(result, meta["name"], preview_result=preview_result)
-                        parts_map = {pid: (cname, shp, is_ref) for pid, cname, shp, _, _, is_ref in named}
-                        found = lookup_part(parts_map)
-
-                self._rendered_parts = {"key": cache_key, "parts": parts_map}
-
-            if found is None:
+            parts = self._drawn.get(key, {})
+            # An edit empties the render cache, so what is still in it was drawn from the code as it is now.
+            is_cached = any((model_id, params_key, preview, layout) in self._render_cache for preview in (True, False))
+            if part_id not in parts and is_cached:
+                parts = self._build_drawn(key, params_dict)
+            elif not parts:
+                raise errors.refused(409, "view_outdated", "The model has changed since it was drawn.")
+            if part_id not in parts:
                 raise errors.HttpError(404, f"Unknown part: {part_id}")
-
-            found_part_id, clean_name, shape, is_ref = found
+            self._drawn.move_to_end(key)
+            name, shape, is_ref = parts[part_id]
             element = inspect_topo.inspect_element(
-                shape,
-                part=clean_name,
-                part_id=found_part_id,
-                kind=kind,
-                index=index,
-                reference=is_ref,
+                shape, part=name, part_id=part_id, kind=kind, index=index, reference=is_ref
             )
             return {"ok": True, "element": element}
+
+    def _build_drawn(self, key: DrawnKey, params_dict: dict[str, Any]) -> DrawnParts:
+        """Build again what was drawn for `key`, whose shapes have made way for those of later renders."""
+        model_id, _, layout = key
+        meta = self.get_model_meta(model_id)
+        result, _, _ = self._assembled(model_id, params_dict)
+        params_obj = self.last_build.get("params_obj")
+        preview_result = None
+        if layout:
+            result = self.apply_layout(model_id, layout, result, params_obj)
+        elif meta.get("has_preview") or meta.get("parametric") is False:
+            preview_result, _ = self._build_preview_with_output(model_id, params_dict, params_obj=params_obj)
+        return self._note_drawn(key, result, meta["name"], preview_result)
 
     def _note_shown(self, model_id: str, params_key: str, payload: dict[str, Any]) -> None:
         key = (model_id, params_key)

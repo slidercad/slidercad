@@ -970,6 +970,12 @@ describe('CadViewportController', () => {
 			expect(onSelectionChange).toHaveBeenCalledTimes(1);
 			input.remove();
 
+			// A menu that closes with Escape keeps the key for itself
+			const usedEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+			usedEscape.preventDefault();
+			window.dispatchEvent(usedEscape);
+			expect(onSelectionChange).toHaveBeenCalledTimes(1);
+
 			// Escape clears direct selection when nothing blocks it
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 			expect(onSelectionChange).toHaveBeenLastCalledWith(null);
