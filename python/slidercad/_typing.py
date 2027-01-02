@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import enum
 import inspect
 import sys
 import types
+from collections.abc import Callable
 from dataclasses import MISSING, Field, fields, is_dataclass
-from typing import Any, ForwardRef, Union, get_args, get_origin, get_type_hints
+from typing import Any, ForwardRef, Literal, Union, get_args, get_origin, get_type_hints
 
 try:
     import annotationlib as _annotationlib
@@ -35,6 +37,20 @@ def unwrap_optional(tp: Any) -> tuple[Any, bool]:
             if len(non_none) > 1:
                 return Union[tuple(non_none)], True  # noqa: UP007 -- built from a runtime tuple
     return tp, False
+
+
+def number_kind(tp: Any, default: Any) -> str:
+    """``"int"`` or ``"float"`` for a field of that type and default, as SliderCAD shows it, or "" for any other."""
+    is_choice = get_origin(tp) is Literal or (isinstance(tp, type) and issubclass(tp, enum.Enum))
+    if is_choice or tp is bool or isinstance(default, bool):
+        return ""
+    if tp is int or isinstance(default, int):
+        return "int"
+    if tp is float or isinstance(default, float):
+        return "float"
+    if is_union_type(tp) and all(member in (int, float) for member in get_args(tp)):
+        return "float" if float in get_args(tp) else "int"
+    return ""
 
 
 def _evaluate_annotation(
@@ -110,6 +126,18 @@ def safe_signature(func: Any) -> inspect.Signature:
     if _annotationlib is not None:
         return inspect.signature(func, annotation_format=_annotationlib.Format.FORWARDREF)
     return inspect.signature(func)
+
+
+def create_params_class(create: Callable[..., Any], module_name: Any) -> type | None:
+    """The dataclass of the model's own module that ``create``'s first positional parameter is annotated with."""
+    positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    first = next(iter(safe_signature(create).parameters.values()), None)
+    if first is None or first.kind not in positional:
+        return None
+    annotation = safe_get_type_hints(create).get(first.name)
+    if isinstance(annotation, type) and is_dataclass(annotation) and annotation.__module__ == module_name:
+        return annotation
+    return None
 
 
 def public_fields(cls: Any) -> list[Field[Any]]:

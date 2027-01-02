@@ -11,16 +11,14 @@ from __future__ import annotations
 
 import argparse
 import copy
-import inspect
 import sys
 import types
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import is_dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from ._shapes import _apply_location, _bake_compound_locations, _compose_location, _shape_location, fields_as_dict
-from ._typing import safe_get_type_hints, safe_signature
+from ._typing import create_params_class
 from .class_presets import load_preset
 from .layouts import (
     ASSEMBLED,
@@ -278,18 +276,6 @@ def run_model(
     return exported
 
 
-def _params_class(create_fn: Callable[..., Any], module_name: Any) -> type | None:
-    """The dataclass of the model's own module that ``create``'s first positional parameter is annotated with."""
-    positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    first = next(iter(safe_signature(create_fn).parameters.values()), None)
-    if first is None or first.kind not in positional:
-        return None
-    annotation = safe_get_type_hints(create_fn).get(first.name)
-    if isinstance(annotation, type) and is_dataclass(annotation) and annotation.__module__ == module_name:
-        return annotation
-    return None
-
-
 def _print_presets(caller_file: Path) -> None:
     """Print available presets (including ``base``) for ``--list-presets``."""
     doc = _read_presets_doc(caller_file)
@@ -346,7 +332,7 @@ def main(argv: Sequence[str] | None = None, *, module: types.ModuleType | None =
     if not callable(create_fn):
         raise TypeError(f"{caller_file.name}: create is not callable.")
 
-    params_cls = _params_class(create_fn, ns.get("__name__"))
+    params_cls = create_params_class(create_fn, ns.get("__name__"))
     export_filename_fn = ns.get("export_filename")
     reference_fn = ns.get("reference")
     # One it only imported belongs to a component and takes that component's params.
