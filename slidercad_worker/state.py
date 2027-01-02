@@ -909,6 +909,7 @@ class WorkerState:
         dry_run: bool = True,
         expected_sha256: str = "",
         component_presets: dict[str, Any] | None = None,
+        keep: Collection[str] | None = None,
     ) -> dict[str, Any]:
         """Preview, or write, `params_dict` as the model's defaults (see update_defaults.apply_to_file)."""
         with self.lock:
@@ -937,6 +938,7 @@ class WorkerState:
                 expected_sha256=expected_sha256,
                 component_presets=component_presets,
                 component_index=comp_index,
+                keep=keep,
             )
             if written:
                 # Forget everything built from the old source, so the next schema or render

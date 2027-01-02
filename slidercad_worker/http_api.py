@@ -359,6 +359,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
             elif action == "export-name":
                 self._send_json(state.get_export_filename(model_id, _params(body), layout=_layout(body)))
             elif action == "update-defaults":
+                keep_raw = _optional(body, "keep", list)
                 self._send_json(
                     state.update_defaults(
                         model_id,
@@ -366,6 +367,7 @@ def make_handler(state: WorkerState, auth_token: str) -> type[BaseHTTPRequestHan
                         dry_run=bool(body.get("dry_run", True)),
                         expected_sha256=str(body.get("expected_sha256", "") or ""),
                         component_presets=_optional(body, "component_presets", dict),
+                        keep=[str(p) for p in keep_raw] if keep_raw is not None else None,
                     )
                 )
             elif action == "rename":

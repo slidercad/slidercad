@@ -76,14 +76,17 @@ class Box:
         assert found.value is not None
         return ast.unparse(found.value)
 
-    def update(self, params: dict[str, Any], **picks: str) -> dict[str, tuple[Any, Any]]:
+    def update(
+        self, params: dict[str, Any], *, keep: list[str] | None = None, **picks: str
+    ) -> dict[str, tuple[Any, Any]]:
         """Write ``params``, and give what changed by path."""
-        seen = self.state.update_defaults("lib/box", params, component_presets=picks)
+        seen = self.state.update_defaults("lib/box", params, component_presets=picks, keep=keep)
         assert seen["unsupported"] == []
         done = self.state.update_defaults(
-            "lib/box", params, dry_run=False, expected_sha256=seen["sha256"], component_presets=picks
+            "lib/box", params, dry_run=False, expected_sha256=seen["sha256"], component_presets=picks, keep=keep
         )
         assert done["ok"], done
+        assert done["updated"] == len(seen["changes"])
         return {change["path"]: (change["old_value"], change["new_value"]) for change in seen["changes"]}
 
 
@@ -152,3 +155,19 @@ def test_another_component_preset_brings_its_own_values_and_variables(box: Calla
     changes = model.update({"clip": {"length": 5.0, "width": 20.0}}, clip="wide")
     assert changes == {"clip (preset)": ("base", "wide"), "clip.width": (10.0, 20.0)}
     assert model.clip == "group(ClipParams, preset='wide')"
+
+
+def test_unlinking_inherited_component_variable_at_same_value_writes_params(box: Callable[..., Box]) -> None:
+    model = box()
+    assert model.update({"clip": {"length": 5.0, "width": 10.0}}, keep=["clip.length"]) == {"clip.length": (5.0, 5.0)}
+    assert model.clip == "group(ClipParams, params={'length': 5.0})"
+    assert model.update({"clip": {"length": 5.0, "width": 10.0}}, keep=["clip.length"]) == {}
+
+
+def test_unlinking_inherited_component_variable_alongside_value_edit(box: Callable[..., Box]) -> None:
+    model = box()
+    assert model.update({"clip": {"length": 5.0, "width": 12.0}}, keep=["clip.length"]) == {
+        "clip.width": (10.0, 12.0),
+        "clip.length": (5.0, 5.0),
+    }
+    assert model.clip == "group(ClipParams, params={'length': 5.0, 'width': 12.0})"
