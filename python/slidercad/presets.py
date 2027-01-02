@@ -45,7 +45,7 @@ import math
 from collections.abc import Collection, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Self
 
 from ._variables import is_finite_number
 
@@ -73,6 +73,18 @@ class Variables:
         return replace(self, effective=self.library)
 
 
+class LinkProblem(str):
+    """What is wrong with a link, in words, with the ``path`` of its field and a ``code`` as ``validate_presets`` has."""
+
+    code: str
+    path: str
+
+    def __new__(cls, code: str, path: str, message: str) -> Self:
+        problem = super().__new__(cls, message)
+        problem.code, problem.path = code, path
+        return problem
+
+
 class Resolved(NamedTuple):
     """The values that something gives, and which of them come from variables."""
 
@@ -80,7 +92,7 @@ class Resolved(NamedTuple):
     links: dict[str, str]  # by path, for the fields that the model shows
     hidden_links: dict[str, str]  # by path, for those of a component that the model hides
     overridden: dict[str, str]  # the links a library made whose value the user has changed
-    problems: list[str]
+    problems: list[LinkProblem]
 
 
 class PreparedSave(NamedTuple):
@@ -136,15 +148,16 @@ def _in_library(numbers: Numbers, library_id: str) -> Mapping[str, int | float]:
         return {}
 
 
-def _link_problem(path: str, kind: str, link: str, number: Any) -> str:
-    """Why the field at ``path`` cannot take the ``number`` of the variable ``link`` (None without one), or ""."""
+def _link_problem(path: str, kind: str, link: str, number: Any) -> LinkProblem | None:
+    """Why the field at ``path`` cannot take the ``number`` of the variable ``link`` (None without one), if it cannot."""
     if number is None:
-        return f"Field {path!r} links to unknown variable {link!r}"
+        return LinkProblem("unknown-variable", path, f"Field {path!r} links to unknown variable {link!r}")
     if not is_finite_number(number):
-        return f"Variable {link!r} linked to {path!r} must be a finite number"
+        return LinkProblem("invalid-link", path, f"Variable {link!r} linked to {path!r} must be a finite number")
     if kind == "int" and not _is_whole_number(number):
-        return f"Integer field {path!r} cannot link to non-integer variable {link!r} ({number})"
-    return ""
+        message = f"Integer field {path!r} cannot link to non-integer variable {link!r} ({number})"
+        return LinkProblem("non-integer-variable", path, message)
+    return None
 
 
 def linkable_field_types(fields: Fields, components: Components | None = None) -> dict[str, str]:
@@ -188,27 +201,31 @@ def _stated_links(layer: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
             yield str(path).strip(), name.strip()
 
 
-def _link_mistakes(preset: Mapping[str, Any], model: Model, components: Components) -> Iterator[str]:
-    """What is wrong with the links that ``preset`` and the user's changes to it state, whatever the variables are."""
-    for layer in (preset, preset.get("user_layer")):
-        links = layer.get("links") if isinstance(layer, Mapping) else None
-        if links is None:
-            continue
-        if not isinstance(links, Mapping):
-            yield "Preset 'links' must be an object"
-            continue
-        params = layer.get("params") if isinstance(layer.get("params"), Mapping) else {}
-        stated = dict(_stated_links(layer))
-        for path in (str(path).strip() for path in links):
-            if path and path not in stated:
-                yield f"Link for {path!r} must name a variable"
-        for path, name in stated.items():
-            if "/" in name:
-                yield f"Link for {path!r} must name a variable of the preset's own library, not {name!r}"
-            if _has_param_path(params, path):
-                yield f"Field {path!r} cannot have both a value in 'params' and a variable link in the same layer"
-            if path not in model.linkable:
-                yield _non_linkable_reason(model.fields, components, path)
+def _link_mistakes(layer: Mapping[str, Any], model: Model, components: Components) -> Iterator[LinkProblem]:
+    """What is wrong with the links that ``layer`` states, whatever the variables are."""
+
+    def mistake(path: str, message: str) -> LinkProblem:
+        return LinkProblem("invalid-link", path, message)
+
+    links = layer.get("links")
+    if links is None:
+        return
+    if not isinstance(links, Mapping):
+        yield mistake("", "Preset 'links' must be an object")
+        return
+    params = layer.get("params") if isinstance(layer.get("params"), Mapping) else {}
+    stated = dict(_stated_links(layer))
+    for path in (str(path).strip() for path in links):
+        if path and path not in stated:
+            yield mistake(path, f"Link for {path!r} must name a variable")
+    for path, name in stated.items():
+        if "/" in name:
+            yield mistake(path, f"Link for {path!r} must name a variable of the preset's own library, not {name!r}")
+        if _has_param_path(params, path):
+            message = f"Field {path!r} cannot have both a value in 'params' and a variable link in the same layer"
+            yield mistake(path, message)
+        if path not in model.linkable:
+            yield mistake(path, _non_linkable_reason(model.fields, components, path))
 
 
 def _non_linkable_reason(fields: Fields, components: Components, path: str) -> str:
@@ -263,13 +280,28 @@ class Resolver:
         Problems are those of the links in force, and of any that the preset itself states.
         """
         values = copy.deepcopy(model.defaults)
-        mistakes: list[str] = []
+        mistakes: list[LinkProblem] = []
         if preset:
             self._apply_preset(values, model, preset, frozenset())
-            mistakes = list(_link_mistakes(preset, model, self.components))
+            for layer in (preset, preset.get("user_layer")):
+                if isinstance(layer, Mapping):
+                    mistakes.extend(_link_mistakes(layer, model, self.components))
         resolved = self._finish(values, model.linkable, model.fields)
         bind_values(resolved.values, model.fields)
         return resolved._replace(problems=[*mistakes, *resolved.problems])
+
+    def link_problems(self, model: Model, layer: Mapping[str, Any]) -> list[LinkProblem]:
+        """What is wrong with the links that ``layer`` states, those not in force included.
+
+        That is an entry of a presets.json, Base's too, whose links in a group that is off ``resolve`` does
+        not get to.
+        """
+        problems = list(_link_mistakes(layer, model, self.components))
+        for path, link in _own_links(layer, model, from_library=True).items():
+            _, problem = self._number(link, path, self.variables.effective)
+            if problem:
+                problems.append(problem)
+        return problems
 
     def resolve_component(
         self,
@@ -519,12 +551,12 @@ class Resolver:
                 target[name] = copy.deepcopy(field["start"])
             self._layer(target[name], children, component_presets, override_map, links, visited)
 
-    def _number(self, link: _Link, path: str, numbers: Numbers) -> tuple[Any, str]:
-        """The number of a link by the variables ``numbers``, and "". Or the value below it, and what is wrong."""
+    def _number(self, link: _Link, path: str, numbers: Numbers) -> tuple[Any, LinkProblem | None]:
+        """The number of a link by the variables ``numbers``, or the value below it and what is wrong."""
         number = _in_library(numbers, link.library_id).get(link.name)
         problem = _link_problem(path, link.kind, self._link_name(link), number)
         if not problem:
-            return _as_kind(link.kind, number), ""  # type: ignore[arg-type]
+            return _as_kind(link.kind, number), None  # type: ignore[arg-type]
         below = link.below
         return (self._number(below, path, numbers)[0] if isinstance(below, _Link) else below), problem
 
