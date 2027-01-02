@@ -58,6 +58,11 @@ def install(library_roots: Iterable[str | Path], *, merge: bool = False) -> None
         builtins.__import__ = _import
 
 
+def is_library_root(folder: Path) -> bool:
+    """Whether ``folder`` is the root of one of the libraries in play."""
+    return _norm(folder) in _library_roots
+
+
 def uninstall() -> None:
     """Restore the import function that install() replaced."""
     if builtins.__import__ is _import:
