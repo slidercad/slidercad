@@ -361,6 +361,9 @@ type ParamField struct {
 	ComponentRole   ModelRole       `json:"component_role,omitempty"`
 	ComponentPreset string          `json:"component_preset,omitempty"`
 	PinnedParams    map[string]any  `json:"pinned_params,omitempty"`
+	// SetParams lists the paths set by group(params=...), relative to this group.
+	// Their values do not follow links from the component's preset.
+	SetParams []string `json:"set_params,omitempty"`
 	// Bind maps a child field to the path of the value it copies, from group(bind=...).
 	Bind        map[string]string `json:"bind,omitempty"`
 	Hidden      bool              `json:"hidden,omitempty"`

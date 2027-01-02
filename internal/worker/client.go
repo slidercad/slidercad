@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -246,12 +247,25 @@ type ResolvedPresets struct {
 	Presets map[string]map[string]any `json:"presets"`
 	// Components holds each component's values by component ID, then preset key, without the
 	// pins of the group that holds it.
-	Components        map[string]map[string]map[string]any    `json:"components"`
-	PresetLinks       map[string]map[string]string            `json:"preset_links"`
-	ComponentLinks    map[string]map[string]map[string]string `json:"component_links"`
-	VariableOverrides map[string]map[string]string            `json:"variable_overrides"`
+	Components         map[string]map[string]map[string]any    `json:"components"`
+	PresetLinks        map[string]map[string]string            `json:"preset_links"`
+	PresetHiddenLinks  map[string]map[string]string            `json:"preset_hidden_links"`
+	ComponentLinks     map[string]map[string]map[string]string `json:"component_links"`
+	ComponentOverrides map[string]map[string]map[string]string `json:"component_overrides"`
+	VariableOverrides  map[string]map[string]string            `json:"variable_overrides"`
 	// PresetErrors holds link validation errors by preset key.
 	PresetErrors map[string]string `json:"preset_errors,omitempty"`
+}
+
+// AllLinks includes the inherited fields a model hides in its groups. These
+// still affect the model and its verification when their variables change.
+func (r *ResolvedPresets) AllLinks(key string) map[string]string {
+	if len(r.PresetHiddenLinks[key]) == 0 {
+		return r.PresetLinks[key]
+	}
+	links := maps.Clone(r.PresetHiddenLinks[key])
+	maps.Copy(links, r.PresetLinks[key])
+	return links
 }
 
 // ResolvePresets asks the worker what every preset in body gives. body carries the model's

@@ -153,6 +153,7 @@ export interface CompleteSetupRequest {
  * for parent model preset resolution and inline component preset pickers.
  */
 export interface ComponentPresetBundle {
+	/** library_id identifies the library that owns the component and its preset links. */
 	library_id: string;
 	id: string;
 	name: string;
@@ -979,6 +980,11 @@ export interface ParamField {
 	component_role?: ModelRole;
 	component_preset?: string;
 	pinned_params?: Record<string, unknown>;
+	/**
+	 * set_params lists the paths set by group(params=...), relative to this group.
+	 * Their values do not follow links from the component's preset.
+	 */
+	set_params?: string[];
 	/** bind maps a child field to the path of the value it copies, from group(bind=...). */
 	bind?: Record<string, string>;
 	hidden?: boolean;
@@ -1055,7 +1061,15 @@ export interface Preset {
 	 * Absent only when it would be empty.
 	 */
 	resolved_params?: Record<string, unknown>;
+	/**
+	 * resolved_links maps editable field paths to the links in effect, including inherited
+	 * links. A link is "name" in the displayed model's library or "<library_id>/<name>" outside it.
+	 */
 	resolved_links?: Record<string, string>;
+	/**
+	 * variable_overrides maps paths to library links whose effective values differ from the
+	 * library's own numbers. It uses the same names as ResolvedLinks and includes hidden fields.
+	 */
 	variable_overrides?: Record<string, string>;
 }
 

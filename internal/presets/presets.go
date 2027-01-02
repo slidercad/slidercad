@@ -133,8 +133,12 @@ type Preset struct {
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
 	// Absent only when it would be empty.
-	ResolvedParams    map[string]any    `json:"resolved_params,omitempty"`
-	ResolvedLinks     map[string]string `json:"resolved_links,omitzero"`
+	ResolvedParams map[string]any `json:"resolved_params,omitempty"`
+	// ResolvedLinks maps editable field paths to the links in effect, including inherited
+	// links. A link is "name" in the displayed model's library or "<library_id>/<name>" outside it.
+	ResolvedLinks map[string]string `json:"resolved_links,omitzero"`
+	// VariableOverrides maps paths to library links whose effective values differ from the
+	// library's own numbers. It uses the same names as ResolvedLinks and includes hidden fields.
 	VariableOverrides map[string]string `json:"variable_overrides,omitzero"`
 	userVerification  *Verification
 }

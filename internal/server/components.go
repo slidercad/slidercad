@@ -19,6 +19,7 @@ import (
 //
 //ts:export
 type ComponentPresetBundle struct {
+	// LibraryID identifies the library that owns the component and its preset links.
 	LibraryID    string              `json:"library_id"`
 	ID           string              `json:"id"`
 	Name         string              `json:"name"`
@@ -275,22 +276,6 @@ func (s *Server) resolvePresets(ctx context.Context, modelID string, schema *wor
 	return s.worker.ResolvePresets(ctx, body)
 }
 
-// Component links use the enclosing model's namespace. Only links inherited
-// from a library layer can count as user overrides.
-func componentOverrides(c variables.Catalog, lib string, p presets.Preset, links map[string]string) map[string]string {
-	overrides := map[string]string{}
-	for path, link := range links {
-		if (p.Source == "user" && p.Links[path] != "") || (p.UserLayer != nil && p.UserLayer.Links[path] != "") {
-			continue
-		}
-		id, name := variables.SplitLink(lib, link)
-		if c.Overridden(id, name) {
-			overrides[path] = link
-		}
-	}
-	return overrides
-}
-
 // presetAnswer starts the answer of every route that reports presets: the model's presets, its
 // components' bundles and the preset the model opens with. Presets that name a spec preset the
 // spec lacks are flagged, and every preset gets the values it resolves to from the worker's preset
@@ -326,8 +311,7 @@ func (s *Server) presetAnswer(
 		// bundle is a copy, but its Presets slice shares the map's backing array.
 		for i := range bundle.Presets {
 			p := &bundle.Presets[i]
-			links := resolved.ComponentLinks[id][p.Key]
-			p.Resolve(resolved.Components[id][p.Key], links, componentOverrides(catalog, modelLibrary(modelID), *p, links))
+			p.Resolve(resolved.Components[id][p.Key], resolved.ComponentLinks[id][p.Key], resolved.ComponentOverrides[id][p.Key])
 		}
 	}
 	return &presetsResponse{

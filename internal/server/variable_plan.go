@@ -321,7 +321,7 @@ func (s *Server) planLibraryModel(ctx context.Context, p *variablePlan, m worker
 			p.problem("%s (%s): %s", m.ID, key, msg)
 		}
 		paths := []string{}
-		for path, link := range resolved.PresetLinks[key] {
+		for path, link := range resolved.AllLinks(key) {
 			if link != p.Name {
 				continue
 			}
@@ -456,7 +456,7 @@ func (s *Server) planUserVerification(ctx context.Context, p *variablePlan, file
 		return
 	}
 	for key, entry := range verified {
-		for path, link := range resolved.PresetLinks[key] {
+		for path, link := range resolved.AllLinks(key) {
 			lib, name := variables.SplitLink(modelLibrary(id), link)
 			old, was := p.before.Resolve(lib, name)
 			// A direct user link follows its definition. An inherited library

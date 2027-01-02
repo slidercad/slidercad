@@ -29,6 +29,7 @@ def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
     A component preset's values leave out the pins of the group that holds it, which differ
     from one group to the next; the UI lays them over the values it is given. Links are as the
     model sees them: `<library id>/<name>` for a variable of another library than its own.
+    Hidden links count toward the impact of a variable change but stay out of editable links.
     """
     defaults, fields, components = _model(body)
     presets = _presets(body.get("presets"))
@@ -51,11 +52,16 @@ def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
         },
         "preset_errors": {key: "; ".join(given.problems) for key, given in resolved.items() if given.problems},
         "preset_links": {key: given.links for key, given in resolved.items()},
+        "preset_hidden_links": {key: given.hidden_links for key, given in resolved.items()},
         "component_links": {
             component_id: {key: given.links for key, given in presets.items()}
             for component_id, presets in by_component.items()
         },
         "variable_overrides": {key: given.overridden for key, given in resolved.items()},
+        "component_overrides": {
+            component_id: {key: given.overridden for key, given in presets.items()}
+            for component_id, presets in by_component.items()
+        },
     }
 
 

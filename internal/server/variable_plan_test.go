@@ -111,7 +111,8 @@ class Handler(StubHandler):
             if "lid" in values: values["lid"]["width"]=values["width"]
             params[k],links[k],overrides[k]=values,live,changed
         return self.send_json(dict(ok=True,presets=params,preset_links=links,
-            variable_overrides=overrides,component_links=components))
+            variable_overrides=overrides,component_links=components,
+            component_overrides=components if foreign and b["variables"]["other"]!=b["library_variables"]["other"] else {}))
 `
 
 func variableServer(t *testing.T) (*Server, string, string) {

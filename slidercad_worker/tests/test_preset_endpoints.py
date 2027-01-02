@@ -248,6 +248,7 @@ def test_resolve_says_what_each_field_is_linked_to() -> None:
             "big": {},
             "broken": {"size": "gone", "lug.head": "lib/play"},
         },
+        "preset_hidden_links": {"base": {}, "big": {}, "broken": {}},
         "variable_overrides": {"base": {"lug.head": "lib/play"}, "big": {}, "broken": {"lug.head": "lib/play"}},
         "preset_errors": {"broken": "Field 'size' links to unknown variable 'gone'"},
         "components": {
@@ -257,8 +258,20 @@ def test_resolve_says_what_each_field_is_linked_to() -> None:
             }
         },
         "component_links": {"lib/lug": {"base": {"head": "lib/play"}, "big": {}}},
+        "component_overrides": {"lib/lug": {"base": {"head": "lib/play"}, "big": {}}},
     }
     assert flat == (400, {"ok": False, "error": "variables.play must be an object"})
+
+
+def test_resolve_keeps_hidden_component_links_out_of_editable_links() -> None:
+    lug = {**FIELDS[1], "children": [{**child, "hidden": True} for child in FIELDS[1]["children"]]}
+    body = {**LINKED, "fields": [FIELDS[0], lug], "presets": [{"key": "base"}]}
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/resolve", body)
+    assert status == 200
+    assert payload["preset_links"]["base"] == {}
+    assert payload["preset_hidden_links"]["base"] == {"lug.head": "lib/play"}
+    assert payload["variable_overrides"]["base"] == {"lug.head": "lib/play"}
 
 
 def test_prepare_save_for_the_user_and_for_the_library() -> None:
