@@ -186,3 +186,55 @@ def test_check_ignores_user_variables(lib: Library) -> None:
     code, report = check.run_check([lib.root / "box"], strict=True)
     assert code == 0
     assert report["ok"] is True
+
+
+def test_with_component_preset_resolves_variable_links_in_show_export_and_current(
+    lib: Library,
+    open_in_app: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _write_variables(lib, {"global": {"tab_size": {"value": 14.5, "unit": "mm"}}})
+    lib.save("components/tab", presets={"linked_tab": {"label": "Linked Tab", "links": {"size": "tab_size"}}})
+
+    # show --with comp=linked_tab (both already-on group and switched-on nullable group)
+    shown = show.run_show("lib/box", settings=["tab=linked_tab", "spare=linked_tab"])
+    fields = {f["path"]: f for f in shown["evaluated"]["fields"]}
+    assert fields["tab.size"]["value"] == 14.5
+    assert fields["spare.size"]["value"] == 14.5
+
+    # export --with comp=linked_tab resolves the variable link inside the component preset
+    exported_params: list[dict[str, Any]] = []
+
+    def fake_export(
+        self: WorkerState,
+        model_id: str,
+        params: dict[str, Any],
+        fmt: str,
+        output_path: str = "",
+        **_kwargs: Any,
+    ) -> tuple[dict[str, Any], None]:
+        exported_params.append(dict(params))
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"stl")
+        return {"ok": True, "path": output_path, "size": 3}, None
+
+    monkeypatch.setattr(WorkerState, "export", fake_export)
+    out_dir = tmp_path / "exports"
+    assert cli_main(["export", "lib/box", "--with", "tab=linked_tab", "--out", str(out_dir)]) == 0
+    capsys.readouterr()
+    assert exported_params and exported_params[0]["tab"]["size"] == 14.5
+
+    # show --current recognizes linked_tab's variable-resolved value without reporting tab.size as a manual edit
+    open_in_app(
+        model="lib/box",
+        preset="base",
+        params=on_screen(tab={"size": 14.5, "screw": {"d": 3.0}}),
+        component_presets={"tab": "linked_tab", "tab.screw": "m3", "spare": "base", "spare.screw": "m3"},
+    )
+    assert cli_main(["show", "--current", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["current"]["changed"] == ["tab=linked_tab"]
+    cur_fields = {f["path"]: f for f in payload["evaluated"]["fields"]}
+    assert cur_fields["tab.size"]["value"] == 14.5

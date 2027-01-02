@@ -210,7 +210,18 @@ def changed_values(
     """What the user has changed from the preset and not saved, each as `--with` takes it."""
     before = resolve_preset(defaults, fields, preset, bundles, variables=variables)
     picks = preset_picks.all_picks(fields, bundles, preset)
-    return list(_changes(fields, open_model.params, before, open_model.component_presets, picks, bundles, fields))
+    return list(
+        _changes(
+            fields,
+            open_model.params,
+            before,
+            open_model.component_presets,
+            picks,
+            bundles,
+            fields,
+            variables=variables,
+        )
+    )
 
 
 def _changes(
@@ -222,6 +233,8 @@ def _changes(
     bundles: evaluate.Bundles,
     all_fields: Sequence[evaluate.Field],
     bound: Mapping[str, str] | None = None,
+    *,
+    variables: Mapping[str, float | int] | None = None,
 ) -> Iterator[str]:
     for field in level:
         name, path = field["name"], field["path"]
@@ -244,7 +257,7 @@ def _changes(
             if old is None or pick != picks_before.get(path):
                 yield f"{path}={pick}"
                 values_of = evaluate.switched_on if old is None else evaluate.component_values
-                old = values_of(field, pick, bundles)
+                old = values_of(field, pick, bundles, variables=variables)
                 preset_picks.pick(picks_before, path, pick, all_fields, bundles)
             if evaluate.is_spec_group(field):
                 continue  # A model only picks a spec's preset. Its values are edited in the spec.
@@ -252,7 +265,15 @@ def _changes(
             yield f"{path}={{}}"
             old = copy.deepcopy(field.get("group_defaults") or {})
         yield from _changes(
-            field.get("children") or (), value, old, picks_now, picks_before, bundles, all_fields, field.get("bind")
+            field.get("children") or (),
+            value,
+            old,
+            picks_now,
+            picks_before,
+            bundles,
+            all_fields,
+            field.get("bind"),
+            variables=variables,
         )
 
 

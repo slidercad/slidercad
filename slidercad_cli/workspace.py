@@ -265,12 +265,6 @@ def build_workspace(
     return state, resolved_targets
 
 
-def user_variables(state: WorkerState) -> dict[str, dict[str, Any]]:
-    """Global user variables beside this workspace's config.json; raises ValueError if corrupt."""
-    cfg_path: Path | None = getattr(state, "_cli_config_path", None)
-    return variables.load_user_variables(cfg_path)
-
-
 def user_variable_values(state: WorkerState) -> dict[str, float | int]:
     """``{name: value}`` for global user variables beside this workspace's config.json."""
     cfg_path: Path | None = getattr(state, "_cli_config_path", None)

@@ -14,7 +14,6 @@ from typing import Any
 
 from slidercad.presets import (
     clean_and_validate_save_links,
-    effective_links,
     linkable_field_types,
     missing_spec_fields,
     normalize_component_presets,
@@ -42,14 +41,11 @@ def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
     defaults, fields, components = _model(body)
     variables = _mapping(body.get("variables"), "variables")
     presets: dict[str, Any] = {}
-    preset_links: dict[str, dict[str, str]] = {}
     preset_errors: dict[str, str] = {}
     for p in _presets(body.get("presets")):
         key = p["key"]
         resolved = resolve_preset(defaults, fields, p, components, variables=variables)
         presets[key] = resolved
-        if links := effective_links(fields, p, components, resolved=resolved):
-            preset_links[key] = links
         if link_errs := validate_preset_links(fields, p, components, variables, resolved_values=resolved):
             preset_errors[key] = "; ".join(link_errs)
     by_component = {
@@ -63,7 +59,6 @@ def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
         "ok": True,
         "presets": presets,
         "components": by_component,
-        "preset_links": preset_links,
         "preset_errors": preset_errors,
     }
 

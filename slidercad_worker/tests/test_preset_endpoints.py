@@ -244,11 +244,7 @@ def test_resolve_and_prepare_save_with_variable_links() -> None:
         )
         assert status == 200
         assert payload["presets"]["good"] == {"size": 25.0, "count": 4, "lug": {"size": 25.0, "head": 3.0}}
-        assert payload["preset_links"] == {
-            "good": {"size": "std_size", "count": "hole_count"},
-            "bad_int": {"count": "frac"},
-            "missing": {"size": "nope"},
-        }
+        assert "preset_links" not in payload
         assert "good" not in payload["preset_errors"]
         assert "non-integer variable 'frac'" in payload["preset_errors"]["bad_int"]
         assert "unknown variable 'nope'" in payload["preset_errors"]["missing"]

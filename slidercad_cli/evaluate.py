@@ -84,29 +84,42 @@ def case_with(
     fields = state.get_schema(str(meta["id"])).get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields)
     picks = preset_picks.all_picks(fields, bundles, case.preset)
-    apply_on_screen(case.params, fields, bundles, picks, on_screen)
-    apply_settings(case.params, fields, bundles, picks, settings)
+    vars_map = workspace.user_variable_values(state)
+    apply_on_screen(case.params, fields, bundles, picks, on_screen, variables=vars_map)
+    apply_settings(case.params, fields, bundles, picks, settings, variables=vars_map)
     return CaseWithPicks(case, picks)
 
 
 def apply_settings(
-    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], settings: Sequence[str]
+    values: Values,
+    fields: Sequence[Field],
+    bundles: Bundles,
+    picks: dict[str, str],
+    settings: Sequence[str],
+    *,
+    variables: Mapping[str, float | int] | None = None,
 ) -> None:
     """Change `values` and `picks` by each `PATH=VALUE` in order, as edits in the app do, and apply `bind=`.
 
     Raises SetupError for a setting the model does not take.
     """
     for setting in settings:
-        _apply_setting(values, fields, bundles, picks, setting)
+        _apply_setting(values, fields, bundles, picks, setting, variables=variables)
     bind_values(values, fields)
 
 
 def apply_on_screen(
-    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], changed: Sequence[str]
+    values: Values,
+    fields: Sequence[Field],
+    bundles: Bundles,
+    picks: dict[str, str],
+    changed: Sequence[str],
+    *,
+    variables: Mapping[str, float | int] | None = None,
 ) -> None:
     """`apply_settings` for what the user has changed in the app, which raises ValueError: nobody typed it here."""
     try:
-        apply_settings(values, fields, bundles, picks, changed)
+        apply_settings(values, fields, bundles, picks, changed, variables=variables)
     except workspace.SetupError as exc:
         reason = str(exc).removeprefix("--with ")
         raise ValueError(f"The model no longer takes a value that is on screen in SliderCAD: {reason}") from exc
@@ -121,6 +134,7 @@ def field_answers(
     picks: Mapping[str, str],
     *,
     links: Mapping[str, str] | None = None,
+    variables: Mapping[str, float | int] | None = None,
 ) -> list[dict[str, Any]]:
     """An entry for each field and group of `values`: whether it shows, and its limits as the model gives them.
 
@@ -129,7 +143,7 @@ def field_answers(
     answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
     if answer.get("error"):
         raise ValueError(answer["error"])
-    return describe_fields(fields, values, answer["fields"], bundles, picks, links=links)
+    return describe_fields(fields, values, answer["fields"], bundles, picks, links=links, variables=variables)
 
 
 def describe_fields(
@@ -140,10 +154,11 @@ def describe_fields(
     picks: Mapping[str, str],
     *,
     links: Mapping[str, str] | None = None,
+    variables: Mapping[str, float | int] | None = None,
 ) -> list[dict[str, Any]]:
     """`field_answers` from what `WorkerState.evaluate_dynamic` has already said of `values`."""
     picks = preset_picks.follow_bindings(picks, fields)
-    return list(_field_answers(fields, values, values, answers, bundles, picks, links=links))
+    return list(_field_answers(fields, values, values, answers, bundles, picks, links=links, variables=variables))
 
 
 def with_note(settings: Sequence[str]) -> str:
@@ -188,6 +203,7 @@ def evaluate(
         raise workspace.SetupError(f"Unknown preset {preset!r} (available: {', '.join(known)})")
     (preset_key, values, preset_entry), picks = case_with(state, meta, preset, settings, on_screen)
     bundles = workspace.collect_component_bundles(state, fields)
+    vars_map = workspace.user_variable_values(state)
     if open_links is not None:
         active_links = dict(open_links)
     else:
@@ -198,12 +214,18 @@ def evaluate(
     return {
         "preset": preset_key,
         "with": [*on_screen, *settings],
-        "fields": field_answers(state, meta, fields, values, bundles, picks, links=active_links),
+        "fields": field_answers(state, meta, fields, values, bundles, picks, links=active_links, variables=vars_map),
     }
 
 
 def _apply_setting(
-    values: Values, fields: Sequence[Field], bundles: Bundles, picks: dict[str, str], setting: str
+    values: Values,
+    fields: Sequence[Field],
+    bundles: Bundles,
+    picks: dict[str, str],
+    setting: str,
+    *,
+    variables: Mapping[str, float | int] | None = None,
 ) -> None:
     """Change one value, as an edit in the app does. An optional group on the way there is turned on."""
     path, equals, text = setting.partition("=")
@@ -232,14 +254,21 @@ def _apply_setting(
     if name in bound:
         raise workspace.SetupError(f"--with {path}: bind= sets this from {bound[name]}")
     if field.get("type") == "group":
-        values[name] = _group_value(field, text, bundles, is_on=values.get(name) is not None)
+        values[name] = _group_value(field, text, bundles, is_on=values.get(name) is not None, variables=variables)
         if field.get("component_id") and values[name] is not None:
             preset_picks.pick(picks, path, text, fields, bundles)
     else:
         values[name] = _leaf_value(field, text)
 
 
-def _group_value(field: Field, text: str, bundles: Bundles, *, is_on: bool) -> Values | None:
+def _group_value(
+    field: Field,
+    text: str,
+    bundles: Bundles,
+    *,
+    is_on: bool,
+    variables: Mapping[str, float | int] | None = None,
+) -> Values | None:
     """`null` for off (or Auto), a preset key for a component or spec, `{}` to turn on any other group."""
     path = field["path"]
     if text == "null" and field.get("nullable"):
@@ -250,7 +279,11 @@ def _group_value(field: Field, text: str, bundles: Bundles, *, is_on: bool) -> V
         if not is_spec_group(field):
             keys.insert(0, "base")
         if text in keys:
-            return component_values(field, text, bundles) if is_on else switched_on(field, text, bundles)
+            return (
+                component_values(field, text, bundles, variables=variables)
+                if is_on
+                else switched_on(field, text, bundles, variables=variables)
+            )
         options = keys
     else:
         if text == "{}":
@@ -261,7 +294,13 @@ def _group_value(field: Field, text: str, bundles: Bundles, *, is_on: bool) -> V
     raise workspace.SetupError(f"--with {path}: {text!r} is not one of {', '.join(options)}")
 
 
-def switched_on(field: Field, key: str, bundles: Bundles) -> Values:
+def switched_on(
+    field: Field,
+    key: str,
+    bundles: Bundles,
+    *,
+    variables: Mapping[str, float | int] | None = None,
+) -> Values:
     """What an off component or spec group holds once it is on with the preset `key`.
 
     On the preset it starts from, a component also has the model's `group(params=...)`, as when it is switched
@@ -269,12 +308,23 @@ def switched_on(field: Field, key: str, bundles: Bundles) -> Values:
     """
     if not is_spec_group(field) and key == (field.get("component_preset") or presets.BASE):
         return copy.deepcopy(field["group_defaults"])
-    return component_values(field, key, bundles)
+    return component_values(field, key, bundles, variables=variables)
 
 
-def component_values(field: Field, key: str, bundles: Bundles) -> Values:
+def component_values(
+    field: Field,
+    key: str,
+    bundles: Bundles,
+    *,
+    variables: Mapping[str, float | int] | None = None,
+) -> Values:
     return resolve_component_preset(
-        field["component_id"], key, bundles, fallback=field.get("group_defaults"), pinned=field.get("pinned_params")
+        field["component_id"],
+        key,
+        bundles,
+        fallback=field.get("group_defaults"),
+        pinned=field.get("pinned_params"),
+        variables=variables,
     )
 
 
@@ -316,6 +366,7 @@ def _field_answers(
     parent_shown: bool = True,
     *,
     links: Mapping[str, str] | None = None,
+    variables: Mapping[str, float | int] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """An entry for each field and group in order. What an off group holds is left out, as is a spec's."""
     for field in fields:
@@ -325,7 +376,7 @@ def _field_answers(
         entry: dict[str, Any] = {"path": path, "type": field["type"], "shown": shown}
         if is_spec_group(field):
             entry["type"] = "spec"
-            entry.update(_spec_answer(field, value, answer, bundles, picks))
+            entry.update(_spec_answer(field, value, answer, bundles, picks, variables=variables))
         elif field["type"] == "group":
             entry["on"] = value is not None
         else:
@@ -342,28 +393,49 @@ def _field_answers(
         yield entry
         if entry.get("on"):
             children = field.get("children") or ()
-            yield from _field_answers(children, value or {}, root, answers, bundles, picks, shown, links=links)
+            yield from _field_answers(
+                children, value or {}, root, answers, bundles, picks, shown, links=links, variables=variables
+            )
 
 
 def _spec_answer(
-    field: Field, value: Any, answer: Mapping[str, Any], bundles: Bundles, picks: Mapping[str, str]
+    field: Field,
+    value: Any,
+    answer: Mapping[str, Any],
+    bundles: Bundles,
+    picks: Mapping[str, str],
+    *,
+    variables: Mapping[str, float | int] | None = None,
 ) -> dict[str, Any]:
     """The preset in use ("" when off), whether Auto chose it, and the presets that do not fit."""
     is_auto = value is None and "preset" in (field.get("dynamic") or ())
-    preset = str(answer.get("preset") or "") if is_auto else _preset_in_use(field, value, bundles, picks)
+    preset = (
+        str(answer.get("preset") or "")
+        if is_auto
+        else _preset_in_use(field, value, bundles, picks, variables=variables)
+    )
     out: dict[str, Any] = {"preset": preset, "auto": is_auto}
     if "compatible" in answer:
         out["incompatible"] = dict(answer["compatible"])
     return out
 
 
-def _preset_in_use(field: Field, value: Any, bundles: Bundles, picks: Mapping[str, str]) -> str:
+def _preset_in_use(
+    field: Field,
+    value: Any,
+    bundles: Bundles,
+    picks: Mapping[str, str],
+    *,
+    variables: Mapping[str, float | int] | None = None,
+) -> str:
     """The preset whose values the group holds, preferring the one picked when two are the same."""
     if value is None:
         return ""
     keys = [str(p["key"]) for p in bundles[field["component_id"]]["presets"]]
     first = [key for key in (picks.get(field["path"]), field.get("component_preset")) if key in keys]
-    return next((key for key in [*first, *keys] if component_values(field, key, bundles) == value), "")
+    return next(
+        (key for key in [*first, *keys] if component_values(field, key, bundles, variables=variables) == value), ""
+    )
 
 
 def _limits(field: Field, answer: Mapping[str, Any], value: Any) -> dict[str, Any]:
