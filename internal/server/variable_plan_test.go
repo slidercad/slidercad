@@ -1,10 +1,17 @@
 package server
 
 import (
+	"encoding/json"
+	"maps"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/config"
+	"github.com/slidercad/slidercad/internal/presets"
+	"github.com/slidercad/slidercad/internal/variables"
 	"github.com/slidercad/slidercad/internal/worker"
 	"github.com/slidercad/slidercad/internal/worker/workertest"
 )
@@ -122,4 +129,371 @@ func variableServer(t *testing.T) (*Server, string, string) {
 	writeTestFile(t, filepath.Join(root, "tray", "tray.py"), "40")
 	serveLibraries(t, s, config.Library{ID: "lib", Name: "Library", Path: root}, config.Library{ID: "other", Name: "Other", ReadOnly: true, Path: other})
 	return s, root, other
+}
+
+func previewVariable(t *testing.T, s *Server, method, path string, body map[string]any) VariableImpact {
+	t.Helper()
+	preview := maps.Clone(body)
+	preview["dry_run"] = true
+	var impact VariableImpact
+	decode(t, mustServe(t, s, method, path, preview), &impact)
+	if impact.Plan == "" || impact.Problems == nil || impact.Presets == nil || impact.SourceChanges == nil {
+		t.Fatalf("invalid impact: %+v", impact)
+	}
+	return impact
+}
+
+func confirmVariable(t *testing.T, s *Server, method, path string, body map[string]any) {
+	t.Helper()
+	impact := previewVariable(t, s, method, path, body)
+	if len(impact.Problems) != 0 {
+		t.Fatal(impact.Problems)
+	}
+	apply := maps.Clone(body)
+	apply["expected_plan"] = impact.Plan
+	var result variablesResponse
+	decode(t, mustServe(t, s, method, path, apply), &result)
+	if !result.OK {
+		t.Fatal(result)
+	}
+}
+
+func readPresets(t *testing.T, path string) presets.PresetFile {
+	t.Helper()
+	var f presets.PresetFile
+	if err := json.Unmarshal([]byte(readTestFile(t, path)), &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+const gapFile = `{"variables":{"gap":{"value":40,"unit":"mm"}}}`
+const linkedPresets = `{
+ "base":{"links":{"width":"gap"},"verification":{"status":"verified","note":"printed"}},
+ "presets":{
+ "embedded":{"verification":{"status":"usable","note":"PETG"}},
+ "bare":{"params":{"width":12},"verification":{"status":"verified"}},
+ "direct":{"params":{"width":15},"links":{"height":"gap"}}
+ }}`
+
+func TestVariablePlanEffectiveLinksStalenessAndApply(t *testing.T) {
+	s, root, _ := variableServer(t)
+	path := filepath.Join(root, "tray", "presets.json")
+	src := filepath.Join(root, "tray", "tray.py")
+	writeTestFile(t, path, linkedPresets)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"gap","value":90}`)
+	const url = "/api/variables/gap"
+	body := map[string]any{"scope": "library", "library_id": "lib", "value": 55}
+	impact := previewVariable(t, s, "PUT", url, body)
+	if len(impact.Problems) != 0 || len(impact.Presets) != 3 || !impact.Presets[0].ResetsVerification || !impact.Presets[1].ResetsVerification || impact.Presets[2].ResetsVerification || !slices.Equal(impact.Presets[1].FieldPaths, []string{"lid.clearance", "width"}) || len(impact.SourceChanges) != 1 || impact.SourceChanges[0].After != "55" {
+		t.Fatalf("preview: %+v", impact)
+	}
+	wantFileContent(t, src, "40")
+	wantFileContent(t, path, linkedPresets)
+	serveJSON(t, s, "PUT", url, body, 409)
+	writeTestFile(t, src, "34")
+	body["expected_plan"] = impact.Plan
+	fresh := serveJSON(t, s, "PUT", url, body, 409)
+	if fresh["plan"] == impact.Plan {
+		t.Fatal("stale plan accepted")
+	}
+	wantFileContent(t, src, "34")
+	body["expected_plan"] = fresh["plan"]
+	mustServe(t, s, "PUT", url, body)
+	wantFileContent(t, src, "55")
+	file := readPresets(t, path)
+	embedded, _ := file.Presets.Get("embedded")
+	bare, _ := file.Presets.Get("bare")
+	if file.Base.Verification.Status != "unverified" || file.Base.Verification.Note != "printed" || embedded.Verification.Status != "unverified" || embedded.Verification.Note != "PETG" || bare.Verification.Status != "verified" {
+		t.Fatal(file)
+	}
+	body["description"] = "new label"
+	metadata := previewVariable(t, s, "PUT", url, body)
+	if len(metadata.Presets)+len(metadata.SourceChanges) != 0 {
+		t.Fatal(metadata)
+	}
+}
+
+func TestVariablePlanBlocksFailuresAndRestoresSources(t *testing.T) {
+	s, root, _ := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	src := filepath.Join(root, "tray", "tray.py")
+	path := filepath.Join(root, "tray", "presets.json")
+	writeTestFile(t, path, `{"base":{"links":{"width":"gap","slots":"gap"}}}`)
+	writeTestFile(t, src, "computed")
+	writeTestFile(t, filepath.Join(root, "broken", "broken.py"), "bad")
+	const url = "/api/variables/gap"
+	body := map[string]any{"scope": "library", "library_id": "lib", "value": 2.5}
+	impact := previewVariable(t, s, "PUT", url, body)
+	for _, problem := range []string{"integer", "expression", "lib/broken"} {
+		if !strings.Contains(strings.Join(impact.Problems, " "), problem) {
+			t.Fatal(impact)
+		}
+	}
+	body["expected_plan"] = impact.Plan
+	serveJSON(t, s, "PUT", url, body, 422)
+	wantFileContent(t, src, "computed")
+	if err := os.Remove(filepath.Join(root, "broken", "broken.py")); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, src, "40")
+	writeTestFile(t, path, linkedPresets)
+	second := filepath.Join(root, "z", "z.py")
+	writeTestFile(t, second, "fail")
+	writeTestFile(t, filepath.Join(root, "z", "presets.json"), linkedPresets)
+	body["value"] = 55
+	impact = previewVariable(t, s, "PUT", url, body)
+	if len(impact.Problems) > 0 || len(impact.SourceChanges) != 2 {
+		t.Fatal(impact)
+	}
+	body["expected_plan"] = impact.Plan
+	serveJSON(t, s, "PUT", url, body, 500)
+	wantFileContent(t, src, "40")
+	wantFileContent(t, second, "fail")
+	wantFileContent(t, path, linkedPresets)
+	wantFileContent(t, variables.LibraryPath(root), gapFile)
+}
+
+func TestVariableScopeOwnershipAndPromotion(t *testing.T) {
+	s, root, other := variableServer(t)
+	file := filepath.Join(root, "tray", "presets.json")
+	const linked = `{"base":{"links":{"width":"gap"}},"presets":{"wide":{"links":{"width":"gap"}}}}`
+	writeTestFile(t, file, linked)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, variables.LibraryPath(other), gapFile)
+	const url = "/api/variables/gap"
+	serveJSON(t, s, "POST", "/api/variables", map[string]any{"scope": "library", "library_id": "other", "name": "blocked", "value": 1}, 403)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"other","name":"gap","value":99}`)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"gap","value":70}`)
+	mustServe(t, s, "POST", modelPath("lib/tray", "/presets"), `{"scope":"user","label":"Mine","params":{"height":70},"links":{"height":"gap"}}`)
+	var got variablesResponse
+	decode(t, mustServe(t, s, "GET", "/api/variables", nil), &got)
+	if len(got.Libraries) != 2 || !got.Libraries[1].ReadOnly || len(got.Variables) != 4 || len(got.Variables[0].UsedBy) != 3 || len(got.Variables[2].UsedBy) != 2 {
+		t.Fatal(got)
+	}
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"lib","name":"gap","value":60}`)
+	mustServe(t, s, "PATCH", url, `{"scope":"global","new_name":"everywhere"}`)
+	wantFileContent(t, file, linked)
+	user := func() presets.Preset {
+		var answer presetsResponse
+		decode(t, mustServe(t, s, "GET", modelPath("lib/tray", "/presets"), nil), &answer)
+		return answer.Presets[len(answer.Presets)-1]
+	}
+	if user().Links["height"] != "gap" {
+		t.Fatal("renamed a shadowed link")
+	}
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"lib","name":"clash","value":7}`)
+	serveJSON(t, s, "PATCH", url, map[string]any{"scope": "library", "library_id": "lib", "new_name": "clash", "dry_run": true}, 409)
+	confirmVariable(t, s, "PATCH", url, map[string]any{"scope": "library", "library_id": "lib", "new_name": "space"})
+	if user().Links["height"] != "space" || user().ResolvedParams["height"] != 60.0 || readPresets(t, file).Base.Links["width"] != "space" {
+		t.Fatal("rename did not carry all links and the override")
+	}
+	confirmVariable(t, s, "POST", "/api/variables/space/promote", map[string]any{"scope": "user_library", "library_id": "lib"})
+	c := s.variableCatalog()
+	if _, ok := c.User.Libraries["lib"]["space"]; ok || c.Libraries["lib"]["space"].Value != 60 {
+		t.Fatal(c)
+	}
+	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "60")
+	confirmVariable(t, s, "POST", "/api/variables/everywhere/promote", map[string]any{"scope": "global", "library_id": "lib"})
+	c = s.variableCatalog()
+	if c.User.Global["everywhere"].Value != 70 || c.Libraries["lib"]["everywhere"].Value != 70 {
+		t.Fatal(c)
+	}
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"space","value":91}`)
+	writeTestFile(t, filepath.Join(root, "tray", "tray.py"), "2")
+	confirmVariable(t, s, "DELETE", "/api/variables/space", map[string]any{"scope": "library", "library_id": "lib"})
+	saved := readPresets(t, file)
+	wide, _ := saved.Presets.Get("wide")
+	if saved.Base != nil || len(wide.Links) != 0 || wide.Params["width"] != 60.0 || user().Links["height"] != "space" {
+		t.Fatal(saved, user())
+	}
+	wantFileContent(t, filepath.Join(root, "tray", "tray.py"), "60")
+	wantFileContent(t, variables.LibraryPath(other), gapFile)
+}
+
+func TestVariableOverrideVerificationAndSummaries(t *testing.T) {
+	s, root, other := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, variables.LibraryPath(other), gapFile)
+	writeTestFile(t, filepath.Join(other, "lid", "presets.json"), `{"base":{"links":{"clearance":"gap"}}}`)
+	path := filepath.Join(root, "tray", "presets.json")
+	writeTestFile(t, path, linkedPresets)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"gap","value":50}`)
+	route := modelPath("lib/tray", "/presets")
+	var answer presetsResponse
+	decode(t, mustServe(t, s, "GET", route, nil), &answer)
+	base := answer.Presets[0]
+	bundle := answer.Components["other/lid"]
+	if base.Verification != nil || base.VariableOverrides["width"] != "gap" || base.ResolvedLinks["lid.clearance"] != "other/gap" || bundle.LibraryID != "other" || bundle.Presets[0].VariableOverrides["clearance"] != "other/gap" {
+		t.Fatal(base, bundle)
+	}
+	var models modelsResponse
+	decode(t, mustServe(t, s, "GET", "/api/models", nil), &models)
+	summaries := models.Models[0].Presets
+	if !summaries[0].UserLayer || !summaries[1].UserLayer || summaries[2].UserLayer || !summaries[3].UserLayer {
+		t.Fatal(summaries)
+	}
+	for _, key := range []string{"base", "direct"} {
+		var verified presetsResponse
+		decode(t, mustServe(t, s, "PUT", route+"/"+key+"/verification", `{"scope":"library","status":"verified","note":"my part"}`), &verified)
+		for _, p := range verified.Presets {
+			if p.Key == key && (p.Verification == nil || p.Verification.Status != "verified" || p.Verification.Note != "my part") {
+				t.Fatal(p)
+			}
+		}
+	}
+	wantFileContent(t, path, linkedPresets)
+	mustServe(t, s, "PUT", "/api/variables/gap", `{"scope":"global","value":51}`)
+	var changed presetsResponse
+	decode(t, mustServe(t, s, "GET", route, nil), &changed)
+	for _, i := range []int{0, 3} {
+		if v := changed.Presets[i].Verification; v == nil || v.Status != "unverified" || v.Note != "my part" {
+			t.Fatal(changed.Presets[i])
+		}
+	}
+	mustServe(t, s, "DELETE", "/api/variables/gap?scope=global", nil)
+	wantFileContent(t, path, linkedPresets)
+	var restored presetsResponse
+	decode(t, mustServe(t, s, "GET", route, nil), &restored)
+	if v := restored.Presets[0].Verification; v == nil || v.Note != "printed" || v.Status != "verified" {
+		t.Fatal(restored)
+	}
+}
+
+func TestLibraryPresetAndDefaultSaveLinks(t *testing.T) {
+	s, root, _ := variableServer(t)
+	path := filepath.Join(root, "tray", "presets.json")
+	src := filepath.Join(root, "tray", "tray.py")
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	writeTestFile(t, path, `{"base":{"links":{"width":"gap"}}}`)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"gap","value":92}`)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"mine","value":5}`)
+	route := modelPath("lib/tray", "/presets")
+	payload := map[string]any{"scope": "library", "label": "New", "links": map[string]string{"height": "mine", "slots": "gap"}, "params": map[string]any{"height": 5, "slots": 92, "width": 40}}
+	var result savePresetResponse
+	decode(t, mustServe(t, s, "POST", route, payload), &result)
+	saved := result.Presets[1]
+	if saved.UserLayer == nil || saved.UserLayer.Links["height"] != "mine" || saved.Links["slots"] != "gap" || saved.Params["width"] != 40.0 || saved.Params["height"] != 5.0 {
+		t.Fatal(saved)
+	}
+	payload["add_variables"] = []string{"mine"}
+	serveJSON(t, s, "POST", route, payload, 409)
+	wantFileContent(t, variables.LibraryPath(root), gapFile)
+	mustServe(t, s, "PUT", route+"/new", payload)
+	stored, _ := readPresets(t, path).Presets.Get("new")
+	if stored.Links["height"] != "mine" || stored.Params["height"] != nil || s.variableCatalog().Libraries["lib"]["mine"].Value != 5 {
+		t.Fatal(stored)
+	}
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"another","value":7}`)
+	mustServe(t, s, "POST", route, `{"scope":"user","label":"Move","params":{"width":7},"links":{"width":"another"}}`)
+	mustServe(t, s, "POST", route+"/move/move-to-library", `{"add_variables":["another"]}`)
+	moved, _ := readPresets(t, path).Presets.Get("move")
+	if moved.Links["width"] != "another" {
+		t.Fatal(moved)
+	}
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"local","value":3}`)
+	defaults := modelPath("lib/tray", "/update-defaults")
+	change := map[string]any{"dry_run": true, "params": map[string]any{"width": 92, "height": 3}, "links": map[string]string{"width": "gap", "height": "local"}}
+	var preview worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaults, change), &preview)
+	if len(preview.Changes) != 0 || preview.SHA256 == "" {
+		t.Fatal(preview)
+	}
+	change["dry_run"] = false
+	change["expected_sha256"] = preview.SHA256
+	mustServe(t, s, "POST", defaults, change)
+	wantFileContent(t, src, "40")
+	var answer presetsResponse
+	decode(t, mustServe(t, s, "GET", route, nil), &answer)
+	base := answer.Presets[0]
+	if base.Links["width"] != "gap" || base.UserLayer == nil || base.UserLayer.Links["height"] != "local" {
+		t.Fatal(base)
+	}
+	change["links"] = map[string]string{"width": "local"}
+	change["add_variables"] = []string{"local"}
+	change["expected_sha256"] = "stale"
+	var stale worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", defaults, change), &stale)
+	if stale.OK || s.variableCatalog().Libraries["lib"]["local"].Value != 0 {
+		t.Fatal(stale)
+	}
+	change["expected_sha256"] = preview.SHA256
+	mustServe(t, s, "POST", defaults, change)
+	b := readPresets(t, path).Base
+	if b.Links["width"] != "local" || len(b.Params) > 0 {
+		t.Fatal(b)
+	}
+	wantFileContent(t, src, "3")
+}
+
+func TestVariableCorruptLibraryAndWatch(t *testing.T) {
+	s, root, _ := variableServer(t)
+	events, _ := readEvents(t, s)
+	waitConnected(t, events)
+	path := variables.LibraryPath(root)
+	writeTestFile(t, path, "{")
+	waitForEvent(t, events, "variables-changed")
+	var got variablesResponse
+	decode(t, mustServe(t, s, "GET", "/api/variables", nil), &got)
+	if got.Libraries[0].LoadError == "" || got.Libraries[1].LoadError != "" {
+		t.Fatal(got)
+	}
+	req := map[string]any{"name": "x", "scope": "library", "library_id": "lib", "value": 1}
+	serveJSON(t, s, "POST", "/api/variables", req, 409)
+	backups, _ := filepath.Glob(path + ".corrupt.*")
+	if len(backups) != 1 {
+		t.Fatal(backups)
+	}
+	wantFileContent(t, backups[0], "{")
+	wantFileContent(t, path, "{")
+	writeTestFile(t, path, "{}")
+	confirmVariable(t, s, "POST", "/api/variables", req)
+	if s.variableCatalog().Libraries["lib"]["x"].Value != 1 {
+		t.Fatal("missing variable")
+	}
+}
+
+func TestInheritedDefaultUsesComponentLibraryValue(t *testing.T) {
+	s, root, other := variableServer(t)
+	writeTestFile(t, variables.LibraryPath(other), `{"variables":{"gap":{"value":4}}}`)
+	writeTestFile(t, filepath.Join(other, "lid", "presets.json"), `{"base":{"links":{"clearance":"gap"}}}`)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"gap","value":99}`)
+	path := modelPath("lib/tray", "/update-defaults")
+	body := map[string]any{"dry_run": true, "links": map[string]string{"lid.clearance": "other/gap"}, "params": map[string]any{"width": 40, "lid": map[string]any{"clearance": 99}}}
+	var preview worker.UpdateDefaultsResponse
+	decode(t, mustServe(t, s, "POST", path, body), &preview)
+	if !preview.OK || len(preview.Changes) != 0 {
+		t.Fatal(preview)
+	}
+	body["dry_run"] = false
+	body["expected_sha256"] = preview.SHA256
+	mustServe(t, s, "POST", path, body)
+	wantNotExist(t, filepath.Join(root, "tray", "presets.json"))
+}
+
+func TestUserVariableFallsBackAndCannotChangeSharedFiles(t *testing.T) {
+	s, root, _ := variableServer(t)
+	path := filepath.Join(root, "tray", "presets.json")
+	writeTestFile(t, variables.LibraryPath(root), gapFile)
+	const saved = `{"presets":{"count":{"links":{"slots":"gap"}}}}`
+	writeTestFile(t, path, saved)
+	serveJSON(t, s, "POST", "/api/variables", map[string]any{"scope": "global", "name": "gap", "value": 3.5}, 422)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"gap","value":70}`)
+	route := modelPath("lib/tray", "/presets")
+	mustServe(t, s, "POST", route, `{"scope":"user","label":"Mine","params":{"height":70},"links":{"height":"gap"}}`)
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"user_library","library_id":"lib","name":"gap","value":71}`)
+	for _, tc := range []struct {
+		query string
+		want  float64
+	}{{"user_library&library_id=lib", 70}, {"global", 40}} {
+		mustServe(t, s, "DELETE", "/api/variables/gap?scope="+tc.query, nil)
+		var got presetsResponse
+		decode(t, mustServe(t, s, "GET", route, nil), &got)
+		mine := got.Presets[2]
+		if mine.Links["height"] != "gap" || mine.ResolvedParams["height"] != tc.want {
+			t.Fatal(mine)
+		}
+		wantFileContent(t, path, saved)
+	}
 }
