@@ -56,6 +56,40 @@ func TestT1_F11_04_ReferenceLibraryDiscoversCleanly(t *testing.T) {
 
 // Checks the frontend build the server embeds: in CI the frontend job's, locally the one in
 // frontend/dist (ensureFrontendDist builds it when there is none).
+// builtSymbolsFont is the file name of the terminals' symbols font in frontend/dist/assets, taken from the
+// stylesheet that loads it. Only the lazy terminal chunk may: in the entry CSS, it would be there for everyone.
+func builtSymbolsFont(t *testing.T) string {
+	t.Helper()
+	ensureFrontendDist(t)
+	assetsDir := repoPath("frontend", "dist", "assets")
+	sheets, err := filepath.Glob(filepath.Join(assetsDir, "*.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fontURL := regexp.MustCompile(`url\(["']?/assets/(SymbolsNerdFontMono-Regular-[^"')]+\.woff2)["']?\)`)
+	font := ""
+	for _, sheet := range sheets {
+		css, err := os.ReadFile(sheet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Base(sheet)
+		if !strings.HasPrefix(name, "PtyTerminal-") {
+			if strings.Contains(string(css), "SymbolsNerdFontMono") {
+				t.Fatalf("%s loads the terminal symbols font, which only the PtyTerminal chunk may", name)
+			}
+			continue
+		}
+		if match := fontURL.FindStringSubmatch(string(css)); match != nil {
+			font = match[1]
+		}
+	}
+	if font == "" {
+		t.Fatalf("no PtyTerminal-*.css in %s loads the symbols font from a file of its own", assetsDir)
+	}
+	return font
+}
+
 func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
 	t.Parallel()
 	ensureFrontendDist(t)
@@ -111,6 +145,9 @@ func TestT1_F15_04_05_FrontendBuildChunkingAndCSP(t *testing.T) {
 	if cadViewerCSS == 0 {
 		t.Fatalf("expected separately chunked lazy viewer CSS (cadViewer-*.css) with size > 0, got 0")
 	}
+	if _, err := os.Stat(filepath.Join(assetsDir, builtSymbolsFont(t))); err != nil {
+		t.Fatalf("the terminal's CSS loads a symbols font that was not built: %v", err)
+	}
 
 	// Check theme-init.js & no inline <script> body in dist/index.html
 	if _, err := os.Stat(repoPath("frontend", "dist", "theme-init.js")); err != nil {
@@ -162,6 +199,18 @@ func TestT1_F16_03_ServerServesBuiltSPAAssets(t *testing.T) {
 		if aResp.StatusCode != http.StatusOK {
 			t.Fatalf("GET %s status = %d, want 200", assetURL, aResp.StatusCode)
 		}
+	}
+
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "font-src 'self' data:;") {
+		t.Errorf("GET / Content-Security-Policy = %q, want fonts from SliderCAD only", csp)
+	}
+	fontURL := "/assets/" + builtSymbolsFont(t)
+	fontResp, _ := srv.mustDo(t, request{method: http.MethodGet, path: fontURL})
+	if fontResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s status = %d, want 200", fontURL, fontResp.StatusCode)
+	}
+	if got := fontResp.Header.Get("Content-Type"); got != "font/woff2" {
+		t.Errorf("GET %s Content-Type = %q, want font/woff2", fontURL, got)
 	}
 }
 

@@ -171,4 +171,80 @@ describe('AgentTerminal', () => {
 		await print('\x07');
 		expect(agentSession.unseen).toBe(true);
 	});
+
+	describe('the symbols font', () => {
+		const load = vi.fn();
+		const warn = vi.fn();
+
+		beforeEach(() => {
+			load.mockReset();
+			vi.spyOn(console, 'warn').mockImplementation(warn.mockReset());
+			Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
+		});
+		// The one happy-dom has, if any, is on the prototype.
+		afterEach(() => void Reflect.deleteProperty(document, 'fonts'));
+
+		/** Mounts a terminal whose font is still loading. */
+		const mountLoading = async () => {
+			let font!: { resolve: (faces: unknown[]) => void; reject: (err: Error) => void };
+			load.mockReturnValue(new Promise((resolve, reject) => (font = { resolve, reject })));
+			const open = vi.spyOn(Terminal.prototype, 'open');
+			await remount();
+			return { font, shown: open.mock.contexts[0] as Terminal };
+		};
+
+		it('loads with the terminal, which then measures its characters and draws again', async () => {
+			let symbolWidth = 8;
+			let symbolMeasurements = 0;
+			vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+				if (!this.classList.contains('xterm-char-measure-element')) return 0;
+				if (this.textContent?.startsWith('\ue0b0')) {
+					symbolMeasurements++;
+					return symbolWidth * 32;
+				}
+				return 7 * 32;
+			});
+
+			const { font } = await mountLoading();
+			expect(load).toHaveBeenCalledExactlyOnceWith('12px "Symbols Nerd Font Mono"', '\ue0b0');
+
+			const symbolSpan = () =>
+				Array.from(document.querySelectorAll<HTMLSpanElement>('.xterm-rows span')).find((el) =>
+					el.textContent?.includes('\ue0b0'),
+				);
+			await print('\ue0b0');
+			expect(symbolMeasurements).toBeGreaterThan(0);
+			const beforeSpacing = symbolSpan()?.style.letterSpacing;
+			expect(beforeSpacing).toBeTruthy();
+
+			const measuredBefore = symbolMeasurements;
+			symbolWidth = 12;
+			font.resolve([]);
+			await vi.waitFor(() => expect(symbolMeasurements).toBeGreaterThan(measuredBefore));
+			await vi.waitFor(() => {
+				const afterSpacing = symbolSpan()?.style.letterSpacing;
+				expect(afterSpacing).toBeTruthy();
+				expect(parseFloat(afterSpacing!)).toBe(parseFloat(beforeSpacing!) - 4);
+			});
+		});
+
+		it('leaves a terminal alone that is gone by the time it has loaded', async () => {
+			const { font, shown } = await mountLoading();
+			await remount();
+			font.resolve([]);
+			await print('');
+			expect(shown.options.fontWeightBold).toBe('bold');
+		});
+
+		it('is done without when it does not load, or the page cannot load fonts', async () => {
+			const { font } = await mountLoading();
+			font.reject(new Error('no font'));
+			await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+			for (const fonts of [{}, undefined]) {
+				Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+				await remount();
+				expect(document.querySelector('.xterm')).not.toBeNull();
+			}
+		});
+	});
 });

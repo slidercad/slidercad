@@ -492,7 +492,7 @@ func TestT1_F14_02_CSPSecurityHeaders(t *testing.T) {
 			t.Fatalf("GET %s = %d", path, resp.StatusCode)
 		}
 		csp := resp.Header.Get("Content-Security-Policy")
-		for _, directive := range []string{"default-src 'self'", "script-src 'self'", "object-src 'none'", "frame-ancestors 'none'"} {
+		for _, directive := range []string{"default-src 'self'", "script-src 'self'", "font-src 'self' data:", "object-src 'none'", "frame-ancestors 'none'"} {
 			if !strings.Contains(csp, directive) {
 				t.Fatalf("GET %s CSP %q missing %q", path, csp, directive)
 			}

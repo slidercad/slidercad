@@ -33,6 +33,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **An export right after saving a file has the change**, also when SliderCAD had not noticed it yet.
 - **Values that a file takes from `presets.json` as it is imported** change with that file.
 - **Rotating and moving the 3D view is smoother on Linux with a high-refresh screen.** The window was held to 30 frames a second on a 240 Hz screen, and now reaches 120.
+- **Shell prompts with Powerline arrows and Nerd Font icons show them** in the Terminal and AI Agent panes, instead of empty boxes, also without such a font installed.
 
 ## [0.18.0] - 2026-12-31
 
