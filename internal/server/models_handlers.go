@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -134,6 +135,16 @@ func (s *Server) discoverModels(ctx context.Context) (*worker.ModelsResponse, er
 		return nil, refuse(http.StatusUnprocessableEntity, "worker_models_error", "%s", resp.Error)
 	}
 	return resp, nil
+}
+
+// modelAt finds the model of a file, given from its library's root with forward slashes.
+func modelAt(models []worker.ModelInfo, libraryID, file string) (worker.ModelInfo, bool) {
+	for _, model := range models {
+		if model.LibraryID == libraryID && filepath.ToSlash(model.RelPath) == file {
+			return model, true
+		}
+	}
+	return worker.ModelInfo{}, false
 }
 
 // listModels is discoverModels for a handler: it writes the error and reports false.

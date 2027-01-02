@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/slidercad/slidercad/internal/git"
 	"github.com/slidercad/slidercad/internal/worker"
@@ -51,7 +52,26 @@ type comparison struct {
 	commit git.CommitName
 	// committedID is the model's ID in the copy, once it is ready. Guarded by Server.comparisonMu.
 	committedID string
-	stopOnce    sync.Once
+	// liveRoots lists libraries outside the snapshot. Guarded by Server.comparisonMu.
+	liveRoots []string
+	// outdated is set when a file there changed since the worker read it.
+	outdated  atomic.Bool
+	refreshMu sync.Mutex
+	stopOnce  sync.Once
+}
+
+// refresh reloads data files that the worker cannot track through Python imports.
+func (c *comparison) refresh(ctx context.Context) error {
+	c.refreshMu.Lock()
+	defer c.refreshMu.Unlock()
+	if !c.outdated.Swap(false) {
+		return nil
+	}
+	if err := c.worker.Reload(ctx); err != nil {
+		c.outdated.Store(true)
+		return refuse(http.StatusBadGateway, "worker_error", "%v", err)
+	}
+	return nil
 }
 
 // stop returns once the worker and the copy of the commit are gone, however far the start came.
@@ -67,6 +87,19 @@ func (c *comparison) stop() {
 			log.Printf("Could not remove the copy of the last commit: %v", err)
 		}
 	})
+}
+
+// outdateComparison tells the comparison of a changed file, "" for any. Its worker is only asked to read it
+// with the next request, as it may be busy and nothing else should wait for it.
+func (s *Server) outdateComparison(path string) {
+	s.comparisonMu.Lock()
+	defer s.comparisonMu.Unlock()
+	if s.comparison == nil {
+		return
+	}
+	if slices.ContainsFunc(s.comparison.liveRoots, func(root string) bool { return path == "" || isPathInside(path, root) }) {
+		s.comparison.outdated.Store(true)
+	}
 }
 
 func (s *Server) currentComparison() *comparison {
@@ -170,11 +203,17 @@ func (s *Server) prepareComparison(ctx context.Context, c *comparison) (*compari
 	}
 
 	specs := librarySpecs(cfg)
+	var liveRoots []string
 	for i := range specs {
 		if copied, ok := snapshot.Libraries[specs[i].Path]; ok {
 			specs[i].Path = copied
+		} else {
+			liveRoots = append(liveRoots, specs[i].Path)
 		}
 	}
+	s.comparisonMu.Lock()
+	c.liveRoots = liveRoots
+	s.comparisonMu.Unlock()
 	c.commit = snapshot.Commit
 	if err := c.worker.Start(ctx, cfg.ResolvePython(), specs); err != nil {
 		return nil, refuse(http.StatusServiceUnavailable, "worker_unavailable", "%v", err)
@@ -188,6 +227,9 @@ func (s *Server) prepareComparison(ctx context.Context, c *comparison) (*compari
 
 // read reads the model as the last commit has it, with the presets the user has of their own by now.
 func (c *comparison) read(ctx context.Context, committedID string) (*comparisonResponse, error) {
+	if err := c.refresh(ctx); err != nil {
+		return nil, err
+	}
 	detail, err := modelDetail(ctx, c.worker, committedID, c.modelID)
 	if err != nil {
 		return nil, asComparedModelError(err)
@@ -202,10 +244,8 @@ func (c *comparison) findModel(ctx context.Context, libraryID, file string) (str
 	if err != nil {
 		return "", refuse(http.StatusBadGateway, "worker_error", "%v", err)
 	}
-	for _, model := range resp.Models {
-		if model.LibraryID == libraryID && filepath.ToSlash(model.RelPath) == file {
-			return model.ID, nil
-		}
+	if model, ok := modelAt(resp.Models, libraryID, file); ok {
+		return model.ID, nil
 	}
 	return "", refuse(http.StatusUnprocessableEntity, codeComparedModel, "The last commit has %s, but not as a model", file)
 }
@@ -283,6 +323,10 @@ func (s *Server) handleRenderComparison(w http.ResponseWriter, r *http.Request) 
 	}
 	var req comparisonRenderRequest
 	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if err := c.refresh(r.Context()); err != nil {
+		writeComparison(w, nil, err)
 		return
 	}
 	status, raw, err := c.worker.RenderRaw(r.Context(), committedID, req.Params, worker.RenderOptions{Layout: req.Layout})

@@ -1,12 +1,13 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
+	"log"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -205,17 +206,41 @@ func (s *Server) discardChanges(ctx context.Context, libraryID string, req gitDi
 	if err != nil {
 		return false, err
 	}
+	committedPath := cmp.Or(modelFile.OrigPath, modelFile.MovedFrom)
 
+	// Until this returns, no user presets are matched up with other models.
 	defer s.holdLibraryFiles()()
-	return s.git.Discard(ctx, lib.Path, req.Files, func(rel string) error {
+	modelGone := false
+	changed, err = s.git.Discard(ctx, lib.Path, req.Files, func(rel string) error {
 		if err := moveToTrash(trash, filepath.Join(resolved.Path, filepath.FromSlash(rel))); err != nil {
 			return err
 		}
-		if rel == modelFile {
-			markUserPresetsDeleted([]string{req.Model})
+		if rel == modelFile.Path {
+			modelGone = true
 		}
 		return nil
 	})
+	if modelGone {
+		if committedPath == "" || err != nil {
+			// A partial discard can leave only the copy in the trash. Keep its presets for recovery.
+			markUserPresetsDeleted([]string{req.Model})
+		} else {
+			s.returnUserPresets(ctx, lib.ID, req.Model, committedPath)
+		}
+	}
+	return changed, err
+}
+
+// returnUserPresets uses the restored model's discovered ID, which can change with the file stem.
+func (s *Server) returnUserPresets(ctx context.Context, libraryID, modelID, committedPath string) {
+	found, err := s.discoverModels(ctx)
+	if err != nil {
+		log.Printf("Moving the user presets of %q back: %v", modelID, err)
+		return
+	}
+	if restored, ok := modelAt(found.Models, libraryID, committedPath); ok {
+		moveUserPresets([]worker.MovedModel{{OldID: modelID, NewID: restored.ID}})
+	}
 }
 
 // ensureDiscardable checks that SliderCAD may change a file of lib, whose path is a resolved one: a
@@ -240,30 +265,28 @@ func (s *Server) ensureDiscardable(lib config.Library, file git.ShownFile) error
 	return err
 }
 
-// newModelFile is the model's own .py, from the library's root with forward slashes, when it is one of
-// the new files, which go to the trash and the model with them. Otherwise it is empty. A moved model is
-// not gone: it is back where it was, and its user presets follow it there as after any other move.
-func (s *Server) newModelFile(ctx context.Context, libraryID string, req gitDiscardRequest) (string, error) {
-	var newCode []string
+// newModelFile returns the model's own Python file if it will go to the trash. Its rename
+// information tells us where to look for the restored model before reconciling user presets.
+func (s *Server) newModelFile(ctx context.Context, libraryID string, req gitDiscardRequest) (git.ShownFile, error) {
+	var newCode []git.ShownFile
 	for _, file := range req.Files {
-		moved := file.Status == git.Renamed || file.MovedFrom != ""
-		if file.IsNew() && !moved && strings.HasSuffix(file.Path, ".py") {
-			newCode = append(newCode, file.Path)
+		if file.IsNew() && strings.HasSuffix(file.Path, ".py") {
+			newCode = append(newCode, file)
 		}
 	}
 	if len(newCode) == 0 {
-		return "", nil
+		return git.ShownFile{}, nil
 	}
 	found, err := s.discoverModels(ctx)
 	if err != nil {
-		return "", err
+		return git.ShownFile{}, err
 	}
-	for _, model := range found.Models {
-		if model.ID == req.Model && model.LibraryID == libraryID && slices.Contains(newCode, model.RelPath) {
-			return model.RelPath, nil
+	for _, file := range newCode {
+		if model, ok := modelAt(found.Models, libraryID, file.Path); ok && model.ID == req.Model {
+			return file, nil
 		}
 	}
-	return "", nil
+	return git.ShownFile{}, nil
 }
 
 func (s *Server) handleGitFetch(w http.ResponseWriter, r *http.Request) {

@@ -1954,7 +1954,7 @@ export class StudioState {
 			return;
 		}
 
-		comparison.valuesChanged();
+		comparison.valuesChanged(force);
 		const params = deepClone(this.params);
 		const key = this.makeRenderKey(modelId, params);
 		const layout = this.activeLayout;

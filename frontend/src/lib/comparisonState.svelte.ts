@@ -155,15 +155,14 @@ export class ComparisonState {
 		} catch (err) {
 			if (!this.reads.isLatest(ticket)) return;
 			this.reading = false;
-			// The next change tries again, and then builds even if the values come out the same.
 			this.outdated = true;
-			this.wanted = '';
 			this.fail(err);
 		}
 	}
 
-	/** Builds the last commit's version again, if what the open model has now gives it other values. */
-	valuesChanged(): void {
+	/** A forced render also checks for edits to libraries outside the commit, even with the same values. */
+	valuesChanged(force = false): void {
+		if (force) this.wanted = '';
 		const { compared } = this;
 		if (!compared?.detail || compared.modelId !== studio.activeModelId || !studio.activeModelReady) return;
 		if (this.outdated) void this.read(compared);
@@ -179,11 +178,7 @@ export class ComparisonState {
 		if (wanted === this.wanted) return;
 
 		// The parts as another layout has them say nothing about this one.
-		if (layout !== this.wantedLayout) {
-			const wasShown = this.hasShape;
-			this.forgetBuild();
-			if (wasShown) studio.redraw();
-		}
+		if (layout !== this.wantedLayout) this.clearShape();
 		this.wanted = wanted;
 		this.wantedLayout = layout;
 		this.failure = null;
@@ -218,7 +213,17 @@ export class ComparisonState {
 	private fail(err: unknown): void {
 		// The server ended it, as when the libraries changed.
 		if (err instanceof ApiRequestError && err.code === 'comparison_ended') this.close();
-		else this.failure = failureOf(err);
+		else {
+			this.failure = failureOf(err);
+			this.clearShape();
+		}
+	}
+
+	/** Shows only the open model until there is a build of the last commit's version that goes with it. */
+	private clearShape(): void {
+		const wasShown = this.hasShape;
+		this.forgetBuild();
+		if (wasShown) studio.redraw();
 	}
 
 	/** What the 3D view shows for a build of a model: with this, the last commit's parts beside or in place of its own. */

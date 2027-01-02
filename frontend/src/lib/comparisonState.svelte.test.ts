@@ -132,13 +132,16 @@ describe('ComparisonState', () => {
 		expect(comparison.busy).toBe(true);
 	});
 
-	it('builds the old version again after an edit only when its own values changed', async () => {
+	it('asks again with unchanged values after a shared library edit or Rebuild', async () => {
 		await start();
-		now = makeDetail(makeModel('lib/box'), 55);
-		await studio.handleFileChanged('/lib/box/box.py');
+		await studio.triggerRender(false);
+		expect(oldWidths()).toEqual([40]);
+		mockApi.renderComparison.mockResolvedValueOnce(built('edited', 40));
+		await studio.handleFileChanged('/shared/sizes.py');
 		await settle();
-		expect(drawn()).toEqual(['now-55', 'old-40']);
-		expect(mockApi.renderComparison).toHaveBeenCalledOnce();
+		expect(drawn()).toEqual(['now-50', 'edited-40']);
+		await studio.rebuild();
+		expect(oldWidths()).toEqual([40, 40, 40]);
 	});
 
 	it('is drawn again when the view was lost', async () => {
@@ -147,7 +150,24 @@ describe('ComparisonState', () => {
 		studio.attachViewport(viewport);
 		await studio.triggerRender(false, true);
 		expect(drawn()).toEqual(['now-50', 'old-40']);
-		expect(mockApi.renderComparison).toHaveBeenCalledOnce();
+	});
+
+	it('removes a stale shape when a later build fails and shows the next successful build', async () => {
+		await start();
+		const pending = deferred<RenderResponse>();
+		mockApi.renderComparison.mockImplementationOnce(() => pending.promise);
+		studio.updateParam('width', 60, 'immediate');
+		await settle();
+		expect(drawn()).toEqual(['now-60', 'old-40']);
+		pending.reject(new Error('Too thin'));
+		await settle();
+		expect(comparison.failure?.error).toBe('Too thin');
+		expect(comparison.busy).toBe(false);
+		expect(drawn()).toEqual(['now-60']);
+		studio.updateParam('width', 70, 'immediate');
+		await settle();
+		expect(comparison.failure).toBeNull();
+		expect(drawn()).toEqual(['now-70', 'old-70']);
 	});
 
 	it('says when both are the same', async () => {

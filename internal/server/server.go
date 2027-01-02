@@ -680,6 +680,10 @@ func (s *Server) handleSourceFileChanged(path string) {
 	if s.shuttingDown.Load() {
 		return
 	}
+	// The comparison worker checks loaded Python files and their preset sidecars on every render.
+	if !strings.HasSuffix(path, ".py") {
+		s.outdateComparison(path)
+	}
 	// Preset routes read cached schemas; drop them now rather than when the reload runs,
 	// which may be queued behind a build.
 	s.worker.InvalidateSchemas()

@@ -144,18 +144,76 @@ func TestDiscardOfAnotherModelsFileLeavesThePresetsOfTheNamedOne(t *testing.T) {
 	}
 }
 
-func TestDiscardedMoveTakesTheUserPresetsBack(t *testing.T) {
-	srv, root, trash := discardServer(t, map[string]string{"shelf/clip.py": testParametricModel})
-	mkdir(t, filepath.Join(root, "other"))
-	testutil.Git(t, root, "mv", "shelf/clip.py", "other/clip.py")
-	startWorker(t, srv)
-	saveUserPreset(t, srv, "lib/other/clip", "Mine")
-	mustDiscard(t, srv, "lib/other/clip", "other/clip.py")
-	if got := listedModelIDs(t, srv); got != "lib/shelf/clip" || len(trash.moved) != 1 {
-		t.Errorf("models = %s, trashed %v", got, trash.moved)
+func TestDiscardedRenameTakesTheUserPresetsBack(t *testing.T) {
+	for name, staged := range map[string]bool{"staged": true, "unstaged": false} {
+		t.Run(name, func(t *testing.T) {
+			srv, root, _ := discardServer(t, map[string]string{
+				"shelf/clip.py": testParametricModel, "other/hook.py": testParametricModel,
+			})
+			paths := []string{"hook.py"}
+			if staged {
+				testutil.Git(t, root, "mv", "shelf/clip.py", "hook.py")
+			} else {
+				if err := os.Rename(filepath.Join(root, "shelf", "clip.py"), filepath.Join(root, "hook.py")); err != nil {
+					t.Fatal(err)
+				}
+				paths = append(paths, "shelf/clip.py")
+			}
+			startWorker(t, srv)
+			saveUserPreset(t, srv, "lib/hook", "Mine")
+			mustDiscard(t, srv, "lib/hook", paths...)
+			if got := userPresetLabels(t, srv, "lib/shelf/clip"); got != "Mine" {
+				t.Errorf("presets before reconciliation = %q", got)
+			}
+			listedModelIDs(t, srv)
+			if got := userPresetLabels(t, srv, "lib/other/hook"); got != "" {
+				t.Errorf("another model got %q", got)
+			}
+		})
 	}
-	if got := userPresetLabels(t, srv, "lib/shelf/clip"); got != "Mine" {
-		t.Errorf("presets = %q", got)
+}
+
+func TestDiscardedRenamePreservesExistingPresets(t *testing.T) {
+	srv, root, trash := discardServer(t, map[string]string{"clip.py": testParametricModel})
+	startWorker(t, srv)
+	saveUserPreset(t, srv, "lib/clip", "Original")
+	testutil.Git(t, root, "mv", "clip.py", "hook.py")
+	srv.handleSourceFileChanged(root)
+	saveUserPreset(t, srv, "lib/hook", "Mine")
+	mustDiscard(t, srv, "lib/hook", "hook.py")
+	if got := userPresetLabels(t, srv, "lib/clip"); got != "Original" {
+		t.Errorf("original presets = %q", got)
+	}
+	restoreHook(t, srv, root, trash)
+}
+
+func TestDiscardedRenameInterruptedAfterTrash(t *testing.T) {
+	srv, root, trash := discardServer(t, map[string]string{
+		"clip.py": testParametricModel, "other/hook.py": testParametricModel,
+	})
+	testutil.Git(t, root, "mv", "clip.py", "hook.py")
+	writeTestFile(t, filepath.Join(root, "notes.txt"), "notes")
+	mkdir(t, filepath.Join(trash.dir, "notes.txt")) // The second move to the trash fails.
+	startWorker(t, srv)
+	saveUserPreset(t, srv, "lib/hook", "Mine")
+	files := shownFiles(t, srv, "hook.py", "notes.txt")
+	wantRefusal(t, srv, http.MethodPost, discardURL, gitDiscardRequest{Model: "lib/hook", Files: files},
+		http.StatusInternalServerError, "trash_failed")
+	listedModelIDs(t, srv)
+	if got := userPresetLabels(t, srv, "lib/other/hook"); got != "" {
+		t.Errorf("another model got %q", got)
+	}
+	restoreHook(t, srv, root, trash)
+}
+
+func restoreHook(t *testing.T, srv *Server, root string, trash *fakeTrash) {
+	t.Helper()
+	if err := os.Rename(filepath.Join(trash.dir, "hook.py"), filepath.Join(root, "hook.py")); err != nil {
+		t.Fatal(err)
+	}
+	listedModelIDs(t, srv)
+	if got := userPresetLabels(t, srv, "lib/hook"); got != "Mine" {
+		t.Errorf("presets after recovery = %q", got)
 	}
 }
 
