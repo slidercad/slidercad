@@ -33,8 +33,17 @@ class LayoutError(Exception):
         self.original = original
 
 
-# Set on an exception from model code: what the model printed before it failed.
-OUTPUT = "slidercad_build_output"
+_OUTPUT = "slidercad_build_output"
+
+
+def set_output(exc: Exception, output: str) -> None:
+    """Keep with `exc` what the model printed before it failed."""
+    setattr(exc.original if isinstance(exc, LayoutError) else exc, _OUTPUT, output)
+
+
+def output_of(exc: Exception) -> str:
+    """What `set_output` kept with `exc`, or "" without any."""
+    return getattr(exc.original if isinstance(exc, LayoutError) else exc, _OUTPUT, "")
 
 
 _OCCT_NOT_DONE = ("StdFail_NotDone", "Standard_Failure", "Standard_ConstructionError")

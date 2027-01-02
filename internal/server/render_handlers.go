@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -95,22 +96,69 @@ func validateExportQuality(raw config.ExportQuality, lin, ang *float64) (config.
 	return quality, nil
 }
 
-// cancelResponse says whether there was anything to stop.
-type cancelResponse struct {
-	OK        bool `json:"ok"`
-	Cancelled bool `json:"cancelled"`
+// buildIDPattern is what the page's own name for a build looks like. No other build has it, in any window.
+var buildIDPattern = regexp.MustCompile(`^[0-9A-Za-z-]{1,64}$`)
+
+// checkBuildID writes an error and reports false for an ID that the page would not make. It may leave one out.
+func checkBuildID(w http.ResponseWriter, buildID string) bool {
+	if buildID != "" && !buildIDPattern.MatchString(buildID) {
+		writeError(w, http.StatusBadRequest, "invalid_build_id", "Invalid build ID")
+		return false
+	}
+	return true
 }
 
+// buildOutputResponse is what a build has printed so far.
+//
+//ts:export
+type buildOutputResponse struct {
+	OK     bool   `json:"ok"`
+	Output string `json:"output"`
+}
+
+// handleBuildOutput answers with what a build that is still going on has printed. It waits for nothing.
+func (s *Server) handleBuildOutput(w http.ResponseWriter, r *http.Request) {
+	buildID := r.PathValue("id")
+	if checkBuildID(w, buildID) {
+		writeJSON(w, http.StatusOK, buildOutputResponse{OK: true, Output: s.worker.BuildOutput(buildID)})
+	}
+}
+
+// cancelRenderRequest is the body of a cancelled build: which one it is, for what it printed.
+//
+//ts:export
+type cancelRenderRequest struct {
+	BuildID string `json:"build_id,omitempty"`
+}
+
+// cancelRenderResponse says whether there was anything to stop, and what the build had printed until then.
+//
+//ts:export
+type cancelRenderResponse struct {
+	OK        bool   `json:"ok"`
+	Cancelled bool   `json:"cancelled"`
+	Output    string `json:"output"`
+}
+
+// handleCancelRender stops whatever the worker is doing. It fails when no worker starts in place of the
+// stopped one, and has what the build printed then too.
 func (s *Server) handleCancelRender(w http.ResponseWriter, r *http.Request) {
-	if err := s.worker.CancelAndRestart(r.Context()); err != nil {
-		if err.Error() == "python interpreter not configured" {
-			writeJSON(w, http.StatusOK, cancelResponse{OK: true})
-			return
-		}
-		writeError(w, http.StatusBadGateway, "worker_cancel_failed", err.Error())
+	var req cancelRenderRequest
+	if !decodeJSON(w, r, &req, true) || !checkBuildID(w, req.BuildID) {
 		return
 	}
-	writeJSON(w, http.StatusOK, cancelResponse{OK: true, Cancelled: true})
+	if err := s.worker.CancelAndRestart(r.Context()); err != nil {
+		if err.Error() == "python interpreter not configured" {
+			writeJSON(w, http.StatusOK, cancelRenderResponse{OK: true})
+			return
+		}
+		detail := worker.ErrorDetail{Output: s.worker.BuildOutput(req.BuildID)}
+		writeWorkerError(w, http.StatusBadGateway, "worker_cancel_failed", err.Error(), detail)
+		return
+	}
+	writeJSON(w, http.StatusOK, cancelRenderResponse{
+		OK: true, Cancelled: true, Output: s.worker.BuildOutput(req.BuildID),
+	})
 }
 
 // renderRequest is the body of a render: the current values.
@@ -129,6 +177,8 @@ type renderRequest struct {
 	KnownMeshes []string `json:"known_meshes,omitempty"`
 	// FromScratch reads the model's code again and uses nothing that was made before.
 	FromScratch bool `json:"from_scratch,omitempty"`
+	// BuildID is what the page asks for the output of this build by. Both requests of a build have the same.
+	BuildID string `json:"build_id,omitempty"`
 }
 
 // dynamicRequest is the body of an evaluation of a model's dynamic limits.
@@ -146,7 +196,7 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := renderRequest{IncludePreview: true}
-	if !decodeJSON(w, r, &req, true) {
+	if !decodeJSON(w, r, &req, true) || !checkBuildID(w, req.BuildID) {
 		return
 	}
 	if req.Params == nil {
@@ -163,7 +213,14 @@ func (s *Server) handleRenderModel(w http.ResponseWriter, r *http.Request) {
 		DeferReference: req.DeferReference,
 		KnownMeshes:    req.KnownMeshes,
 		FromScratch:    req.FromScratch,
+		BuildID:        req.BuildID,
 	})
+	if err != nil && r.Context().Err() == nil {
+		// The worker crashed, or another window stopped it: what the model printed last may say where.
+		detail := worker.ErrorDetail{Output: s.worker.BuildOutput(req.BuildID)}
+		writeWorkerError(w, http.StatusBadGateway, "worker_error", err.Error(), detail)
+		return
+	}
 	relayWorkerAnswer(w, r, statusCode, raw, err, "model_build_error", "render")
 }
 

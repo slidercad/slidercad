@@ -26,6 +26,7 @@ export const mockApi = {
 	closeModel: vi.fn(async () => ({ ok: true })),
 	evaluateDynamic: vi.fn(),
 	cancelRender: vi.fn(),
+	getBuildOutput: vi.fn(),
 	exportModel: vi.fn(),
 	getPresets: vi.fn(),
 	createPreset: vi.fn(),

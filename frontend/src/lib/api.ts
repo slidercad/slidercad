@@ -1,4 +1,7 @@
 import type {
+	BuildOutputResponse,
+	CancelRenderRequest,
+	CancelRenderResponse,
 	AdoptLibraryRequest,
 	AppearanceUpdate,
 	AppUpdateStatus,
@@ -176,8 +179,8 @@ async function request<T>(method: string, url: string, body?: unknown, signal?: 
 	}
 }
 
-function get<T>(url: string): Promise<T> {
-	return request('GET', url);
+function get<T>(url: string, signal?: AbortSignal): Promise<T> {
+	return request('GET', url, undefined, signal);
 }
 
 function post<T>(url: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
@@ -296,8 +299,14 @@ export function windowClose(): Promise<void> {
 	return post('/api/window/close');
 }
 
-export function cancelRender(): Promise<void> {
-	return post('/api/render/cancel');
+/** Stops the worker, and answers with what the build called `buildId` had printed. */
+export function cancelRender(buildId = ''): Promise<CancelRenderResponse> {
+	return post('/api/render/cancel', (buildId ? { build_id: buildId } : {}) satisfies CancelRenderRequest);
+}
+
+/** What a build that is still going on has printed so far. */
+export function getBuildOutput(buildId: string, signal?: AbortSignal): Promise<BuildOutputResponse> {
+	return get(`/api/render/${encodeURIComponent(buildId)}/output`, signal);
 }
 
 export function scaffoldModel(payload: ScaffoldRequest): Promise<ScaffoldResponse> {
@@ -340,13 +349,22 @@ export interface RenderOptions {
 	knownMeshes?: string[];
 	/** Reads the model's files again and uses nothing that was made before. */
 	fromScratch?: boolean;
+	/** What getBuildOutput and cancelRender find this build by: see newBuildId. */
+	buildId?: string;
 }
 
 /** Builds a model for the 3D view, assembled and with its reference geometry unless `options` say otherwise. */
 export function renderModel(
 	modelId: string,
 	params: ParamsRecord,
-	{ preview = true, layout = '', deferReference = false, knownMeshes = [], fromScratch = false }: RenderOptions = {},
+	{
+		preview = true,
+		layout = '',
+		deferReference = false,
+		knownMeshes = [],
+		fromScratch = false,
+		buildId = '',
+	}: RenderOptions = {},
 	signal?: AbortSignal,
 ): Promise<RenderResponse> {
 	const render = {
@@ -356,6 +374,7 @@ export function renderModel(
 		...(deferReference ? { defer_reference: true } : {}),
 		...(knownMeshes.length > 0 ? { known_meshes: knownMeshes } : {}),
 		...(fromScratch ? { from_scratch: true } : {}),
+		...(buildId ? { build_id: buildId } : {}),
 	} satisfies RenderRequest;
 	return post(modelUrl(modelId, '/render'), render, signal);
 }

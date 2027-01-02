@@ -292,6 +292,12 @@ To check a whole library, add `--quiet`: it shows only what needs attention.
 For slow print-in-place models, run `measure` on one or two representative
 presets, not on every one.
 
+**Debugging slow or hanging builds:** temporary `print(...)` calls inside
+`create` or `reference` show up live in SliderCAD's build details (click
+**Building…** or the build time in the status bar) and stay there if a build
+fails or is cancelled, up to 16,000 characters per stage. Remove temporary
+`print` calls when done: a component that prints is never reused between edits.
+
 If the shell cannot find `slidercad-cli` (agent shells often start with a
 shorter `PATH` than the user's terminal), run it by its full path:
 

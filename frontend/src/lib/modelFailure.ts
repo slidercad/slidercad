@@ -13,6 +13,8 @@ export interface ModelFailure {
 	traceback: string;
 	/** What the model printed before it failed. */
 	output?: string;
+	/** Which values a failed build was of. */
+	buildKey?: string;
 }
 
 export interface ModelFailureInput {
@@ -85,6 +87,7 @@ export function modelFailure({
 			message: status.error,
 			traceback: status.traceback ?? '',
 			output: status.output,
+			buildKey: status.buildKey,
 		};
 	}
 	return null;

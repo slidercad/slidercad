@@ -180,8 +180,16 @@ func TestT3_05_InfiniteLoopCancelRespawnAndSSEHealth(t *testing.T) {
 	sse := srv.connectSSE(t)
 
 	requireReturned := srv.startEndlessRender(t)
-	time.Sleep(500 * time.Millisecond)
-	if code, resp := srv.postJSON(t, "/api/render/cancel", map[string]any{}); code != http.StatusOK {
+	const printed = "about to loop\n"
+	outputPath := "/api/render/" + endlessBuildID + "/output"
+	for deadline := time.Now().Add(20 * time.Second); srv.mustGet(t, outputPath)["output"] != printed; {
+		if time.Now().After(deadline) {
+			t.Fatalf("no output of a build that hangs: %v", srv.mustGet(t, outputPath))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	code, resp := srv.postJSON(t, "/api/render/cancel", map[string]any{"build_id": endlessBuildID})
+	if code != http.StatusOK || resp["output"] != printed {
 		t.Fatalf("POST /api/render/cancel = %d: %v", code, resp)
 	}
 	requireReturned()

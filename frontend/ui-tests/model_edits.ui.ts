@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './app';
 
-const MODEL = `import time
+const SHELF_ARM = `import time
 from dataclasses import dataclass
 
 import build123d as b3d
@@ -29,10 +29,28 @@ def reference(params: ShelfArmParams):
     return b3d.Pos(0, 0, -20) * b3d.Box(100, 100, 2)
 `;
 
+/** Hangs in its first build. */
+const PEG_BOARD = `from dataclasses import dataclass
+
+import build123d as b3d
+
+
+@dataclass
+class PegBoardParams:
+    pegs: int = 3
+
+
+def create(params: PegBoardParams):
+    print(f"placing {params.pegs} pegs")
+    while params.pegs == 3:
+        pass
+    return b3d.Box(params.pegs, 10, 10)
+`;
+
 test('an edit replaces only what changed, and leaves the view as it was', async ({ app }) => {
 	const dir = path.join(app.libraryDir, 'shelf_arm');
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(path.join(dir, 'shelf_arm.py'), MODEL);
+	writeFileSync(path.join(dir, 'shelf_arm.py'), SHELF_ARM);
 	await expect(app.row('Shelf Arm')).toBeVisible({ timeout: 30_000 });
 	await app.row('Shelf Arm').click();
 
@@ -93,4 +111,31 @@ test('an edit replaces only what changed, and leaves the view as it was', async 
 	await page.getByRole('button', { name: 'Close model' }).click();
 	await expect(page.getByText('No model selected', { exact: true })).toBeVisible();
 	await expect(exportButton).toBeHidden();
+});
+
+test('what a build that hangs has printed can be read, before and after it is cancelled', async ({ app }) => {
+	const dir = path.join(app.libraryDir, 'peg_board');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(path.join(dir, 'peg_board.py'), PEG_BOARD);
+	await expect(app.row('Peg Board')).toBeVisible({ timeout: 30_000 });
+	await app.row('Peg Board').click();
+
+	const { page } = app;
+	const toggle = page.getByRole('button', { name: 'Toggle build details' });
+	const details = page.locator('.status-drawer');
+	const output = details.getByText(/^placing \d pegs/);
+	await toggle.click({ timeout: 45_000 });
+	await details.getByText('Show build output').click({ timeout: 45_000 });
+	await expect(output).toHaveText(/placing 3 pegs/);
+
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(details).toContainText('Build cancelled');
+	await expect(output).toBeVisible();
+	await expect(output).toHaveText(/placing 3 pegs/);
+
+	const pegs = app.parameters.getByRole('textbox', { name: 'Pegs' });
+	await pegs.fill('4');
+	await pegs.press('Enter');
+	await expect(details).toContainText('Last build', { timeout: 45_000 });
+	await expect(output).toHaveText(/^placing 4 pegs\s*$/);
 });

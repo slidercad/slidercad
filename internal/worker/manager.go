@@ -35,6 +35,7 @@ type Manager struct {
 	libraries        []LibrarySpec
 	running          *process // nil until a worker is ready, and again once it has gone
 	lastErr          string
+	endedOutput      buildOutput // of the last build that a worker since ended was asked for
 	onUnexpectedExit func(string)
 }
 
