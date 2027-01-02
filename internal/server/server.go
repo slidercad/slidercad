@@ -783,13 +783,20 @@ func (s *Server) handleVariablesFileChanged(path string) {
 		return
 	}
 	log.Printf("Variables file changed (%s)", cmp.Or(path, "variables.json"))
-	if s.varsStore != nil {
+	if s.varsStore != nil && (path == "" || config.SamePath(path, s.varsStore.Path())) {
 		if err := s.varsStore.Reload(); err != nil {
 			log.Printf("Variables reload error: %v", err)
 		}
 	}
+	s.variablesChanged(path, false)
+}
+
+func (s *Server) variablesChanged(path string, presetsChanged bool) {
 	s.worker.InvalidateSchemas()
 	s.broadcastSSE("variables-changed", pathEvent{Path: path})
+	if presetsChanged {
+		s.broadcastSSE("presets-changed", pathEvent{Path: ""})
+	}
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
