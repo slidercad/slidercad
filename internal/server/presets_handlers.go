@@ -16,6 +16,8 @@ type presetsResponse struct {
 	Presets []presets.Preset `json:"presets"`
 	// Components holds the presets of the components and specs the model uses, by ID.
 	Components map[string]ComponentPresetBundle `json:"components"`
+	// GroupStarts gives optional groups with linked defaults their starting values and full link paths.
+	GroupStarts map[string]presets.Layer `json:"group_starts,omitempty"`
 	// PreferredKey is the preset the model opens with; empty for its base preset.
 	PreferredKey string `json:"preferred_key"`
 }

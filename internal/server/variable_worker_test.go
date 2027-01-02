@@ -121,6 +121,16 @@ def create(params: BoxParams):
 	check(true, want, map[string]string{"width": "gap", "depth": "gap"})
 	check(false, want, saved)
 	check(true, nil, saved)
+
+	// A personal link can change without changing either the source or the library links.
+	mustServe(t, s, "POST", "/api/variables", `{"scope":"global","name":"mine","value":40}`)
+	body["links"] = map[string]string{"width": "fit", "height": "gap", "depth": "mine"}
+	personal := []worker.DefaultLinkChange{{Path: "depth", After: "mine", Personal: true}}
+	check(true, personal, saved)
+	check(false, personal, saved)
+	check(true, nil, saved)
+	body["links"] = saved
+	check(true, []worker.DefaultLinkChange{{Path: "depth", Before: "mine", Personal: true}}, saved)
 }
 
 func TestVariablePlanKeepsOptionalGroupOff(t *testing.T) {
@@ -150,6 +160,12 @@ def create(params: BoxParams):
 	body["expected_plan"] = impact.Plan
 	mustServe(t, s, "PUT", url, body)
 	wantFileContent(t, filepath.Join(root, "box.py"), strings.Replace(src, "width: float = 40.0", "width: float = 42.0", 1))
+	var answer presetsResponse
+	decode(t, mustServe(t, s, "GET", modelPath("lib/box", "/presets"), nil), &answer)
+	start := answer.GroupStarts["lid"]
+	if start.Links["lid.height"] != "gap" || start.Params["height"] != 42.0 {
+		t.Fatalf("optional lid start: %+v", start)
+	}
 	body["value"] = 40
 	if impact := previewVariable(t, s, "PUT", url, body); len(impact.Unchecked) != 0 {
 		t.Fatalf("listed a literal that is already right: %+v", impact)

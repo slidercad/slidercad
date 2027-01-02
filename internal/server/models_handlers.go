@@ -303,14 +303,14 @@ func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func defaultLinkChanges(before, after map[string]string) []worker.DefaultLinkChange {
+func defaultLinkChanges(before, after map[string]string, personal bool) []worker.DefaultLinkChange {
 	paths := make(map[string]string, len(before)+len(after))
 	maps.Copy(paths, before)
 	maps.Copy(paths, after)
 	changes := []worker.DefaultLinkChange{}
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		if before[path] != after[path] {
-			changes = append(changes, worker.DefaultLinkChange{Path: path, Before: before[path], After: after[path]})
+			changes = append(changes, worker.DefaultLinkChange{Personal: personal, Path: path, Before: before[path], After: after[path]})
 		}
 	}
 	return changes
@@ -389,7 +389,8 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 	}
 	resp.Changes = nonNil(resp.Changes)
 	resp.Unsupported = nonNil(resp.Unsupported)
-	resp.LinkChanges = defaultLinkChanges(save.baseLinks, save.values.Links)
+	resp.LinkChanges = append(defaultLinkChanges(save.baseLinks, save.values.Links, false),
+		defaultLinkChanges(save.userBaseLinks, save.values.UserLinks, true)...)
 	if !resp.OK {
 		if isUnknownModel(resp.Error) {
 			writeWorkerError(w, http.StatusNotFound, "model_not_found", resp.Error, resp.ErrorDetail)

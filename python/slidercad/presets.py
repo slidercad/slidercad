@@ -290,6 +290,28 @@ class Resolver:
         bind_values(resolved.values, model.fields)
         return resolved._replace(problems=[*mistakes, *resolved.problems])
 
+    def group_starts(self, model: Model) -> dict[str, Resolved]:
+        """Linked starts for optional groups. The model's preset may leave them switched off.
+
+        Values are local to the group, links use full field paths as in a model preset.
+        """
+        starts: dict[str, Resolved] = {}
+
+        def walk(fields: Fields) -> None:
+            for field in fields:
+                if field.get("type") != "group" or field.get("hidden") or self._is_spec(field):
+                    continue
+                children = field.get("children") or ()
+                if field.get("nullable"):
+                    path = field["path"]
+                    given = self._finish(copy.deepcopy(field["start"]), model.linkable, children, prefix=path + ".")
+                    if given.links or given.hidden_links:
+                        starts[path] = given
+                walk(children)
+
+        walk(model.fields)
+        return starts
+
     def link_problems(self, model: Model, layer: Mapping[str, Any]) -> list[LinkProblem]:
         """What is wrong with the links that ``layer`` states, those not in force included.
 
@@ -569,7 +591,7 @@ class Resolver:
         effective = _in_library(self.variables.effective, link.library_id).get(link.name)
         return link.from_library and None not in (shipped, effective) and effective != shipped
 
-    def _finish(self, values: Values, linkable: Container[str], fields: Fields) -> Resolved:
+    def _finish(self, values: Values, linkable: Container[str], fields: Fields, *, prefix: str = "") -> Resolved:
         """``values`` with a number in place of every link, and what those links are. Changes ``values``."""
         out = Resolved(values, {}, {}, {}, [])
 
@@ -591,7 +613,7 @@ class Resolver:
                     if self._is_overridden(value):
                         out.overridden[path] = shown
 
-        walk(values, fields, (), "", False)
+        walk(values, fields, (), prefix, False)
         return out
 
 

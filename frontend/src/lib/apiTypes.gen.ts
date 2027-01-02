@@ -300,10 +300,12 @@ export interface DefaultChange {
 }
 
 /**
- * DefaultLinkChange is one library Base link added, changed or removed.
+ * DefaultLinkChange is one Base link added, changed or removed.
  * Before and After are variable names, with an empty string for no link.
  */
 export interface DefaultLinkChange {
+	/** personal marks a change to the user's links, kept on this computer. */
+	personal?: boolean;
 	path: string;
 	before: string;
 	after: string;
@@ -821,6 +823,8 @@ export interface ModelDetailResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	model: ModelInfo;
@@ -1073,6 +1077,8 @@ export interface Preset {
 	 * ResolvedParams already includes the changes.
 	 */
 	user_layer?: PresetLayer;
+	/** below holds the resolved values and links a revert would restore, only for a preset with a user layer. */
+	below?: PresetLayer;
 	/**
 	 * resolved_params is set by the server, never stored: every value the preset gives, worked
 	 * out by the worker's preset engine, so the UI applies a preset without resolving it.
@@ -1111,6 +1117,8 @@ export interface PresetSummary {
 	tags?: string[];
 	/** user_layer is set when the user has saved changes to this library or base preset. */
 	user_layer?: boolean;
+	/** variable_overrides identifies overridden links visible without loading a schema. */
+	variable_overrides?: Record<string, string>;
 }
 
 /**
@@ -1146,6 +1154,8 @@ export interface PresetsResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 }
@@ -1317,6 +1327,8 @@ export interface RenamePresetResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	key: string;
@@ -1371,6 +1383,8 @@ export interface SavePresetResponse {
 	presets: Preset[];
 	/** components holds the presets of the components and specs the model uses, by ID. */
 	components: Record<string, ComponentPresetBundle>;
+	/** group_starts gives optional groups with linked defaults their starting values and full link paths. */
+	group_starts?: Record<string, PresetLayer>;
 	/** preferred_key is the preset the model opens with; empty for its base preset. */
 	preferred_key: string;
 	selected_key: string;
@@ -1671,7 +1685,7 @@ export interface UpdateDefaultsRequest {
 	expected_sha256?: string;
 }
 
-/** UpdateDefaultsResponse reports the source and library Base edits on preview and apply. */
+/** UpdateDefaultsResponse reports the source and Base edits on preview and apply. */
 export interface UpdateDefaultsResponse {
 	ok: boolean;
 	file?: string;

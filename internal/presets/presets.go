@@ -130,6 +130,8 @@ type Preset struct {
 	// some; the preset engine lays them over Params. The preset keeps its source, and
 	// ResolvedParams already includes the changes.
 	UserLayer *Layer `json:"user_layer,omitempty"`
+	// Below holds the resolved values and links a revert would restore, only for a preset with a user layer.
+	Below *Layer `json:"below,omitempty"`
 	// ResolvedParams is set by the server, never stored: every value the preset gives, worked
 	// out by the worker's preset engine, so the UI applies a preset without resolving it.
 	// Absent only when it would be empty.
@@ -167,6 +169,8 @@ type PresetSummary struct {
 	Tags        []string `json:"tags,omitempty"`
 	// UserLayer is set when the user has saved changes to this library or base preset.
 	UserLayer bool `json:"user_layer,omitempty"`
+	// VariableOverrides identifies overridden links visible without loading a schema.
+	VariableOverrides map[string]string `json:"variable_overrides,omitempty"`
 }
 
 // ModelSummary holds the lightweight model-level tags and preset summaries read

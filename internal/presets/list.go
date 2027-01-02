@@ -126,33 +126,47 @@ func userLayer(componentPresets map[string]string, params map[string]any, links 
 
 // The model list has no schema. A direct number, link or component pick
 // still tells us which of the model's own Base links have been cleared.
-func hasOverride(links map[string]string, above PresetEntry, overrides map[string]bool) bool {
-	for path, name := range links {
-		if !overrides[name] || above.Links[path] != "" {
-			continue
+func hidesLink(above *PresetEntry, path string) bool {
+	if above == nil {
+		return false
+	}
+	if above.Links[path] != "" {
+		return true
+	}
+	params, prefix := above.Params, ""
+	for _, part := range strings.Split(path, ".") {
+		prefix += part
+		if above.ComponentPresets[prefix] != "" {
+			return true
 		}
-		params := above.Params
-		prefix := ""
-		hidden := false
-		for _, part := range strings.Split(path, ".") {
-			prefix += part
-			if above.ComponentPresets[prefix] != "" {
-				hidden = true
-				break
-			}
-			prefix += "."
-			value, ok := params[part]
-			params, _ = value.(map[string]any)
-			if ok && params == nil {
-				hidden = true
-				break
-			}
-		}
-		if !hidden {
+		prefix += "."
+		value, ok := params[part]
+		params, _ = value.(map[string]any)
+		if ok && params == nil {
 			return true
 		}
 	}
 	return false
+}
+
+func summaryOverrides(base map[string]string, entry, layer *PresetEntry, overrides map[string]bool) map[string]string {
+	if len(overrides) == 0 {
+		return nil
+	}
+	links := map[string]string{}
+	for path, name := range base {
+		if overrides[name] && !hidesLink(entry, path) && !hidesLink(layer, path) {
+			links[path] = name
+		}
+	}
+	if entry != nil {
+		for path, name := range entry.Links {
+			if overrides[name] && !hidesLink(layer, path) {
+				links[path] = name
+			}
+		}
+	}
+	return links
 }
 
 // summarizeFiles lists the base preset only when there is something to tell about it or to choose
@@ -160,32 +174,36 @@ func hasOverride(links map[string]string, above PresetEntry, overrides map[strin
 func summarizeFiles(libFile, userFile PresetFile, noBase bool, overrides map[string]bool) ModelSummary {
 	merged := mergePresetEntries(libFile, userFile)
 	base := libraryBase(libFile)
-	baseChanged := userFile.Base.hasLayer() || hasOverride(base.Links, PresetEntry{}, overrides)
+	baseChanged := userFile.Base.hasLayer()
+	baseOverrides := summaryOverrides(base.Links, nil, (*PresetEntry)(userFile.Base), overrides)
 
 	var summaries []PresetSummary
-	if !noBase && (len(merged) > 0 || libFile.Base.isDescribed() || baseChanged) {
+	if !noBase && (len(merged) > 0 || libFile.Base.isDescribed() || baseChanged || len(baseOverrides) > 0) {
 		summaries = append(summaries, PresetSummary{
-			Key:         base.Key,
-			Label:       base.Label,
-			Description: base.Description,
-			Source:      base.Source,
-			Tags:        base.Tags,
-			UserLayer:   baseChanged,
+			Key:               base.Key,
+			Label:             base.Label,
+			Description:       base.Description,
+			Source:            base.Source,
+			Tags:              base.Tags,
+			UserLayer:         baseChanged,
+			VariableOverrides: baseOverrides,
 		})
 	}
 	for _, m := range merged {
 		label, description, tags, _ := m.display()
 		changed := m.layer != nil && (len(m.layer.Params) > 0 || len(m.layer.ComponentPresets) > 0 || len(m.layer.Links) > 0)
+		var linked map[string]string
 		if m.source == "library" {
-			changed = changed || hasOverride(base.Links, m.entry, overrides) || hasOverride(m.entry.Links, PresetEntry{}, overrides)
+			linked = summaryOverrides(base.Links, &m.entry, m.layer, overrides)
 		}
 		summaries = append(summaries, PresetSummary{
-			Key:         m.key,
-			Label:       label,
-			Description: description,
-			Source:      m.source,
-			Tags:        tags,
-			UserLayer:   changed,
+			Key:               m.key,
+			Label:             label,
+			Description:       description,
+			Source:            m.source,
+			Tags:              tags,
+			UserLayer:         changed,
+			VariableOverrides: linked,
 		})
 	}
 

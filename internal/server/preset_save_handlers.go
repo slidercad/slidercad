@@ -67,6 +67,7 @@ type presetSave struct {
 	root          string
 	base          bool
 	baseLinks     map[string]string
+	userBaseLinks map[string]string
 	before, after variables.Entries
 }
 
@@ -118,6 +119,9 @@ func (s *Server) preparePreset(w http.ResponseWriter, r *http.Request, modelID s
 	body["links"] = req.Links
 	if len(list) > 0 && list[0].Key == "base" {
 		save.baseLinks = list[0].Links
+		if layer := list[0].UserLayer; layer != nil {
+			save.userBaseLinks = layer.Links
+		}
 	}
 	// When saving Base itself, measure against code and inherited defaults.
 	// Measuring against the existing Base would erase its unchanged links.

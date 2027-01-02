@@ -476,14 +476,16 @@ type DefaultChange struct {
 	NewLiteral string `json:"new_literal"`
 }
 
-// DefaultLinkChange is one library Base link added, changed or removed.
+// DefaultLinkChange is one Base link added, changed or removed.
 // Before and After are variable names, with an empty string for no link.
 //
 //ts:export
 type DefaultLinkChange struct {
-	Path   string `json:"path"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	// Personal marks a change to the user's links, kept on this computer.
+	Personal bool   `json:"personal,omitempty"`
+	Path     string `json:"path"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
 }
 
 // UnsupportedDefaultChange explains why a field cannot be edited in source.
@@ -499,7 +501,7 @@ type UnsupportedDefaultChange struct {
 	InLibrary     bool   `json:"in_library,omitempty"`
 }
 
-// UpdateDefaultsResponse reports the source and library Base edits on preview and apply.
+// UpdateDefaultsResponse reports the source and Base edits on preview and apply.
 //
 //ts:export
 type UpdateDefaultsResponse struct {

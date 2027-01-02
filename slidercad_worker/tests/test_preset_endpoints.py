@@ -248,6 +248,8 @@ def test_resolve_says_what_each_field_is_linked_to() -> None:
             "big": {},
             "broken": {"size": "gone", "lug.head": "lib/play"},
         },
+        "below": {},
+        "group_starts": {},
         "preset_hidden_links": {"base": {}, "big": {}, "broken": {}},
         "variable_overrides": {"base": {"lug.head": "lib/play"}, "big": {}, "broken": {"lug.head": "lib/play"}},
         "preset_errors": {"broken": "Field 'size' links to unknown variable 'gone'"},
@@ -318,3 +320,42 @@ def test_prepare_save_refuses_links_that_cannot_be() -> None:
         assert refusal(links={"lug.size": "play"}) == (422, "Field 'lug.size' cannot be linked: hidden parameter")
         assert refusal(is_spec=True, links={"size": "play"}) == (422, "A spec's fields cannot be linked to variables")
         assert refusal(scope="shelf") == (400, "scope must be 'user' or 'library'")
+
+
+def test_resolve_shows_inherited_links_hidden_by_a_user_layer() -> None:
+    presets = [
+        {"key": "base", "links": {"size": "play"}},
+        {"key": "mine", "user_layer": {"params": {"size": 2, "lug": {"head": 3}}}},
+    ]
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/resolve", {**LINKED, "presets": presets})
+    assert status == 200
+    assert payload["preset_links"]["mine"] == {}
+    assert payload["below"] == {
+        "mine": {"links": payload["preset_links"]["base"], "params": payload["presets"]["base"]}
+    }
+
+
+def test_optional_start_inherits_the_library_link_even_when_the_user_changed_the_component_preset() -> None:
+    lug = {**FIELDS[1], "nullable": True, "component_preset": "small", "group_defaults": DEFAULTS["lug"]}
+    component = LINKED["components"]["lib/lug"]
+    small = {"key": "small", "links": {"head": "play"}, "user_layer": {"params": {"head": 8.0}}}
+    body = {
+        **LINKED,
+        "defaults": {"size": 15.0, "lug": None},
+        "fields": [FIELDS[0], lug],
+        "presets": [{"key": "base"}],
+        "components": {"lib/lug": {**component, "presets": [small]}},
+    }
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(port, token, "/presets/resolve", body)
+        assert status == 200
+        assert payload["preset_links"]["base"] == {}
+        assert payload["component_links"]["lib/lug"]["small"] == {}
+        start = payload["group_starts"]["lug"]
+        assert start["links"] == {"lug.head": "lib/play"}
+        assert start["params"]["head"] == 6.0
+        lug["set_params"] = ["head"]
+        status, payload = _post(port, token, "/presets/resolve", body)
+        assert status == 200
+        assert payload["group_starts"] == {}

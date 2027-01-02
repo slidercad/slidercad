@@ -302,6 +302,7 @@ func (s *Server) presetAnswer(
 	}
 	for i := range list {
 		key := list[i].Key
+		list[i].Below = resolved.Below[key]
 		list[i].Resolve(resolved.Presets[key], resolved.PresetLinks[key], resolved.VariableOverrides[key])
 		if linkErr := strings.TrimSpace(resolved.PresetErrors[list[i].Key]); linkErr != "" && !strings.Contains(list[i].Error, linkErr) {
 			list[i].Error = strings.TrimSpace(list[i].Error + " " + linkErr)
@@ -318,6 +319,7 @@ func (s *Server) presetAnswer(
 		OK:           true,
 		Presets:      list,
 		Components:   bundles,
+		GroupStarts:  resolved.GroupStarts,
 		PreferredKey: presets.PreferredKey(modelID, schema.Model.Dir),
 	}, true
 }

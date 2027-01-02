@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/slidercad/slidercad/internal/presets"
 )
 
 // exitGrace bounds how long a request that failed in transit waits to learn whether the worker
@@ -241,8 +243,10 @@ func (m *Manager) GetSchema(ctx context.Context, modelID string) (*SchemaRespons
 
 // ResolvedPresets is every preset's values, from the worker's preset engine.
 type ResolvedPresets struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error"`
+	OK          bool                      `json:"ok"`
+	Error       string                    `json:"error"`
+	Below       map[string]*presets.Layer `json:"below"`
+	GroupStarts map[string]presets.Layer  `json:"group_starts"`
 	// Presets holds a model's values by preset key.
 	Presets map[string]map[string]any `json:"presets"`
 	// Components holds each component's values by component ID, then preset key, without the

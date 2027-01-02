@@ -36,6 +36,12 @@ def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
     resolver = Resolver(components, _variables(body))
     model = resolver.model(defaults, fields, base_links(presets))
     resolved = {preset["key"]: resolver.resolve(model, preset) for preset in presets}
+    # A saved number can conceal a Base or component link. Revert must show what will replace it.
+    below = {
+        preset["key"]: resolver.resolve(model, {**preset, "user_layer": None})
+        for preset in presets
+        if preset.get("user_layer")
+    }
     by_component = {
         component_id: {
             preset["key"]: resolver.resolve_component(component_id, preset["key"])
@@ -45,6 +51,10 @@ def resolve_all(body: Mapping[str, Any]) -> dict[str, Any]:
     }
     return {
         "ok": True,
+        "below": {key: {"params": given.values, "links": given.links} for key, given in below.items()},
+        "group_starts": {
+            path: {"params": given.values, "links": given.links} for path, given in resolver.group_starts(model).items()
+        },
         "presets": {key: given.values for key, given in resolved.items()},
         "components": {
             component_id: {key: given.values for key, given in presets.items()}

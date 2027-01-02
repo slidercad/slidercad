@@ -342,7 +342,9 @@ func TestVariableOverrideVerificationAndSummaries(t *testing.T) {
 	var models modelsResponse
 	decode(t, mustServe(t, s, "GET", "/api/models", nil), &models)
 	summaries := models.Models[0].Presets
-	if !summaries[0].UserLayer || !summaries[1].UserLayer || summaries[2].UserLayer || !summaries[3].UserLayer {
+	if summaries[0].UserLayer || summaries[1].UserLayer || summaries[3].UserLayer ||
+		summaries[0].VariableOverrides["width"] != "gap" || summaries[1].VariableOverrides["width"] != "gap" ||
+		len(summaries[2].VariableOverrides) != 0 || summaries[3].VariableOverrides["height"] != "gap" {
 		t.Fatal(summaries)
 	}
 	for _, key := range []string{"base", "direct"} {
