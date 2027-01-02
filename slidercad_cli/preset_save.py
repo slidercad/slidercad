@@ -61,8 +61,9 @@ def _save(args: argparse.Namespace) -> tuple[dict[str, Any], str]:
     if len(words) != (1 if args.current else 2):
         raise workspace.SetupError("preset save takes ID_OR_FILE KEY, or --current KEY for the model open in SliderCAD")
     *named, key = [word.strip() for word in words]
-    open_model = current.resolve_flag(args, named, "ID_OR_FILE KEY")
-    target = writing.open_target(named[0] if named else "", open_model, args.library)
+    target_arg = named[0] if named else ""
+    open_model = current.resolve_flag(args, target_arg, "ID_OR_FILE KEY")
+    target = writing.open_target(target_arg, open_model, args.library)
     if key == presets.BASE and target.is_spec:
         raise workspace.SetupError("A spec has no base preset")
 

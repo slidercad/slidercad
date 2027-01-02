@@ -187,6 +187,8 @@ def test_component_pick_checks_skip_disabled_groups_and_refuse_spec_base(
     [
         ([], "takes ID_OR_FILE KEY"),
         (["--current"], "takes ID_OR_FILE KEY"),
+        (["", "a"], "takes ID_OR_FILE KEY"),
+        (["   ", "a"], "takes ID_OR_FILE KEY"),
         (["lib/box"], "takes ID_OR_FILE KEY"),
         (["lib/box", "a", "b"], "unrecognized arguments"),
         (["--current", "lib/box", "a"], "takes ID_OR_FILE KEY"),
