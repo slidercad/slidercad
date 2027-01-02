@@ -85,12 +85,19 @@ func splitModelID(modelID string) (libID, relLocal string) {
 // userPresetPath resolves a model's user-scope preset file. It creates nothing: writePresetFile
 // makes the directory on demand, so a read never leaves an empty folder behind.
 func userPresetPath(modelID string) (string, error) {
-	baseDir, err := UserRoot()
-	if err != nil {
-		return "", err
+	return userPresetPathIn("", modelID)
+}
+
+// userPresetPathIn is userPresetPath in another folder than UserRoot, unless root is empty.
+func userPresetPathIn(root, modelID string) (string, error) {
+	if root == "" {
+		var err error
+		if root, err = UserRoot(); err != nil {
+			return "", err
+		}
 	}
 	libID, relLocal := splitModelID(modelID)
 	hash := sha256.Sum256([]byte(modelID))
-	return filepath.Join(baseDir, sanitizeSlugForFilename(libID, "_default"),
+	return filepath.Join(root, sanitizeSlugForFilename(libID, "_default"),
 		fmt.Sprintf("%s--%x.json", sanitizeSlugForFilename(relLocal, "model"), hash[:4])), nil
 }

@@ -39,6 +39,40 @@ func (v Values) stored() (map[string]string, map[string]any) {
 	return compPresets, params
 }
 
+// areSame reports whether component presets and params of v.stored() come to the values that entry holds.
+func (v Values) areSame(entry PresetEntry, compPresets map[string]string, params map[string]any) bool {
+	shape := v.SchemaShape
+	if shape == nil {
+		shape = v.Baseline
+	}
+	return maps.Equal(normalizeComponentPresets(entry.ComponentPresets), compPresets) &&
+		valuesEqual(filledIn(entry.Params, v.Baseline, shape), filledIn(params, v.Baseline, shape))
+}
+
+// filledIn returns every value of shape: the one in params, else the one in baseline. A group that params
+// turns on starts from what shape has for it.
+func filledIn(params, baseline, shape map[string]any) map[string]any {
+	out := make(map[string]any, len(shape))
+	for k, shapeVal := range shape {
+		val, ok := params[k]
+		if !ok {
+			out[k] = baseline[k]
+			continue
+		}
+		out[k] = val
+		group, isGroup := shapeVal.(map[string]any)
+		changes, isOn := val.(map[string]any)
+		if isGroup && isOn {
+			below, wasOn := baseline[k].(map[string]any)
+			if !wasOn {
+				below = group
+			}
+			out[k] = filledIn(changes, below, group)
+		}
+	}
+	return out
+}
+
 // FilterParams removes keys not present in canonical defaults/shape (recursively for nested maps).
 func FilterParams(raw map[string]any, defaults map[string]any) map[string]any {
 	res := make(map[string]any)

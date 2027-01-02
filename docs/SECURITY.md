@@ -240,9 +240,12 @@ workstation:
   `config.json` without writing to it and runs the configured interpreter
   directly, with no shell, on a copy of the CLI and worker that the app writes
   to a `cli` folder beside its managed venv on every start. It never talks to
-  the running app. For `--current`, the desktop app keeps the ID of the open
-  model, its preset, its values and any error it is showing (whose traceback
-  quotes lines of the model's source) in a file only the user can read, in an
+  the running app. `preset save` and `defaults update` write only to libraries
+  in SliderCAD that are not read-only, to folders named with `--library` and to
+  the user's own presets, and never to a file that a link leads out of its
+  library to. For `--current`, the desktop app keeps the ID of the open model,
+  its preset, its values and any error it is showing (whose traceback quotes
+  lines of the model's source) in a file only the user can read, in an
   `open-models` folder beside that one, and removes it on quitting. The app
   holds a lock while it runs, so a file left by a crash is not taken for it, and
   the next start removes it. The page reports the model through

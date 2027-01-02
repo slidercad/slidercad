@@ -288,7 +288,7 @@ def _flat_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
     return out
 
 
-def _override_values(layer: Mapping[str, Any]) -> list[str]:
+def override_values(layer: Mapping[str, Any]) -> list[str]:
     """What a preset, or the user's changes to one, sets: the presets it picks, then its values."""
     return [*_flat_values(layer.get("component_presets") or {}), *_flat_values(layer.get("params") or {})]
 
@@ -316,10 +316,10 @@ def _preset_lines(preset: Mapping[str, Any], is_spec: bool) -> list[str]:
     lines = [f"  {preset['key']}{noted}  {preset['label']}{about}"]
     if is_spec:
         lines.append(f"      {', '.join(_flat_values(preset['params']))}")
-    elif values := _override_values(preset):
+    elif values := override_values(preset):
         lines.append(f"      {_values_line(values)}")
     if changes := preset.get("user_layer"):
-        lines.append(f"      User changes: {', '.join(_override_values(changes))}")
+        lines.append(f"      User changes: {', '.join(override_values(changes))}")
     return lines
 
 

@@ -237,6 +237,7 @@ def build_workspace(
         seen_roots.add(extra_root)
         libraries.append(_entry_for_dir(extra_root, used_ids))
 
+    registered = {lib["id"] for lib in libraries}
     known_roots = [Path(lib["path"]) for lib in libraries]
     for target in resolved_targets:
         if library_isolation.path_is_within(target, known_roots):
@@ -255,6 +256,8 @@ def build_workspace(
     saves_to_library = _read_config(config_path).get("preset_save_scope") == "library"
     for lib in state.libraries:
         configured = in_app.get(lib["id"])
+        # Whether the user named this library, in SliderCAD or with --library: only those are written to.
+        lib["registered"] = lib["id"] in registered
         # Only a library in SliderCAD has user presets: their file is named after its ID there.
         lib["user_presets_root"] = _config_file(config_path).parent / "presets" if configured else None
         # Where the app's own save window would put a new preset.
@@ -288,6 +291,15 @@ def model_presets(state: WorkerState, meta: Mapping[str, Any], *, with_user: boo
             [*presets.normalize_tags(library.get("tags")), *presets.normalize_tags(user.get("tags"))]
         ),
     )
+
+
+def find_preset(listing: Sequence[Mapping[str, Any]], key: str) -> Mapping[str, Any]:
+    """The preset `key` of a model's presets. Raises SetupError when it has none of that name."""
+    entry = next((entry for entry in listing if entry["key"] == key), None)
+    if entry is None:
+        known = ", ".join(str(entry["key"]) for entry in listing)
+        raise SetupError(f"Unknown preset {key!r} (available: {known})")
+    return entry
 
 
 def _iter_helper_files(target_dir: Path, lib_root: Path) -> list[Path]:

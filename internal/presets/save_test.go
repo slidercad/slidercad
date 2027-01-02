@@ -157,7 +157,7 @@ func TestVerificationLifecycleAndBaseMetadata(t *testing.T) {
 		t.Fatalf("unexpected base preset after verification: %#v", list)
 	}
 
-	if err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err != nil {
+	if _, err := DowngradeBaseVerificationForFile(filepath.Join(dir, filepath.Base(dir)+".py")); err != nil {
 		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
 	}
 	list = List("lib/lid", dir, defaults, false)

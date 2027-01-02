@@ -160,6 +160,11 @@ def _preset(
     return out
 
 
+def is_tested(base: Any) -> bool:
+    """Whether a presets file's `base` has a verification that says something about its values."""
+    return _verification(_mapping(base).get("verification")).get("status", "unverified") != "unverified"
+
+
 def _verification(raw: Any) -> dict[str, str]:
     """A verification as the app reads it, or {} for one that says nothing."""
     status = str(_mapping(raw).get("status") or "").strip().lower()

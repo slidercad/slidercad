@@ -1,6 +1,7 @@
 // Command slidercad-cli runs SliderCAD's headless CLI (the slidercad_cli Python package) with
 // the interpreter SliderCAD itself uses, so users need no Python setup of their own. It only
-// passes arguments, streams and the exit code through; every check lives in Python.
+// passes arguments, streams and the exit code through; every check lives in Python. Python calls it
+// back to write preset files (see preset_store.go), which only internal/presets does.
 //
 // The app writes the Python it runs to config.CLIDir() on startup, which is why the command
 // asks for SliderCAD to be opened once when that folder or the interpreter is missing.
@@ -35,6 +36,7 @@ type launcher struct {
 	cliDir        string
 	openModelsDir string
 	version       string
+	executable    string // this command, for Python to call back
 	stdin         io.Reader
 	stdout        io.Writer
 	stderr        io.Writer
@@ -57,6 +59,9 @@ func main() {
 	if err == nil {
 		l.openModelsDir, err = config.OpenModelsDir()
 	}
+	if err == nil {
+		l.executable, err = os.Executable()
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "slidercad-cli: %v\n", err)
 		os.Exit(exitSetup)
@@ -69,6 +74,9 @@ func (l launcher) run(args []string) int {
 	if len(args) > 0 && args[0] == "--version" {
 		fmt.Fprintf(l.stdout, "slidercad-cli %s\n", l.version)
 		return 0
+	}
+	if len(args) > 0 && args[0] == presetStoreFlag {
+		return l.runPresetStore()
 	}
 
 	cfg, err := config.Load(l.configPath)
@@ -138,7 +146,7 @@ func (l launcher) fail(msg string) int {
 // (Python 3.11+) keeps that working directory off sys.path, so a library folder cannot shadow
 // the CLI. Python also reads config.json from the very file checked above, and the open model
 // from the running app's file: only this side can tell that the app is still running, and an
-// empty value says that it is not.
+// empty value says that it is not. SLIDERCAD_CLI_BIN is this command, for writing presets.
 func (l launcher) pythonEnv() []string {
 	pythonPath := l.cliDir
 	if existing := os.Getenv("PYTHONPATH"); existing != "" {
@@ -152,5 +160,6 @@ func (l launcher) pythonEnv() []string {
 		"SLIDERCAD_CONFIG_PATH="+l.configPath,
 		"SLIDERCAD_OPEN_MODEL_FILE="+openmodel.Latest(l.openModelsDir),
 		"SLIDERCAD_VERSION="+l.version,
+		"SLIDERCAD_CLI_BIN="+l.executable,
 	)
 }

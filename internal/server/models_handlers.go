@@ -317,7 +317,7 @@ func (s *Server) handleUpdateModelDefaults(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !req.DryRun && resp.OK && resp.Updated > 0 && resp.File != "" {
-		_ = presets.DowngradeBaseVerificationForFile(resp.File)
+		_, _ = presets.DowngradeBaseVerificationForFile(resp.File)
 	}
 	if resp.Changes == nil {
 		resp.Changes = []worker.DefaultChange{}

@@ -38,10 +38,13 @@ type BaseSection struct {
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
+
+	unknown unknownKeys
 }
 
 func (b *BaseSection) isEmpty() bool {
-	return b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil && !b.hasLayer()
+	return b.Label == "" && b.Description == "" && len(b.Tags) == 0 && b.Verification == nil && !b.hasLayer() &&
+		len(b.unknown) == 0
 }
 
 // hasLayer reports whether a user-scope base section holds changes to the base preset's values.
@@ -79,10 +82,21 @@ type PresetEntry struct {
 	Verification     *Verification     `json:"verification,omitempty"`
 	ComponentPresets map[string]string `json:"component_presets,omitempty"`
 	Params           map[string]any    `json:"params,omitempty"`
+
+	unknown unknownKeys
+}
+
+func (e PresetEntry) hasValues() bool { return len(e.Params) > 0 || len(e.ComponentPresets) > 0 }
+
+// isEmpty reports whether the entry says nothing, which a user's changes to a library preset may come to.
+func (e PresetEntry) isEmpty() bool {
+	return !e.hasValues() && strings.TrimSpace(e.Label) == "" && strings.TrimSpace(e.Description) == "" &&
+		len(e.Tags) == 0 && e.Verification == nil && len(e.unknown) == 0
 }
 
 // PresetFile is the structure stored on disk in presets.json / <stem>.presets.json / user preset
-// files. Unknown keys are ignored on read; there is no version envelope.
+// files. Keys it does not know, here and in its entries, are kept as they are; there is no version
+// envelope.
 type PresetFile struct {
 	// Model records the canonical model ID this file belongs to. It is written only in
 	// user-scope files, whose filename encodes a path that stops resolving once the model
@@ -97,14 +111,17 @@ type PresetFile struct {
 	Tags      []string      `json:"tags,omitempty"`
 	Base      *BaseSection  `json:"base,omitempty"`
 	Presets   PresetEntries `json:"presets,omitzero"`
+
+	unknown unknownKeys
 }
 
 // isEmpty reports whether the file holds nothing worth keeping. A recorded model ID and
 // deletion time only describe the data in the file, so they never keep an otherwise-empty file alive. A pin or model tags
 // on their own do: a pin may name a preset in the opposite scope, and tags may be set on a model
-// with no presets.
+// with no presets. So does a key SliderCAD does not know, which is someone else's data.
 func (f PresetFile) isEmpty() bool {
-	return f.Base == nil && f.Presets.Len() == 0 && strings.TrimSpace(f.Preferred) == "" && len(f.Tags) == 0
+	return f.Base == nil && f.Presets.Len() == 0 && strings.TrimSpace(f.Preferred) == "" && len(f.Tags) == 0 &&
+		len(f.unknown) == 0
 }
 
 // Preset is the resolved preset returned to the UI.

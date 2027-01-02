@@ -63,7 +63,8 @@
 - `internal/presets` owns the user's preset files, and
   `slidercad_cli/presets.py` repeats only what reading them takes. Both run the
   cases in `internal/presets/testdata/listing.json`: a change to how presets are
-  found, merged or ordered starts with a case there.
+  found, merged or ordered starts with a case there. Never write a preset file
+  from Python: `preset_store.py` has `internal/presets` do it.
 - What the user has saved must never fail a library's `check`, or change what it
   says about the library.
 - Keep `slidercad_cli` stdlib-safe to import without `build123d` or `numpy`

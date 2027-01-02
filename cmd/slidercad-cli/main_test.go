@@ -33,6 +33,7 @@ type fakeReport struct {
 	ConfigPath string   `json:"config_path"`
 	OpenModel  *string  `json:"open_model"`
 	Version    string   `json:"version"`
+	CLIBin     string   `json:"cli_bin"`
 }
 
 func fakePython(args []string) int {
@@ -49,6 +50,7 @@ func fakePython(args []string) int {
 		ConfigPath: os.Getenv("SLIDERCAD_CONFIG_PATH"),
 		OpenModel:  openModel,
 		Version:    os.Getenv("SLIDERCAD_VERSION"),
+		CLIBin:     os.Getenv("SLIDERCAD_CLI_BIN"),
 	})
 	fmt.Fprintln(os.Stderr, "fake python stderr")
 	for _, a := range args {
@@ -90,6 +92,7 @@ func newFixture(t *testing.T, python string, withCLI bool) fixture {
 		cliDir:        cliDir,
 		openModelsDir: filepath.Join(root, "data", "open-models"),
 		version:       "v9.9.9",
+		executable:    filepath.Join(root, "slidercad-cli"),
 		stdin:         strings.NewReader(""),
 		stdout:        f.stdout,
 		stderr:        f.stderr,
@@ -136,7 +139,8 @@ func TestRunPassesArgumentsStreamsAndEnvironment(t *testing.T) {
 	if len(parts) != 2 || parts[0] != f.l.cliDir {
 		t.Fatalf("PYTHONPATH = %q, want the CLI folder first, then the user's entry", got.PythonPath)
 	}
-	if got.SafePath != "1" || got.ConfigPath != f.l.configPath || got.Version != "v9.9.9" {
+	if got.SafePath != "1" || got.ConfigPath != f.l.configPath || got.Version != "v9.9.9" ||
+		got.CLIBin != f.l.executable {
 		t.Fatalf("environment = %+v", got)
 	}
 	if !strings.Contains(f.stderr.String(), "fake python stderr") {

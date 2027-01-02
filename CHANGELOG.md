@@ -14,6 +14,7 @@ While SliderCAD is in pre-release (`0.y.z`), on-disk formats and the model contr
 - **Search the parameters** with the magnifier above them, or `Ctrl+F` / `⌘F`, to show only those whose name, or whose group's name, has your words in it. `Escape` shows them all again.
 - **Close a model** with the ✕ beside its name in the status bar, which also frees the memory it used. Values you have not saved are there when you open it again.
 - **`slidercad-cli benchmark`** times how long a model takes to open and to build again after edits (`--vary reach=30,35,40`), stage by stage, with what was reused and how much memory it takes.
+- **`slidercad-cli preset save`** and **`slidercad-cli defaults update`** save values as a preset or as a model's defaults (`--with width=55`, or `--current` for what is on screen), checked against the model's limits first. Keys in a presets file that SliderCAD does not know are now kept when it saves.
 
 ### Changed
 

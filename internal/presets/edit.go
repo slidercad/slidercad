@@ -71,27 +71,27 @@ func SetVerification(modelID, modelDir, key, scope string, v *Verification) erro
 
 // DowngradeBaseVerificationForFile resets the canonical "base" preset's verification status
 // in the library preset file corresponding to pyPath (presets.json or <stem>.presets.json) to
-// "unverified", keeping any print note.
-func DowngradeBaseVerificationForFile(pyPath string) error {
+// "unverified", keeping any print note. It reports whether there was one to reset.
+func DowngradeBaseVerificationForFile(pyPath string) (bool, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
 	path := LibraryPresetPathForScript(pyPath)
 	if path == "" {
-		return nil
+		return false, nil
 	}
 	file, err := readPresetFile(path)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if file.Base == nil {
-		return nil
-	}
-	if v := NormalizeVerification(file.Base.Verification); v == nil || v.Status == StatusUnverified {
-		return nil
+	if file.Base == nil || !file.Base.Verification.isTested() {
+		return false, nil
 	}
 	file.Base.Verification = unverified(file.Base.Verification)
-	return writePresetFile(path, file)
+	if err := writePresetFile(path, file); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Delete removes a preset key from either "library" or "user" storage.
