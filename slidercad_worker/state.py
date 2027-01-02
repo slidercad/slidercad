@@ -15,8 +15,10 @@ from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any, TypeVar
 
+from slidercad._variables import VARIABLES_FILE
 from slidercad.bindings import validate_bindings
 from slidercad.layouts import ASSEMBLED, LayoutSpec, collect_items, discover_layouts, find_layout, run_layout
+from slidercad.libraries import _find_current_library_root
 from slidercad.params import check_spec_presets
 from slidercad.when import validate_when
 
@@ -252,7 +254,7 @@ class WorkerState:
         self.components = ComponentCache(enabled=reuse, meshes_cache=self.meshes)
         # The loaded models whose builds may reuse components.
         self._reusing: set[str] = set()
-        # The files of all loaded code, and the presets that may be beside each, with what tells whether it changed.
+        # The files of all loaded code, and the presets and variables it may read, with what tells whether each changed.
         self._source_files: dict[Path, tuple[int, int] | None] = {}
         # How often something changed that models are made from, as far as is known.
         self._edits = 0
@@ -587,17 +589,23 @@ class WorkerState:
             self._reusing.add(meta["id"])
 
     def _note_source_files(self) -> None:
-        """Remember how the files of the code loaded since the last time are now, and the presets beside them."""
+        """Remember how the files of the code loaded since the last time are now, and what `load_preset` reads for it:
+        the presets beside each, and its library's variables."""
         for source in self.libraries.loaded_files():
-            if source not in self._source_files:
-                for path in (source, presets.sidecar_path(source.parent, source.stem)):
+            if source in self._source_files:
+                continue
+            paths = [source, presets.sidecar_path(source.parent, source.stem)]
+            if root := _find_current_library_root(source):
+                paths.append(root / VARIABLES_FILE)
+            for path in paths:
+                if path not in self._source_files:  # a library's variables may have changed since an earlier source
                     self._source_files[path] = _file_stamp(path)
 
     def _source_changed(self) -> bool:
         return any(_file_stamp(path) != stamp for path, stamp in self._source_files.items())
 
     def _notice_changed_source(self) -> None:
-        """Use nothing from before some code or a presets.json was edited, which any code may read.
+        """Use nothing from before some code, a presets.json or a variables.json was edited, which any code may read.
 
         The app reloads the worker on an edit too, but a moment later, and only where it can watch the files.
         Not to be called between the parts of a render and its reference geometry: an edit in between would
