@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from slidercad import load_preset
-from slidercad.class_presets import preset_picks
+from slidercad.class_presets import preset_links, preset_picks
 from slidercad.params import group_start, is_spec
 
 from . import coercion, errors, schema, source_edit
@@ -164,11 +164,14 @@ def _collect_sparse_component_overrides(
     skip_fields: Collection[str] = (),
     repicked: Collection[str] = (),
     written: Mapping[str, Any] | None = None,
+    linked: Collection[str] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return (sparse_dict, unsupported_items) comparing raw_override against base_instance.
 
     `repicked` holds the paths whose preset the user chose over the one `base_instance` uses, and
-    `written` is the `params=` in the source now.
+    `written` is the `params=` in the source now. What that sets of the paths in `linked`, which
+    have their number from a variable, stays though it may be the same: without it they would follow
+    the variable.
     """
     written = written or {}
     hints = schema.safe_get_type_hints(cls)
@@ -205,6 +208,7 @@ def _collect_sparse_component_overrides(
                     skip_fields=f.metadata.get("bind") or (),
                     repicked=repicked,
                     written=written.get(f.name),
+                    linked=linked,
                 )
                 if nested_sparse or base_val is None:
                     sparse[f.name] = nested_sparse
@@ -212,7 +216,7 @@ def _collect_sparse_component_overrides(
             continue
 
         coerced = coercion.coerce_value(val_override, target_type, base_val)
-        if not _values_equal(coerced, base_val):
+        if not _values_equal(coerced, base_val) or (f.name in written and field_path in linked):
             if isinstance(coerced, enum.Enum):
                 unsupported.append(
                     {
@@ -682,18 +686,20 @@ def _plan_component_group(
 
     # What the source gives the group when it is on, and what it should give instead.
     start = default_val if was_enabled else group_start(nested_cls, metadata)
-    cur_serialized = schema.serialize_default(start)
+    # What bind= sets is not the group's to change, so it is the same on both sides.
+    bound = {target: getattr(start, target) for target in metadata.get("bind") or ()}
+    cur_serialized = schema.serialize_default(_on_base(nested_cls, metadata, start, bound))
     cur_preset = str(metadata.get("component_preset") or "").strip()
     new_preset = _picked_preset(component_presets.get(path), cur_preset, is_spec(nested_cls))
     preset_inst = load_preset(nested_cls, new_preset or "base")
+    if new_preset == cur_preset:
+        raw_override = _filled_in(raw_override, cur_serialized)
     new_params_dict: dict[str, Any] = {}
     if not is_spec(nested_cls):  # a spec's values are edited only in the spec
         new_params_dict = _component_params(
             plan, ch, preset_inst, new_preset, component_presets, component_index, raw_override
         )
 
-    # What bind= sets is not the group's to change, so it is the same on both sides.
-    bound = {target: getattr(start, target) for target in metadata.get("bind") or ()}
     preset_inst = dataclasses.replace(preset_inst, **bound)
     new_serialized = schema.serialize_default(_apply_component_preset_to_instance(preset_inst, new_params_dict))
 
@@ -744,6 +750,31 @@ def _plan_component_group(
         )
 
 
+def _on_base(cls: type, metadata: Mapping[str, Any], start: Any, bound: dict[str, Any]) -> Any:
+    """`start`, or for a plain `group(Component)` what the app shows: the component's Base, with its variables.
+
+    Python gives such a group the numbers in the component's source, which its variables may have left behind.
+    """
+    if metadata.get("component_preset") or metadata.get("group_params"):
+        return start
+    if not _values_equal(start, dataclasses.replace(cls(), **bound)):
+        return start  # the params= of a group around this one
+    return dataclasses.replace(load_preset(cls, "base"), **bound)
+
+
+def _filled_in(values: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+    """`values`, which may be only what changes, with the rest as it is in `current`."""
+    return {
+        **current,
+        **{
+            name: _filled_in(value, current[name])
+            if isinstance(value, Mapping) and isinstance(current.get(name), Mapping)
+            else value
+            for name, value in values.items()
+        },
+    }
+
+
 def _picked_preset(picked: Any, declared: str, nested_is_spec: bool) -> str:
     """The preset key to write for a group, "" for Base: the user's pick, else the one it declares."""
     key = str(picked or "").strip() or declared
@@ -764,6 +795,7 @@ def _component_params(
     """The `params=` that turns the component's preset into the UI's values, refusing what it cannot say."""
     path, nested_cls, metadata = ch["path"], ch["nested_cls"], ch["field_obj"].metadata
     written = metadata.get("group_params") or {}
+    is_same_preset = preset_key == str(metadata.get("component_preset") or "").strip()
     hidden = schema.hidden_child_names(
         nested_cls, metadata, schema.resolve_component_link(nested_cls, plan.py_path, component_index)
     )
@@ -779,6 +811,7 @@ def _component_params(
             if str(chosen.get(p) or "").strip() not in ("", key)
         },
         written=written,
+        linked=preset_links(nested_cls, preset_key or "base") if is_same_preset and written else (),
     )
     for item in refused:
         plan.refuse(f"{path}.{item['path']}", item["reason"], item["reason_code"], item["owner_class"])
