@@ -277,3 +277,98 @@ func TestVariablesReportsCorruptFileLoadError(t *testing.T) {
 		t.Fatalf("expected corrupt backup file to exist: %v", err)
 	}
 }
+
+func TestVariablesRenameRollbackAndDeleteFailClosedOnCorruptPreset(t *testing.T) {
+	libDir := t.TempDir()
+	goodDir := filepath.Join(libDir, "box")
+	badDir := filepath.Join(libDir, "broken")
+	mkdir(t, goodDir)
+	mkdir(t, badDir)
+
+	writeTestFile(t, filepath.Join(goodDir, "box.py"), `from dataclasses import dataclass
+from slidercad import param
+
+@dataclass
+class BoxParams:
+    width: float = param(40.0, unit="mm")
+
+def create(params: BoxParams):
+    return None
+`)
+	writeTestFile(t, filepath.Join(goodDir, "presets.json"), `{"base": {"label": "Standard"}}`)
+
+	srv := newTestServer(t, &stubDialogs{})
+	serveLibraries(t, srv, config.Library{ID: "lib", Name: "Lib", Path: libDir})
+
+	mustServe(t, srv, http.MethodPost, "/api/variables", `{"name":"box_w","value":55.0,"unit":"mm"}`)
+	mustServe(t, srv, http.MethodPost, modelPath("lib/box", "/presets"), map[string]any{
+		"label":  "Linked",
+		"scope":  "user",
+		"params": map[string]any{"width": 55.0},
+		"links":  map[string]string{"width": "box_w"},
+	})
+
+	// Drop a corrupt preset file into the writable library.
+	writeTestFile(t, filepath.Join(badDir, "presets.json"), "{corrupt")
+
+	// Rename fails with 500 AND rolls back variables.json to keep `box_w`.
+	rec := serve(srv, http.MethodPatch, "/api/variables/box_w", `{"new_name":"renamed_w"}`)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "variables_rename_links_error") {
+		t.Fatalf("expected 500 variables_rename_links_error, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var varsResp variablesResponse
+	decode(t, mustServe(t, srv, http.MethodGet, "/api/variables", nil), &varsResp)
+	if len(varsResp.Variables) != 1 || varsResp.Variables[0].Name != "box_w" {
+		t.Fatalf("expected box_w rolled back after failed rename, got %+v", varsResp.Variables)
+	}
+
+	// Delete fails with 500 AND keeps `box_w` intact in variables.json.
+	rec = serve(srv, http.MethodDelete, "/api/variables/box_w", nil)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "variables_bake_error") {
+		t.Fatalf("expected 500 variables_bake_error, got %d: %s", rec.Code, rec.Body.String())
+	}
+	decode(t, mustServe(t, srv, http.MethodGet, "/api/variables", nil), &varsResp)
+	if len(varsResp.Variables) != 1 || varsResp.Variables[0].Name != "box_w" {
+		t.Fatalf("expected box_w preserved after failed delete, got %+v", varsResp.Variables)
+	}
+}
+
+func TestVariablesUnreadableFileReturnsErrorWithoutPanic(t *testing.T) {
+	setIsolatedTestEnv(t)
+	varsPath, err := config.VariablesFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make variables.json a directory so os.ReadFile fails during server.New.
+	mkdir(t, varsPath)
+
+	cfgStore, err := config.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := worker.NewManager(os.DirFS(filepath.Join("..", "..")))
+	srv := New(cfgStore, mgr, nil)
+	t.Cleanup(srv.Shutdown)
+
+	var resp variablesResponse
+	decode(t, mustServe(t, srv, http.MethodGet, "/api/variables", nil), &resp)
+	if !resp.OK || len(resp.Variables) != 0 || resp.LoadError == "" {
+		t.Fatalf("expected 200 with load_error and empty variables, got %+v", resp)
+	}
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodPost, "/api/variables", `{"name":"gap","value":0.2}`},
+		{http.MethodPut, "/api/variables/gap", `{"value":0.3}`},
+		{http.MethodPatch, "/api/variables/gap", `{"new_name":"gap2"}`},
+		{http.MethodDelete, "/api/variables/gap", nil},
+	} {
+		rec := serve(srv, tc.method, tc.path, tc.body)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("%s %s: status=%d, want 500; body=%s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+}

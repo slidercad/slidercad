@@ -291,7 +291,8 @@ func New(cfgStore *config.Store, workerMgr *worker.Manager, dialogs DesktopDialo
 	varsStore, err := variables.NewStore()
 	if err != nil {
 		log.Printf("Variables store initialization warning: %v", err)
-		varsStore, _ = variables.NewStoreAt("")
+		varsPath, _ := config.VariablesFilePath()
+		varsStore = variables.NewFailedStore(varsPath, err)
 	}
 	s := &Server{
 		mux:                 http.NewServeMux(),

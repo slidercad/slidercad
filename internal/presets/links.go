@@ -263,24 +263,37 @@ func FindVariableUsages(libraryRoots map[string]string, readOnlyLibs map[string]
 }
 
 func rewriteWritablePresetFiles(writableLibRoots []string, mutate func(file *PresetFile) bool) error {
-	var errs []error
-	process := func(filePath string) {
+	type pendingWrite struct {
+		path string
+		file PresetFile
+	}
+	var (
+		pending []pendingWrite
+		errs    []error
+	)
+	inspect := func(filePath string) {
 		file, err := readPresetFile(filePath)
 		if err != nil {
-			return
-		}
-		if !mutate(&file) {
-			return
-		}
-		if err := writePresetFile(filePath, file); err != nil {
 			errs = append(errs, err)
+			return
+		}
+		if mutate(&file) {
+			pending = append(pending, pendingWrite{path: filePath, file: file})
 		}
 	}
-	if err := walkUserPresetFiles(process); err != nil {
+	if err := walkUserPresetFiles(inspect); err != nil {
 		errs = append(errs, err)
 	}
 	for _, root := range writableLibRoots {
-		walkLibraryPresetFiles(root, process)
+		walkLibraryPresetFiles(root, inspect)
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	for _, item := range pending {
+		if err := writePresetFile(item.path, item.file); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }

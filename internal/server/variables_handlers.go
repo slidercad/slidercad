@@ -275,11 +275,26 @@ func (s *Server) checkIntFieldConflicts(ctx context.Context, name string, value 
 	return ""
 }
 
+func (s *Server) requireVarsStore(w http.ResponseWriter) bool {
+	if s.varsStore == nil {
+		writeError(w, http.StatusInternalServerError, "variables_unavailable", "User variables store is unavailable")
+		return false
+	}
+	if err := s.varsStore.ReadError(); err != nil {
+		writeError(w, http.StatusInternalServerError, "variables_unavailable", err.Error())
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleGetVariables(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.buildVariablesResponse(r.Context()))
 }
 
 func (s *Server) handleCreateVariable(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVarsStore(w) {
+		return
+	}
 	var req createVariableRequest
 	if !decodeVariableBody(w, r, &req) {
 		return
@@ -312,6 +327,9 @@ func (s *Server) handleCreateVariable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateVariable(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVarsStore(w) {
+		return
+	}
 	name := strings.TrimSpace(r.PathValue("name"))
 	var req updateVariableRequest
 	if !decodeVariableBody(w, r, &req) {
@@ -348,6 +366,9 @@ func (s *Server) handleUpdateVariable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRenameVariable(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVarsStore(w) {
+		return
+	}
 	oldName := strings.TrimSpace(r.PathValue("name"))
 	var req renameVariableRequest
 	if !decodeJSON(w, r, &req, false) {
@@ -373,6 +394,7 @@ func (s *Server) handleRenameVariable(w http.ResponseWriter, r *http.Request) {
 	if oldName != newName {
 		_, _, writableRoots := s.libraryMaps()
 		if err := presets.RenameVariableLinks(oldName, newName, writableRoots); err != nil {
+			_ = s.varsStore.RenameGlobal(newName, oldName)
 			writeError(w, http.StatusInternalServerError, "variables_rename_links_error", err.Error())
 			return
 		}
@@ -384,6 +406,9 @@ func (s *Server) handleRenameVariable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteVariable(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVarsStore(w) {
+		return
+	}
 	name := strings.TrimSpace(r.PathValue("name"))
 	current, exists := s.varsStore.Get().Global[name]
 	if !exists {

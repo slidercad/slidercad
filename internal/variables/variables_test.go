@@ -293,3 +293,55 @@ func TestStoreCorruptFileBackupAtLoadAndReload(t *testing.T) {
 		t.Fatalf("unexpected value after reload: %v", store.GlobalValues())
 	}
 }
+
+func TestFailedStoreUnreadableDirectoryRefusesWritesAndRecoversOnReload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "variables.json")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := NewStoreAt(path)
+	if err == nil {
+		t.Fatal("expected NewStoreAt on directory to return error")
+	}
+
+	store := NewFailedStore(path, err)
+	if store.LoadError() == nil || store.ReadError() == nil {
+		t.Fatalf("expected LoadError and ReadError set, got load=%v read=%v", store.LoadError(), store.ReadError())
+	}
+	if len(store.Get().Global) != 0 || len(store.GlobalValues()) != 0 {
+		t.Fatalf("expected empty state on failed store")
+	}
+	if err := store.CreateGlobal("gap", Variable{Value: 0.2}); err == nil {
+		t.Fatal("expected CreateGlobal to refuse writes while readFailed")
+	}
+	if err := store.UpdateGlobal("gap", Variable{Value: 0.3}); err == nil {
+		t.Fatal("expected UpdateGlobal to refuse writes while readFailed")
+	}
+	if err := store.RenameGlobal("gap", "gap2"); err == nil {
+		t.Fatal("expected RenameGlobal to refuse writes while readFailed")
+	}
+	if _, err := store.DeleteGlobal("gap"); err == nil {
+		t.Fatal("expected DeleteGlobal to refuse writes while readFailed")
+	}
+
+	// Reload still fails while the directory is in place.
+	if err := store.Reload(); err == nil {
+		t.Fatal("expected Reload to keep failing while path is a directory")
+	}
+
+	// Removing the bogus directory and reloading recovers cleanly.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reload(); err != nil {
+		t.Fatalf("Reload after removing directory: %v", err)
+	}
+	if store.LoadError() != nil || store.ReadError() != nil {
+		t.Fatalf("expected errors cleared after recovery, got load=%v read=%v", store.LoadError(), store.ReadError())
+	}
+	if err := store.CreateGlobal("gap", Variable{Value: 0.2}); err != nil {
+		t.Fatalf("CreateGlobal after recovery: %v", err)
+	}
+}

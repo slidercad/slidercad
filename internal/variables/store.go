@@ -3,9 +3,11 @@ package variables
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,8 +21,28 @@ type Store struct {
 	path              string
 	file              UserVariablesFile
 	loadErr           error
+	readFailed        bool
 	corruptBackupPath string
 	lastBackedUp      []byte
+}
+
+// NewFailedStore returns a non-nil Store recording a fatal initialization or read error.
+// Reads return empty state with LoadError() and ReadError() set; Reload() retries reading when
+// path is non-empty; writes refuse with the recorded error until the file becomes readable.
+func NewFailedStore(path string, err error) *Store {
+	cleaned := ""
+	if strings.TrimSpace(path) != "" {
+		cleaned = filepath.Clean(path)
+	}
+	if err == nil {
+		err = errors.New("variables store unavailable")
+	}
+	return &Store{
+		path:       cleaned,
+		file:       emptyFile(),
+		loadErr:    err,
+		readFailed: true,
+	}
 }
 
 // NewStore opens the user variables file beside config.json.
@@ -81,10 +103,21 @@ func (s *Store) Path() string {
 	return s.path
 }
 
-// LoadError returns any parse/schema error encountered when loading or reloading variables.json.
+// LoadError returns any parse/schema or read error encountered when loading or reloading variables.json.
 func (s *Store) LoadError() error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.loadErr
+}
+
+// ReadError returns the underlying error when variables.json could not be read at all (as opposed to
+// corrupt JSON that was backed up), in which case writes are refused until the file becomes readable.
+func (s *Store) ReadError() error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.readFailed {
+		return nil
+	}
 	return s.loadErr
 }
 
@@ -102,15 +135,23 @@ func (s *Store) Reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.path == "" {
+		return s.loadErr
+	}
+
 	data, err := os.ReadFile(s.path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			s.file = emptyFile()
 			s.loadErr = nil
+			s.readFailed = false
 			s.corruptBackupPath = ""
 			s.lastBackedUp = nil
 			return nil
 		}
+		s.file = emptyFile()
+		s.loadErr = err
+		s.readFailed = true
 		return err
 	}
 
@@ -118,6 +159,7 @@ func (s *Store) Reload() error {
 	if parseErr != nil {
 		s.file = emptyFile()
 		s.loadErr = parseErr
+		s.readFailed = false
 		if s.corruptBackupPath == "" || !bytes.Equal(s.lastBackedUp, data) {
 			s.corruptBackupPath = backupCorruptVariables(s.path, data)
 			s.lastBackedUp = bytes.Clone(data)
@@ -126,6 +168,7 @@ func (s *Store) Reload() error {
 	}
 	s.file = loaded
 	s.loadErr = nil
+	s.readFailed = false
 	s.corruptBackupPath = ""
 	s.lastBackedUp = nil
 	return nil
@@ -161,6 +204,9 @@ func (s *Store) CreateGlobal(name string, v Variable) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readFailed {
+		return s.loadErr
+	}
 	if _, exists := s.file.Global[name]; exists {
 		return ErrVariableExists
 	}
@@ -178,6 +224,9 @@ func (s *Store) UpdateGlobal(name string, v Variable) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readFailed {
+		return s.loadErr
+	}
 	if _, exists := s.file.Global[name]; !exists {
 		return ErrVariableNotFound
 	}
@@ -194,6 +243,9 @@ func (s *Store) RenameGlobal(oldName, newName string) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readFailed {
+		return s.loadErr
+	}
 	existing, exists := s.file.Global[oldName]
 	if !exists {
 		return ErrVariableNotFound
@@ -214,6 +266,9 @@ func (s *Store) RenameGlobal(oldName, newName string) error {
 func (s *Store) DeleteGlobal(name string) (Variable, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readFailed {
+		return Variable{}, s.loadErr
+	}
 	existing, exists := s.file.Global[name]
 	if !exists {
 		return Variable{}, ErrVariableNotFound

@@ -247,8 +247,6 @@ type ResolvedPresets struct {
 	// Components holds each component's values by component ID, then preset key, without the
 	// pins of the group that holds it.
 	Components map[string]map[string]map[string]any `json:"components"`
-	// PresetLinks holds each preset's effective variable links by preset key.
-	PresetLinks map[string]map[string]string `json:"preset_links,omitempty"`
 	// PresetErrors holds link validation errors by preset key.
 	PresetErrors map[string]string `json:"preset_errors,omitempty"`
 }

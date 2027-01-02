@@ -268,3 +268,51 @@ func TestFindRenameAndBakeVariableLinks(t *testing.T) {
 		t.Fatalf("expected baked wide param 0.125 and cleared links, got %#v", wideEntry)
 	}
 }
+
+func TestRenameAndBakeFailClosedOnCorruptPresetFile(t *testing.T) {
+	testutil.IsolateHome(t)
+	libRoot := t.TempDir()
+	goodDir := filepath.Join(libRoot, "good")
+	badDir := filepath.Join(libRoot, "bad")
+	if err := os.MkdirAll(goodDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(badDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid user preset file referencing magnet_clearance.
+	defaults := map[string]any{"width": 40.0}
+	if err := Update("lib/good", goodDir, "base", "user", Values{
+		CurrentParams: defaults,
+		Baseline:      defaults,
+		Links:         map[string]string{"width": "magnet_clearance"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Corrupt library preset file in the same writable library.
+	testutil.WriteFile(t, filepath.Join(badDir, "presets.json"), "{not valid json")
+
+	if err := RenameVariableLinks("magnet_clearance", "mag_gap", []string{libRoot}); err == nil {
+		t.Fatal("expected RenameVariableLinks to fail on corrupt preset file")
+	}
+	// Valid user preset must remain untouched (no partial rewrite).
+	userFile, err := readUserFile("lib/good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if userFile.Base == nil || userFile.Base.Links["width"] != "magnet_clearance" {
+		t.Fatalf("expected valid user preset untouched after failed rename, got %#v", userFile.Base)
+	}
+
+	if err := BakeDeletedVariableLinks("magnet_clearance", 0.2, []string{libRoot}); err == nil {
+		t.Fatal("expected BakeDeletedVariableLinks to fail on corrupt preset file")
+	}
+	userFile, err = readUserFile("lib/good")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if userFile.Base == nil || userFile.Base.Links["width"] != "magnet_clearance" {
+		t.Fatalf("expected valid user preset untouched after failed bake, got %#v", userFile.Base)
+	}
+}
