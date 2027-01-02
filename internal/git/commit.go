@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +16,7 @@ func (s *Service) Commit(ctx context.Context, library, message string, rels []st
 		return ActionOutput{}, ErrEmptyMessage
 	}
 	if len(rels) == 0 {
-		return ActionOutput{}, fmt.Errorf("choose at least one file: %w", ErrInvalidPath)
+		return ActionOutput{}, errNoFiles
 	}
 	for _, rel := range rels {
 		if err := validatePath(rel); err != nil {
@@ -56,13 +55,10 @@ func (s *Service) Commit(ctx context.Context, library, message string, rels []st
 // chooseFiles returns the files to commit for the chosen paths, a renamed one with the path it had,
 // and which of them git does not know yet.
 func chooseFiles(library string, changes []FileChange, rels []string) (chosen, untracked []string, err error) {
-	refuse := func(format, rel string) error {
-		return &CommandError{Op: "commit", Output: fmt.Sprintf(format, rel), Code: CodeGitError}
-	}
 	for _, rel := range rels {
 		i := slices.IndexFunc(changes, func(c FileChange) bool { return c.Path == rel })
 		if i < 0 {
-			return nil, nil, refuse("%s has no changes to commit", rel)
+			return nil, nil, refused("commit", "%s has no changes to commit", rel)
 		}
 		if slices.Contains(chosen, rel) {
 			continue
@@ -84,7 +80,7 @@ func chooseFiles(library string, changes []FileChange, rels []string) (chosen, u
 		}
 		// commit --only takes files from disk, so it would put this one back.
 		if _, err := os.Lstat(filepath.Join(library, filepath.FromSlash(removed))); err == nil {
-			return nil, nil, refuse("%s was removed from git but is still on disk. Commit it in a terminal.", removed)
+			return nil, nil, refused("commit", "%s was removed from git but is still on disk. Commit it in a terminal.", removed)
 		}
 	}
 	return chosen, untracked, nil
@@ -95,12 +91,8 @@ func (r *repository) forget(ctx context.Context, untracked []string, cause error
 	if len(untracked) == 0 {
 		return cause
 	}
-	args := []string{"update-index", "--force-remove", "--"}
-	for _, rel := range untracked {
-		args = append(args, path.Join(r.scope, rel))
-	}
 	// Also when the commit failed because its time was up.
-	if _, err := r.run(context.WithoutCancel(ctx), command{args: args}); err != nil {
+	if err := r.untrack(context.WithoutCancel(ctx), untracked); err != nil {
 		return fmt.Errorf("%w\nThe new files also stayed marked as added: %v", cause, err)
 	}
 	return cause

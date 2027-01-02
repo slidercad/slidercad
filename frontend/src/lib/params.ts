@@ -1,4 +1,4 @@
-import type { ComponentPresetBundle, ParamField, ParamsRecord, Preset } from './types';
+import type { ComponentPresetBundle, ModelDetailResponse, ParamField, ParamsRecord, Preset } from './types';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -116,6 +116,43 @@ export function changedParams(current: ParamsRecord, baseline: ParamsRecord): Pa
 /** The values a preset gives, as the server resolved them; the model's defaults for Base (`null`). */
 export function presetValues(preset: Preset | null | undefined, defaults: ParamsRecord): ParamsRecord {
 	return deepClone(preset?.resolved_params ?? defaults);
+}
+
+/** What a model is built with, and the component preset picked for each of its groups. */
+export interface ModelValues {
+	params: ParamsRecord;
+	componentPresets: Record<string, string>;
+}
+
+/** Only what the user changed from what a preset gives. */
+export function unsavedEdits(current: ModelValues, preset: ModelValues): ModelValues {
+	return {
+		params: changedParams(current.params, preset.params),
+		componentPresets: Object.fromEntries(
+			Object.entries(current.componentPresets).filter(([path, key]) => preset.componentPresets[path] !== key),
+		),
+	};
+}
+
+/**
+ * What a preset gives in one version of a model, with `edits` made in another version on top. Edits of
+ * fields that this version does not have are dropped.
+ */
+export function withEdits(
+	{ fields, defaults, components }: Pick<ModelDetailResponse, 'fields' | 'defaults' | 'components'>,
+	preset: Preset | null,
+	edits: ModelValues,
+): ModelValues {
+	return {
+		params: normalizeParamsWithFields(
+			mergeWithDefaults(presetValues(preset, defaults), edits.params, fields),
+			fields,
+		),
+		componentPresets: {
+			...extractComponentPresetSelections(preset, fields, components),
+			...edits.componentPresets,
+		},
+	};
 }
 
 /**

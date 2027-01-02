@@ -172,9 +172,11 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyLibraries points the worker and the file watcher at cfg's libraries
-// after the list changed, and returns the config response describing the
-// result. The caller holds libraryOpMu.
+// after the list changed, ends a comparison made with the old ones, and
+// returns the config response describing the result. The caller holds
+// libraryOpMu.
 func (s *Server) applyLibraries(ctx context.Context, cfg config.Config) configResponse {
+	s.stopComparison()
 	var workerErr error
 	if len(cfg.LibraryRoots()) > 0 {
 		s.watchLibraries()

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GitLibraryStatus } from './types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GitFileChange, GitLibraryStatus } from './types';
 
 vi.hoisted(() => {
 	// Only the desktop app's window has the panes for this, which is settled as the modules load.
@@ -169,6 +169,68 @@ describe('SourceControlState', () => {
 		await state.refresh();
 		expect(mockApi.getLibraryGitStatus).toHaveBeenCalledWith('lib');
 		expect(mockApi.fetchLibraryGit).not.toHaveBeenCalled();
+	});
+
+	describe('discarding', () => {
+		const py = makeGitChange('box/box.py', 'untracked');
+		const readme = makeGitChange('box/README.md');
+		const ask = async (...changes: GitFileChange[]) => {
+			await load(lib({ changes }));
+			state.askToDiscard(state.groups[0]);
+		};
+		beforeEach(() => {
+			studio.activeModelId = 'lib/box';
+			mockApi.listModels.mockResolvedValue({ ok: true, models: [] });
+		});
+		afterEach(() => studio.clearActiveModel());
+
+		it('closes the open model when its own file goes to the trash, and stays with its library', async () => {
+			await ask(py);
+			expect(state.discardTarget?.modelGoes).toBe(true);
+			mockApi.discardLibraryGit.mockImplementation(async () => {
+				expect(studio.activeModel, 'closed before its file goes').toBeNull();
+				return { ok: true, output: '', status: lib() };
+			});
+			await state.discard();
+			expect(state.discardTarget).toBeNull();
+			expect(state.libraryId).toBe('lib');
+			expect(state.status?.changes).toEqual([]);
+			expect(state.actionNotice).toBe('Discarded the changes to box.');
+		});
+
+		it('leaves the open model open when only other files change', async () => {
+			await ask(readme);
+			mockApi.discardLibraryGit.mockResolvedValue({ ok: true, output: '', status: lib() });
+			await state.discard();
+			expect(studio.activeModelId).toBe('lib/box');
+		});
+
+		it('shows the changes again when they are others by now', async () => {
+			await ask(readme);
+			mockApi.discardLibraryGit.mockRejectedValue(
+				new ApiRequestError('The files changed.', 409, 'files_changed'),
+			);
+			mockApi.getLibraryGitStatus.mockResolvedValueOnce(lib({ changes: [readme, py] }));
+			await state.discard();
+			expect(state.discardTarget?.group.changes).toEqual([readme, py]);
+			expect(state.discardError).toBe('The files changed.');
+			expect(state.actionError).toBeNull();
+
+			mockApi.getLibraryGitStatus.mockResolvedValueOnce(lib());
+			await state.discard();
+			expect(state.discardTarget, 'nothing is left to discard').toBeNull();
+			expect(state.actionError?.message).toBe('The files changed.');
+		});
+
+		it('reads the state again when it fails part of the way', async () => {
+			await ask(readme);
+			mockApi.discardLibraryGit.mockRejectedValue(new ApiRequestError('The trash is full.', 500, 'trash_failed'));
+			mockApi.getLibraryGitStatus.mockResolvedValue(lib({ changes: [py] }));
+			await state.discard();
+			expect(state.discardTarget).toBeNull();
+			expect(state.status?.changes).toEqual([py]);
+			expect(state.actionError).toMatchObject({ action: 'discard', message: 'The trash is full.' });
+		});
 	});
 
 	it('ignores the diff of a file that was closed', async () => {

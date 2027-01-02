@@ -461,6 +461,7 @@ func (s *Server) scaffoldDemo(w http.ResponseWriter, r *http.Request, req scaffo
 	if !ok {
 		return
 	}
+	s.stopComparison()
 	s.watchLibraries()
 	workerErr := s.worker.ConfigureOrRestart(r.Context(), cfg.ResolvePython(), librarySpecs(cfg))
 

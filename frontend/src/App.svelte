@@ -5,6 +5,7 @@
 	import AppBanner from './components/AppBanner.svelte';
 	import CadViewport from './components/CadViewport.svelte';
 	import ExportModal from './components/ExportModal.svelte';
+	import DiscardChangesModal from './components/DiscardChangesModal.svelte';
 	import GitDiffModal from './components/GitDiffModal.svelte';
 	import Header from './components/Header.svelte';
 	import ManageLayoutsModal from './components/ManageLayoutsModal.svelte';
@@ -357,5 +358,6 @@
 <ManagePresetsModal />
 <ExportModal />
 <GitDiffModal />
+<DiscardChangesModal />
 <DiagnosticsModal />
 <WindowResizeHandles />

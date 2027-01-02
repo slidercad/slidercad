@@ -185,8 +185,9 @@ func HasUserPresets(modelID string) bool {
 
 // ListStrict returns the synthesized base preset followed by library and user presets,
 // or an error if either preset file is malformed. noBase leaves out the base preset, which a
-// spec does not have: all its values live in its presets.
-func ListStrict(modelID, modelDir string, defaults map[string]any, noBase bool) ([]Preset, error) {
+// spec does not have: all its values live in its presets. The user's presets are those kept under
+// userID, which is another ID than modelID only for an earlier version of a model since renamed.
+func ListStrict(modelID, userID, modelDir string, defaults map[string]any, noBase bool) ([]Preset, error) {
 	storeMu.Lock()
 	defer storeMu.Unlock()
 
@@ -194,7 +195,7 @@ func ListStrict(modelID, modelDir string, defaults map[string]any, noBase bool) 
 	if err != nil {
 		return nil, err
 	}
-	userFile, err := readUserFile(modelID)
+	userFile, err := readUserFile(userID)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,7 @@ import { STATUS_BADGES } from './statusBadges';
 import { modelRole, type ExplorerRole } from './modelTree';
 import type { GitFileChange, GitFileStatus, GitLibraryStatus, ModelInfo } from './types';
 
-export type GitAction = 'fetch' | 'pull' | 'push' | 'sync' | 'commit';
+export type GitAction = 'fetch' | 'pull' | 'push' | 'sync' | 'commit' | 'discard';
 
 type StatusTone = 'warning' | 'success' | 'error' | 'info';
 
@@ -71,13 +71,22 @@ function modelOwners(models: ModelInfo[], libraryId: string): (path: string) => 
 	};
 }
 
-/** The changed files by the model they belong to, in the order of the models' names, then the rest. */
+/** Where deleted files are now that were moved without telling git, by the path they had. */
+function movedPaths(changes: GitFileChange[]): Map<string, string> {
+	return new Map(changes.flatMap(({ path, moved_from }) => (moved_from ? [[moved_from, path] as const] : [])));
+}
+
+/**
+ * The changed files by the model they belong to, in the order of the models' names, then the rest. One that
+ * was moved is at its old path too, and that belongs to the model it is part of now.
+ */
 export function groupGitChanges(changes: GitFileChange[], models: ModelInfo[], libraryId: string): GitChangeGroup[] {
 	const ownerOf = modelOwners(models, libraryId);
+	const moved = movedPaths(changes);
 	const groups = new Map<string, GitChangeGroup>();
 	const others: GitFileChange[] = [];
 	for (const change of changes) {
-		const model = ownerOf(change.path);
+		const model = ownerOf(moved.get(change.path) ?? change.path) ?? ownerOf(change.path);
 		if (!model) {
 			others.push(change);
 			continue;
@@ -141,6 +150,43 @@ export function commitWarnings({
 		),
 		unsavedModels: namesOf(({ id }) => unsavedModelIds.has(id)),
 	};
+}
+
+export const RESOLVE_CONFLICT_FIRST = 'Resolve the conflict in a terminal first';
+
+export function hasConflict(changes: GitFileChange[]): boolean {
+	return changes.some(({ status }) => status === 'conflicted');
+}
+
+export interface DiscardedFile {
+	path: string;
+	/** What is worth knowing of the file besides, such as its other name. */
+	note?: string;
+}
+
+export interface DiscardOutcome {
+	/** Files that are again as the last commit has them. What they hold now is lost. */
+	restored: DiscardedFile[];
+	/** New files, which git has no copy of. */
+	trashed: DiscardedFile[];
+}
+
+/** What discarding these changes does to each file. A renamed one comes back where it was. */
+export function discardOutcome(changes: GitFileChange[]): DiscardOutcome {
+	const outcome: DiscardOutcome = { restored: [], trashed: [] };
+	const moved = movedPaths(changes);
+	for (const { path, orig_path, moved_from, status } of changes) {
+		if (orig_path) outcome.restored.push({ path: orig_path, note: `renamed to ${path}` });
+		if (status === 'renamed' || status === 'untracked' || status === 'added') {
+			const from = orig_path ?? moved_from;
+			outcome.trashed.push({ path, note: from && `renamed from ${from}` });
+		} else if (!orig_path) {
+			// One that was renamed and then deleted only comes back under its old name.
+			const to = moved.get(path);
+			outcome.restored.push({ path, note: to && `renamed to ${to}` });
+		}
+	}
+	return outcome;
 }
 
 export interface DiffLine {
@@ -237,11 +283,25 @@ export function statusBarSummary(status: GitLibraryStatus | undefined) {
 	};
 }
 
+/** What an action was about, as its confirmation names it. */
+export interface ActionSubject {
+	/** How many files were committed. */
+	committed?: number;
+	/** The model whose changes were discarded. */
+	model?: string;
+}
+
 /** The confirmation of an action that went well. `output` is what git printed, in English. */
-export function actionNotice(action: GitAction, output: string, committed = 0): string {
+export function actionNotice(
+	action: GitAction,
+	output: string,
+	{ committed = 0, model = '' }: ActionSubject = {},
+): string {
 	switch (action) {
 		case 'commit':
 			return `Committed ${countOf(committed, 'file')}.`;
+		case 'discard':
+			return `Discarded the changes to ${model}.`;
 		case 'fetch':
 			return 'Fetched.';
 		case 'pull':

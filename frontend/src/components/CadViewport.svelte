@@ -7,6 +7,7 @@
 	import { studio } from '../lib/studioState.svelte';
 	import BrandLogo from './BrandLogo.svelte';
 	import BuildDetails from './BuildDetails.svelte';
+	import ComparisonBanner from './ComparisonBanner.svelte';
 	import MissingSdkNameNotice from './MissingSdkNameNotice.svelte';
 	import StatusDrawer from './StatusDrawer.svelte';
 	import ViewportBottomBar from './ViewportBottomBar.svelte';
@@ -184,6 +185,8 @@
 				{/if}
 			</div>
 		{/if}
+
+		<ComparisonBanner />
 
 		{#if studio.modelFailure && statusDrawer.errorOpen}
 			<StatusDrawer

@@ -101,8 +101,9 @@ a style plays a role in more than one place it becomes a component, a role class
   word and colour from `STATUS_BADGES` in `src/lib/statusBadges.ts`.
 - **Row actions:** A button that takes something out of a list is always
   `RowActionButton`, never an inline button. Use `kind="remove"` (✕) when
-  nothing is lost and `kind="delete"` (trash) when content is lost; confirm a
-  delete that cannot be undone. Close buttons use the same ✕ glyph, `XIcon`.
+  nothing is lost, `kind="delete"` (trash) when content is lost and
+  `kind="discard"` (↶) when only the changes to something are; confirm what
+  cannot be undone. Close buttons use the same ✕ glyph, `XIcon`.
 
 ## Verification
 

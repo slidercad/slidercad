@@ -97,3 +97,14 @@ func ArchiveURL(owner, repo, ref string) string {
 func CompareURL(owner, repo, from, to string) string {
 	return fmt.Sprintf("https://github.com/%s/%s/compare/%s...%s", owner, repo, from, to)
 }
+
+// PullRequestsURL is GitHub's list of a repository's pull requests.
+func PullRequestsURL(owner, repo string) string {
+	return fmt.Sprintf("https://github.com/%s/%s/pulls", owner, repo)
+}
+
+// BranchURL is GitHub's page of a branch. The name is put in as it is, so that StrictGitHubURL refuses
+// one that a link cannot hold.
+func BranchURL(owner, repo, branch string) string {
+	return fmt.Sprintf("https://github.com/%s/%s/tree/%s", owner, repo, branch)
+}

@@ -142,6 +142,20 @@ export interface CliStatus {
 	can_install: boolean;
 }
 
+/** ComparisonRenderRequest asks for the last commit's version of a model with the given values. */
+export interface ComparisonRenderRequest {
+	params: Record<string, unknown>;
+	/** layout is the key of the export layout to draw; left out, the assembled parts are. */
+	layout?: string;
+}
+
+/** ComparisonResponse is a model as the last commit has it. */
+export interface ComparisonResponse {
+	ok: boolean;
+	commit: GitCommitName;
+	detail: ModelDetailResponse;
+}
+
 export interface CompleteSetupRequest {
 	libraries: LibraryInput[];
 	export_dir?: string;
@@ -495,6 +509,13 @@ export interface GitCommit {
 	unpushed: boolean;
 }
 
+/** GitCommitName is how the last commit is shown. */
+export interface GitCommitName {
+	sha: string;
+	short_sha: string;
+	subject: string;
+}
+
 /** GitCommitRequest names the changed files to commit, relative to the library. */
 export interface GitCommitRequest {
 	message: string;
@@ -512,16 +533,32 @@ export interface GitDiffResponse {
 	truncated: boolean;
 }
 
+/** GitDiscardRequest names a model and its changed files, as the user was shown them. */
+export interface GitDiscardRequest {
+	model: string;
+	files: GitShownFile[];
+}
+
 /** GitFileChange is a file of the library that differs from the last commit. */
 export interface GitFileChange {
 	/** path is relative to the library, with forward slashes. */
 	path: string;
-	/** orig_path is where a renamed file was. */
+	/**
+	 * orig_path is where a renamed file was, also when it was deleted after that. It is empty when that is
+	 * outside the library.
+	 */
 	orig_path?: string;
+	/**
+	 * moved_from is where an untracked file was that was moved without telling git. The old path is a
+	 * deleted file of its own.
+	 */
+	moved_from?: string;
 	status: GitFileStatus;
 	/** staged and Unstaged say where the change is. It can be in both. */
 	staged: boolean;
 	unstaged: boolean;
+	/** fingerprint identifies the working file and the versions in HEAD and the index. */
+	fingerprint?: string;
 }
 
 /** GitFileStatus is what happened to a file since the last commit. */
@@ -543,6 +580,8 @@ export interface GitLibraryStatus {
 	detached: boolean;
 	/** unborn is set until the branch has its first commit. */
 	unborn: boolean;
+	/** head is the last commit's SHA. */
+	head?: string;
 	/** upstream is the remote branch this one tracks, such as "origin/main". */
 	upstream?: string;
 	/** ahead and Behind count the whole branch's commits, not only the library's. */
@@ -550,6 +589,12 @@ export interface GitLibraryStatus {
 	behind: number;
 	/** remote is the origin's address, without credentials. */
 	remote?: string;
+	/**
+	 * branch_url and PullRequestsURL are pages on GitHub, for an origin there. Only a branch that tracks
+	 * one on the origin has a page.
+	 */
+	branch_url?: string;
+	pull_requests_url?: string;
 	/** last_fetched_at is when the remote was last asked, in RFC 3339. */
 	last_fetched_at?: string;
 	changes: GitFileChange[];
@@ -566,6 +611,16 @@ export interface GitLibraryStatus {
 /** GitOverviewResponse lists the libraries that are in a git repository, without their commits. */
 export interface GitOverviewResponse {
 	libraries: GitLibraryStatus[];
+}
+
+/** GitShownFile is a changed file as the user was shown it. */
+export interface GitShownFile {
+	/** All of them are as in FileChange. */
+	path: string;
+	orig_path?: string;
+	moved_from?: string;
+	status: GitFileStatus;
+	fingerprint?: string;
 }
 
 /** HelperInfo is what discovery knows about a Python file that is not a model. */

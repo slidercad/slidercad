@@ -169,9 +169,33 @@ workstation:
       user chose and leaves whatever else is staged as it was. Fetch, Pull and
       Push act on the whole branch, as git does, so a pull can change files
       elsewhere in that repository.
+    - **Discard** takes the files of one model back to the last commit, after a
+      dialog that names each of them. Restoring a file discards its staged and
+      unstaged edits. New files go to the system trash, which keeps the copy on
+      disk only. Before acting, the server checks each file's size and
+      modification time and its versions in the index and last commit. It stops
+      if a file has changed since confirmation opened, has a conflict, or would
+      overwrite another file when restored. Other files and their staged changes
+      stay as they are.
+    - To tell a model that was moved from a new one, git compares deleted and
+      untracked files in a temporary copy of its index. The repository's own
+      index and objects are not written to.
+    - **Compare** writes the last commit's files of the model's library, and of
+      other libraries in the same repository, to a temporary folder only the
+      user can read. It does this without touching the working files, the index
+      or a branch, and without asking a remote for anything. A second worker,
+      with a token of its own, builds the model from there. The last commit's
+      code runs with the user's permissions, as the current code does. Worker
+      and folder go when the comparison ends, and at the latest when SliderCAD
+      closes.
+    - For an `origin` on GitHub, the branch's name and **Pull Requests** link to
+      its pages there. SliderCAD makes the addresses from the repository's own
+      settings, without asking GitHub, and opens one only when the user clicks
+      it.
     - A read-only library allows status, diffs, **Fetch** and a fast-forward
-      **Pull**. The server refuses **Commit**, **Push** and **Sync** for it.
-      `-tags server` builds refuse every source control request.
+      **Pull**. The server refuses **Commit**, **Discard**, **Push** and
+      **Sync** for it, and a library around it can neither commit nor discard
+      its files. `-tags server` builds refuse every source control request.
     - When `git` is not on SliderCAD's own `PATH`, the user's login shell is
       started to read its `PATH`, as for the panes above, at most once a minute
       while git is still missing.
@@ -187,13 +211,13 @@ workstation:
   checks are on by default on the desktop, can be turned off in **Settings →
   General → Updates** (`check_for_updates` in `config.json`), and are off by
   default in `-tags server` mode, where only an explicit **Check for Updates**
-  reaches GitHub. Links (releases, guides, library pages, links in a README)
-  open in the user's browser through `/api/desktop/open-url`, which is
-  desktop-only and accepts nothing but an `https` link with a host and no
-  credentials. Opening a link is always the user's click; the app never fetches
-  it. **Fetch**, **Pull**, **Push** and **Sync** in Source Control contact the
-  git remote configured for the library's repository, only when the user presses
-  them and never in the background.
+  reaches GitHub. Links (releases, guides, library pages, a repository's branch
+  and pull requests, links in a README) open in the user's browser through
+  `/api/desktop/open-url`, which is desktop-only and accepts nothing but an
+  `https` link with a host and no credentials. Opening a link is always the
+  user's click; the app never fetches it. **Fetch**, **Pull**, **Push** and
+  **Sync** in Source Control contact the git remote configured for the library's
+  repository, only when the user presses them and never in the background.
 - **Library Updates:** SliderCAD records where it downloaded a library from
   (`origin` in `config.json`: repository, commit, and a hash of the files as
   installed). Only the server writes it; saving the library list can neither

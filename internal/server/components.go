@@ -78,9 +78,10 @@ func isSpec(schema *worker.SchemaResponse) bool {
 	return schema.Model.Role == worker.RoleSpec
 }
 
-// listPresets lists a model's presets, or fails when one of its presets files cannot be read.
-func listPresets(modelID string, schema *worker.SchemaResponse) ([]presets.Preset, error) {
-	return presets.ListStrict(modelID, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
+// listPresets lists a model's presets, or fails when one of its presets files cannot be read. userID is
+// the ID the user's own are kept under.
+func listPresets(modelID, userID string, schema *worker.SchemaResponse) ([]presets.Preset, error) {
+	return presets.ListStrict(modelID, userID, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
 }
 
 // specLinks maps the path of each group that takes a spec to the ID of that spec.
@@ -169,7 +170,7 @@ func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPrese
 		bundle.Defaults = map[string]any{}
 	}
 	var err error
-	if bundle.Presets, err = listPresets(id, schema); err != nil {
+	if bundle.Presets, err = listPresets(id, id, schema); err != nil {
 		// A component with one unreadable presets file still offers the presets in the other.
 		bundle.PresetsError = err.Error()
 		bundle.Presets = presets.List(id, schema.Model.Dir, buildSchemaShape(schema), isSpec(schema))
@@ -179,8 +180,9 @@ func newComponentBundle(id string, schema *worker.SchemaResponse) ComponentPrese
 
 // loadComponentBundles loads the components and specs the model's groups use, and those they use
 // in turn. One that cannot be loaded is left out.
-func (s *Server) loadComponentBundles(
+func loadComponentBundles(
 	ctx context.Context,
+	from *worker.Manager,
 	rootModelID string,
 	fields []worker.ParamField,
 ) map[string]ComponentPresetBundle {
@@ -195,7 +197,7 @@ func (s *Server) loadComponentBundles(
 			}
 			if id := strings.TrimSpace(f.ComponentID); id != "" && !visited[id] {
 				visited[id] = true
-				if schema, err := s.worker.CachedSchema(ctx, id); err == nil && schema.OK {
+				if schema, err := from.CachedSchema(ctx, id); err == nil && schema.OK {
 					bundles[id] = newComponentBundle(id, schema)
 					walk(schema.Fields)
 				}
@@ -207,33 +209,45 @@ func (s *Server) loadComponentBundles(
 	return bundles
 }
 
-// presetAnswer starts the answer of every route that reports presets: the model's presets, its
-// components' bundles and the preset the model opens with. Presets that name a spec preset the
-// spec lacks are flagged, and every preset gets the values it resolves to from the worker's preset
-// engine, the one place that knows how presets layer. On failure it writes the error response and
-// returns false.
+// presetAnswer is resolvePresets for a handler: on failure it writes the error and returns false.
 func (s *Server) presetAnswer(
 	w http.ResponseWriter,
 	r *http.Request,
 	modelID string,
 	schema *worker.SchemaResponse,
 ) (*presetsResponse, bool) {
-	list, err := listPresets(modelID, schema)
+	answer, err := resolvePresets(r.Context(), s.worker, modelID, modelID, schema)
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid_presets_file", err.Error())
+		writeFailure(w, err, "worker_error")
 		return nil, false
 	}
-	bundles := s.loadComponentBundles(r.Context(), modelID, schema.Fields)
+	return answer, true
+}
+
+// resolvePresets starts the answer of every route that reports presets: the model's presets, its
+// components' bundles and the preset the model opens with. Presets that name a spec preset the
+// spec lacks are flagged, and every preset gets the values it resolves to from the worker's preset
+// engine, the one place that knows how presets layer. userID is as for listPresets.
+func resolvePresets(
+	ctx context.Context,
+	from *worker.Manager,
+	modelID, userID string,
+	schema *worker.SchemaResponse,
+) (*presetsResponse, error) {
+	list, err := listPresets(modelID, userID, schema)
+	if err != nil {
+		return nil, refuse(http.StatusUnprocessableEntity, "invalid_presets_file", "%v", err)
+	}
+	bundles := loadComponentBundles(ctx, from, modelID, schema.Fields)
 	flagSpecPresetRefs(list, schema.Fields, bundles)
-	resolved, err := s.worker.ResolvePresets(r.Context(), map[string]any{
+	resolved, err := from.ResolvePresets(ctx, map[string]any{
 		"defaults":   schema.Defaults,
 		"fields":     schema.Fields,
 		"presets":    list,
 		"components": bundles,
 	})
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return nil, false
+		return nil, refuse(http.StatusBadGateway, "worker_error", "%v", err)
 	}
 	for i := range list {
 		list[i].ResolvedParams = resolved.Presets[list[i].Key]
@@ -249,5 +263,5 @@ func (s *Server) presetAnswer(
 		Presets:      list,
 		Components:   bundles,
 		PreferredKey: presets.PreferredKey(modelID, schema.Model.Dir),
-	}, true
+	}, nil
 }

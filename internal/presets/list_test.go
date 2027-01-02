@@ -28,7 +28,7 @@ func TestListSynthesizesBaseAndReadsProjectPresetsV1(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(dir, "presets.json"), raw)
 
 	defaults := map[string]any{"shaft_diameter": 10.0, "cap_style": "chamfer"}
-	list, err := ListStrict("lib/test_model_unique_123", dir, defaults, false)
+	list, err := ListStrict("lib/test_model_unique_123", "lib/test_model_unique_123", dir, defaults, false)
 	if err != nil {
 		t.Fatalf("ListStrict failed: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 		t.Fatalf("Save beta failed: %v", err)
 	}
 
-	alphaList, err := ListStrict(alphaID, sharedDir, defaults, false)
+	alphaList, err := ListStrict(alphaID, alphaID, sharedDir, defaults, false)
 	if err != nil {
 		t.Fatalf("ListStrict alpha failed: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 		t.Fatalf("unexpected alpha presets: %#v", alphaList)
 	}
 
-	betaList, err := ListStrict(betaID, sharedDir, defaults, false)
+	betaList, err := ListStrict(betaID, betaID, sharedDir, defaults, false)
 	if err != nil {
 		t.Fatalf("ListStrict beta failed: %v", err)
 	}
@@ -153,8 +153,8 @@ func TestSharedDirectoryStemPresetScoping(t *testing.T) {
 	if _, err := DowngradeBaseVerificationForFile(filepath.Join(sharedDir, "alpha.py")); err != nil {
 		t.Fatalf("DowngradeBaseVerificationForFile failed: %v", err)
 	}
-	alphaList, _ = ListStrict(alphaID, sharedDir, defaults, false)
-	betaList, _ = ListStrict(betaID, sharedDir, defaults, false)
+	alphaList, _ = ListStrict(alphaID, alphaID, sharedDir, defaults, false)
+	betaList, _ = ListStrict(betaID, betaID, sharedDir, defaults, false)
 	if alphaList[0].Verification == nil || alphaList[0].Verification.Status != StatusUnverified || alphaList[0].Verification.Note != "Alpha print OK" {
 		t.Fatalf("expected alpha base downgraded with note preserved, got %#v", alphaList[0].Verification)
 	}
@@ -172,7 +172,7 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	malformed := "{broken json: [1, 2"
 	testutil.WriteFile(t, presetPath, malformed)
 
-	if _, err := ListStrict("lib/corrupt_model", dir, defaults, false); err == nil {
+	if _, err := ListStrict("lib/corrupt_model", "lib/corrupt_model", dir, defaults, false); err == nil {
 		t.Fatalf("expected ListStrict to error on malformed JSON")
 	}
 	if _, err := Create("lib/corrupt_model", dir, CreateOptions{Label: "New", Scope: "library", Values: Values{CurrentParams: map[string]any{"width": 20.0}, Baseline: defaults}}); err == nil {
@@ -200,7 +200,7 @@ func TestMalformedOrWrongSchemaPresetsPreservedOnDisk(t *testing.T) {
 	// schema_version envelope) is read normally: unknown keys are ignored, not rejected.
 	unknownKeys := `{"schema_version": 2, "future_key": true, "presets": {"a": {"label": "A", "params": {"width": 15}}}}`
 	testutil.WriteFile(t, presetPath, unknownKeys)
-	listed, err := ListStrict("lib/corrupt_model", dir, defaults, false)
+	listed, err := ListStrict("lib/corrupt_model", "lib/corrupt_model", dir, defaults, false)
 	if err != nil {
 		t.Fatalf("unknown keys must not be a read error: %v", err)
 	}
@@ -235,15 +235,15 @@ func TestUserPresetsCanonicalModelIDWindowsSafeAndCollisionFree(t *testing.T) {
 		t.Fatalf("Save underscore ID failed: %v", err)
 	}
 
-	listA, err := ListStrict(idA, dirA, defaults, false)
+	listA, err := ListStrict(idA, idA, dirA, defaults, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listB, err := ListStrict(idB, dirB, defaults, false)
+	listB, err := ListStrict(idB, idB, dirB, defaults, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listUnderscore, err := ListStrict(idUnderscore, dirA, defaults, false)
+	listUnderscore, err := ListStrict(idUnderscore, idUnderscore, dirA, defaults, false)
 	if err != nil {
 		t.Fatal(err)
 	}

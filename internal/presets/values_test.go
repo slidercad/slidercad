@@ -182,7 +182,7 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 		t.Fatalf("Save disabled nullable group failed: %v", err)
 	}
 
-	list, err := ListStrict("lib/can_lid", dir, schemaShape, false)
+	list, err := ListStrict("lib/can_lid", "lib/can_lid", dir, schemaShape, false)
 	if err != nil {
 		t.Fatalf("ListStrict failed: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestComponentPresetReferencesAndNullableGroups(t *testing.T) {
 	if err != nil || renamedKey != "large_food_28oz" {
 		t.Fatalf("Rename failed: key=%q err=%v", renamedKey, err)
 	}
-	list, err = ListStrict("lib/can_lid", dir, schemaShape, false)
+	list, err = ListStrict("lib/can_lid", "lib/can_lid", dir, schemaShape, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,10 +1,16 @@
 <script lang="ts">
+	import { compareBlocked } from '../lib/comparison';
+	import { comparison } from '../lib/comparisonState.svelte';
 	import { pathBasename } from '../lib/paths';
-	import { statusMeta } from '../lib/sourceControl';
+	import { hasConflict, RESOLVE_CONFLICT_FIRST, statusMeta } from '../lib/sourceControl';
 	import { sourceControl } from '../lib/sourceControlState.svelte';
+	import { studio } from '../lib/studioState.svelte';
 	import type { GitFileChange, GitLibraryStatus } from '../lib/types';
 	import LucideFiles from '~icons/lucide/files';
+	import LucideGitCompare from '~icons/lucide/git-compare';
+	import IconButton from './IconButton.svelte';
 	import ModelRoleIcon from './ModelRoleIcon.svelte';
+	import RowActionButton from './RowActionButton.svelte';
 	import RowBadge from './RowBadge.svelte';
 	import SourceControlCommitForm from './SourceControlCommitForm.svelte';
 	import ToolbarButton from './ToolbarButton.svelte';
@@ -32,12 +38,27 @@
 	}
 </script>
 
+{#snippet compareButton(modelId: string, label: string, changes: GitFileChange[])}
+	{@const compared = comparison.modelId === modelId}
+	{@const blocked = compareBlocked(
+		studio.models.find(({ id }) => id === modelId),
+		changes,
+	)}
+	<IconButton
+		icon={LucideGitCompare}
+		label="Compare {label} with the last commit"
+		title={compared ? 'Close the comparison' : blocked || undefined}
+		pressed={compared}
+		quiet={!compared}
+		class={compared ? 'text-primary-text' : ''}
+		disabled={Boolean(blocked) && !compared}
+		onclick={() => comparison.toggle(modelId)}
+	/>
+{/snippet}
+
 {#snippet checkbox(label: string, paths: string[])}
 	{@const included = paths.filter((path) => selected.has(path)).length}
-	<span
-		class="flex shrink-0 items-center"
-		title={paths.length === 0 ? 'Resolve the conflict in a terminal first' : undefined}
-	>
+	<span class="flex shrink-0 items-center" title={paths.length === 0 ? RESOLVE_CONFLICT_FIRST : undefined}>
 		<input
 			type="checkbox"
 			class="checkbox checkbox-xs"
@@ -81,7 +102,19 @@
 				{:else}
 					<LucideFiles class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
 				{/if}
-				<span class="min-w-0 truncate" title={group.label}>{group.label}</span>
+				<span class="min-w-0 flex-1 truncate" title={group.label}>{group.label}</span>
+				{#if group.modelId}
+					{@render compareButton(group.modelId, group.label, group.changes)}
+				{/if}
+				{#if editable && group.modelId}
+					<RowActionButton
+						kind="discard"
+						label="Discard the changes to {group.label}"
+						title={hasConflict(group.changes) ? RESOLVE_CONFLICT_FIRST : undefined}
+						disabled={hasConflict(group.changes) || sourceControl.busyAction !== null}
+						onclick={() => sourceControl.askToDiscard(group)}
+					/>
+				{/if}
 			</div>
 			{#each group.changes as change (change.path)}
 				{@const meta = statusMeta(change.status)}

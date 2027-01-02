@@ -7,6 +7,8 @@ import type {
 	AppUpdateStatus,
 	ApplyRefactorRequest,
 	CliStatus,
+	ComparisonRenderRequest,
+	ComparisonResponse,
 	CompleteSetupRequest,
 	ConfigResponse,
 	ConfigUpdate,
@@ -35,6 +37,7 @@ import type {
 	GitActionResponse,
 	GitCommitRequest,
 	GitDiffResponse,
+	GitDiscardRequest,
 	GitLibraryStatus,
 	GitOverviewResponse,
 	InitContextRequest,
@@ -519,6 +522,34 @@ export function getLibraryGitDiff(libraryId: string, relPath: string): Promise<G
 
 export function commitLibraryGit(libraryId: string, req: GitCommitRequest): Promise<GitActionResponse> {
 	return post(libraryUrl(libraryId, '/git/commit'), req);
+}
+
+/** Takes a model's files back to the last commit, if they are still as the user was shown them. */
+export function discardLibraryGit(libraryId: string, req: GitDiscardRequest): Promise<GitActionResponse> {
+	return post(libraryUrl(libraryId, '/git/discard'), req);
+}
+
+/** Gets a model as the last commit has it ready to be built, in place of any other. It takes some seconds. */
+export function startComparison(modelId: string): Promise<ComparisonResponse> {
+	return post(modelUrl(modelId, '/comparison'));
+}
+
+/** Reads what startComparison answered with again, with the user's own presets as they are by now. */
+export function readComparison(modelId: string): Promise<ComparisonResponse> {
+	return get(modelUrl(modelId, '/comparison'));
+}
+
+/** Builds the last commit's version of the model that startComparison was for. */
+export function renderComparison(
+	modelId: string,
+	req: ComparisonRenderRequest,
+	signal?: AbortSignal,
+): Promise<RenderResponse> {
+	return post(modelUrl(modelId, '/comparison/render'), req, signal);
+}
+
+export function stopComparison(modelId: string): Promise<OkResponse> {
+	return request('DELETE', modelUrl(modelId, '/comparison'));
 }
 
 export function fetchLibraryGit(libraryId: string): Promise<GitActionResponse> {

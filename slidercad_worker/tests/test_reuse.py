@@ -461,6 +461,34 @@ def _width_of_rail(path: Path) -> float:
 _WIDE = "from components.rail import RailParams, create as make_rail\ndef create(w: float = 10.0): return %s\n"
 
 
+def test_comparison_builds_leave_the_current_export_alone(library: Path, tmp_path: Path) -> None:
+    # The two workers get the same model ID and parameter values, each with its own library root.
+    snapshot = tmp_path / "snapshot"
+    source = (
+        "from build123d import Box\n"
+        "def create(width: float = 20):\n"
+        "    if width <= {inset}: raise ValueError('No width left')\n"
+        "    return Box(width - {inset}, 10, 5)\n"
+    )
+    _write(library / "rail.py", source.format(inset=0))
+    _write(snapshot / "rail.py", source.format(inset=5))
+    current, before = _state(library), _state(snapshot)
+    model = "lib/rail"
+    params = {"width": 20.0}
+    now = current.render(model, params)
+    old = before.render(model, params, include_preview=False)
+    assert old["bbox"]["dx"] == pytest.approx(15.0, abs=1e-3)
+    assert old["shapes"]["parts"][0]["mesh"] != now["shapes"]["parts"][0]["mesh"]
+
+    params = {"width": 4.0}
+    current.render(model, params)
+    with pytest.raises(ValueError, match="No width left"):
+        before.render(model, params, include_preview=False)
+    out = tmp_path / "current.step"
+    current.export(model, params, "step", str(out))
+    assert _width_of_rail(out) == 4.0
+
+
 def test_an_export_is_right_even_when_a_shape_was_wrongly_reused(
     library: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

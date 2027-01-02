@@ -12,7 +12,7 @@ import (
 
 // Manager supervises the persistent Python worker process and provides typed HTTP calls.
 type Manager struct {
-	lifecycleMu sync.Mutex // serializes EnsureStarted / CancelAndRestart / ConfigureOrRestart / Stop
+	lifecycleMu sync.Mutex // serializes Start / EnsureStarted / CancelAndRestart / ConfigureOrRestart / Stop
 	stateMu     sync.RWMutex
 
 	// libraryInfo is the latest per-library manifest report from any models
@@ -63,11 +63,27 @@ func (m *Manager) SetSDKAssets(sdkFS fs.FS) {
 	m.lifecycleMu.Unlock()
 }
 
+// Another returns a manager for one more worker of the same program, which has not been started.
+func (m *Manager) Another() *Manager {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+	another := NewManager(m.workerFS)
+	another.sdkFS = m.sdkFS
+	return another
+}
+
 // SetOnUnexpectedExit registers an optional callback invoked when the worker crashes mid-session.
 func (m *Manager) SetOnUnexpectedExit(fn func(string)) {
 	m.stateMu.Lock()
 	m.onUnexpectedExit = fn
 	m.stateMu.Unlock()
+}
+
+// Start starts a worker in place of any that runs. Once ctx ends it gives up, and leaves none running.
+func (m *Manager) Start(ctx context.Context, pythonPath string, libraries []LibrarySpec) error {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+	return m.startLocked(ctx, pythonPath, libraries)
 }
 
 // EnsureStarted guarantees a single running worker without killing an in-flight

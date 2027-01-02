@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -121,18 +122,36 @@ func attachModelSummary(m *worker.ModelInfo) {
 	m.HasReadme = modelReadmeDir(*m) != ""
 }
 
-// listModels asks the worker which models the libraries hold, or writes the error and reports false.
-func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
-	if !s.requireWorker(w) {
-		return nil, false
+// discoverModels asks the worker which models the libraries hold.
+func (s *Server) discoverModels(ctx context.Context) (*worker.ModelsResponse, error) {
+	if err := s.ensureWorkerRunning(); err != nil {
+		return nil, refuse(http.StatusServiceUnavailable, "worker_unavailable", "%v", err)
 	}
-	resp, err := s.worker.ListModels(r.Context())
+	resp, err := s.worker.ListModels(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return nil, false
+		return nil, refuse(http.StatusBadGateway, "worker_error", "%v", err)
 	}
 	if !resp.OK {
-		writeError(w, http.StatusUnprocessableEntity, "worker_models_error", resp.Error)
+		return nil, refuse(http.StatusUnprocessableEntity, "worker_models_error", "%s", resp.Error)
+	}
+	return resp, nil
+}
+
+// modelAt finds the model of a file, given from its library's root with forward slashes.
+func modelAt(models []worker.ModelInfo, libraryID, file string) (worker.ModelInfo, bool) {
+	for _, model := range models {
+		if model.LibraryID == libraryID && filepath.ToSlash(model.RelPath) == file {
+			return model, true
+		}
+	}
+	return worker.ModelInfo{}, false
+}
+
+// listModels is discoverModels for a handler: it writes the error and reports false.
+func (s *Server) listModels(w http.ResponseWriter, r *http.Request) (*worker.ModelsResponse, bool) {
+	resp, err := s.discoverModels(r.Context())
+	if err != nil {
+		writeFailure(w, err, "worker_error")
 		return nil, false
 	}
 	return resp, true
@@ -184,20 +203,25 @@ func isUnknownModel(workerError string) bool {
 	return strings.HasPrefix(workerError, "Unknown model:")
 }
 
-func writeWorkerSchemaError(w http.ResponseWriter, schema *worker.SchemaResponse, err error) {
+// schemaError is why the worker gave no schema, or nil when it did.
+func schemaError(schema *worker.SchemaResponse, err error) error {
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "worker_error", err.Error())
-		return
+		return refuse(http.StatusBadGateway, "worker_error", "%v", err)
+	}
+	if schema.OK {
+		return nil
 	}
 	msg := schema.Error
 	if msg == "" {
 		msg = "failed to load model schema"
 	}
-	if isUnknownModel(msg) {
-		writeWorkerError(w, http.StatusNotFound, "model_not_found", msg, schema.ErrorDetail)
-		return
+	failed := &worker.RequestError{
+		Status: http.StatusUnprocessableEntity, Code: "model_error", Message: msg, ErrorDetail: schema.ErrorDetail,
 	}
-	writeWorkerError(w, http.StatusUnprocessableEntity, "model_error", msg, schema.ErrorDetail)
+	if isUnknownModel(msg) {
+		failed.Status, failed.Code = http.StatusNotFound, "model_not_found"
+	}
+	return failed
 }
 
 func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
@@ -209,35 +233,38 @@ func (s *Server) handleGetModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Opening a model must see its current source, so this fetch bypasses the cache (and refreshes it).
-	schema, err := s.worker.GetSchema(r.Context(), modelID)
-	if err != nil || !schema.OK {
-		writeWorkerSchemaError(w, schema, err)
+	detail, err := modelDetail(r.Context(), s.worker, modelID, modelID)
+	if err != nil {
+		writeRequestError(w, err, "worker_error")
 		return
 	}
+	writeJSON(w, http.StatusOK, detail)
+}
 
-	answer, ok := s.presetAnswer(w, r, modelID, schema)
-	if !ok {
-		return
+// modelDetail reads a model, and the presets and components it uses, from a worker. userID is the ID the
+// user's own presets of the model are kept under.
+func modelDetail(ctx context.Context, from *worker.Manager, modelID, userID string) (*modelDetailResponse, error) {
+	// Opening a model must see its current source, so this fetch bypasses the cache (and refreshes it).
+	schema, err := from.GetSchema(ctx, modelID)
+	if err := schemaError(schema, err); err != nil {
+		return nil, err
+	}
+	answer, err := resolvePresets(ctx, from, modelID, userID, schema)
+	if err != nil {
+		return nil, err
 	}
 	attachModelSummary(&schema.Model)
-	detail := modelDetailResponse{
+	detail := &modelDetailResponse{
 		presetsResponse: *answer,
 		Model:           schema.Model,
-		Fields:          schema.Fields,
+		Fields:          nonNil(schema.Fields),
 		Defaults:        schema.Defaults,
-		Layouts:         schema.Layouts,
-	}
-	if detail.Fields == nil {
-		detail.Fields = []worker.ParamField{}
+		Layouts:         nonNil(schema.Layouts),
 	}
 	if detail.Defaults == nil {
 		detail.Defaults = map[string]any{}
 	}
-	if detail.Layouts == nil {
-		detail.Layouts = []worker.LayoutInfo{}
-	}
-	writeJSON(w, http.StatusOK, detail)
+	return detail, nil
 }
 
 func (s *Server) handleSetModelTags(w http.ResponseWriter, r *http.Request) {

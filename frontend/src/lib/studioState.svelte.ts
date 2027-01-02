@@ -7,6 +7,7 @@ import { ApiRequestError } from './api';
 import { followBuildOutput, newBuildId } from './buildOutput';
 import { addTimings, timingsOf, type BuildTimings } from './buildTimings';
 import type { CadViewportController } from './cadViewer';
+import { comparison } from './comparisonState.svelte';
 import { ExplorerState } from './explorerState.svelte';
 import { refactorSubject, type MovableItem, type MoveDestination, type MoveTarget } from './explorerDrag';
 import { isModelRenderable } from './modelTree';
@@ -34,7 +35,7 @@ import { BASE_PRESET_KEY, hasCustomBaseMeta, isCustomBaseLabel, openingPresetKey
 import { addReadOnlyChange, movablePaths, moveTarget, removeReadOnlyNotice } from './readOnlyNotices';
 import { DynamicEvaluation } from './dynamicEvaluation.svelte';
 import { RequestSequence } from './requestSequence';
-// The two import each other, which works because neither uses the other while it loads.
+// This and comparisonState.svelte import this file too, which works because none uses another while it loads.
 import { sourceControl } from './sourceControlState.svelte';
 import { DEFAULT_THEME, normalizeTheme } from './themes';
 import { errorMessage } from './errors';
@@ -43,7 +44,6 @@ import { readStored, writeStored } from './storage';
 import { workspaceLayout } from './workspaceLayout.svelte';
 import {
 	applyBindings,
-	changedParams,
 	collectComponentFields,
 	componentPresetValues,
 	deepClone,
@@ -59,7 +59,10 @@ import {
 	presetValues,
 	setParamByPath,
 	significantComponentPresets,
+	unsavedEdits,
 	withComponentPick,
+	withEdits,
+	type ModelValues,
 } from './params';
 import type {
 	ApplyRefactorRequest,
@@ -420,7 +423,18 @@ export class StudioState {
 		this.layoutExportInfo = new Map();
 		this.dynamic.request();
 	}
-	presets = $state<Preset[]>([]);
+
+	#presets = $state<Preset[]>([]);
+
+	/** The open model's presets. A change may be to the user's own, which a comparison goes by too. */
+	get presets(): Preset[] {
+		return this.#presets;
+	}
+
+	set presets(presets: Preset[]) {
+		this.#presets = presets;
+		comparison.presetsChanged();
+	}
 
 	/** The active model's export layouts, in the order it defines them. */
 	layouts = $state<LayoutInfo[]>([]);
@@ -584,6 +598,15 @@ export class StudioState {
 		extractComponentPresetSelections(this.selectedPreset, this.fields, this.components),
 	);
 
+	/** The values and component presets as they are now, and as the selected preset gives them. */
+	get currentValues(): ModelValues {
+		return { params: this.params, componentPresets: this.selectedComponentPresets };
+	}
+
+	get currentPresetValues(): ModelValues {
+		return { params: this.presetDefaults, componentPresets: this.presetComponentPresets };
+	}
+
 	effectiveComponentPresets = $derived.by<Record<string, string>>(() =>
 		significantComponentPresets(this.selectedComponentPresets, this.params, this.defaults, this.fields),
 	);
@@ -666,7 +689,7 @@ export class StudioState {
 	);
 	status = $state<StatusState>({ kind: 'idle' });
 	/** Whether the latest build of the active model failed; kept separate from `status` so side-action errors cannot hide it. */
-	private buildFailed = $state(false);
+	buildFailed = $state(false);
 
 	/** Which stage of the active model failed, if any: the one answer the viewport and parameters pane share. */
 	modelFailure = $derived(
@@ -698,6 +721,8 @@ export class StudioState {
 	/** The open model has not been framed with its reference geometry yet, only with its parts or not at all. */
 	private needsSettling = false;
 	private meshes = new MeshStore();
+	/** The model they are of. */
+	private shownModelId = '';
 	/** The parts on screen are built, and their reference geometry is still on its way. */
 	buildingReference = $state(false);
 	/** Unsaved values by model, for when one opens again. */
@@ -745,17 +770,28 @@ export class StudioState {
 		}
 	}
 
+	/** Draws the build on screen again, for when what it is compared with has changed. */
+	redraw(): void {
+		const { shown } = this.meshes;
+		// Until a model that opens is built, what is on screen is the one before it.
+		if (!shown || !this.isCurrentModel(this.shownModelId)) return;
+		this.pendingRender ??= { modelId: this.shownModelId, shapes: shown, camera: 'keep' };
+		this.renderPending();
+	}
+
 	/** Draws the last build, once there is a 3D view to draw it in. */
 	private renderPending(): DrawResult | null {
 		if (!this.viewport || !this.pendingRender || !this.isCurrentModel(this.pendingRender.modelId)) return null;
 		const { modelId, shapes, camera } = this.pendingRender;
 		this.pendingRender = null;
 		this.hasMesh = true;
+		// Only what is drawn has the last commit's parts: what is known of the build, and exported, never does.
+		const view = comparison.show(modelId, shapes, this.referencePartIds);
 		return this.viewport.renderShapes(
 			modelId,
-			shapes,
+			view.shapes,
 			camera,
-			this.referencePartIds,
+			view.referenceIds,
 			this.activeReferenceOverrides,
 		);
 	}
@@ -1390,6 +1426,7 @@ export class StudioState {
 	}
 
 	clearActiveModel(): void {
+		comparison.modelCloses();
 		this.dynamic.reset();
 		this.abandonBuild();
 		this.clearHistory();
@@ -1564,6 +1601,7 @@ export class StudioState {
 	private async loadModel(modelId: string, initialPresetKey?: string): Promise<void> {
 		const isDifferentModel = this.activeModelId !== modelId;
 		if (isDifferentModel) {
+			comparison.modelCloses();
 			this.rememberUnsavedValues();
 			this.dynamic.reset();
 			this.closeModelModals();
@@ -1958,6 +1996,7 @@ export class StudioState {
 			return;
 		}
 
+		comparison.valuesChanged(force);
 		const params = deepClone(this.params);
 		const key = this.makeRenderKey(modelId, params);
 		const layout = this.activeLayout;
@@ -2130,6 +2169,7 @@ export class StudioState {
 	): DrawResult | null {
 		this.referenceParts = extractReferenceParts(shapes, referenceIds);
 		this.meshes.show(shapes);
+		this.shownModelId = modelId;
 		// A build that was never drawn leaves its camera to the one in its place.
 		this.pendingRender = { modelId, shapes, camera: this.pendingRender?.camera ?? camera };
 		return this.renderPending();
@@ -2731,21 +2771,24 @@ export class StudioState {
 	}
 
 	/** Has files deleted, among them those of `modelIds`, and forgets these models. */
-	private async deleteFiles(modelIds: string[], request: () => Promise<Result>, fallback: string): Promise<void> {
+	async deleteFiles<T extends Result>(modelIds: string[], request: () => Promise<T>, fallback: string): Promise<T> {
 		const open = modelIds.find((id) => id === this.activeModelId);
 		// Closed first, so that nothing reloads or saves a model whose file is going.
 		if (open) {
 			this.rememberUnsavedValues();
 			this.clearActiveModel();
 		}
+		let resp: T;
 		try {
-			throwIfRefused(await request(), fallback);
+			resp = await request();
+			throwIfRefused(resp, fallback);
 		} catch (err) {
 			if (open && !this.activeModelId) void this.selectModel(open);
 			throw err;
 		}
 		for (const id of modelIds) this.paramMemory.delete(id);
 		await this.refreshModels();
+		return resp;
 	}
 
 	/** Copies a model (with its folder or sidecar presets) or helper, then reveals and selects the copy. */
@@ -3008,24 +3051,16 @@ export class StudioState {
 			// Carry over only what the user changed, so edited source defaults take effect.
 			// `params` may still belong to the previous model if this one is loading.
 			const ownsParams = this.activeModel?.id === modelId;
-			const edits = ownsParams ? changedParams(this.params, this.presetDefaults) : {};
-			const componentEdits = ownsParams
-				? Object.entries(this.selectedComponentPresets).filter(
-						([path, key]) => this.presetComponentPresets[path] !== key,
-					)
-				: [];
+			const edits = ownsParams
+				? unsavedEdits(this.currentValues, this.currentPresetValues)
+				: { params: {}, componentPresets: {} };
 
 			this.clearHistoryIfFieldsChange(resp);
 			this.takeModel(resp.model, resp);
 			this.selectPresetKey(this.selectedPresetKey);
-			this.selectedComponentPresets = {
-				...extractComponentPresetSelections(this.selectedPreset, this.fields, this.components),
-				...Object.fromEntries(componentEdits),
-			};
-			this.params = normalizeParamsWithFields(
-				mergeWithDefaults(presetValues(this.selectedPreset, this.defaults), edits, this.fields),
-				this.fields,
-			);
+			const { params, componentPresets } = withEdits(this, this.selectedPreset, edits);
+			this.selectedComponentPresets = componentPresets;
+			this.params = params;
 			this.setModelLoadFailure();
 			this.lastRendered = null;
 			this.observedHasPreview = false;

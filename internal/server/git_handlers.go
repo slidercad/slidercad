@@ -1,10 +1,14 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"io/fs"
+	"log"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/slidercad/slidercad/internal/config"
@@ -47,6 +51,14 @@ type gitDiffResponse struct {
 type gitCommitRequest struct {
 	Message string   `json:"message"`
 	Paths   []string `json:"paths"`
+}
+
+// gitDiscardRequest names a model and its changed files, as the user was shown them.
+//
+//ts:export
+type gitDiscardRequest struct {
+	Model string          `json:"model"`
+	Files []git.ShownFile `json:"files"`
 }
 
 // gitActionResponse answers a git command that did what it was asked.
@@ -151,6 +163,132 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 	s.answerGitAction(w, r, lib, out.Output, err, "")
 }
 
+func (s *Server) handleGitDiscard(w http.ResponseWriter, r *http.Request) {
+	lib, ok := s.writableGitLibrary(w, r)
+	if !ok {
+		return
+	}
+	var req gitDiscardRequest
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	changed, err := s.discardChanges(actionContext(r), lib.ID, req)
+	if changed {
+		// Reloads the worker and has the page read the models and presets again.
+		s.handleSourceFileChanged(lib.Path)
+	}
+	s.answerGitAction(w, r, lib, "", err, "")
+}
+
+// discardChanges takes a model's files back to the last commit. changed is set when files may be
+// different now, also when it failed part of the way.
+func (s *Server) discardChanges(ctx context.Context, libraryID string, req gitDiscardRequest) (changed bool, err error) {
+	s.libraryOpMu.Lock()
+	defer s.libraryOpMu.Unlock()
+	lib, err := s.writableLibrary(libraryID)
+	if err != nil {
+		return false, err
+	}
+	trash := s.getTrash()
+	if trash == nil {
+		return false, refuse(http.StatusBadRequest, "desktop_unavailable", msgSourceControlUnavailable)
+	}
+	resolved := lib
+	if resolved.Path, err = resolvePath(lib.Path); err != nil { // ensureRemovable refuses links on the way
+		return false, err
+	}
+	for _, file := range req.Files {
+		if err := s.ensureDiscardable(resolved, file); err != nil {
+			return false, err
+		}
+	}
+	modelFile, err := s.newModelFile(ctx, lib.ID, req)
+	if err != nil {
+		return false, err
+	}
+	committedPath := cmp.Or(modelFile.OrigPath, modelFile.MovedFrom)
+
+	// Until this returns, no user presets are matched up with other models.
+	defer s.holdLibraryFiles()()
+	modelGone := false
+	changed, err = s.git.Discard(ctx, lib.Path, req.Files, func(rel string) error {
+		if err := moveToTrash(trash, filepath.Join(resolved.Path, filepath.FromSlash(rel))); err != nil {
+			return err
+		}
+		if rel == modelFile.Path {
+			modelGone = true
+		}
+		return nil
+	})
+	if modelGone {
+		if committedPath == "" || err != nil {
+			// A partial discard can leave only the copy in the trash. Keep its presets for recovery.
+			markUserPresetsDeleted([]string{req.Model})
+		} else {
+			s.returnUserPresets(ctx, lib.ID, req.Model, committedPath)
+		}
+	}
+	return changed, err
+}
+
+// returnUserPresets uses the restored model's discovered ID, which can change with the file stem.
+func (s *Server) returnUserPresets(ctx context.Context, libraryID, modelID, committedPath string) {
+	found, err := s.discoverModels(ctx)
+	if err != nil {
+		log.Printf("Moving the user presets of %q back: %v", modelID, err)
+		return
+	}
+	if restored, ok := modelAt(found.Models, libraryID, committedPath); ok {
+		moveUserPresets([]worker.MovedModel{{OldID: modelID, NewID: restored.ID}})
+	}
+}
+
+// ensureDiscardable checks that SliderCAD may change a file of lib, whose path is a resolved one: a
+// read-only library may sit inside this one.
+func (s *Server) ensureDiscardable(lib config.Library, file git.ShownFile) error {
+	if err := file.Validate(); err != nil {
+		return err
+	}
+	inLibrary := func(rel string) string { return filepath.Join(lib.Path, filepath.FromSlash(rel)) }
+	if file.OrigPath != "" {
+		if err := s.ensureNotReadOnly(inLibrary(file.OrigPath)); err != nil {
+			return err
+		}
+	}
+	if !file.IsNew() {
+		return s.ensureNotReadOnly(inLibrary(file.Path))
+	}
+	err := s.ensureRemovable(lib, inLibrary(file.Path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return git.ErrFilesChanged
+	}
+	return err
+}
+
+// newModelFile returns the model's own Python file if it will go to the trash. Its rename
+// information tells us where to look for the restored model before reconciling user presets.
+func (s *Server) newModelFile(ctx context.Context, libraryID string, req gitDiscardRequest) (git.ShownFile, error) {
+	var newCode []git.ShownFile
+	for _, file := range req.Files {
+		if file.IsNew() && strings.HasSuffix(file.Path, ".py") {
+			newCode = append(newCode, file)
+		}
+	}
+	if len(newCode) == 0 {
+		return git.ShownFile{}, nil
+	}
+	found, err := s.discoverModels(ctx)
+	if err != nil {
+		return git.ShownFile{}, err
+	}
+	for _, file := range newCode {
+		if model, ok := modelAt(found.Models, libraryID, file.Path); ok && model.ID == req.Model {
+			return file, nil
+		}
+	}
+	return git.ShownFile{}, nil
+}
+
 func (s *Server) handleGitFetch(w http.ResponseWriter, r *http.Request) {
 	lib, ok := s.gitLibrary(w, r)
 	if !ok {
@@ -232,7 +370,12 @@ func (s *Server) answerGitAction(w http.ResponseWriter, r *http.Request, lib con
 func writeGitError(w http.ResponseWriter, err error, stage string) {
 	status, code := http.StatusInternalServerError, git.CodeGitError
 	var failed *git.CommandError
+	var refused *refusal
 	switch {
+	case errors.As(err, &refused):
+		status, code = refused.status, refused.code
+	case errors.Is(err, git.ErrFilesChanged):
+		status, code = http.StatusConflict, "files_changed"
 	case errors.Is(err, git.ErrInvalidPath):
 		status, code = http.StatusBadRequest, "invalid_path"
 	case errors.Is(err, git.ErrEmptyMessage):

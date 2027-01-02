@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/slidercad/slidercad/internal/libraries"
+	"github.com/slidercad/slidercad/internal/remote"
 )
 
 const recentCommits = "20"
@@ -35,12 +37,18 @@ const (
 type FileChange struct {
 	// Path is relative to the library, with forward slashes.
 	Path string `json:"path"`
-	// OrigPath is where a renamed file was.
-	OrigPath string     `json:"orig_path,omitempty"`
-	Status   FileStatus `json:"status"`
+	// OrigPath is where a renamed file was, also when it was deleted after that. It is empty when that is
+	// outside the library.
+	OrigPath string `json:"orig_path,omitempty"`
+	// MovedFrom is where an untracked file was that was moved without telling git. The old path is a
+	// deleted file of its own.
+	MovedFrom string     `json:"moved_from,omitempty"`
+	Status    FileStatus `json:"status"`
 	// Staged and Unstaged say where the change is. It can be in both.
 	Staged   bool `json:"staged"`
 	Unstaged bool `json:"unstaged"`
+	// Fingerprint identifies the working file and the versions in HEAD and the index.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // Commit is one commit that touched the library.
@@ -69,6 +77,8 @@ type Status struct {
 	Detached bool   `json:"detached"`
 	// Unborn is set until the branch has its first commit.
 	Unborn bool `json:"unborn"`
+	// Head is the last commit's SHA.
+	Head string `json:"head,omitempty"`
 	// Upstream is the remote branch this one tracks, such as "origin/main".
 	Upstream string `json:"upstream,omitempty"`
 	// Ahead and Behind count the whole branch's commits, not only the library's.
@@ -76,6 +86,10 @@ type Status struct {
 	Behind int `json:"behind"`
 	// Remote is the origin's address, without credentials.
 	Remote string `json:"remote,omitempty"`
+	// BranchURL and PullRequestsURL are pages on GitHub, for an origin there. Only a branch that tracks
+	// one on the origin has a page.
+	BranchURL       string `json:"branch_url,omitempty"`
+	PullRequestsURL string `json:"pull_requests_url,omitempty"`
 	// LastFetchedAt is when the remote was last asked, in RFC 3339.
 	LastFetchedAt string       `json:"last_fetched_at,omitempty"`
 	Changes       []FileChange `json:"changes"`
@@ -114,6 +128,7 @@ func (s *Service) Status(ctx context.Context, library string, includeLog bool) (
 		return without(CodeGitError, err), err
 	}
 	st.Remote, _ = libraries.GitInfo(library)
+	st.addLinks()
 	st.LastFetchedAt = repo.lastFetched()
 	if includeLog && !st.Unborn {
 		if st.Commits, err = repo.log(ctx, st); err != nil {
@@ -121,6 +136,18 @@ func (s *Service) Status(ctx context.Context, library string, includeLog bool) (
 		}
 	}
 	return st, nil
+}
+
+// addLinks fills in the repository's pages on GitHub. A link that is not safe to open stays empty.
+func (st *Status) addLinks() {
+	owner, repo, ok := remote.ParseGitHubSource(st.Remote)
+	if !ok {
+		return
+	}
+	st.PullRequestsURL, _ = remote.StrictGitHubURL(remote.PullRequestsURL(owner, repo))
+	if branch, ok := strings.CutPrefix(st.Upstream, "origin/"); ok && !st.Detached && !st.Unborn {
+		st.BranchURL, _ = remote.StrictGitHubURL(remote.BranchURL(owner, repo, branch))
+	}
 }
 
 // status reads the branch and the library's changes.
@@ -131,7 +158,28 @@ func (r *repository) status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return r.parseStatus(out.stdout), nil
+	st := r.parseStatus(out.stdout)
+	for i := range st.Changes {
+		file := &st.Changes[i]
+		file.Fingerprint = r.fingerprint(file.Path) + ":" + file.Fingerprint
+	}
+	r.addMoves(ctx, &st)
+	return st, nil
+}
+
+// fingerprint tells one state of a file on disk from another without reading it, "" when it is not there.
+func (r *repository) fingerprint(rel string) string {
+	info, err := os.Lstat(r.onDisk(rel))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
+}
+
+// diskFingerprint is the part we can check again just before discard without another git command.
+func diskFingerprint(fingerprint string) string {
+	disk, _, _ := strings.Cut(fingerprint, ":")
+	return disk
 }
 
 // parseStatus reads git's porcelain v2 format with -z (see git-status(1)).
@@ -140,7 +188,6 @@ func (r *repository) parseStatus(text string) Status {
 		IsGitRepo: true, GitAvailable: true, NestedInRepo: r.scope != "",
 		Changes: []FileChange{}, Commits: []Commit{},
 	}
-	commit := ""
 	// tracked is how many changes come before the untracked files, which git lists last.
 	tracked := -1
 	entries := strings.Split(text, "\x00")
@@ -151,8 +198,11 @@ func (r *repository) parseStatus(text string) Status {
 			name, value, _ := strings.Cut(rest, " ")
 			switch name {
 			case "branch.oid":
-				commit = value
-				st.Unborn = value == "(initial)"
+				if value == "(initial)" {
+					st.Unborn = true
+				} else {
+					st.Head = value
+				}
 			case "branch.head":
 				st.Branch = value
 			case "branch.upstream":
@@ -164,7 +214,7 @@ func (r *repository) parseStatus(text string) Status {
 			}
 		case "1": // XY sub mH mI mW hH hI path
 			if fields := strings.SplitN(rest, " ", 8); len(fields) == 8 {
-				r.addChange(&st, fields[0], fields[7], "")
+				r.addChange(&st, fields, "")
 			}
 		case "2": // XY sub mH mI mW hH hI score path, then the path it was
 			i++
@@ -173,11 +223,12 @@ func (r *repository) parseStatus(text string) Status {
 				if strings.HasPrefix(fields[7], "C") {
 					from = "" // A copy leaves the file it was made from alone.
 				}
-				r.addChange(&st, fields[0], fields[8], from)
+				r.addChange(&st, fields, from)
 			}
 		case "u": // XY sub m1 m2 m3 mW h1 h2 h3 path
 			if fields := strings.SplitN(rest, " ", 10); len(fields) == 10 {
-				r.addChange(&st, "UU", fields[9], "")
+				fields[0] = "UU" // Every unmerged state is a conflict.
+				r.addChange(&st, fields, "")
 			}
 		case "?":
 			if tracked < 0 {
@@ -188,7 +239,7 @@ func (r *repository) parseStatus(text string) Status {
 	}
 	if st.Branch == "(detached)" {
 		st.Detached = true
-		st.Branch = commit[:min(len(commit), 7)]
+		st.Branch = st.Head[:min(len(st.Head), 7)]
 	}
 	return st
 }
@@ -209,12 +260,20 @@ func (r *repository) addUntracked(st *Status, name string, tracked int) {
 }
 
 // addChange adds a file whose state git gives as two letters: staged, then not staged.
-func (r *repository) addChange(st *Status, state, name, from string) {
-	rel, ok := r.inLibrary(name)
+func (r *repository) addChange(st *Status, fields []string, from string) {
+	state := fields[0]
+	rel, ok := r.inLibrary(fields[len(fields)-1])
 	if !ok || len(state) != 2 {
 		return
 	}
 	change := FileChange{Path: rel, Staged: state[0] != '.', Unstaged: state[1] != '.'}
+	if state != "UU" {
+		// The three file modes and two object IDs change even when only the index changed.
+		change.Fingerprint = strings.Join(fields[2:7], " ")
+	}
+	if orig, ok := r.inLibrary(from); ok {
+		change.OrigPath = orig
+	}
 	switch {
 	case state == "UU":
 		change.Status, change.Staged = Conflicted, false
@@ -222,7 +281,6 @@ func (r *repository) addChange(st *Status, state, name, from string) {
 		change.Status = Deleted
 	case from != "":
 		change.Status = Renamed
-		change.OrigPath, _ = r.inLibrary(from)
 	case strings.ContainsAny(state, "AC"):
 		change.Status = Added
 	default:
