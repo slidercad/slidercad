@@ -261,14 +261,14 @@ def test_a_shape_without_faces_is_not_tessellated() -> None:
         raise AssertionError("there is nothing to tessellate")
 
     line = SimpleNamespace(solids=list, faces=list, tessellate=tessellate)
-    vertices, triangles, solids = cli_preview._mesh(line, 0.1)
+    vertices, triangles, solids = geometry.mesh(line, 0.1)
     assert (vertices.shape, vertices.dtype) == ((0, 3), np.float64)
     assert (triangles.shape, triangles.dtype) == ((0, 3), np.int64)
     assert solids == ()
 
     # A solid the kernel finds no triangles for
     solid = SimpleNamespace(faces=list, tessellate=lambda tolerance: ([], []))
-    vertices, triangles, solids = cli_preview._mesh(SimpleNamespace(solids=lambda: [solid], faces=list), 0.1)
+    vertices, triangles, solids = geometry.mesh(SimpleNamespace(solids=lambda: [solid], faces=list), 0.1)
     assert (len(vertices), len(triangles), solids) == (0, 0, (0,))
 
 
@@ -854,7 +854,7 @@ def test_solids_are_meshed_facing_out() -> None:
 
     solid = (Pos(5, 7, 3) * (Box(10, 8, 6) - Cylinder(2, 10))).solids()[0]
     for shape in (solid, mirror(solid, about=Plane.YZ), Solid(solid.wrapped.Reversed())):
-        vertices, triangles, solids = cli_preview._mesh(shape, 0.05)
+        vertices, triangles, solids = geometry.mesh(shape, 0.05)
         a, b, c = (vertices[triangles[:, corner]] for corner in range(3))
         assert np.einsum("ij,ij->", a, np.cross(b, c)) / 6 == pytest.approx(solid.volume, rel=0.01)
         assert solids == (len(triangles),)
