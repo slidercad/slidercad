@@ -107,6 +107,13 @@ def run(args: argparse.Namespace) -> int:
         for case_key, params_dict, preset in cases:
             if preset.get("user_layer"):
                 print(f"note: {case_key} is exported with the user's changes to it", file=sys.stderr)
+            linked_vars = set((preset.get("links") or {}).values())
+            linked_vars.update(((preset.get("user_layer") or {}).get("links") or {}).values())
+            if open_model is not None and open_model.links:
+                linked_vars.update(open_model.links.values())
+            if linked_vars:
+                names = ", ".join(sorted(linked_vars))
+                print(f"note: {case_key} is exported with linked user variables ({names})", file=sys.stderr)
             try:
                 _, _, _, raw_stem = state.build_shape(model_id, params_dict)
                 stem = worker_export.sanitize_filename_stem(raw_stem, fallback_stem)

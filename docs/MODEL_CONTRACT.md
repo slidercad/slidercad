@@ -1199,10 +1199,83 @@ which one holds anything else, such as a word where `tags` takes a list.
   `from <namespace>.components.x import y`; relative imports, imports of
   anything the library does not provide, and files moving with it stay as
   written), then removes the originals.
+- **Variable links (`links`)**: Optional map from dotted field path (e.g.
+  `"magnets.clearance"`) to variable name (e.g. `"magnet_clearance"`), stored
+  alongside `"params"` and `"component_presets"` in a preset entry or user-scope
+  `"base"` block. A linked field must not also store a number under `"params"`
+  in the same layer, so the two cannot disagree. Only visible, non-hidden,
+  non-`bind=`-driven, non-spec, scalar numeric (`int` or `float`) fields may
+  link to a variable; `int` fields require a whole-number variable value and
+  never silently truncate. During preset resolution, each layer's `links` apply
+  after its `component_presets` and `params`, and `bind=` runs last so bound
+  fields follow linked source fields automatically. Saving to a library preset
+  never writes links to user-only variables into the library file: the library
+  entry receives the resolved numeric value in `"params"`, while the user-scope
+  file retains those links as a user layer.
 - **Verification statuses**: `"unverified"`, `"unusable"`, `"usable"`,
   `"verified"`.
 - **Fail-closed parsing**: Malformed preset files raise an explicit error and
   are never silently overwritten.
+
+### 6.1 Variables (`variables.json`)
+
+Variables name a numeric value once and link scalar number fields to it across
+models without editing Python. Like `config.json` and `presets.json`, variable
+files are plain JSON with no version envelope; unknown keys are ignored on read,
+and known keys are parsed fail-closed.
+
+- **Variable names**: ASCII identifiers matching `^[A-Za-z_][A-Za-z0-9_]*$`, up
+  to 64 characters.
+- **Variable entry**:
+    - `value` (required): finite JSON number (booleans, strings, `null`, `NaN`,
+      and `Infinity` are rejected).
+    - `unit` (optional): string, trimmed; omitted when empty.
+    - `description` (optional): string, trimmed; omitted when empty.
+- **User variables (`<config>/variables.json`, beside `config.json`)**:
+    ```json
+    {
+    	"global": {
+    		"magnet_clearance": {
+    			"value": 0.1,
+    			"unit": "mm",
+    			"description": "Extra gap around magnet pockets"
+    		}
+    	},
+    	"libraries": {
+    		"slidercad-models": {
+    			"magnet_clearance": {
+    				"value": 0.15
+    			}
+    		}
+    	}
+    }
+    ```
+    Global entries under `"global"` apply across all libraries. Per-library user
+    overrides under `"libraries"` are preserved on every write; library
+    variables and per-library overrides will be loaded in a follow-up stage.
+    Writes are atomic (`tmp` + `rename`), and a corrupt file is backed up to
+    `variables.json.corrupt.<timestamp>` without overwriting the original.
+- **Library variables (`<library_root>/variables.json`)**:
+    ```json
+    {
+    	"variables": {
+    		"magnet_clearance": {
+    			"value": 0.1,
+    			"unit": "mm",
+    			"description": "Extra gap around magnet pockets"
+    		}
+    	}
+    }
+    ```
+    The on-disk format is settled here; library-scoped variable loading and
+    per-library user overrides will be implemented in a follow-up stage.
+- **Refactoring**: Renaming a variable updates its `"links"` across all writable
+  preset files. Deleting a variable first writes its current numeric value into
+  `"params"` and removes the link in all writable preset files, so saved presets
+  keep building with the same dimensions.
+- **CLI behavior**: `slidercad-cli check` evaluates libraries as shipped and
+  ignores user variables. `slidercad-cli show`, `export`, and `--current`
+  resolve user variables and report linked fields.
 
 ---
 

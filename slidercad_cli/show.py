@@ -61,6 +61,8 @@ def _preset(preset: Mapping[str, Any], opens_on: str) -> dict[str, Any]:
         "params": preset.get("params") or {},
         "component_presets": preset.get("component_presets") or {},
     }
+    if links := preset.get("links"):
+        out["links"] = dict(links)
     if layer := preset.get("user_layer"):
         out["user_layer"] = layer
     return out
@@ -178,6 +180,8 @@ def run_show(
     changed: list[str] = []
     if open_model is not None:
         result["current"] = {"preset": open_model.preset, "changed": changed}
+        if open_model.links:
+            result["current"]["links"] = dict(open_model.links)
         if open_model.layout:
             result["current"]["layout"] = open_model.layout
         if open_model.error:
@@ -223,7 +227,10 @@ def run_show(
         evaluating = has_geometry
     if evaluating and not result["error"]:
         try:
-            result["evaluated"] = evaluate.evaluate(state, meta, fields, preset, settings, on_screen=changed)
+            open_links = open_model.links if open_model is not None else None
+            result["evaluated"] = evaluate.evaluate(
+                state, meta, fields, preset, settings, on_screen=changed, open_links=open_links
+            )
         except workspace.SetupError:
             raise
         except Exception as exc:
@@ -289,8 +296,9 @@ def _flat_values(params: Mapping[str, Any], prefix: str = "") -> list[str]:
 
 
 def _override_values(layer: Mapping[str, Any]) -> list[str]:
-    """What a preset, or the user's changes to one, sets: the presets it picks, then its values."""
-    return [*_flat_values(layer.get("component_presets") or {}), *_flat_values(layer.get("params") or {})]
+    """What a preset, or the user's changes to one, sets: the presets it picks, its values, and its links."""
+    links = [f"{path} = ={var}" for path, var in (layer.get("links") or {}).items()]
+    return [*_flat_values(layer.get("component_presets") or {}), *_flat_values(layer.get("params") or {}), *links]
 
 
 def _values_line(values: Sequence[str]) -> str:
@@ -400,6 +408,17 @@ def _current_lines(payload: Mapping[str, Any]) -> list[str]:
         about = [key, f'"{entry["label"]}"', presets.origin(entry)]
         lines.append(f"Preset:         {', '.join(filter(None, about))}")
         lines.append(f"Changed values: {', '.join(map(_changed_text, changed)) or 'none'}")
+    if current_links := payload["current"].get("links"):
+        by_path = {f["path"]: f for f in (payload.get("evaluated") or {}).get("fields") or ()}
+        parts = []
+        for field_path, var_name in current_links.items():
+            info = by_path.get(field_path)
+            if info and info.get("value") is not None:
+                unit = f" {info['unit']}" if info.get("unit") else ""
+                parts.append(f"{field_path} = {var_name} ({info['value']}{unit})")
+            else:
+                parts.append(f"{field_path} = {var_name}")
+        lines.append(f"Linked fields:  {', '.join(parts)}")
     if (key := payload["current"].get("layout")) is not None:
         label = next((layout["label"] for layout in payload["layouts"] if layout["key"] == key), "")
         lines.append(f"Layout:         {key or ASSEMBLED}" + (f', "{label}"' if label else ""))

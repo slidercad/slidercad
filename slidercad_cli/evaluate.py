@@ -13,7 +13,7 @@ import math
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
-from slidercad.presets import bind_values, resolve_component_preset
+from slidercad.presets import bind_values, effective_links, resolve_component_preset
 
 from slidercad_worker import export as worker_export
 from slidercad_worker.state import WorkerState
@@ -119,6 +119,8 @@ def field_answers(
     values: Values,
     bundles: Bundles,
     picks: Mapping[str, str],
+    *,
+    links: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """An entry for each field and group of `values`: whether it shows, and its limits as the model gives them.
 
@@ -127,7 +129,7 @@ def field_answers(
     answer = state.evaluate_dynamic(str(meta["id"]), values, workspace.spec_candidates(fields, bundles))
     if answer.get("error"):
         raise ValueError(answer["error"])
-    return describe_fields(fields, values, answer["fields"], bundles, picks)
+    return describe_fields(fields, values, answer["fields"], bundles, picks, links=links)
 
 
 def describe_fields(
@@ -136,10 +138,12 @@ def describe_fields(
     answers: Mapping[str, Mapping[str, Any]],
     bundles: Bundles,
     picks: Mapping[str, str],
+    *,
+    links: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """`field_answers` from what `WorkerState.evaluate_dynamic` has already said of `values`."""
     picks = preset_picks.follow_bindings(picks, fields)
-    return list(_field_answers(fields, values, values, answers, bundles, picks))
+    return list(_field_answers(fields, values, values, answers, bundles, picks, links=links))
 
 
 def with_note(settings: Sequence[str]) -> str:
@@ -171,6 +175,8 @@ def evaluate(
     preset: str | None,
     settings: Sequence[str],
     on_screen: Sequence[str] = (),
+    *,
+    open_links: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """The model's answers for the values of `case_with`.
 
@@ -180,12 +186,19 @@ def evaluate(
     known = [str(entry["key"]) for entry in workspace.model_presets(state, meta).listing]
     if preset is not None and preset not in known:
         raise workspace.SetupError(f"Unknown preset {preset!r} (available: {', '.join(known)})")
-    (preset_key, values, _), picks = case_with(state, meta, preset, settings, on_screen)
+    (preset_key, values, preset_entry), picks = case_with(state, meta, preset, settings, on_screen)
     bundles = workspace.collect_component_bundles(state, fields)
+    if open_links is not None:
+        active_links = dict(open_links)
+    else:
+        active_links = effective_links(fields, preset_entry, bundles, resolved=values)
+    for setting in settings:
+        overridden = setting.partition("=")[0].strip()
+        active_links.pop(overridden, None)
     return {
         "preset": preset_key,
         "with": [*on_screen, *settings],
-        "fields": field_answers(state, meta, fields, values, bundles, picks),
+        "fields": field_answers(state, meta, fields, values, bundles, picks, links=active_links),
     }
 
 
@@ -301,6 +314,8 @@ def _field_answers(
     bundles: Bundles,
     picks: Mapping[str, str],
     parent_shown: bool = True,
+    *,
+    links: Mapping[str, str] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """An entry for each field and group in order. What an off group holds is left out, as is a spec's."""
     for field in fields:
@@ -317,6 +332,8 @@ def _field_answers(
             entry["value"] = value
             if field.get("unit"):
                 entry["unit"] = field["unit"]
+            if links and path in links:
+                entry["linked_variable"] = links[path]
             entry.update(_limits(field, answer, value))
         if callout := (answer if "callout" in (field.get("dynamic") or ()) else field).get("callout"):
             entry["callout"] = dict(callout)
@@ -325,7 +342,7 @@ def _field_answers(
         yield entry
         if entry.get("on"):
             children = field.get("children") or ()
-            yield from _field_answers(children, value or {}, root, answers, bundles, picks, shown)
+            yield from _field_answers(children, value or {}, root, answers, bundles, picks, shown, links=links)
 
 
 def _spec_answer(
@@ -405,6 +422,8 @@ def _answer_line(entry: Mapping[str, Any]) -> str:
         text = f" = {entry['value']}"
         if "unit" in entry and entry["value"] is not None:
             text += f" {entry['unit']}"
+        if var := entry.get("linked_variable"):
+            notes.append(f"={var}")
         if limits := limits_text(entry.get("min"), entry.get("max")):
             notes.append(limits)
         if "past" in entry:

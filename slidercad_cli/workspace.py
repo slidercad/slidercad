@@ -13,13 +13,13 @@ from typing import Any, NamedTuple, TextIO
 from slidercad._manifest import read_manifest
 from slidercad.layouts import LayoutSpec
 from slidercad.libraries import _slidercad_config_path
-from slidercad.presets import resolve_component_preset, resolve_preset
+from slidercad.presets import resolve_component_preset, resolve_preset, validate_preset_links
 
 from slidercad_worker import discovery, library_isolation, schema
 from slidercad_worker import errors as worker_errors
 from slidercad_worker.state import WorkerState
 
-from . import presets
+from . import presets, variables
 
 
 class SetupError(Exception):
@@ -252,15 +252,29 @@ def build_workspace(
 
     # Every command builds from scratch: what it says must not depend on what it built before.
     state = WorkerState(libraries, reuse=False)
+    cfg_file = _config_file(config_path)
+    state._cli_config_path = cfg_file  # type: ignore[attr-defined]
     saves_to_library = _read_config(config_path).get("preset_save_scope") == "library"
     for lib in state.libraries:
         configured = in_app.get(lib["id"])
         # Only a library in SliderCAD has user presets: their file is named after its ID there.
-        lib["user_presets_root"] = _config_file(config_path).parent / "presets" if configured else None
+        lib["user_presets_root"] = cfg_file.parent / "presets" if configured else None
         # Where the app's own save window would put a new preset.
         to_user = configured is not None and (configured["read_only"] or not saves_to_library)
         lib["new_presets"] = "user" if to_user else "library"
     return state, resolved_targets
+
+
+def user_variables(state: WorkerState) -> dict[str, dict[str, Any]]:
+    """Global user variables beside this workspace's config.json; raises ValueError if corrupt."""
+    cfg_path: Path | None = getattr(state, "_cli_config_path", None)
+    return variables.load_user_variables(cfg_path)
+
+
+def user_variable_values(state: WorkerState) -> dict[str, float | int]:
+    """``{name: value}`` for global user variables beside this workspace's config.json."""
+    cfg_path: Path | None = getattr(state, "_cli_config_path", None)
+    return variables.global_values(cfg_path)
 
 
 def user_presets_file(state: WorkerState, meta: Mapping[str, Any]) -> Path | None:
@@ -540,6 +554,7 @@ def resolve_model_cases(
     *,
     preset_key: str | None = None,
     all_presets: bool = False,
+    with_user: bool = True,
 ) -> list[Case]:
     """The values of a preset of the model (Base without a key), or of all of them, as the app opens them."""
     require_geometry(meta)
@@ -549,7 +564,7 @@ def resolve_model_cases(
         return [Case(presets.BASE, {}, {"key": presets.BASE, "source": "base"})]
 
     schema_payload = state.get_schema(str(meta["id"]))
-    listing = model_presets(state, meta).listing
+    listing = model_presets(state, meta, with_user=with_user).listing
     if not all_presets:
         wanted = preset_key or presets.BASE
         chosen = [preset for preset in listing if preset["key"] == wanted]
@@ -559,8 +574,17 @@ def resolve_model_cases(
 
     defaults = schema_payload.get("defaults") or {}
     fields = schema_payload.get("fields") or []
-    components = collect_component_bundles(state, fields)
-    return [Case(preset["key"], resolve_preset(defaults, fields, preset, components), preset) for preset in listing]
+    components = collect_component_bundles(state, fields, with_user=with_user)
+    vars_map: dict[str, float | int] | None = user_variable_values(state) if with_user else None
+    cases: list[Case] = []
+    for preset in listing:
+        resolved = resolve_preset(defaults, fields, preset, components, variables=vars_map)
+        if with_user and (
+            link_errors := validate_preset_links(fields, preset, components, vars_map, resolved_values=resolved)
+        ):
+            raise ValueError("; ".join(link_errors))
+        cases.append(Case(preset["key"], resolved, preset))
+    return cases
 
 
 def model_tier(meta: Mapping[str, Any]) -> str:

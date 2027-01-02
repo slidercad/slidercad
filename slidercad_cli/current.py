@@ -11,6 +11,7 @@ import copy
 import json
 import os
 import re
+import types
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -37,6 +38,9 @@ class NothingOpen(Exception):
     """There is no open model. The message says why, for the user."""
 
 
+_EMPTY_LINKS: Mapping[str, str] = types.MappingProxyType({})
+
+
 class OpenModel(NamedTuple):
     id: str
     preset: str  # "" while the model loads, or when it could not be loaded
@@ -44,6 +48,7 @@ class OpenModel(NamedTuple):
     component_presets: dict[str, str]
     error: dict[str, str] | None  # what failed on screen: stage, message, and maybe summary and traceback
     layout: str = ""  # the export layout on screen, "" for the assembled parts
+    links: Mapping[str, str] = _EMPTY_LINKS  # active variable links on screen
 
 
 def read() -> OpenModel:
@@ -68,6 +73,7 @@ def read() -> OpenModel:
         dict(state.get("component_presets") or {}),
         dict(state["error"]) if state.get("error") else None,
         str(state.get("layout") or ""),
+        dict(state.get("links") or {}),
     )
 
 
@@ -131,8 +137,10 @@ def resolve_state(
         schema = state.get_schema(str(meta["id"]))
     fields = schema.get("fields") or []
     bundles = workspace.collect_component_bundles(state, fields)
+    vars_map = workspace.user_variable_values(state)
     return OpenState(
-        open_model.preset, changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles)
+        open_model.preset,
+        changed_values(open_model, entry, schema.get("defaults") or {}, fields, bundles, variables=vars_map),
     )
 
 
@@ -196,9 +204,11 @@ def changed_values(
     defaults: Mapping[str, Any],
     fields: Sequence[evaluate.Field],
     bundles: evaluate.Bundles,
+    *,
+    variables: Mapping[str, float | int] | None = None,
 ) -> list[str]:
     """What the user has changed from the preset and not saved, each as `--with` takes it."""
-    before = resolve_preset(defaults, fields, preset, bundles)
+    before = resolve_preset(defaults, fields, preset, bundles, variables=variables)
     picks = preset_picks.all_picks(fields, bundles, preset)
     return list(_changes(fields, open_model.params, before, open_model.component_presets, picks, bundles, fields))
 
