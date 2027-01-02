@@ -650,3 +650,115 @@ def test_a_blank_pick_does_not_turn_on_the_optional_group_around_it() -> None:
     fields = [_group("lid", [_group("lid.screw", [], component_id="lib/screw")])]
     preset = {"component_presets": {"lid.screw": "  "}}
     assert resolve_preset({"lid": None}, fields, preset, {}) == {"lid": None}
+
+
+def test_variable_links_resolve_before_bind_and_validate_types() -> None:
+    from slidercad.presets import (
+        clean_and_validate_save_links,
+        effective_links,
+        linkable_field_types,
+        validate_preset_links,
+    )
+
+    fields = [
+        _field("width", type="float"),
+        _field("count", type="int"),
+        _field("label", type="str"),
+        _field("items", type="list"),
+        _field("secret", type="float", hidden=True),
+        _group(
+            "lid",
+            [_field("lid.lip", type="float"), _field("lid.width", type="float")],
+            nullable=True,
+            group_defaults={"lip": 1.0, "width": 40.0},
+            bind={"width": "width"},
+        ),
+        _group(
+            "screw",
+            [_field("screw.d", type="float")],
+            component_id="lib/screw",
+            component_role="spec",
+        ),
+    ]
+    defaults = {
+        "width": 40.0,
+        "count": 2,
+        "label": "box",
+        "items": [1.0],
+        "secret": 5.0,
+        "lid": {"lip": 1.0, "width": 40.0},
+        "screw": {"d": 3.0},
+    }
+
+    assert linkable_field_types(fields) == {"width": "float", "count": "int", "lid.lip": "float"}
+
+    # Whole float resolves to int for int fields; bound lid.width follows linked width.
+    preset = {"links": {"width": "my_width", "count": "my_count", "lid.lip": "gap"}}
+    variables = {"my_width": 55.5, "my_count": 4.0, "gap": 0.15}
+    resolved = resolve_preset(defaults, fields, preset, {}, variables=variables)
+    assert resolved["width"] == 55.5
+    assert resolved["count"] == 4 and isinstance(resolved["count"], int)
+    assert resolved["lid"] == {"lip": 0.15, "width": 55.5}
+    assert effective_links(fields, preset, resolved=resolved) == {
+        "width": "my_width",
+        "count": "my_count",
+        "lid.lip": "gap",
+    }
+    assert validate_preset_links(fields, preset, {}, variables, resolved_values=resolved) == []
+
+    # Upper layer plain param clears lower link; disabling a group drops links inside it.
+    layered = {
+        "links": {"width": "my_width", "lid.lip": "gap"},
+        "user_layer": {"params": {"width": 70.0, "lid": None}},
+    }
+    resolved_layered = resolve_preset(defaults, fields, layered, {}, variables=variables)
+    assert resolved_layered["width"] == 70.0
+    assert resolved_layered["lid"] is None
+    assert effective_links(fields, layered, resolved=resolved_layered) == {}
+    assert validate_preset_links(fields, layered, {}, variables, resolved_values=resolved_layered) == []
+
+    # Non-integer variable on int field does not truncate and fails validation.
+    bad_int_vars = {"my_width": 55.5, "my_count": 2.5, "gap": 0.15}
+    resolved_bad_int = resolve_preset(defaults, fields, preset, {}, variables=bad_int_vars)
+    assert resolved_bad_int["count"] == 2
+    errs = validate_preset_links(fields, preset, {}, bad_int_vars, resolved_values=resolved_bad_int)
+    assert any("Integer field 'count'" in e and "my_count" in e for e in errs)
+
+    # Validation catches same-layer duplicate, non-linkable targets, unknown variables, non-finite values.
+    bad_preset = {
+        "params": {"width": 10.0},
+        "links": {
+            "width": "my_width",
+            "label": "my_width",
+            "items": "my_width",
+            "secret": "my_width",
+            "lid.width": "my_width",
+            "screw.d": "my_width",
+            "ghost": "my_width",
+            "count": "missing_var",
+            "lid.lip": "nan_var",
+        },
+    }
+    bad_errs = validate_preset_links(
+        fields, bad_preset, {}, {"my_width": 55.5, "nan_var": float("nan")}, resolved_values=defaults
+    )
+    assert any("both a value in 'params' and a variable link" in e for e in bad_errs)
+    assert any("'label'" in e and "not numeric" in e for e in bad_errs)
+    assert any("'items'" in e and "list" in e for e in bad_errs)
+    assert any("'secret'" in e and "hidden" in e for e in bad_errs)
+    assert any("'lid.width'" in e and "bind=" in e for e in bad_errs)
+    assert any("'screw.d'" in e and "spec" in e for e in bad_errs)
+    assert any("'ghost'" in e and "unknown parameter" in e for e in bad_errs)
+    assert any("unknown variable 'missing_var'" in e for e in bad_errs)
+    assert any("finite number" in e for e in bad_errs)
+
+    # clean_and_validate_save_links drops links inside disabled groups cleanly.
+    cleaned, save_errs = clean_and_validate_save_links(
+        fields,
+        {"width": "my_width", "lid.lip": "missing_in_disabled_group"},
+        {**defaults, "lid": None},
+        {},
+        variables,
+    )
+    assert save_errs == []
+    assert cleaned == {"width": "my_width"}

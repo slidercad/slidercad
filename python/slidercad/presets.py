@@ -26,13 +26,252 @@ A preset resolves in layers:
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Container, Iterator, Mapping, Sequence
 from typing import Any
 
 Values = dict[str, Any]
 Fields = Sequence[Mapping[str, Any]]
 Components = Mapping[str, Mapping[str, Any]]
+Variables = Mapping[str, int | float]
 Diagnostic = dict[str, Any]
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_whole_number(value: float) -> bool:
+    return float(value) == math.trunc(float(value))
+
+
+def linkable_field_types(fields: Fields, components: Components | None = None) -> dict[str, str]:
+    """Dotted path -> ``"int"`` or ``"float"`` for every field that may link to a variable.
+
+    Includes only visible, non-hidden, non-``bind=``-driven, non-spec, non-list scalar numeric fields.
+    """
+    comps = components or {}
+    out: dict[str, str] = {}
+
+    def walk(level: Fields, bound: Container[str]) -> None:
+        for field in level:
+            name = str(field["name"])
+            if field.get("hidden") or name in bound:
+                continue
+            kind = field.get("type")
+            if kind == "group":
+                if _is_spec_group(field, comps):
+                    continue
+                walk(field.get("children") or (), field.get("bind") or ())
+            elif kind in ("int", "float"):
+                path = str(field.get("path") or name)
+                out[path] = str(kind)
+
+    walk(fields, ())
+    return out
+
+
+def effective_links(
+    fields: Fields,
+    preset: Mapping[str, Any] | None,
+    components: Components | None = None,
+    *,
+    resolved: Mapping[str, Any] | None = None,
+) -> dict[str, str]:
+    """Active ``{dotted_path: var_name}`` links for ``preset`` after layering.
+
+    A plain value in an upper layer's ``params``, a group turned off (``None``), or a new
+    ``component_presets`` pick on an enclosing group clears any lower-layer link beneath it.
+    Links targeting non-linkable fields or inside disabled (``None``) groups are omitted.
+    """
+    if not preset:
+        return {}
+    comps = components or {}
+    linkable = linkable_field_types(fields, comps)
+    active: dict[str, str] = {}
+    _apply_layer_links_map(active, preset)
+    user_layer = preset.get("user_layer")
+    if isinstance(user_layer, Mapping):
+        _clear_overridden_links(active, user_layer)
+        _apply_layer_links_map(active, user_layer)
+
+    out: dict[str, str] = {}
+    for path, var_name in active.items():
+        if path not in linkable:
+            continue
+        if resolved is not None and _ancestor_group_disabled(resolved, path):
+            continue
+        out[path] = var_name
+    return out
+
+
+def _apply_layer_links_map(active: dict[str, str], layer: Mapping[str, Any]) -> None:
+    links = layer.get("links")
+    if not isinstance(links, Mapping):
+        return
+    for raw_path, raw_var in links.items():
+        if not isinstance(raw_var, str):
+            continue
+        path, var_name = str(raw_path).strip(), raw_var.strip()
+        if path and var_name:
+            active[path] = var_name
+
+
+def _clear_overridden_links(active: dict[str, str], upper_layer: Mapping[str, Any]) -> None:
+    if not active:
+        return
+    params = upper_layer.get("params")
+    if isinstance(params, Mapping):
+        for path in list(active):
+            if _has_param_path(params, path) or _ancestor_explicitly_disabled(params, path):
+                del active[path]
+    comp_presets = upper_layer.get("component_presets")
+    if isinstance(comp_presets, Mapping):
+        picked_groups = {
+            str(g).strip() for g, k in comp_presets.items() if isinstance(k, str) and str(g).strip() and k.strip()
+        }
+        for path in list(active):
+            if any(path.startswith(f"{grp}.") for grp in picked_groups):
+                del active[path]
+
+
+def validate_preset_links(
+    fields: Fields,
+    preset: Mapping[str, Any] | None,
+    components: Components | None = None,
+    variables: Variables | None = None,
+    resolved_values: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Validate ``links`` on ``preset`` (and its ``user_layer``) against ``fields`` and ``variables``.
+
+    Returns human-readable error strings; an empty list means every link is valid.
+    """
+    if not preset:
+        return []
+    comps = components or {}
+    vars_map = variables or {}
+    linkable = linkable_field_types(fields, comps)
+    errors: list[str] = []
+
+    layers: list[Mapping[str, Any]] = [preset]
+    user_layer = preset.get("user_layer")
+    if isinstance(user_layer, Mapping):
+        layers.append(user_layer)
+
+    for layer in layers:
+        raw_links = layer.get("links")
+        if raw_links is None:
+            continue
+        if not isinstance(raw_links, Mapping):
+            errors.append("Preset 'links' must be an object")
+            continue
+        params = layer.get("params") if isinstance(layer.get("params"), Mapping) else {}
+        for raw_path, raw_var in raw_links.items():
+            path = str(raw_path).strip()
+            if not path:
+                continue
+            if not isinstance(raw_var, str) or not raw_var.strip():
+                errors.append(f"Link for {path!r} must name a variable")
+                continue
+            if _has_param_path(params, path):
+                errors.append(
+                    f"Field {path!r} cannot have both a value in 'params' and a variable link in the same layer"
+                )
+            if path not in linkable:
+                errors.append(_non_linkable_reason(fields, comps, path))
+
+    active = effective_links(fields, preset, comps, resolved=resolved_values)
+    for path, var_name in active.items():
+        if var_name not in vars_map:
+            errors.append(f"Field {path!r} links to unknown variable {var_name!r}")
+            continue
+        val = vars_map[var_name]
+        if not _is_finite_number(val):
+            errors.append(f"Variable {var_name!r} linked to {path!r} must be a finite number")
+            continue
+        if linkable[path] == "int" and not _is_whole_number(val):
+            errors.append(f"Integer field {path!r} cannot link to non-integer variable {var_name!r} ({val})")
+    return errors
+
+
+def clean_and_validate_save_links(
+    fields: Fields,
+    raw_links: Mapping[str, Any] | None,
+    params: Mapping[str, Any],
+    components: Components | None = None,
+    variables: Variables | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    """Clean and validate links submitted to ``prepare_save``.
+
+    Drops links inside disabled (``None``) groups in ``params``. Rejects non-linkable fields,
+    unknown variables, non-finite values, and non-integer variables on ``int`` fields.
+    """
+    if not raw_links:
+        return {}, []
+    comps = components or {}
+    vars_map = variables or {}
+    linkable = linkable_field_types(fields, comps)
+    cleaned: dict[str, str] = {}
+    errors: list[str] = []
+
+    for raw_path, raw_var in raw_links.items():
+        path = str(raw_path).strip()
+        if not path:
+            continue
+        if not isinstance(raw_var, str):
+            errors.append(f"Link for {path!r} must name a variable")
+            continue
+        var_name = raw_var.strip()
+        if not var_name:
+            continue
+        if _ancestor_group_disabled(params, path):
+            continue
+        if path not in linkable:
+            errors.append(_non_linkable_reason(fields, comps, path))
+            continue
+        if var_name not in vars_map:
+            errors.append(f"Field {path!r} links to unknown variable {var_name!r}")
+            continue
+        val = vars_map[var_name]
+        if not _is_finite_number(val):
+            errors.append(f"Variable {var_name!r} linked to {path!r} must be a finite number")
+            continue
+        if linkable[path] == "int" and not _is_whole_number(val):
+            errors.append(f"Integer field {path!r} cannot link to non-integer variable {var_name!r} ({val})")
+            continue
+        cleaned[path] = var_name
+    return cleaned, errors
+
+
+def _non_linkable_reason(fields: Fields, components: Components, path: str) -> str:
+    """Explain clearly why ``path`` cannot be linked to a variable."""
+    segments = path.split(".")
+    level = fields
+    bound: Container[str] = ()
+    for i, seg in enumerate(segments):
+        field = next((f for f in level if str(f["name"]) == seg), None)
+        if field is None:
+            return f"Field {path!r} cannot be linked: unknown parameter"
+        if field.get("hidden"):
+            return f"Field {path!r} cannot be linked: hidden parameter"
+        if seg in bound:
+            return f"Field {path!r} cannot be linked: driven by bind="
+        is_last = i == len(segments) - 1
+        if field.get("type") == "group":
+            if _is_spec_group(field, components):
+                return f"Field {path!r} cannot be linked: spec fields cannot be linked"
+            if is_last:
+                return f"Field {path!r} cannot be linked: groups are not numeric fields"
+            level = field.get("children") or ()
+            bound = field.get("bind") or ()
+            continue
+        if not is_last:
+            return f"Field {path!r} cannot be linked: unknown parameter"
+        kind = str(field.get("type") or "")
+        if kind == "list":
+            return f"Field {path!r} cannot be linked: list fields are not scalar numeric fields"
+        return f"Field {path!r} cannot be linked: type {kind!r} is not numeric"
+    return f"Field {path!r} cannot be linked"
 
 
 def resolve_preset(
@@ -40,9 +279,11 @@ def resolve_preset(
     fields: Fields,
     preset: Mapping[str, Any] | None,
     components: Components,
+    *,
+    variables: Variables | None = None,
 ) -> Values:
     """The values ``preset`` gives a model whose defaults are ``defaults``; ``None`` gives the defaults."""
-    return bind_values(_resolve(defaults, fields, preset, components, frozenset()), fields)
+    return bind_values(_resolve(defaults, fields, preset, components, frozenset(), variables), fields)
 
 
 def resolve_component_preset(
@@ -52,6 +293,7 @@ def resolve_component_preset(
     *,
     fallback: Mapping[str, Any] | None = None,
     pinned: Mapping[str, Any] | None = None,
+    variables: Variables | None = None,
 ) -> Values:
     """The values a group takes when its component preset ``key`` is picked.
 
@@ -59,7 +301,7 @@ def resolve_component_preset(
     own defaults); ``pinned`` is what the declaring model pins on the group's hidden fields.
     """
     bundle = components.get(component_id) or {}
-    resolved = _component_values(component_id, key, components, fallback or {}, pinned, frozenset())
+    resolved = _component_values(component_id, key, components, fallback or {}, pinned, frozenset(), variables)
     return bind_values(resolved, bundle.get("fields") or ())
 
 
@@ -69,14 +311,16 @@ def save_baseline(
     component_presets: Mapping[str, str],
     components: Components,
     below: Mapping[str, Any] | None = None,
+    *,
+    variables: Variables | None = None,
 ) -> Values:
     """What a preset saved with ``component_presets`` starts from, so it stores only what differs.
 
     That is the model's defaults, or for a user's changes to a preset, the preset ``below`` them,
     with ``component_presets`` applied just as opening the saved preset applies them.
     """
-    baseline = _resolve(defaults, fields, below, components, frozenset())
-    _layer(baseline, fields, component_presets, None, components, frozenset())
+    baseline = _resolve(defaults, fields, below, components, frozenset(), variables)
+    _layer(baseline, fields, component_presets, None, components, frozenset(), variables)
     return baseline
 
 
@@ -210,13 +454,14 @@ def _resolve(
     preset: Mapping[str, Any] | None,
     components: Components,
     visited: frozenset[str],
+    variables: Variables | None = None,
 ) -> Values:
     resolved = copy.deepcopy(dict(defaults))
     if preset:
-        _apply_layer(resolved, fields, preset, components, visited)
+        _apply_layer(resolved, fields, preset, components, visited, variables)
         user_layer = preset.get("user_layer")
         if isinstance(user_layer, Mapping):
-            _apply_layer(resolved, fields, user_layer, components, visited)
+            _apply_layer(resolved, fields, user_layer, components, visited, variables)
     return resolved
 
 
@@ -226,6 +471,7 @@ def _apply_layer(
     layer: Mapping[str, Any],
     components: Components,
     visited: frozenset[str],
+    variables: Variables | None = None,
 ) -> None:
     params = layer.get("params")
     _layer(
@@ -235,7 +481,39 @@ def _apply_layer(
         params if isinstance(params, Mapping) else {},
         components,
         visited,
+        variables,
     )
+    _apply_links(target, fields, layer.get("links"), components, variables)
+
+
+def _apply_links(
+    target: Values,
+    fields: Fields,
+    raw_links: Any,
+    components: Components,
+    variables: Variables | None,
+) -> None:
+    """Apply variable ``links`` for one layer onto ``target`` in place, before ``bind=`` runs."""
+    if not variables or not isinstance(raw_links, Mapping):
+        return
+    linkable = linkable_field_types(fields, components)
+    for raw_path, raw_var in raw_links.items():
+        if not isinstance(raw_var, str):
+            continue
+        path, var_name = str(raw_path).strip(), raw_var.strip()
+        field_type = linkable.get(path)
+        if not field_type or not var_name or var_name not in variables:
+            continue
+        val = variables[var_name]
+        if not _is_finite_number(val):
+            continue
+        if field_type == "int":
+            if not _is_whole_number(val):
+                continue
+            resolved_val: int | float = int(val)
+        else:
+            resolved_val = float(val)
+        _set_path(target, path, resolved_val)
 
 
 def _component_values(
@@ -245,6 +523,7 @@ def _component_values(
     fallback: Mapping[str, Any],
     pinned: Mapping[str, Any] | None,
     visited: frozenset[str],
+    variables: Variables | None = None,
 ) -> Values:
     """A component's values for its preset ``key``, then the pins of the group that holds it.
 
@@ -259,7 +538,9 @@ def _component_values(
     if preset is None:
         resolved = copy.deepcopy(dict(defaults))
     else:
-        resolved = _resolve(defaults, bundle.get("fields") or (), preset, components, visited | {component_id})
+        resolved = _resolve(
+            defaults, bundle.get("fields") or (), preset, components, visited | {component_id}, variables
+        )
     return _merge(resolved, pinned) if pinned else resolved
 
 
@@ -279,6 +560,7 @@ def _layer(
     overrides: Mapping[str, Any] | None,
     components: Components,
     visited: frozenset[str],
+    variables: Variables | None = None,
 ) -> None:
     """Apply one preset's ``component_presets`` and sparse ``overrides`` to ``target`` in place.
 
@@ -304,19 +586,19 @@ def _layer(
         if key:
             fallback = field.get("group_defaults") or (current if isinstance(current, Mapping) else {})
             base = _component_values(
-                field["component_id"], key, components, fallback, field.get("pinned_params"), visited
+                field["component_id"], key, components, fallback, field.get("pinned_params"), visited, variables
             )
-            _layer(base, children, component_presets, override_map, components, visited)
+            _layer(base, children, component_presets, override_map, components, visited, variables)
             target[name] = base
         elif override_map is not None or (current is None and _picks_inside(component_presets, field)):
             if isinstance(current, Mapping):
                 base = copy.deepcopy(dict(current))
             else:
                 base = copy.deepcopy(dict(field.get("group_defaults") or {}))
-            _layer(base, children, component_presets, override_map, components, visited)
+            _layer(base, children, component_presets, override_map, components, visited, variables)
             target[name] = base
         elif isinstance(current, dict):
-            _layer(current, children, component_presets, None, components, visited)
+            _layer(current, children, component_presets, None, components, visited, variables)
 
 
 def _picks_inside(component_presets: Mapping[str, str], group: Mapping[str, Any]) -> bool:
@@ -346,6 +628,60 @@ def _get_path(values: Any, path: str) -> Any:
             return None
         values = values.get(seg)
     return values
+
+
+def _set_path(target: Values, path: str, value: Any) -> bool:
+    """Set leaf ``path`` in ``target`` only when every enclosing group already exists as a dict."""
+    *parents, leaf = path.split(".")
+    curr: Any = target
+    for seg in parents:
+        if not isinstance(curr, dict):
+            return False
+        nxt = curr.get(seg)
+        if not isinstance(nxt, dict):
+            return False
+        curr = nxt
+    if not isinstance(curr, dict):
+        return False
+    curr[leaf] = value
+    return True
+
+
+def _has_param_path(params: Mapping[str, Any], path: str) -> bool:
+    """Return True if ``params`` sets a scalar/leaf value at ``path``."""
+    *parents, leaf = path.split(".")
+    curr: Any = params
+    for seg in parents:
+        if not isinstance(curr, Mapping) or seg not in curr:
+            return False
+        curr = curr[seg]
+    return isinstance(curr, Mapping) and leaf in curr and not isinstance(curr[leaf], Mapping)
+
+
+def _ancestor_explicitly_disabled(params: Mapping[str, Any], path: str) -> bool:
+    """Return True if any ancestor group of ``path`` is explicitly set to ``None`` in ``params``."""
+    *parents, _ = path.split(".")
+    curr: Any = params
+    for seg in parents:
+        if not isinstance(curr, Mapping) or seg not in curr:
+            return False
+        curr = curr[seg]
+        if curr is None:
+            return True
+    return False
+
+
+def _ancestor_group_disabled(values: Mapping[str, Any], path: str) -> bool:
+    """Return True if any ancestor group of ``path`` is disabled (``None``) in ``values``."""
+    *parents, _ = path.split(".")
+    curr: Any = values
+    for seg in parents:
+        if not isinstance(curr, Mapping) or seg not in curr:
+            return False
+        curr = curr[seg]
+        if curr is None:
+            return True
+    return False
 
 
 def _group_is_disabled(values: Mapping[str, Any], path: str) -> bool:

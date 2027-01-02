@@ -204,3 +204,87 @@ def test_prepare_save_rejects_incomplete_spec_presets() -> None:
         )
         assert status == 200
         assert payload["ok"] is True
+
+
+def test_resolve_and_prepare_save_with_variable_links() -> None:
+    fields: list[dict[str, Any]] = [
+        {"name": "size", "path": "size", "type": "float"},
+        {"name": "count", "path": "count", "type": "int"},
+        {
+            "name": "lug",
+            "path": "lug",
+            "type": "group",
+            "nullable": True,
+            "bind": {"size": "size"},
+            "children": [
+                {"name": "size", "path": "lug.size", "type": "float", "hidden": True},
+                {"name": "head", "path": "lug.head", "type": "float"},
+            ],
+        },
+    ]
+    defaults = {"size": 15.0, "count": 2, "lug": {"size": 15.0, "head": 3.0}}
+    variables = {"std_size": 25.0, "hole_count": 4.0, "frac": 1.5}
+
+    with running_worker_server() as (_, token, port):
+        status, payload = _post(
+            port,
+            token,
+            "/presets/resolve",
+            {
+                "defaults": defaults,
+                "fields": fields,
+                "components": {},
+                "variables": variables,
+                "presets": [
+                    {"key": "good", "links": {"size": "std_size", "count": "hole_count"}},
+                    {"key": "bad_int", "links": {"count": "frac"}},
+                    {"key": "missing", "links": {"size": "nope"}},
+                ],
+            },
+        )
+        assert status == 200
+        assert payload["presets"]["good"] == {"size": 25.0, "count": 4, "lug": {"size": 25.0, "head": 3.0}}
+        assert payload["preset_links"] == {
+            "good": {"size": "std_size", "count": "hole_count"},
+            "bad_int": {"count": "frac"},
+            "missing": {"size": "nope"},
+        }
+        assert "good" not in payload["preset_errors"]
+        assert "non-integer variable 'frac'" in payload["preset_errors"]["bad_int"]
+        assert "unknown variable 'nope'" in payload["preset_errors"]["missing"]
+
+        # prepare-save returns cleaned links (dropping links inside disabled groups) and resolves linked values.
+        status, payload = _post(
+            port,
+            token,
+            "/presets/prepare-save",
+            {
+                "defaults": defaults,
+                "fields": fields,
+                "components": {},
+                "variables": variables,
+                "params": {"size": 15.0, "count": 2, "lug": None},
+                "links": {"size": "std_size", "count": "hole_count", "lug.head": "nope"},
+            },
+        )
+        assert status == 200
+        assert payload["links"] == {"size": "std_size", "count": "hole_count"}
+        assert payload["params"]["size"] == 25.0
+        assert payload["params"]["count"] == 4
+
+        # prepare-save rejects non-integer variable on int field with 422.
+        status, payload = _post(
+            port,
+            token,
+            "/presets/prepare-save",
+            {
+                "defaults": defaults,
+                "fields": fields,
+                "components": {},
+                "variables": variables,
+                "params": {"size": 15.0, "count": 2, "lug": None},
+                "links": {"count": "frac"},
+            },
+        )
+        assert status == 422
+        assert "non-integer variable 'frac'" in payload["error"]
