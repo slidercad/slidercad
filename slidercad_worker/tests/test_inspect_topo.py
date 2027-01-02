@@ -242,6 +242,18 @@ def print_flat(parts):
     assert ref_resp["element"]["part"] == "Rail"
     assert ref_resp["element"]["reference"] is True
 
+    # include_preview=False excludes cached reference parts instead of returning them
+    with pytest.raises(errors.HttpError) as exc_info:
+        state.inspect_selection(
+            "lib/bracket",
+            {"width": 20.0},
+            part_id="/Bracket/Rail",
+            kind="face",
+            index=0,
+            include_preview=False,
+        )
+    assert exc_info.value.status == 404
+
     # Layout inspect returns rotated world-space bounds/normals
     layout_render = state.render("lib/bracket", {"width": 20.0}, layout="print_flat")
     assert layout_render["ok"] is True
@@ -326,3 +338,58 @@ def print_flat(parts):
                 body=json.dumps(missing_body).encode("utf-8"),
             )
             assert status == 404
+
+
+@pytest.mark.cad
+def test_inspect_curved_bounds_stay_exact_after_tessellation(tmp_path: Path) -> None:
+    """After render() tessellates a curved shape, inspect_selection still reports exact analytical bounds."""
+    model_dir = tmp_path / "cylinder_part"
+    model_dir.mkdir()
+    (model_dir / "cylinder_part.py").write_text(
+        """
+from dataclasses import dataclass
+from build123d import Align, BuildPart, Cylinder
+from slidercad import param
+
+
+@dataclass
+class CylinderPartParams:
+    radius: float = param(15.0, min=5.0, max=50.0, unit="mm")
+    height: float = param(20.0, min=5.0, max=50.0, unit="mm")
+
+
+def create(params: CylinderPartParams):
+    with BuildPart() as bp:
+        Cylinder(params.radius, params.height, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    return bp.part
+""",
+        encoding="utf-8",
+    )
+
+    state = WorkerState([{"id": "lib", "name": "Lib", "path": str(tmp_path)}])
+    rendered = state.render("lib/cylinder_part", {"radius": 15.0, "height": 20.0})
+    assert rendered["ok"] is True
+
+    part_id = rendered["shapes"]["parts"][0]["id"]
+    faces = [
+        state.inspect_selection(
+            "lib/cylinder_part", {"radius": 15.0, "height": 20.0}, part_id=part_id, kind="face", index=i
+        )["element"]
+        for i in range(3)
+    ]
+    cyl_face = next(f for f in faces if f["geometry"] == "cylinder")
+    assert cyl_face["diameter"] == pytest.approx(30.0, abs=1e-4)
+    assert cyl_face["bounds"]["size"][0] == pytest.approx(30.0, abs=1e-3)
+    assert cyl_face["bounds"]["size"][1] == pytest.approx(30.0, abs=1e-3)
+    assert cyl_face["bounds"]["size"][2] == pytest.approx(20.0, abs=1e-3)
+
+    edges = [
+        state.inspect_selection(
+            "lib/cylinder_part", {"radius": 15.0, "height": 20.0}, part_id=part_id, kind="edge", index=i
+        )["element"]
+        for i in range(3)
+    ]
+    circ_edge = next(e for e in edges if e["geometry"] == "circle")
+    assert circ_edge["diameter"] == pytest.approx(30.0, abs=1e-4)
+    assert circ_edge["bounds"]["size"][0] == pytest.approx(30.0, abs=1e-3)
+    assert circ_edge["bounds"]["size"][1] == pytest.approx(30.0, abs=1e-3)

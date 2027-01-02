@@ -534,8 +534,6 @@ export class StudioState {
 
 	/** The face or edge currently selected in the 3D viewport, or null when nothing is selected. */
 	selectedElement = $state.raw<SelectedElement | null>(null);
-	/** True while the worker is inspecting exact B-Rep geometry for the clicked face or edge. */
-	selectionLoading = $state(false);
 	private selectionSeq = new RequestSequence();
 	private selectionAbort: AbortController | null = null;
 
@@ -1050,13 +1048,20 @@ export class StudioState {
 			return;
 		}
 		const modelId = this.activeModelId;
-		if (!modelId || !this.activeModelReady) return;
+		if (
+			!modelId
+			|| !this.activeModelReady
+			|| this.rendering
+			|| (this.lastRendered !== null && this.lastRendered.key !== this.makeRenderKey(modelId, this.params))
+		) {
+			this.clearSelection(true);
+			return;
+		}
 
 		this.selectionAbort?.abort();
 		const abort = new AbortController();
 		this.selectionAbort = abort;
 		const ticket = this.selectionSeq.begin();
-		this.selectionLoading = true;
 
 		const params = deepClone(this.params);
 		const layout = this.activeLayout;
@@ -1076,14 +1081,17 @@ export class StudioState {
 				abort.signal,
 			);
 			if (!this.selectionSeq.isLatest(ticket) || !this.isCurrentModel(modelId)) return;
-			this.selectedElement = resp.ok && resp.element ? resp.element : null;
+			if (resp.ok && resp.element) {
+				this.selectedElement = resp.element;
+			} else {
+				this.clearSelection(true);
+			}
 		} catch (err) {
 			if (abort.signal.aborted || !this.selectionSeq.isLatest(ticket)) return;
 			void err;
-			this.selectedElement = null;
+			this.clearSelection(true);
 		} finally {
 			if (this.selectionSeq.isLatest(ticket)) {
-				this.selectionLoading = false;
 				this.selectionAbort = null;
 			}
 		}
@@ -1094,7 +1102,6 @@ export class StudioState {
 		this.selectionSeq.begin();
 		this.selectionAbort?.abort();
 		this.selectionAbort = null;
-		this.selectionLoading = false;
 		this.selectedElement = null;
 		if (clearViewer) {
 			this.viewport?.clearViewportSelection();
@@ -2174,6 +2181,7 @@ export class StudioState {
 		referenceIds: string[],
 		camera: CameraChange,
 	): DrawResult | null {
+		this.clearSelection(false);
 		this.referenceParts = extractReferenceParts(shapes, referenceIds);
 		this.meshes.show(shapes);
 		// A build that was never drawn leaves its camera to the one in its place.
@@ -2182,6 +2190,7 @@ export class StudioState {
 	}
 
 	private showBuildFailure(failure: Failure, buildKey: string): void {
+		this.clearSelection();
 		this.lastRendered = null;
 		this.buildFailed = true;
 		this.clearGeometry();
@@ -3040,11 +3049,13 @@ export class StudioState {
 			const resp = await api.getModel(modelId);
 			if (!this.isCurrentModel(modelId)) return;
 			if (!resp.ok || !resp.model) {
+				this.clearSelection();
 				this.buildFailed = true;
 				this.status = { kind: 'error', ...failureIn(resp, 'Failed to reload model schema') };
 				return;
 			}
 			if (resp.model.parse_error) {
+				this.clearSelection();
 				this.activeModel = resp.model;
 				this.buildFailed = true;
 				this.status = { kind: 'error', ...failureIn(resp, resp.model.parse_error) };

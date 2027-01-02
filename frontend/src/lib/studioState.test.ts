@@ -3811,4 +3811,41 @@ describe('viewport selection and open-model Ask', () => {
 		state.askAboutOpenModel();
 		expect(state.agentPrompt).toEqual({ kind: 'open-model', modelId: roBox.id, libraryId: 'lib' });
 	});
+
+	it('clears the viewer highlight when inspect fails or returns no element', async () => {
+		vi.mocked(fakeViewport.clearViewportSelection).mockClear();
+		mockApi.inspectModel.mockResolvedValueOnce({ ok: false, error: 'part not found' });
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toBeNull();
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalledTimes(1);
+
+		mockApi.inspectModel.mockRejectedValueOnce(new Error('network error'));
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(state.selectedElement).toBeNull();
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalledTimes(2);
+	});
+
+	it('skips stale picks during a render or slider debounce and drops in-flight inspect when a new mesh lands', async () => {
+		// Stale slider edit pending debounce: lastRendered does not match current params.
+		state.params = { width: 80 };
+		await state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		expect(mockApi.inspectModel).not.toHaveBeenCalled();
+		expect(state.selectedElement).toBeNull();
+		expect(fakeViewport.clearViewportSelection).toHaveBeenCalled();
+
+		// Reset back to rendered params and start an in-flight inspect that is superseded by a new render completing.
+		state.params = { width: 50 };
+		let finishInspect!: (v: { ok: true; element: typeof faceEl }) => void;
+		mockApi.inspectModel.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishInspect = resolve;
+				}),
+		);
+		const pending = state.selectViewportElement({ partId: '/Box/Box', part: 'Box', kind: 'face', index: 4 });
+		await state.rebuild();
+		finishInspect({ ok: true, element: faceEl });
+		await pending;
+		expect(state.selectedElement).toBeNull();
+	});
 });

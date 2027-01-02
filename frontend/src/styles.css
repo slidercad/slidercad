@@ -951,6 +951,7 @@ dialog.studio-dialog {
 		--agent-selection-bar-pad-y: calc(var(--spacing) * 1.5);
 		--agent-selection-bar-pad-x: calc(var(--spacing) * 2.5);
 		--agent-selection-bar-gap: calc(var(--spacing) * 2);
+		--agent-selection-bar-label-gap: calc(var(--spacing) * 1.5);
 		--agent-selection-bar-radius: var(--radius-field);
 		--agent-selection-bar-bg: var(--color-base-200);
 		--agent-selection-bar-border-color: var(--pane-line-color);
@@ -1108,6 +1109,8 @@ dialog.studio-dialog {
 		--viewport-selection-badge-button-pad-x: calc(var(--spacing) * 2);
 		--viewport-selection-badge-clear-pad-x: calc(var(--spacing) * 1.25);
 		--viewport-selection-badge-icon-size: calc(var(--spacing) * 3.5);
+		--viewport-selection-badge-ask-gap: var(--spacing);
+		--viewport-selection-badge-ask-font-weight: var(--font-weight-medium);
 		--viewport-selection-badge-ask-color: var(--primary-text-color);
 		--viewport-selection-badge-divider-color: var(--pane-line-color);
 
@@ -2984,7 +2987,7 @@ dialog.studio-dialog {
 
 	/*
 	 * Spans the 3D view and lets the pointer through beside its controls. What is in the middle is centred
-	 * while there is room, then moves aside for what is at the end, and last gets narrower and scrolls.
+	 * while there is room, then moves aside for what is at the start or end, and last gets narrower and scrolls.
 	 */
 	.viewport-bottom-bar {
 		position: absolute;
@@ -2992,7 +2995,7 @@ dialog.studio-dialog {
 		bottom: var(--viewport-overlay-offset);
 		z-index: 10;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr);
+		grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
 		gap: var(--viewport-overlay-bar-gap);
 		pointer-events: none;
 	}
@@ -3075,6 +3078,7 @@ dialog.studio-dialog {
 	.viewport-selection-badge {
 		align-items: center;
 		min-width: 0;
+		overflow: hidden;
 	}
 
 	.viewport-selection-badge__label {
@@ -3104,10 +3108,10 @@ dialog.studio-dialog {
 	.viewport-selection-badge__ask {
 		display: flex;
 		align-items: center;
-		gap: var(--reference-menu-button-gap);
+		gap: var(--viewport-selection-badge-ask-gap);
 		padding-inline: var(--viewport-selection-badge-button-pad-x);
 		color: var(--viewport-selection-badge-ask-color);
-		font-weight: var(--export-layout-switcher-button-active-font-weight);
+		font-weight: var(--viewport-selection-badge-ask-font-weight);
 	}
 
 	.viewport-selection-badge__clear {
@@ -3700,7 +3704,7 @@ dialog.studio-dialog {
 	.agent-selection-bar__label {
 		display: flex;
 		align-items: center;
-		gap: var(--viewport-selection-badge-gap);
+		gap: var(--agent-selection-bar-label-gap);
 		min-width: 0;
 	}
 

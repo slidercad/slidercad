@@ -61,7 +61,7 @@ def _dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
 
 
 def _bounds_dict(topo_shape: Any) -> dict[str, list[float]]:
-    x0, y0, z0, x1, y1, z1 = tessellate.compute_bbox_bounds(topo_shape)
+    x0, y0, z0, x1, y1, z1 = tessellate.compute_bbox_bounds(topo_shape, use_triangulation=False)
     return {
         "min": _vec4(x0, y0, z0),
         "max": _vec4(x1, y1, z1),

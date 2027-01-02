@@ -171,13 +171,13 @@ def collect_named_parts(
     return parts
 
 
-def compute_bbox_bounds(wrapped: Any) -> Bounds:
+def compute_bbox_bounds(wrapped: Any, *, use_triangulation: bool = True) -> Bounds:
     """Compute (xmin, ymin, zmin, xmax, ymax, zmax) compatible across OCCT 7.7-7.9+."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
 
     bnd = Bnd_Box()
-    BRepBndLib.AddOptimal_s(wrapped, bnd, True, False)
+    BRepBndLib.AddOptimal_s(wrapped, bnd, use_triangulation, False)
     if bnd.IsVoid():
         return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
     pmin = bnd.CornerMin()

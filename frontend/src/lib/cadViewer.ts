@@ -398,6 +398,14 @@ export class CadViewportController {
 		this.pointerDownInfo = null;
 	}
 
+	private clearToolSelectionHighlight(): boolean {
+		const selectObj = this.viewer?.cadTools?.selectObject;
+		if (!selectObj || selectObj.selectedShapes.length === 0) return false;
+		for (const shape of selectObj.selectedShapes) shape.clearHighlights();
+		selectObj.selectedShapes = [];
+		return true;
+	}
+
 	private onCanvasPointerDown = (evt: Event): void => {
 		const e = evt as PointerEvent;
 		this.pointerDownInfo = null;
@@ -454,7 +462,9 @@ export class CadViewportController {
 	};
 
 	private onWindowKeyDown = (e: KeyboardEvent): void => {
-		if (e.key !== 'Escape' || this.directSelectedId === null) return;
+		if (e.key !== 'Escape') return;
+		const hasToolSelection = (this.viewer?.cadTools?.selectObject?.selectedShapes.length ?? 0) > 0;
+		if (this.directSelectedId === null && !hasToolSelection) return;
 		if (document.querySelector('dialog[open]')) return;
 		const active = document.activeElement;
 		if (
@@ -498,13 +508,7 @@ export class CadViewportController {
 	clearViewportSelection(): void {
 		const hadDirect = this.directSelectedId !== null || this.directSelectedTarget !== null;
 		this.resetDirectSelectionHighlight();
-		let hadTool = false;
-		const selectObj = this.viewer?.cadTools?.selectObject;
-		if (selectObj && selectObj.selectedShapes.length > 0) {
-			hadTool = true;
-			for (const shape of selectObj.selectedShapes) shape.clearHighlights();
-			selectObj.selectedShapes = [];
-		}
+		const hadTool = this.clearToolSelectionHighlight();
 		if (hadDirect || hadTool) {
 			this.viewer?.update(true, false);
 			this.callbacks?.onSelectionChange?.(null);
@@ -998,6 +1002,7 @@ export class CadViewportController {
 		const start = performance.now();
 		this.ensureInitialized();
 		this.resetDirectSelectionHighlight();
+		this.clearToolSelectionHighlight();
 		const count = shapes.parts?.length ?? 0;
 		const next = partSignatures(shapes, referencePartIds);
 		const sameModel = this.hasRendered && this.lastModelId === modelId && !this.contextLost;

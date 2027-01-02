@@ -1223,9 +1223,8 @@ class WorkerState:
             self._rendered_parts = {
                 "key": (model_id, params_key, layout),
                 "parts": {part_id: (clean_name, shp, is_ref) for part_id, clean_name, shp, _, _, is_ref in named_parts},
-                "has_preview": rendered_preview is not None,
             }
-            preview_result = None  # drawn, so its shapes need not outlive this
+            preview_result = None  # drawn; _rendered_parts keeps the single latest render's shapes for /inspect
             rendered_preview = None
             payload: dict[str, Any] = {
                 "ok": True,
@@ -1296,8 +1295,14 @@ class WorkerState:
 
         def lookup_part(parts_map: dict[str, tuple[str, Any, bool]]) -> tuple[str, str, Any, bool] | None:
             if (direct := parts_map.get(part_id)) is not None:
-                return part_id, direct[0], direct[1], direct[2]
-            matches = [(pid, cname, shp, is_ref) for pid, (cname, shp, is_ref) in parts_map.items() if cname == part_id]
+                if include_preview or not direct[2]:
+                    return part_id, direct[0], direct[1], direct[2]
+                return None
+            matches = [
+                (pid, cname, shp, is_ref)
+                for pid, (cname, shp, is_ref) in parts_map.items()
+                if cname == part_id and (include_preview or not is_ref)
+            ]
             return matches[0] if len(matches) == 1 else None
 
         with self.lock:
@@ -1321,7 +1326,6 @@ class WorkerState:
                     result = self.apply_layout(model_id, layout, result, params_obj)
                 _, named = tessellate.named_viewer_parts(result, meta["name"])
                 parts_map = {pid: (cname, shp, is_ref) for pid, cname, shp, _, _, is_ref in named}
-                has_preview = False
                 found = lookup_part(parts_map)
 
                 want_preview = (
@@ -1335,10 +1339,9 @@ class WorkerState:
                     if preview_result is not None:
                         _, named = tessellate.named_viewer_parts(result, meta["name"], preview_result=preview_result)
                         parts_map = {pid: (cname, shp, is_ref) for pid, cname, shp, _, _, is_ref in named}
-                        has_preview = True
                         found = lookup_part(parts_map)
 
-                self._rendered_parts = {"key": cache_key, "parts": parts_map, "has_preview": has_preview}
+                self._rendered_parts = {"key": cache_key, "parts": parts_map}
 
             if found is None:
                 raise errors.HttpError(404, f"Unknown part: {part_id}")
