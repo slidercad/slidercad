@@ -730,7 +730,7 @@ export class StudioState {
 		}
 		return ids;
 	});
-	private nullableGroupMemory = new Map<string, ParamsRecord>();
+	private nullableGroupMemory = new Map<string, { values: ParamsRecord; links: Record<string, string> }>();
 	/** Undo and redo for the active model's parameters; cleared when another model opens. */
 	private history = new ParamHistory();
 	canUndo = $state(false);
@@ -1757,7 +1757,12 @@ export class StudioState {
 		const current = getParamByPath(this.params, groupPath);
 		if (!enabled) {
 			if (isPlainObject(current)) {
-				this.nullableGroupMemory.set(groupPath, deepClone(current));
+				const prefix = `${groupPath}.`;
+				const groupLinks: Record<string, string> = {};
+				for (const [path, varName] of Object.entries(this.paramLinks)) {
+					if (path.startsWith(prefix)) groupLinks[path] = varName;
+				}
+				this.nullableGroupMemory.set(groupPath, { values: deepClone(current), links: groupLinks });
 			}
 			this.paramLinks = removeLinksUnderPrefix(this.paramLinks, groupPath);
 			this.liveLinkErrors = removeLinksUnderPrefix(this.liveLinkErrors, groupPath);
@@ -1765,8 +1770,17 @@ export class StudioState {
 		} else {
 			const remembered = this.nullableGroupMemory.get(groupPath);
 			let nextVal: ParamsRecord;
+			let restoredLinks: Record<string, string> | null = null;
 			if (remembered) {
-				nextVal = deepClone(remembered);
+				nextVal = deepClone(remembered.values);
+				if (Object.keys(remembered.links).length > 0) {
+					restoredLinks = {};
+					for (const [path, varName] of Object.entries(remembered.links)) {
+						if (!this.variables.loaded || this.variables.byName.has(varName)) {
+							restoredLinks[path] = varName;
+						}
+					}
+				}
 			} else if (field.component_id) {
 				const startingKey = field.component_preset || BASE_PRESET_KEY;
 				const compKey = this.selectedComponentPresets[groupPath] || startingKey;
@@ -1778,7 +1792,21 @@ export class StudioState {
 			} else {
 				nextVal = getGroupDefaultsForField(field);
 			}
-			this.params = setParamByPath(this.params, groupPath, nextVal);
+			let nextParams = setParamByPath(this.params, groupPath, nextVal);
+			if (restoredLinks && Object.keys(restoredLinks).length > 0) {
+				this.paramLinks = { ...this.paramLinks, ...restoredLinks };
+				if (this.variables.loaded || this.variables.byName.size > 0) {
+					const applied = applyVariableValuesToParams(
+						nextParams,
+						this.paramLinks,
+						this.variables.byName,
+						this.fields,
+					);
+					nextParams = applied.params;
+					this.liveLinkErrors = applied.errors;
+				}
+			}
+			this.params = nextParams;
 		}
 		void this.triggerRender(false);
 	}
@@ -1928,19 +1956,30 @@ export class StudioState {
 		}
 	}
 
-	/** Resets one field back to the selected preset's value AND variable link in a single undo step. */
-	resetField(path: string): void {
+	/** Resets one field back to the given value and optional variable link in a single undo step. */
+	resetField(path: string, value: unknown, link?: string): void {
 		this.recordUndo();
-		const presetVal = deepClone(getParamByPath(this.presetDefaults, path));
 		const nextLinks = { ...this.paramLinks };
-		if (Object.prototype.hasOwnProperty.call(this.presetLinks, path)) {
-			nextLinks[path] = this.presetLinks[path];
+		if (link) {
+			nextLinks[path] = link;
 		} else {
 			delete nextLinks[path];
 		}
 		this.paramLinks = nextLinks;
-		this.params = setParamByPath(this.params, path, presetVal);
-		this.refreshLiveLinkErrors();
+		const nextParams = value !== undefined ? setParamByPath(this.params, path, deepClone(value)) : this.params;
+		if (link && (this.variables.loaded || this.variables.byName.size > 0)) {
+			const applied = applyVariableValuesToParams(
+				nextParams,
+				this.paramLinks,
+				this.variables.byName,
+				this.fields,
+			);
+			this.params = applied.params;
+			this.liveLinkErrors = applied.errors;
+		} else {
+			this.params = nextParams;
+			this.refreshLiveLinkErrors();
+		}
 		this.cancelScheduledRender();
 		void this.triggerRender(false);
 	}
@@ -2062,6 +2101,8 @@ export class StudioState {
 		if (!modelId || !this.activeModelLoaded || this.modelLoadError) return;
 		const wasModified = this.paramsModified;
 		const prevDefaults = deepClone(this.presetDefaults);
+		const prevPresetLinks = { ...this.presetLinks };
+		const prevComponents = this.components;
 		const prevParams = deepClone(this.params);
 		const prevLinks = { ...this.paramLinks };
 		await this.refreshPresetsPreservingEdits(modelId);
@@ -2085,7 +2126,39 @@ export class StudioState {
 			return;
 		}
 
-		const synced = syncUneditedLeaves(this.params, prevDefaults, this.presetDefaults, this.paramLinks);
+		let prevEffectiveBaseline = prevDefaults;
+		let nextEffectiveBaseline = this.presetDefaults;
+		let effectivePrevPresetLinks = prevPresetLinks;
+		for (const field of collectComponentFields(this.fields)) {
+			const liveVal = getParamByPath(this.params, field.path);
+			if (!isPlainObject(liveVal)) continue;
+			const pickedKey = this.selectedComponentPresets[field.path] || field.component_preset || BASE_PRESET_KEY;
+			const savedKey = this.presetComponentPresets[field.path] || field.component_preset || BASE_PRESET_KEY;
+			const differsFromSaved = pickedKey !== savedKey;
+			const wasOffInPreset = !isPlainObject(getParamByPath(prevEffectiveBaseline, field.path));
+			if (!differsFromSaved && !wasOffInPreset) continue;
+			prevEffectiveBaseline = setParamByPath(
+				prevEffectiveBaseline,
+				field.path,
+				componentPresetValues(field, pickedKey, prevComponents),
+			);
+			nextEffectiveBaseline = setParamByPath(
+				nextEffectiveBaseline,
+				field.path,
+				componentPresetValues(field, pickedKey, this.components),
+			);
+			if (differsFromSaved) {
+				effectivePrevPresetLinks = removeLinksUnderPrefix(effectivePrevPresetLinks, field.path);
+			}
+		}
+
+		const synced = syncUneditedLeaves(
+			this.params,
+			prevEffectiveBaseline,
+			nextEffectiveBaseline,
+			this.paramLinks,
+			effectivePrevPresetLinks,
+		);
 		const applied = applyVariableValuesToParams(synced, this.paramLinks, this.variables.byName, this.fields);
 		this.liveLinkErrors = applied.errors;
 		if (!paramsEqual(this.params, applied.params)) {
@@ -2107,6 +2180,15 @@ export class StudioState {
 			}
 		}
 		if (liveChanged) this.paramLinks = nextLinks;
+
+		for (const [groupPath, remembered] of this.nullableGroupMemory) {
+			if (Object.values(remembered.links).includes(oldName)) {
+				const updated = Object.fromEntries(
+					Object.entries(remembered.links).map(([p, v]) => [p, v === oldName ? newName : v]),
+				);
+				this.nullableGroupMemory.set(groupPath, { ...remembered, links: updated });
+			}
+		}
 
 		for (const [id, snap] of this.paramMemory) {
 			if (Object.values(snap.links ?? {}).includes(oldName)) {
@@ -2136,6 +2218,13 @@ export class StudioState {
 		if (liveChanged) {
 			this.paramLinks = nextLinks;
 			this.refreshLiveLinkErrors();
+		}
+
+		for (const [groupPath, remembered] of this.nullableGroupMemory) {
+			if (Object.values(remembered.links).includes(name)) {
+				const updated = Object.fromEntries(Object.entries(remembered.links).filter(([, v]) => v !== name));
+				this.nullableGroupMemory.set(groupPath, { ...remembered, links: updated });
+			}
 		}
 
 		for (const [id, snap] of this.paramMemory) {
@@ -3327,11 +3416,23 @@ export class StudioState {
 			} else {
 				this.paramLinks = extractPresetLinks(this.selectedPreset, this.fields);
 			}
-			this.params = normalizeParamsWithFields(
+			let nextParams = normalizeParamsWithFields(
 				mergeWithDefaults(presetValues(this.selectedPreset, this.defaults), edits, this.fields),
 				this.fields,
 			);
-			this.refreshLiveLinkErrors();
+			if (Object.keys(this.paramLinks).length > 0 && (this.variables.loaded || this.variables.byName.size > 0)) {
+				const applied = applyVariableValuesToParams(
+					nextParams,
+					this.paramLinks,
+					this.variables.byName,
+					this.fields,
+				);
+				nextParams = applied.params;
+				this.liveLinkErrors = applied.errors;
+			} else {
+				this.liveLinkErrors = {};
+			}
+			this.params = nextParams;
 			this.setModelLoadFailure();
 			this.lastRendered = null;
 			this.observedHasPreview = false;
@@ -3402,6 +3503,7 @@ function syncUneditedLeaves(
 	prevDefaults: ParamsRecord,
 	nextDefaults: ParamsRecord,
 	paramLinks: Record<string, string>,
+	prevPresetLinks: Record<string, string>,
 	prefix = '',
 ): ParamsRecord {
 	let out: ParamsRecord | null = null;
@@ -3410,7 +3512,7 @@ function syncUneditedLeaves(
 		const prevVal = Object.prototype.hasOwnProperty.call(prevDefaults, key) ? prevDefaults[key] : undefined;
 		const nextVal = Object.prototype.hasOwnProperty.call(nextDefaults, key) ? nextDefaults[key] : undefined;
 		if (isPlainObject(curVal) && isPlainObject(prevVal) && isPlainObject(nextVal)) {
-			const updatedChild = syncUneditedLeaves(curVal, prevVal, nextVal, paramLinks, path);
+			const updatedChild = syncUneditedLeaves(curVal, prevVal, nextVal, paramLinks, prevPresetLinks, path);
 			if (updatedChild !== curVal) {
 				out ??= { ...current };
 				out[key] = updatedChild;
@@ -3418,6 +3520,7 @@ function syncUneditedLeaves(
 			continue;
 		}
 		if (Object.prototype.hasOwnProperty.call(paramLinks, path)) continue;
+		if ((paramLinks[path] ?? undefined) !== (prevPresetLinks[path] ?? undefined)) continue;
 		if (nextVal !== undefined && paramsEqual(curVal, prevVal) && !paramsEqual(curVal, nextVal)) {
 			out ??= { ...current };
 			out[key] = deepClone(nextVal);

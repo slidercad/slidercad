@@ -31,7 +31,7 @@
 		/** What the model's functions said about each field, by path: limits, visibility, fitting presets. */
 		dynamicState?: DynamicState;
 		onUpdate: (path: string, value: unknown, mode?: ParamUpdateMode) => void;
-		onResetField?: (path: string) => void;
+		onResetField?: (path: string, value: unknown, link?: string) => void;
 		onLinkVariable?: (path: string, varName: string) => string | null | void;
 		onUnlinkVariable?: (path: string) => void;
 		onCreateAndLinkVariable?: (
@@ -119,9 +119,9 @@
 	let linkError = $derived(liveLinkErrors[field.path]);
 	let linkable = $derived(isLinkableField(field, { inSpec, inList, boundPaths: boundFieldPaths }));
 	let isModified = $derived(
-		((presetValue !== undefined || Boolean(field.nullable))
-			&& !paramsEqual(fieldValue(field, rootParams), presetValue))
-			|| linkedVar !== presetLinkedVar,
+		(presetValue !== undefined
+			? !paramsEqual(fieldValue(field, rootParams), presetValue)
+			: Boolean(field.nullable) && value !== null) || linkedVar !== presetLinkedVar,
 	);
 	let resetTargetLabel = $derived(
 		presetLinkedVar
@@ -130,8 +130,9 @@
 	);
 
 	function handleReset() {
-		if (onResetField) onResetField(field.path);
-		else onUpdate(field.path, deepClone(presetValue), 'immediate');
+		const targetValue = presetValue === undefined ? (field.nullable ? null : undefined) : deepClone(presetValue);
+		if (onResetField) onResetField(field.path, targetValue, presetLinkedVar);
+		else if (targetValue !== undefined) onUpdate(field.path, targetValue, 'immediate');
 	}
 
 	let number = $derived(field.type === 'int' || field.type === 'float' ? toNumber(value) : null);

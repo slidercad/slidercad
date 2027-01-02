@@ -21,6 +21,7 @@
 	} from '../lib/params';
 	import { fieldValue, groupFieldValues, listGroupValues } from '../lib/paramValues';
 	import type { ParamsRecord } from '../lib/types';
+	import { removeLinksUnderPrefix } from '../lib/variables';
 	import LucideChevronDown from '~icons/lucide/chevron-down';
 	import LucideComponent from '~icons/lucide/component';
 	import LucideTable2 from '~icons/lucide/table-2';
@@ -53,6 +54,7 @@
 		externalComponentLibraries = {},
 		selectedComponentPresets = {},
 		presetComponentPresets = {},
+		presetLinks = {},
 		dynamicState = {},
 		onToggleNullableGroup,
 		onSelectComponentPreset,
@@ -128,6 +130,9 @@
 	});
 	let childPresetDefaults = $derived(
 		presetBaseline ? setParamByPath(presetDefaults, field.path, presetBaseline) : presetDefaults,
+	);
+	let childPresetLinks = $derived(
+		presetBaseline !== null ? removeLinksUnderPrefix(presetLinks, field.path) : presetLinks,
 	);
 
 	/** Auto is the group's null, as turning an optional spec off; a preset is that spec's values. */
@@ -350,6 +355,7 @@
 			section={false}
 			groupParams={groupValues}
 			presetDefaults={childPresetDefaults}
+			presetLinks={childPresetLinks}
 		/>
 	{/each}
 {/snippet}

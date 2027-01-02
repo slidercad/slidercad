@@ -234,7 +234,133 @@ describe('ParamField variable reset & list exclusion', () => {
 		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label^="Reset Size"]');
 		expect(resetBtn).not.toBeNull();
 		resetBtn!.click();
-		expect(onResetField).toHaveBeenCalledWith('size');
+		expect(onResetField).toHaveBeenCalledWith('size', 3, undefined);
+	});
+
+	it('passes preset value and link when resetting a top-level linked field', () => {
+		const onResetField = vi.fn();
+		instance = mount(ParamField, {
+			target: document.body,
+			props: {
+				field: makeField({ path: 'size', name: 'size', label: 'Size', type: 'float' }),
+				rootParams: { size: 20 },
+				groupParams: { size: 20 },
+				presetDefaults: { size: 12 },
+				paramLinks: {},
+				presetLinks: { size: 'gap' },
+				onUpdate: () => {},
+				onResetField,
+			},
+		});
+		flushSync();
+
+		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label^="Reset Size"]');
+		expect(resetBtn).not.toBeNull();
+		resetBtn!.click();
+		expect(onResetField).toHaveBeenCalledWith('size', 12, 'gap');
+	});
+
+	it('resets a field inside a component group to the picked component preset value and clears links', () => {
+		const onResetField = vi.fn();
+		const tabSize = makeField({ name: 'size', path: 'tab.size', label: 'Tab Size', default: 10 });
+		const tabGroup = makeGroup({
+			name: 'tab',
+			path: 'tab',
+			label: 'Tab',
+			component_id: 'lib/tab',
+			component_preset: 'base',
+			children: [tabSize],
+		});
+		const components: Record<string, ComponentPresetBundle> = {
+			'lib/tab': {
+				id: 'lib/tab',
+				name: 'Tab',
+				defaults: { size: 10 },
+				presets: [
+					{
+						key: 'base',
+						label: 'Base',
+						description: '',
+						source: 'base',
+						params: { size: 10 },
+						resolved_params: { size: 10 },
+					},
+					{
+						key: 'heavy',
+						label: 'Heavy',
+						description: '',
+						source: 'library',
+						params: { size: 16 },
+						resolved_params: { size: 16 },
+					},
+				],
+			},
+		};
+		instance = mount(ParamField, {
+			target: document.body,
+			props: {
+				field: tabGroup,
+				rootParams: { tab: { size: 22 } },
+				groupParams: { tab: { size: 22 } },
+				// Model preset overrides tab.size to 11 with a model-level link.
+				presetDefaults: { tab: { size: 11 } },
+				components,
+				selectedComponentPresets: { tab: 'heavy' },
+				presetComponentPresets: { tab: 'base' },
+				paramLinks: { 'tab.size': 'live_var' },
+				presetLinks: { 'tab.size': 'model_var' },
+				onUpdate: () => {},
+				onResetField,
+			},
+		});
+		flushSync();
+
+		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Reset Tab Size to 16"]');
+		expect(resetBtn).not.toBeNull();
+		resetBtn!.click();
+		expect(onResetField).toHaveBeenCalledWith('tab.size', 16, undefined);
+	});
+
+	it('resets a nullable field in an off-by-default group cleanly to null rather than undefined', async () => {
+		const onResetField = vi.fn();
+		const noteField = makeField({
+			name: 'note',
+			path: 'extra.note',
+			label: 'Note',
+			type: 'str',
+			nullable: true,
+		});
+		instance = mount(ParamField, {
+			target: document.body,
+			props: {
+				field: noteField,
+				rootParams: { extra: { note: null } },
+				groupParams: { note: null },
+				presetDefaults: { extra: null },
+				onUpdate: () => {},
+				onResetField,
+			},
+		});
+		flushSync();
+		expect(document.querySelector('button[aria-label^="Reset Note"]')).toBeNull();
+
+		await unmount(instance);
+		instance = mount(ParamField, {
+			target: document.body,
+			props: {
+				field: noteField,
+				rootParams: { extra: { note: 'custom' } },
+				groupParams: { note: 'custom' },
+				presetDefaults: { extra: null },
+				onUpdate: () => {},
+				onResetField,
+			},
+		});
+		flushSync();
+		const resetBtn = document.querySelector<HTMLButtonElement>('button[aria-label^="Reset Note"]');
+		expect(resetBtn).not.toBeNull();
+		resetBtn!.click();
+		expect(onResetField).toHaveBeenCalledWith('extra.note', null, undefined);
 	});
 
 	it('does not offer variable link menu on list items', () => {

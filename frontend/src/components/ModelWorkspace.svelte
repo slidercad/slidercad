@@ -111,7 +111,7 @@
 		variables={studio.variables.variables}
 		dynamicState={studio.dynamicState}
 		onUpdate={(path, val, mode) => studio.updateParam(path, val, mode)}
-		onResetField={(path) => studio.resetField(path)}
+		onResetField={(path, val, link) => studio.resetField(path, val, link)}
 		onLinkVariable={(path, varName) => studio.linkVariable(path, varName)}
 		onUnlinkVariable={(path) => studio.unlinkVariable(path)}
 		onCreateAndLinkVariable={(path, name, value, unit, desc) =>

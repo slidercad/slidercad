@@ -3803,10 +3803,333 @@ describe('StudioState user variables', () => {
 		expect(state.paramLinks).toEqual({});
 		expect(state.paramsModified).toBe(true);
 
-		state.resetField('width');
+		state.resetField('width', 42, 'wall_w');
 		expect(state.paramLinks).toEqual({ width: 'wall_w' });
 		expect(state.params.width).toBe(42);
 		expect(state.paramsModified).toBe(false);
+	});
+
+	it('resetField applies the displayed component preset value and clears any link', async () => {
+		const box = makeModel('lib/box');
+		const fields = [
+			{ name: 'width', path: 'width', label: 'Width', type: 'float' as const, default: 50, description: '' },
+			{
+				name: 'tab',
+				path: 'tab',
+				label: 'Tab',
+				type: 'group' as const,
+				description: '',
+				component_id: 'lib/tab',
+				component_preset: 'base',
+				group_defaults: { size: 10 },
+				children: [
+					{
+						name: 'size',
+						path: 'tab.size',
+						label: 'Size',
+						type: 'float' as const,
+						default: 10,
+						description: '',
+					},
+				],
+			},
+		];
+		const detail = makeDetail(box, 50);
+		detail.fields = fields;
+		detail.defaults = { width: 50, tab: { size: 10 } };
+		detail.presets = [
+			{
+				key: 'base',
+				label: 'Base',
+				description: '',
+				source: 'base',
+				params: { tab: { size: 11 } },
+				links: { 'tab.size': 'model_var' },
+				resolved_params: { width: 50, tab: { size: 11 } },
+			},
+		];
+		detail.components = {
+			'lib/tab': {
+				id: 'lib/tab',
+				name: 'Tab',
+				defaults: { size: 10 },
+				fields: fields[1].children!,
+				presets: [
+					{
+						key: 'base',
+						label: 'Base',
+						description: '',
+						source: 'base',
+						params: { size: 10 },
+						resolved_params: { size: 10 },
+					},
+					{
+						key: 'heavy',
+						label: 'Heavy',
+						description: '',
+						source: 'library',
+						params: { size: 16 },
+						resolved_params: { size: 16 },
+					},
+				],
+			},
+		};
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [
+				{ name: 'model_var', value: 11, unit: 'mm', used_by: [] },
+				{ name: 'gap', value: 25, unit: 'mm', used_by: [] },
+			],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+
+		state.selectComponentPreset('tab', 'heavy');
+		expect((state.params.tab as { size: number }).size).toBe(16);
+		state.linkVariable('tab.size', 'gap');
+		expect((state.params.tab as { size: number }).size).toBe(25);
+		expect(state.paramLinks).toEqual({ 'tab.size': 'gap' });
+
+		// Resetting tab.size resets to heavy's displayed value (16) and clears the link (not restoring model_var or 11).
+		state.resetField('tab.size', 16, undefined);
+		expect((state.params.tab as { size: number }).size).toBe(16);
+		expect(state.paramLinks).toEqual({});
+	});
+
+	it('does not overwrite a manually unlinked preset field when its former variable changes', async () => {
+		const box = makeModel('lib/box');
+		const detail = makeDetail(box, 50);
+		detail.presets = [
+			{
+				key: 'base',
+				label: 'Base',
+				description: '',
+				source: 'base',
+				params: {},
+				links: { width: 'gap' },
+				resolved_params: { width: 12 },
+			},
+		];
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+		expect(state.params.width).toBe(12);
+		expect(state.paramLinks).toEqual({ width: 'gap' });
+
+		state.unlinkVariable('width');
+		expect(state.params.width).toBe(12);
+		expect(state.paramLinks).toEqual({});
+
+		mockApi.getPresets.mockResolvedValueOnce({
+			ok: true,
+			presets: [
+				{
+					key: 'base',
+					label: 'Base',
+					description: '',
+					source: 'base',
+					params: {},
+					links: { width: 'gap' },
+					resolved_params: { width: 18 },
+				},
+			],
+			components: {},
+			preferred_key: '',
+		});
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await vi.waitFor(() => expect(state.presetDefaults.width).toBe(18));
+		expect(state.params.width).toBe(12);
+		expect(state.paramLinks).toEqual({});
+	});
+
+	it('updates an unsaved component preset pick when a variable it links to changes', async () => {
+		const box = makeModel('lib/box');
+		const fields = [
+			{ name: 'width', path: 'width', label: 'Width', type: 'float' as const, default: 50, description: '' },
+			{
+				name: 'tab',
+				path: 'tab',
+				label: 'Tab',
+				type: 'group' as const,
+				description: '',
+				component_id: 'lib/tab',
+				component_preset: 'base',
+				group_defaults: { size: 10 },
+				children: [
+					{
+						name: 'size',
+						path: 'tab.size',
+						label: 'Size',
+						type: 'float' as const,
+						default: 10,
+						description: '',
+					},
+				],
+			},
+		];
+		const detail = makeDetail(box, 50);
+		detail.fields = fields;
+		detail.defaults = { width: 50, tab: { size: 10 } };
+		detail.presets = [
+			{
+				key: 'base',
+				label: 'Base',
+				description: '',
+				source: 'base',
+				params: {},
+				resolved_params: { width: 50, tab: { size: 10 } },
+			},
+		];
+		detail.components = {
+			'lib/tab': {
+				id: 'lib/tab',
+				name: 'Tab',
+				defaults: { size: 10 },
+				fields: fields[1].children!,
+				presets: [
+					{ key: 'base', label: 'Base', description: '', source: 'base', params: { size: 10 } },
+					{
+						key: 'heavy',
+						label: 'Heavy',
+						description: '',
+						source: 'user',
+						params: {},
+						links: { size: 'gap' },
+						resolved_params: { size: 12 },
+					},
+				],
+			},
+		};
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 12, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+
+		state.selectComponentPreset('tab', 'heavy');
+		expect((state.params.tab as { size: number }).size).toBe(12);
+
+		mockApi.getPresets.mockResolvedValueOnce({
+			ok: true,
+			presets: detail.presets,
+			components: {
+				'lib/tab': {
+					...detail.components['lib/tab'],
+					presets: [
+						detail.components['lib/tab'].presets[0],
+						{
+							...detail.components['lib/tab'].presets[1],
+							resolved_params: { size: 18 },
+						},
+					],
+				},
+			},
+			preferred_key: '',
+		});
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'gap', value: 18, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('gap', { value: 18, unit: 'mm' });
+		await vi.waitFor(() => expect((state.params.tab as { size: number }).size).toBe(18));
+	});
+
+	it('preserves linked fields inside an optional group across off/on toggle and applies updated variable value', async () => {
+		const box = makeModel('lib/box');
+		const lidField = {
+			name: 'lid',
+			path: 'lid',
+			label: 'Lid',
+			type: 'group' as const,
+			nullable: true,
+			description: '',
+			group_defaults: { lip: 2 },
+			children: [
+				{ name: 'lip', path: 'lid.lip', label: 'Lip', type: 'float' as const, default: 2, description: '' },
+			],
+		};
+		const detail = makeDetail(box, 50);
+		detail.fields = [...detail.fields, lidField];
+		detail.defaults = { width: 50, lid: { lip: 2 } };
+		detail.presets = [
+			{
+				key: 'base',
+				label: 'Base',
+				description: '',
+				source: 'base',
+				params: {},
+				resolved_params: { width: 50, lid: { lip: 2 } },
+			},
+		];
+		mockApi.getModel.mockResolvedValueOnce(detail);
+		mockApi.getPresets.mockResolvedValue({
+			ok: true,
+			presets: detail.presets,
+			components: {},
+			preferred_key: '',
+		});
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'lip_var', value: 3, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+
+		state.linkVariable('lid.lip', 'lip_var');
+		expect(state.paramLinks).toEqual({ 'lid.lip': 'lip_var' });
+		expect((state.params.lid as { lip: number }).lip).toBe(3);
+
+		// Toggle optional group off: link is removed from active paramLinks.
+		state.toggleNullableGroup('lid', lidField, false);
+		expect(state.params.lid).toBeNull();
+		expect(state.paramLinks).toEqual({});
+
+		// Update the variable while the group is off.
+		mockApi.updateVariable.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'lip_var', value: 6, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.update('lip_var', { value: 6, unit: 'mm' });
+
+		// Toggle optional group back on: link is restored with the current variable value (6).
+		state.toggleNullableGroup('lid', lidField, true);
+		expect(state.paramLinks).toEqual({ 'lid.lip': 'lip_var' });
+		expect((state.params.lid as { lip: number }).lip).toBe(6);
+	});
+
+	it('re-applies linked variable values on source reload when the linked value matched the old default', async () => {
+		const box = makeModel('lib/box');
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 40));
+		mockApi.getVariables.mockResolvedValueOnce({
+			ok: true,
+			variables: [{ name: 'wall_w', value: 40, unit: 'mm', used_by: [] }],
+		});
+		await state.variables.refresh();
+		await state.selectModel('lib/box');
+
+		// Link width to wall_w whose value (40) equals the old source default (40).
+		state.linkVariable('width', 'wall_w');
+		expect(state.params.width).toBe(40);
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+
+		// Source reload changes the default width from 40 to 50.
+		mockApi.listModels.mockResolvedValueOnce({ ok: true, models: [box] });
+		mockApi.getModel.mockResolvedValueOnce(makeDetail(box, 50));
+		await state.handleFileChanged(box.path);
+
+		expect(state.paramLinks).toEqual({ width: 'wall_w' });
+		expect(state.params.width).toBe(40);
 	});
 
 	it('updates live values on variable edit, renames live links, and unlinks on delete', async () => {
