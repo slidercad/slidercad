@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,11 +39,16 @@ type FileChange struct {
 	Path string `json:"path"`
 	// OrigPath is where a renamed file was, also when it was deleted after that. It is empty when that is
 	// outside the library.
-	OrigPath string     `json:"orig_path,omitempty"`
-	Status   FileStatus `json:"status"`
+	OrigPath string `json:"orig_path,omitempty"`
+	// MovedFrom is where an untracked file was that was moved without telling git. The old path is a
+	// deleted file of its own.
+	MovedFrom string     `json:"moved_from,omitempty"`
+	Status    FileStatus `json:"status"`
 	// Staged and Unstaged say where the change is. It can be in both.
 	Staged   bool `json:"staged"`
 	Unstaged bool `json:"unstaged"`
+	// Fingerprint changes when the file on disk does. It is empty when there is none.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // Commit is one commit that touched the library.
@@ -152,7 +158,21 @@ func (r *repository) status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return r.parseStatus(out.stdout), nil
+	st := r.parseStatus(out.stdout)
+	for i := range st.Changes {
+		st.Changes[i].Fingerprint = r.fingerprint(st.Changes[i].Path)
+	}
+	r.addMoves(ctx, &st)
+	return st, nil
+}
+
+// fingerprint tells one state of a file on disk from another without reading it, "" when it is not there.
+func (r *repository) fingerprint(rel string) string {
+	info, err := os.Lstat(r.onDisk(rel))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d", info.Size(), info.ModTime().UnixNano())
 }
 
 // parseStatus reads git's porcelain v2 format with -z (see git-status(1)).

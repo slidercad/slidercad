@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,13 +60,15 @@ func diffOf(t *testing.T, s *Service, library, rel string) DiffResult {
 	return diff
 }
 
+// wantChanges checks the changes but for their fingerprints, which are different each time.
 func wantChanges(t *testing.T, got Status, want ...FileChange) {
 	t.Helper()
-	if len(got.Changes) == 0 && len(want) == 0 {
-		return
+	changes := slices.Clone(got.Changes)
+	for i := range changes {
+		changes[i].Fingerprint = ""
 	}
-	if !reflect.DeepEqual(got.Changes, want) {
-		t.Fatalf("changes = %+v\nwant %+v", got.Changes, want)
+	if !slices.Equal(changes, want) {
+		t.Fatalf("changes = %+v\nwant %+v", changes, want)
 	}
 }
 

@@ -130,6 +130,29 @@ func TestSnapshotForARenamedFile(t *testing.T) {
 	}
 }
 
+func TestSnapshotForAFileMovedWithoutGit(t *testing.T) {
+	root := newRepo(t, map[string]string{"old.py": "a\nb\nc\n"})
+	remove(t, root, "old.py")
+	write(t, root, map[string]string{"sub/new.py": "a\nb\nc\n"})
+	if snap := snapshotOf(t, root, "sub/new.py"); snap.File != "old.py" {
+		t.Errorf("file = %q", snap.File)
+	}
+}
+
+// Another library that git cannot read is as good as one elsewhere. The compared one has to be readable.
+func TestSnapshotBesideAnUnreadableRepository(t *testing.T) {
+	root := newRepo(t, map[string]string{"a.py": "a\n"})
+	broken := newRepo(t, map[string]string{"b.py": "b\n"})
+	write(t, broken, map[string]string{".git/config": "[core\n"})
+
+	if snap := snapshotOf(t, root, "a.py", broken); len(snap.Libraries) != 1 {
+		t.Errorf("libraries = %v", snap.Libraries)
+	}
+	if _, err := New().Snapshot(t.Context(), broken, "b.py", []string{root}, t.TempDir()); err == nil {
+		t.Error("the library's own repository cannot be read, and that was not said")
+	}
+}
+
 func TestSnapshotRefusals(t *testing.T) {
 	root := newRepo(t, map[string]string{"a.py": "a\n", ".gitignore": "ignored.py\n"})
 	write(t, root, map[string]string{"new.py": "b\n", "added.py": "c\n", "ignored.py": "d\n"})

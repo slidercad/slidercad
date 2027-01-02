@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slidercad/slidercad/internal/testutil"
 )
@@ -21,7 +22,10 @@ func shown(t *testing.T, st Status, rels ...string) []ShownFile {
 		if i < 0 {
 			t.Fatalf("%s has not changed: %+v", rel, st.Changes)
 		}
-		files = append(files, ShownFile{Path: rel, OrigPath: st.Changes[i].OrigPath, Status: st.Changes[i].Status})
+		c := st.Changes[i]
+		files = append(files, ShownFile{
+			Path: rel, OrigPath: c.OrigPath, MovedFrom: c.MovedFrom, Status: c.Status, Fingerprint: c.Fingerprint,
+		})
 	}
 	return files
 }
@@ -218,6 +222,49 @@ func TestDiscardRefusals(t *testing.T) {
 	}
 	wantRefusedDiscard(t, root, nil, "choose at least one file")
 	wantContent(t, root, map[string]string{"b.py": "two\n", "new.py": "n\n", "taken.py/precious.txt": "p\n", "sub": "precious\n"})
+}
+
+func TestDiscardOfFilesEditedSinceTheyWereShown(t *testing.T) {
+	root := newRepo(t, map[string]string{"a.py": "one\n", "b.py": "one\n", "gone.py": "one\n"})
+	write(t, root, map[string]string{"a.py": "two\n", "b.py": "two\n", "new.py": "two\n"})
+	remove(t, root, "gone.py")
+	edit := func(name string) {
+		t.Helper()
+		// As long as before, and maybe within the same tick of the file system's clock.
+		write(t, root, map[string]string{name: "six\n"})
+		later := time.Now().Add(time.Millisecond)
+		if err := os.Chtimes(filepath.Join(root, name), later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := shown(t, statusOf(t, New(), root), "a.py", "b.py", "new.py")
+	for _, name := range []string{"b.py", "new.py"} {
+		edit(name)
+		wantRefusedDiscard(t, root, files, ErrFilesChanged.Error())
+		files = shown(t, statusOf(t, New(), root), "a.py", "b.py", "new.py")
+	}
+	discard(t, root, map[string]string{"new.py": "six\n"}, "a.py", "b.py", "new.py", "gone.py")
+	wantGit(t, root, "", "status", "--porcelain")
+}
+
+func TestDiscardOfAMoveWithoutGit(t *testing.T) {
+	code := strings.Repeat("line\n", 20)
+	root := newRepo(t, map[string]string{"old.py": code})
+	write(t, root, map[string]string{"sub/new.py": code + "more\n"})
+	remove(t, root, "old.py")
+
+	files := shown(t, statusOf(t, New(), root), "old.py", "sub/new.py")
+	if files[1].MovedFrom != "old.py" {
+		t.Fatalf("files = %+v", files)
+	}
+	// A new file where the old one was is not to be written over.
+	write(t, root, map[string]string{"old.py": "precious\n"})
+	wantRefusedDiscard(t, root, files, ErrFilesChanged.Error())
+	wantContent(t, root, map[string]string{"old.py": "precious\n"})
+	remove(t, root, "old.py")
+
+	discard(t, root, map[string]string{"sub/new.py": code + "more\n"}, "old.py", "sub/new.py")
+	wantGit(t, root, "", "status", "--porcelain")
 }
 
 // Git does not report such a rename for a library's own folder, but nothing promises that it never will.

@@ -2,7 +2,6 @@ package git
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -31,8 +30,8 @@ type Snapshot struct {
 }
 
 // Snapshot copies a library as the last commit has it into the empty folder into, together with those of
-// others that are in the same repository. rel is the file it is for, as the library has it now. The
-// working tree, the index and the repository's list of worktrees are left alone.
+// others that git finds to be in the same repository. rel is the file it is for, as the library has it
+// now. The working tree, the index and the repository's list of worktrees are left alone.
 func (s *Service) Snapshot(ctx context.Context, library, rel string, others []string, into string) (Snapshot, error) {
 	if err := validatePath(rel); err != nil {
 		return Snapshot{}, err
@@ -61,13 +60,11 @@ func (s *Service) Snapshot(ctx context.Context, library, rel string, others []st
 	scopes := map[string]string{library: repo.scope}
 	for _, other := range others {
 		located, err := s.locate(ctx, other)
-		if errors.Is(err, ErrNotGitRepo) {
-			continue
+		if ctx.Err() != nil {
+			return Snapshot{}, ctx.Err()
 		}
-		if err != nil {
-			return Snapshot{}, err
-		}
-		if located.key() == repo.key() {
+		// One that git cannot read is no reason not to compare this model.
+		if err == nil && located.key() == repo.key() {
 			scopes[other] = located.scope
 		}
 	}
@@ -96,7 +93,9 @@ func (st Status) committedPath(rel string) string {
 	switch st.Changes[i].Status {
 	case Renamed:
 		return st.Changes[i].OrigPath
-	case Added, Untracked:
+	case Untracked:
+		return st.Changes[i].MovedFrom
+	case Added:
 		return ""
 	}
 	return rel

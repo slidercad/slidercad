@@ -241,12 +241,13 @@ func (s *Server) ensureDiscardable(lib config.Library, file git.ShownFile) error
 }
 
 // newModelFile is the model's own .py, from the library's root with forward slashes, when it is one of
-// the new files, which go to the trash and the model with them. Otherwise it is empty. A renamed model is
+// the new files, which go to the trash and the model with them. Otherwise it is empty. A moved model is
 // not gone: it is back where it was, and its user presets follow it there as after any other move.
 func (s *Server) newModelFile(ctx context.Context, libraryID string, req gitDiscardRequest) (string, error) {
 	var newCode []string
 	for _, file := range req.Files {
-		if file.IsNew() && file.Status != git.Renamed && strings.HasSuffix(file.Path, ".py") {
+		moved := file.Status == git.Renamed || file.MovedFrom != ""
+		if file.IsNew() && !moved && strings.HasSuffix(file.Path, ".py") {
 			newCode = append(newCode, file.Path)
 		}
 	}

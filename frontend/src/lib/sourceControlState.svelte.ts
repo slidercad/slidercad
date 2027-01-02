@@ -267,7 +267,13 @@ export class SourceControlState {
 		const { discardTarget: target } = this;
 		if (!target?.group.modelId) return;
 		const { modelId, label, changes } = target.group;
-		const files = changes.map(({ path, orig_path, status }) => ({ path, orig_path, status }));
+		const files = changes.map(({ path, orig_path, moved_from, status, fingerprint }) => ({
+			path,
+			orig_path,
+			moved_from,
+			status,
+			fingerprint,
+		}));
 		// The open model closes when it goes, and the pane would no longer know which library to show.
 		if (target.modelGoes) this.selectedLibraryId = target.libraryId;
 		await this.act(

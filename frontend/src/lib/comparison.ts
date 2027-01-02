@@ -29,7 +29,8 @@ export function compareBlocked(model: ModelInfo | undefined, changes: GitFileCha
 	if (model.role === 'spec') return 'A spec has no shape to compare';
 	const own = changes.find(({ path }) => path === model.rel_path);
 	const cameFromElsewhere = own?.status === 'renamed' && !own.orig_path;
-	if (own?.status === 'untracked' || own?.status === 'added' || cameFromElsewhere) {
+	const isNew = own?.status === 'added' || (own?.status === 'untracked' && !own.moved_from);
+	if (isNew || cameFromElsewhere) {
 		return 'The last commit does not have this model yet';
 	}
 	if (model.parse_error) return 'This model does not load, so there is no shape to compare';

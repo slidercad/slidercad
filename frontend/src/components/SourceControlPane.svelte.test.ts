@@ -215,14 +215,18 @@ describe('SourceControlPane', () => {
 
 		it('shows what becomes of each file, and sends what was shown', async () => {
 			const lid = { ...makeGitChange('box/lid.py', 'renamed'), orig_path: 'box/top.py' };
-			await open({ changes: [makeGitChange('box/box.py'), lid, makeGitChange('box/notes.md', 'untracked')] });
+			const box = { ...makeGitChange('box/box.py', 'untracked'), moved_from: 'case.py', fingerprint: '9-1' };
+			const notes = { ...makeGitChange('box/notes.md'), fingerprint: '7-2' };
+			await open({ changes: [makeGitChange('case.py', 'deleted'), lid, notes, box] });
 			button(DISCARD)!.click();
 			flushSync();
 			const [restored, trashed] = [...dialog()!.querySelectorAll('ul')].map((list) =>
 				[...list.querySelectorAll('.font-mono')].map((path) => path.textContent),
 			);
-			expect(restored).toEqual(['box/box.py', 'box/top.py']);
-			expect(trashed).toEqual(['box/lid.py', 'box/notes.md']);
+			expect(restored).toEqual(['case.py', 'box/top.py', 'box/notes.md']);
+			expect(trashed).toEqual(['box/lid.py', 'box/box.py']);
+			expect(dialogText()).toContain('case.py (renamed to box/box.py)');
+			expect(dialogText()).toContain('box/box.py (renamed from case.py)');
 			expect(dialogText()).toContain('This cannot be undone.');
 			expect(dialogText()).toContain('You can bring them back from the Trash.');
 			expect(mockApi.discardLibraryGit).not.toHaveBeenCalled();
@@ -234,9 +238,10 @@ describe('SourceControlPane', () => {
 			expect(mockApi.discardLibraryGit).toHaveBeenCalledWith('lib', {
 				model: 'lib/box',
 				files: [
-					{ path: 'box/box.py', orig_path: undefined, status: 'modified' },
+					{ path: 'case.py', status: 'deleted' },
 					{ path: 'box/lid.py', orig_path: 'box/top.py', status: 'renamed' },
-					{ path: 'box/notes.md', orig_path: undefined, status: 'untracked' },
+					{ path: 'box/notes.md', status: 'modified', fingerprint: '7-2' },
+					{ path: 'box/box.py', moved_from: 'case.py', status: 'untracked', fingerprint: '9-1' },
 				],
 			});
 			expect(dialog()).toBeNull();

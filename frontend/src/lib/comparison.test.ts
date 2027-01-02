@@ -159,6 +159,7 @@ describe('compareBlocked', () => {
 		['a changed model', box, [makeGitChange(own)], ''],
 		['a changed presets file', box, [makeGitChange('box/presets.json', 'untracked')], ''],
 		['a renamed model', box, [{ ...makeGitChange(own, 'renamed'), orig_path: 'old.py' }], ''],
+		['a model moved without git', box, [{ ...makeGitChange(own, 'untracked'), moved_from: 'old.py' }], ''],
 		['a new model', box, [makeGitChange(own, 'untracked')], 'does not have this model yet'],
 		['one from outside the library', box, [makeGitChange(own, 'renamed')], 'does not have this model yet'],
 		['a conflict', box, [makeGitChange(own, 'conflicted')], 'Resolve the conflict'],

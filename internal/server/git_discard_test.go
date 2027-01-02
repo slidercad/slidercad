@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,8 +43,28 @@ func startWorker(t *testing.T, srv *Server) {
 	serveLibraries(t, srv, srv.cfgStore.Get().Libraries...)
 }
 
-func mustDiscard(t *testing.T, srv *Server, model string, files ...git.ShownFile) gitLibraryStatus {
+// shownFiles gives changed files of the library "lib" as the page has them.
+func shownFiles(t *testing.T, srv *Server, paths ...string) []git.ShownFile {
 	t.Helper()
+	var st gitLibraryStatus
+	decode(t, mustServe(t, srv, http.MethodGet, "/api/libraries/lib/git/status", nil), &st)
+	var files []git.ShownFile
+	for _, path := range paths {
+		i := slices.IndexFunc(st.Changes, func(c git.FileChange) bool { return c.Path == path })
+		if i < 0 {
+			t.Fatalf("%s has not changed: %+v", path, st.Changes)
+		}
+		c := st.Changes[i]
+		files = append(files, git.ShownFile{
+			Path: path, OrigPath: c.OrigPath, MovedFrom: c.MovedFrom, Status: c.Status, Fingerprint: c.Fingerprint,
+		})
+	}
+	return files
+}
+
+func mustDiscard(t *testing.T, srv *Server, model string, paths ...string) gitLibraryStatus {
+	t.Helper()
+	files := shownFiles(t, srv, paths...)
 	return gitAction(t, srv, "lib", "discard", gitDiscardRequest{Model: model, Files: files}).Status
 }
 
@@ -70,8 +91,7 @@ func TestDiscardBringsBackSourceAndPresets(t *testing.T) {
 
 	events, _ := readEvents(t, srv)
 	waitForEvent(t, events, "connected")
-	st := mustDiscard(t, srv, "lib/clip",
-		git.ShownFile{Path: "clip/clip.py", Status: git.Modified}, git.ShownFile{Path: "clip/presets.json", Status: git.Modified})
+	st := mustDiscard(t, srv, "lib/clip", "clip/clip.py", "clip/presets.json")
 	waitForEvent(t, events, "file-changed")
 	if len(st.Changes) != 0 || len(trash.moved) != 0 {
 		t.Errorf("changes = %+v, trashed %v", st.Changes, trash.moved)
@@ -88,8 +108,7 @@ func TestDiscardedNewModelKeepsItsPresetsForItself(t *testing.T) {
 	startWorker(t, srv)
 	saveUserPreset(t, srv, "lib/shelf/clip", "Mine")
 
-	mustDiscard(t, srv, "lib/shelf/clip",
-		git.ShownFile{Path: "shelf/clip.py", Status: git.Untracked}, git.ShownFile{Path: "shelf/clip.presets.json", Status: git.Untracked})
+	mustDiscard(t, srv, "lib/shelf/clip", "shelf/clip.py", "shelf/clip.presets.json")
 	if len(trash.moved) != 2 {
 		t.Errorf("trashed %v", trash.moved)
 	}
@@ -114,7 +133,7 @@ func TestDiscardOfAnotherModelsFileLeavesThePresetsOfTheNamedOne(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, "peg.py"), testParametricModel)
 	startWorker(t, srv)
 	saveUserPreset(t, srv, "lib/clip", "Mine")
-	mustDiscard(t, srv, "lib/clip", git.ShownFile{Path: "peg.py", Status: git.Untracked})
+	mustDiscard(t, srv, "lib/clip", "peg.py")
 	mkdir(t, filepath.Join(root, "sub"))
 	if err := os.Rename(filepath.Join(root, "clip.py"), filepath.Join(root, "sub", "clip.py")); err != nil {
 		t.Fatal(err)
@@ -131,12 +150,34 @@ func TestDiscardedMoveTakesTheUserPresetsBack(t *testing.T) {
 	testutil.Git(t, root, "mv", "shelf/clip.py", "other/clip.py")
 	startWorker(t, srv)
 	saveUserPreset(t, srv, "lib/other/clip", "Mine")
-	mustDiscard(t, srv, "lib/other/clip", git.ShownFile{Path: "other/clip.py", OrigPath: "shelf/clip.py", Status: git.Renamed})
+	mustDiscard(t, srv, "lib/other/clip", "other/clip.py")
 	if got := listedModelIDs(t, srv); got != "lib/shelf/clip" || len(trash.moved) != 1 {
 		t.Errorf("models = %s, trashed %v", got, trash.moved)
 	}
 	if got := userPresetLabels(t, srv, "lib/shelf/clip"); got != "Mine" {
 		t.Errorf("presets = %q", got)
+	}
+}
+
+// A model moved in SliderCAD is not staged, so git has a deleted file and a new one.
+func TestDiscardedMoveWithoutGitTakesTheUserPresetsBack(t *testing.T) {
+	srv, root, trash := discardServer(t, map[string]string{
+		"clip/clip.py": testParametricModel, "clip/presets.json": `{"presets": {"wide": {"label": "Wide", "params": {}}}}`,
+	})
+	startWorker(t, srv)
+	mkdir(t, filepath.Join(root, "other"))
+	if err := os.Rename(filepath.Join(root, "clip"), filepath.Join(root, "other", "clip")); err != nil {
+		t.Fatal(err)
+	}
+	srv.handleSourceFileChanged(root)
+	saveUserPreset(t, srv, "lib/other/clip", "Mine")
+	st := mustDiscard(t, srv, "lib/other/clip",
+		"clip/clip.py", "clip/presets.json", "other/clip/clip.py", "other/clip/presets.json")
+	if got := listedModelIDs(t, srv); got != "lib/clip" || len(trash.moved) != 2 || len(st.Changes) != 0 {
+		t.Errorf("models = %s, trashed %v, changes %+v", got, trash.moved, st.Changes)
+	}
+	if got := userPresetLabels(t, srv, "lib/clip"); got != "Mine" {
+		t.Errorf("presets = %q, so the model was taken for deleted", got)
 	}
 }
 
@@ -148,7 +189,7 @@ func TestDiscardThroughALinkToTheLibrary(t *testing.T) {
 	}
 	changeConfig(t, srv, func(c *config.Config) { c.Libraries[0].Path = link })
 	writeTestFile(t, filepath.Join(root, "notes.md"), "n\n")
-	if st := mustDiscard(t, srv, "lib/clip", git.ShownFile{Path: "notes.md", Status: git.Untracked}); len(st.Changes) != 0 || len(trash.moved) != 1 {
+	if st := mustDiscard(t, srv, "lib/clip", "notes.md"); len(st.Changes) != 0 || len(trash.moved) != 1 {
 		t.Errorf("changes = %+v, trashed %v", st.Changes, trash.moved)
 	}
 }
@@ -162,7 +203,7 @@ func TestDiscardRefusals(t *testing.T) {
 	for _, name := range []string{"clip.py", "locked/peg.py", "new.md", "locked/new.md"} {
 		writeTestFile(t, filepath.Join(root, name), "two\n")
 	}
-	modified := git.ShownFile{Path: "clip.py", Status: git.Modified}
+	modified, fresh := shownFiles(t, srv, "clip.py")[0], shownFiles(t, srv, "new.md")[0]
 	for name, tc := range map[string]struct {
 		file   git.ShownFile
 		status int
@@ -175,7 +216,8 @@ func TestDiscardRefusals(t *testing.T) {
 		"old path outside":          {git.ShownFile{Path: "new.md", OrigPath: "../x.md", Status: git.Renamed}, http.StatusBadRequest, "invalid_path"},
 		"in .git":                   {git.ShownFile{Path: ".git/config", Status: git.Untracked}, http.StatusBadRequest, "invalid_path"},
 		"a new file that is gone":   {git.ShownFile{Path: "gone.md", Status: git.Untracked}, http.StatusConflict, "files_changed"},
-		"shown as something else":   {git.ShownFile{Path: "new.md", Status: git.Added}, http.StatusConflict, "files_changed"},
+		"shown as something else":   {git.ShownFile{Path: "new.md", Status: git.Added, Fingerprint: fresh.Fingerprint}, http.StatusConflict, "files_changed"},
+		"edited since":              {git.ShownFile{Path: "new.md", Status: git.Untracked, Fingerprint: "4-1"}, http.StatusConflict, "files_changed"},
 		"shown as changed, but not": {git.ShownFile{Path: "other.py", Status: git.Deleted}, http.StatusConflict, "files_changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -183,7 +225,7 @@ func TestDiscardRefusals(t *testing.T) {
 				gitDiscardRequest{Model: "lib/clip", Files: []git.ShownFile{modified, tc.file}}, tc.status, tc.code)
 		})
 	}
-	one := gitDiscardRequest{Model: "lib/clip", Files: []git.ShownFile{modified, {Path: "new.md", Status: git.Untracked}}}
+	one := gitDiscardRequest{Model: "lib/clip", Files: []git.ShownFile{modified, fresh}}
 	wantRefusal(t, srv, http.MethodPost, "/api/libraries/locked/git/discard", one, http.StatusForbidden, "library_read_only")
 	wantRefusal(t, srv, http.MethodPost, "/api/libraries/nope/git/discard", one, http.StatusNotFound, "library_not_found")
 

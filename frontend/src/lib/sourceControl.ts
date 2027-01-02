@@ -71,13 +71,22 @@ function modelOwners(models: ModelInfo[], libraryId: string): (path: string) => 
 	};
 }
 
-/** The changed files by the model they belong to, in the order of the models' names, then the rest. */
+/** Where deleted files are now that were moved without telling git, by the path they had. */
+function movedPaths(changes: GitFileChange[]): Map<string, string> {
+	return new Map(changes.flatMap(({ path, moved_from }) => (moved_from ? [[moved_from, path] as const] : [])));
+}
+
+/**
+ * The changed files by the model they belong to, in the order of the models' names, then the rest. One that
+ * was moved is at its old path too, and that belongs to the model it is part of now.
+ */
 export function groupGitChanges(changes: GitFileChange[], models: ModelInfo[], libraryId: string): GitChangeGroup[] {
 	const ownerOf = modelOwners(models, libraryId);
+	const moved = movedPaths(changes);
 	const groups = new Map<string, GitChangeGroup>();
 	const others: GitFileChange[] = [];
 	for (const change of changes) {
-		const model = ownerOf(change.path);
+		const model = ownerOf(moved.get(change.path) ?? change.path) ?? ownerOf(change.path);
 		if (!model) {
 			others.push(change);
 			continue;
@@ -165,12 +174,17 @@ export interface DiscardOutcome {
 /** What discarding these changes does to each file. A renamed one comes back where it was. */
 export function discardOutcome(changes: GitFileChange[]): DiscardOutcome {
 	const outcome: DiscardOutcome = { restored: [], trashed: [] };
-	for (const { path, orig_path, status } of changes) {
+	const moved = movedPaths(changes);
+	for (const { path, orig_path, moved_from, status } of changes) {
 		if (orig_path) outcome.restored.push({ path: orig_path, note: `renamed to ${path}` });
-		if (status === 'renamed') outcome.trashed.push({ path, note: orig_path && `renamed from ${orig_path}` });
-		else if (status === 'untracked' || status === 'added') outcome.trashed.push({ path });
-		// One that was renamed and then deleted only comes back under its old name.
-		else if (!orig_path) outcome.restored.push({ path });
+		if (status === 'renamed' || status === 'untracked' || status === 'added') {
+			const from = orig_path ?? moved_from;
+			outcome.trashed.push({ path, note: from && `renamed from ${from}` });
+		} else if (!orig_path) {
+			// One that was renamed and then deleted only comes back under its old name.
+			const to = moved.get(path);
+			outcome.restored.push({ path, note: to && `renamed to ${to}` });
+		}
 	}
 	return outcome;
 }

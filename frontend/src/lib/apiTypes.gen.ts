@@ -530,10 +530,17 @@ export interface GitFileChange {
 	 * outside the library.
 	 */
 	orig_path?: string;
+	/**
+	 * moved_from is where an untracked file was that was moved without telling git. The old path is a
+	 * deleted file of its own.
+	 */
+	moved_from?: string;
 	status: GitFileStatus;
 	/** staged and Unstaged say where the change is. It can be in both. */
 	staged: boolean;
 	unstaged: boolean;
+	/** fingerprint changes when the file on disk does. It is empty when there is none. */
+	fingerprint?: string;
 }
 
 /** GitFileStatus is what happened to a file since the last commit. */
@@ -590,10 +597,12 @@ export interface GitOverviewResponse {
 
 /** GitShownFile is a changed file as the user was shown it. */
 export interface GitShownFile {
-	/** Both paths are as in FileChange. */
+	/** All of them are as in FileChange. */
 	path: string;
 	orig_path?: string;
+	moved_from?: string;
 	status: GitFileStatus;
+	fingerprint?: string;
 }
 
 /** HelperInfo is what discovery knows about a Python file that is not a model. */

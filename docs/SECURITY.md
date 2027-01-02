@@ -173,9 +173,13 @@ workstation:
       dialog that names each of them. What restored files hold is lost for good.
       Files git has no copy of are never deleted: they go to the system's trash,
       as in the Explorer. The server reads the repository again first and
-      touches nothing if any file is not as the user was shown it, has a
-      conflict, or cannot be restored without losing another file that is in the
-      way. Other files and what is staged of them stay as they are.
+      touches nothing if any file is not as the user was shown it, was edited
+      since (by its size and modification time), has a conflict, or cannot be
+      restored without losing another file that is in the way. Other files and
+      what is staged of them stay as they are.
+    - To tell a model that was moved from a new one, git compares deleted and
+      untracked files in a temporary copy of its index. The repository's own
+      index and objects are not written to.
     - **Compare** writes the last commit's files of the model's library, and of
       other libraries in the same repository, to a temporary folder only the
       user can read. It does this without touching the working files, the index

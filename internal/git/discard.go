@@ -18,10 +18,19 @@ import (
 //
 //ts:export GitShownFile
 type ShownFile struct {
-	// Both paths are as in FileChange.
-	Path     string     `json:"path"`
-	OrigPath string     `json:"orig_path,omitempty"`
-	Status   FileStatus `json:"status"`
+	// All of them are as in FileChange.
+	Path        string     `json:"path"`
+	OrigPath    string     `json:"orig_path,omitempty"`
+	MovedFrom   string     `json:"moved_from,omitempty"`
+	Status      FileStatus `json:"status"`
+	Fingerprint string     `json:"fingerprint,omitempty"`
+}
+
+// shows reports whether a change is the one the user was shown, of a file that was not edited since.
+func (f ShownFile) shows(c FileChange) bool {
+	return f == ShownFile{
+		Path: c.Path, OrigPath: c.OrigPath, MovedFrom: c.MovedFrom, Status: c.Status, Fingerprint: c.Fingerprint,
+	}
 }
 
 // IsNew reports whether the last commit has nothing at the file's path, so that git could not bring
@@ -32,7 +41,8 @@ func (f ShownFile) IsNew() bool {
 
 // Discard takes files of the library back to the last commit. New ones, which git has no copy of, go
 // to toTrash, and what the others hold is lost. It touches nothing unless every file is still as it was
-// shown, and nothing else in the repository. changed is set once it has begun, also when it then failed.
+// shown and not edited since, and nothing else in the repository. changed is set once it has begun, also
+// when it then failed.
 func (s *Service) Discard(
 	ctx context.Context,
 	library string,
@@ -59,6 +69,12 @@ func (s *Service) Discard(
 	plan, err := repo.planDiscard(ctx, st, files)
 	if err != nil {
 		return false, err
+	}
+	// Once more, as git took a while and an editor or an agent may be at work.
+	for _, file := range files {
+		if repo.fingerprint(file.Path) != file.Fingerprint {
+			return false, ErrFilesChanged
+		}
 	}
 
 	for _, rel := range plan.trash {
@@ -109,9 +125,7 @@ func (r *repository) planDiscard(ctx context.Context, st Status, files []ShownFi
 		if slices.Contains(files[:i], file) {
 			continue
 		}
-		if !slices.ContainsFunc(st.Changes, func(c FileChange) bool {
-			return c.Path == file.Path && c.OrigPath == file.OrigPath && c.Status == file.Status
-		}) {
+		if !slices.ContainsFunc(st.Changes, file.shows) {
 			return plan, ErrFilesChanged
 		}
 		switch {
