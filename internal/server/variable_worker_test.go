@@ -1,12 +1,14 @@
 package server
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/slidercad/slidercad/internal/config"
 	"github.com/slidercad/slidercad/internal/variables"
+	"github.com/slidercad/slidercad/internal/worker"
 )
 
 // Use the real Python endpoints so these tests exercise both trips through
@@ -72,4 +74,50 @@ def create(params: BoxParams):
 	if v := readPresets(t, filepath.Join(root, "box.presets.json")).Base.Verification; v.Status != "unverified" || v.Note != "shared" {
 		t.Fatal(v)
 	}
+}
+
+func TestUpdateDefaultsOnlyBaseLinksChange(t *testing.T) {
+	const src = `from dataclasses import dataclass
+@dataclass
+class BoxParams:
+    width: float = 40.0
+    height: float = 40.0
+    depth: float = 40.0
+def create(params: BoxParams):
+    return params
+`
+	s, root := variableLibrary(t, map[string]string{
+		"box.py":           src,
+		"box.presets.json": `{"base":{"links":{"width":"gap","depth":"gap"}}}`,
+		"variables.json":   `{"variables":{"gap":{"value":40},"fit":{"value":40}}}`,
+	})
+	route := modelPath("lib/box", "/update-defaults")
+	body := map[string]any{
+		"params": map[string]any{"width": 40, "height": 40, "depth": 40},
+		"links":  map[string]string{"width": "fit", "height": "gap"},
+	}
+	want := []worker.DefaultLinkChange{
+		{Path: "depth", Before: "gap"},
+		{Path: "height", After: "gap"},
+		{Path: "width", Before: "gap", After: "fit"},
+	}
+	path := filepath.Join(root, "box.presets.json")
+	check := func(dry bool, expected []worker.DefaultLinkChange, stored map[string]string) {
+		t.Helper()
+		body["dry_run"] = dry
+		var resp worker.UpdateDefaultsResponse
+		decode(t, mustServe(t, s, "POST", route, body), &resp)
+		if !resp.OK || len(resp.Changes) > 0 || resp.Updated != 0 || resp.LinkChanges == nil || !slices.Equal(resp.LinkChanges, expected) {
+			t.Fatalf("dry_run=%v: %+v", dry, resp)
+		}
+		body["expected_sha256"] = resp.SHA256
+		if links := readPresets(t, path).Base.Links; !maps.Equal(links, stored) {
+			t.Fatalf("stored links = %v, want %v", links, stored)
+		}
+		wantFileContent(t, filepath.Join(root, "box.py"), src)
+	}
+	saved := map[string]string{"width": "fit", "height": "gap"}
+	check(true, want, map[string]string{"width": "gap", "depth": "gap"})
+	check(false, want, saved)
+	check(true, nil, saved)
 }

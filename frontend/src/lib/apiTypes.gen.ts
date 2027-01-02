@@ -292,6 +292,16 @@ export interface DefaultChange {
 	new_literal: string;
 }
 
+/**
+ * DefaultLinkChange is one library Base link added, changed or removed.
+ * Before and After are variable names, with an empty string for no link.
+ */
+export interface DefaultLinkChange {
+	path: string;
+	before: string;
+	after: string;
+}
+
 /** DeleteFolderRequest is the body of POST /api/libraries/{id}/folders/delete. */
 export interface DeleteFolderRequest {
 	path: string;
@@ -1617,6 +1627,7 @@ export interface UnrewritableImport {
 	reason: string;
 }
 
+/** UnsupportedDefaultChange explains why a field cannot be edited in source. */
 export interface UnsupportedDefaultChange {
 	path: string;
 	reason: string;
@@ -1645,6 +1656,8 @@ export interface UpdateDefaultsResponse {
 	sha256?: string;
 	updated?: number;
 	changes: DefaultChange[];
+	/** link_changes is filled in by the server even when no Python literal changes. */
+	link_changes: DefaultLinkChange[];
 	unsupported: UnsupportedDefaultChange[];
 	error?: string;
 	stage?: string;

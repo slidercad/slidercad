@@ -474,6 +474,18 @@ type DefaultChange struct {
 	NewLiteral string `json:"new_literal"`
 }
 
+// DefaultLinkChange is one library Base link added, changed or removed.
+// Before and After are variable names, with an empty string for no link.
+//
+//ts:export
+type DefaultLinkChange struct {
+	Path   string `json:"path"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// UnsupportedDefaultChange explains why a field cannot be edited in source.
+//
 //ts:export
 type UnsupportedDefaultChange struct {
 	Path          string `json:"path"`
@@ -487,12 +499,14 @@ type UnsupportedDefaultChange struct {
 
 //ts:export
 type UpdateDefaultsResponse struct {
-	OK          bool                       `json:"ok"`
-	File        string                     `json:"file,omitempty"`
-	RelPath     string                     `json:"rel_path,omitempty"`
-	SHA256      string                     `json:"sha256,omitempty"`
-	Updated     int                        `json:"updated,omitempty"`
-	Changes     []DefaultChange            `json:"changes"`
+	OK      bool            `json:"ok"`
+	File    string          `json:"file,omitempty"`
+	RelPath string          `json:"rel_path,omitempty"`
+	SHA256  string          `json:"sha256,omitempty"`
+	Updated int             `json:"updated,omitempty"`
+	Changes []DefaultChange `json:"changes"`
+	// LinkChanges is filled in by the server even when no Python literal changes.
+	LinkChanges []DefaultLinkChange        `json:"link_changes"`
 	Unsupported []UnsupportedDefaultChange `json:"unsupported"`
 	Error       string                     `json:"error,omitempty"`
 	ErrorDetail

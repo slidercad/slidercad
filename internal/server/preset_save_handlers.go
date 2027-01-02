@@ -64,6 +64,7 @@ type presetSave struct {
 	values        presets.Values
 	root          string
 	base          bool
+	baseLinks     map[string]string
 	before, after variables.Entries
 }
 
@@ -113,13 +114,16 @@ func (s *Server) preparePreset(w http.ResponseWriter, r *http.Request, modelID s
 	body["component_presets"] = req.ComponentPresets
 	body["scope"] = scope
 	body["links"] = req.Links
-	baseLinks := map[string]string{}
+	if len(list) > 0 && list[0].Key == "base" {
+		save.baseLinks = list[0].Links
+	}
 	// When saving Base itself, measure against code and inherited defaults.
 	// Measuring against the existing Base would erase its unchanged links.
-	if !save.base && len(list) > 0 && list[0].Key == "base" {
-		maps.Copy(baseLinks, list[0].Links)
+	if save.base || save.baseLinks == nil {
+		body["base_links"] = map[string]string{}
+	} else {
+		body["base_links"] = save.baseLinks
 	}
-	body["base_links"] = baseLinks
 	var below *presets.Preset
 	if scope == "user" {
 		below = presets.LayerBelow(list, key)
